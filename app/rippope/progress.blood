@@ -40,6 +40,7 @@ pub fn AppState.to_save_data(s: AppState) -> game.SaveData {
         muted: s.muted,
         language: s.ed.lang.label(),
         relative_lines: s.ed.config.relative_line_numbers,
+        still_cards: s.still_cards,
         active_problem: s.problems[s.active_problem].cses_id,
         total_keystrokes: s.fx.total_keystrokes,
         best_wpm: s.fx.best_wpm,
@@ -83,6 +84,7 @@ pub fn AppState.apply_save_data(mut s: AppState, data: game.SaveData) {
         }
     }
     s.ed.config.relative_line_numbers = data.relative_lines
+    s.still_cards = data.still_cards
     s.fx.total_keystrokes = data.total_keystrokes
     s.fx.best_wpm = data.best_wpm
     s.fx.best_streak = data.best_streak

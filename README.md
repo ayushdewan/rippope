@@ -20,8 +20,42 @@ once it is accepted.
 | Cmd+M | Dungeon map |
 | Left / Right, Enter | Walk between rooms, enter one (map) |
 | Cmd+Enter | Run local trials |
+| Cmd+Shift+D | Open or close the debugger |
 | Cmd+Shift+F | Format code |
-| Cmd+, | Preferences: language, code colors, sound, line numbers |
+| Cmd+, | Preferences: language, code colors, sound, card motion, line numbers |
+
+## Test cards
+
+Tests are playing cards. Samples lie face up; hidden tests are a fanned hand, face down. A run scores
+them one at a time in step with the arena: matching numbers turn green, the rest get a red cross, and
+each hidden card turns over. Hidden answers are scored the same way with their numbers smudged, and long
+ones show only their beginning. After the fight, click a hidden card to see its details. Preferences has a switch
+that holds the cards still, which also lets the app idle.
+
+## Debugger
+
+Debug runs the code in the editor on a sample and replays it as a factory. It never judges the code or
+clears a room. Every variable is a machine: numbers sit on dials, arrays and queues ride conveyors, stacks
+fill a silo, heaps hang as trees, and sets, maps, records and grids get racks, drawers and shelves. When a
+line uses one variable to change another, the value travels between them as a parcel. Little flags mark the
+variables that index an array, and a bright frame shows what the next line will touch.
+
+| Control | Action |
+|---|---|
+| Space | Play or pause |
+| Left / Right | Step back or forward |
+| Home / End | First or last step |
+| Click a machine | Watch its variable, or stop watching it |
+| Click a line of code | Run on to the next time it is reached |
+| Esc | Back to the code |
+
+Watched variables list every change, with buttons to jump between them; "Stop on change" pauses playback at
+each one. Besides the samples, the program can be fed whatever text is on the clipboard.
+
+It follows C++ and Python, up to 3000 steps. The whole run is recorded first, so stepping back costs
+nothing. Python is traced by the interpreter. C++ is rewritten by `resources/debug/instrument.py`, which
+uses the libclang inside Xcode to add a recording call to each statement; it needs no special permissions.
+The first 48 items of a container are shown, and `sort` comparators are not stepped into.
 
 ## Tavi and the arena
 
@@ -43,6 +77,12 @@ A missing pose falls back to that tier's idle.
 Nine creatures guard the rooms: six kinds spread across the realms and three bosses, one of which holds
 the last room of each floor. Their art (`foe_*.webp`) was generated from Tavi's first sprite so it shares
 her style, and the same script cuts it out and bakes it.
+
+The rooms, bridges, braziers, chests and backdrops were painted the same way, with Tavi and the creatures as
+style references. The rooms and the bridge were painted over blockouts of the map's isometric grid, so they
+line up with it. `tools/build_props.py` (needs Pillow and numpy) bakes `resources/props/src/*.webp` into
+`resources/props`: it cuts the bridge into slabs, puts the fires out for sealed rooms and bends the painted
+flame into a loop. Run it with `--blockouts DIR` to get the blockouts for new art.
 
 Headings and buttons are set in [Grenze](https://github.com/Omnibus-Type/Grenze) (SIL Open Font License,
 see `resources/fonts/Grenze-OFL.txt`). Themes change the code colors only; the rest of the interface

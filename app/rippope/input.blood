@@ -89,6 +89,8 @@ priv fn handle_command_key(mut s: AppState, key: ui.KeyIn, shift: bool, mut cmds
             } else if c == '/' {
                 let _ = s.ed.toggle_line_comment()
                 s.sync_snapshot(true)
+            } else if c == 'd' && shift {
+                s.toggle_debug(mut cmds)
             } else if c == 'd' {
                 let _ = s.ed.duplicate_line()
                 s.sync_snapshot(true)

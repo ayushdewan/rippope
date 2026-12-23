@@ -214,7 +214,8 @@ priv fn brace_loop_depth(toks: Vec<Tok>) -> u64 {
     let depth: u64 = 0
     let parens: u64 = 0
     let best: u64 = 0
-    // Index of the first token of the body the latest loop header is waiting for.
+    // Index of the first token of the body the innermost loop's header is waiting for. Half-typed code
+    // can close that loop before its body starts, which ends the wait.
     let body_at: u64 = 0
     let waiting = false
     for i in 0..toks.len() {
@@ -240,11 +241,13 @@ priv fn brace_loop_depth(toks: Vec<Tok>) -> u64 {
             while !depths.is_empty() && (depths[depths.len() - 1] > depth || (depths[depths.len() - 1] == depth && braced[braced.len() - 1])) {
                 let _ = depths.pop() ?? 0
                 let _ = braced.pop() ?? false
+                waiting = false
             }
         } else if w == ";" && parens == 0 {
             while !depths.is_empty() && !braced[braced.len() - 1] && depths[depths.len() - 1] == depth {
                 let _ = depths.pop() ?? 0
                 let _ = braced.pop() ?? false
+                waiting = false
             }
         }
         if is_loop_word(w) {

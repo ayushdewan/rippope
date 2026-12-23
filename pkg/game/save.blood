@@ -19,6 +19,7 @@ pub struct SaveData {
     /// Display label of the preferred language; empty keeps the default.
     pub language: str = "",
     pub relative_lines: bool = false,
+    pub still_cards: bool = false,
     pub active_problem: u64 = 0,
     pub total_keystrokes: u64 = 0,
     pub best_wpm: u64 = 0,
@@ -78,6 +79,7 @@ pub fn encode_save(data: SaveData) -> str {
     out.push_str("muted=${if data.muted { 1u64 } else { 0u64 }}\n")
     out.push_str("language=${data.language}\n")
     out.push_str("relative_lines=${if data.relative_lines { 1u64 } else { 0u64 }}\n")
+    out.push_str("still_cards=${if data.still_cards { 1u64 } else { 0u64 }}\n")
     out.push_str("active_problem=${data.active_problem}\n")
     out.push_str("total_keystrokes=${data.total_keystrokes}\n")
     out.push_str("best_wpm=${data.best_wpm}\n")
@@ -126,6 +128,8 @@ pub fn decode_save(raw: str) -> SaveData {
             data.language = val.trim()
         } else if key == "relative_lines" {
             if parse_u64_clean(val) is .Some(n) { data.relative_lines = n != 0 }
+        } else if key == "still_cards" {
+            if parse_u64_clean(val) is .Some(n) { data.still_cards = n != 0 }
         } else if key == "active_problem" {
             if parse_u64_clean(val) is .Some(n) { data.active_problem = n }
         } else if key == "total_keystrokes" {

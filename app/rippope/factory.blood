@@ -1,0 +1,1277 @@
+/// The debugger's factory floor. Every variable is a machine, values ride the belts between them as
+/// parcels, and each kind of container moves its crates the way it really works.
+///
+/// Machines keep the size and place their function will ever need, so nothing jumps around mid-run.
+/// Ones whose variable does not exist yet are blueprints.
+namespace rippope
+
+const HEAD_H: f32 = 25.0
+/// Space between rows of machines, where the belts run.
+const GUTTER: f32 = 36.0
+/// The main belt down the left side, and where machines may start beside it.
+const BUS_X: f32 = 22.0
+const FLOOR_LEFT: f32 = 44.0
+const FLOOR_RIGHT: f32 = 20.0
+const CELL_TEXT: f32 = 12.5
+/// Width of one character of `CELL_TEXT` in the code face.
+const CELL_CHAR: f32 = 7.5
+const DOCK_H: f32 = 68.0
+/// Share of a step spent carrying parcels; the rest is for what they do on arrival.
+const LANDING: f32 = 0.52
+/// Crates of a stack that fit in its silo.
+const SILO: u64 = 7
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Input,
+    Output,
+    Variable,
+}
+
+pub struct Machine {
+    pub role: Role,
+    pub name: str,
+    pub shape: Shape,
+    pub at: ui.Rect,
+    pub row: u64,
+}
+
+pub struct Factory {
+    pub machines: Vec<Machine>,
+    /// Bottom edge of each row; its belt runs just below.
+    pub bottoms: Vec<f32>,
+    pub height: f32,
+}
+
+/// Something carried from one machine to another during a step.
+@derive(Eq)
+pub struct Flow {
+    pub from: u64,
+    pub to: u64,
+    pub text: str,
+}
+
+// Layout
+
+fn is_plain(kind: judge.ValueKind) -> bool {
+    kind is .Unset | .Int | .Float | .Bool | .Char | .Ptr
+}
+
+priv fn capped(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+/// Width of one crate and the distance to the row below it.
+priv fn cell_size(s: Shape) -> (f32, f32) {
+    let text = s.chars.to_f32() * CELL_CHAR
+    match s.kind {
+        .Str => (21.0, 48.0),
+        .Grid => (capped(text + 8.0, 21.0, 96.0), 23.0),
+        .Map => (capped(text + s.key_chars.to_f32() * CELL_CHAR + 30.0, 66.0, 230.0), 30.0),
+        .Rec => (capped(text + s.key_chars.to_f32() * CELL_CHAR + 34.0, 96.0, 260.0), 27.0),
+        .Stack => (capped(text + 16.0, 58.0, 170.0), 23.0),
+        .Heap => (capped(text + 14.0, 32.0, 120.0), 38.0),
+        .Set => (capped(text + 18.0, 34.0, 170.0), 31.0),
+        _ => (capped(text + 14.0, 32.0, 170.0), 50.0),
+    }
+}
+
+/// Levels of a heap's tree that hold `n` crates.
+priv fn heap_levels(n: u64) -> u64 {
+    if n <= 1 { 1 } else if n <= 3 { 2 } else if n <= 7 { 3 } else { 4 }
+}
+
+priv fn per_row(s: Shape, w: f32) -> u64 {
+    let n = ((w - 22.0) / (cell_size(s).0 + 3.0)).to_u64()
+    if n < 1 { 1 } else { n }
+}
+
+/// Room a machine takes, given the full width of the floor.
+priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
+    let (cw, ch) = cell_size(s)
+    let n = std.num.max(s.items, 1)
+    match s.kind {
+        .Unset | .Int | .Float | .Bool | .Char | .Ptr => (capped(s.chars.to_f32() * 12.0 + 34.0, 116.0, 240.0), 78.0),
+        .Rec => (capped(cw + 22.0, 130.0, full), HEAD_H + 14.0 + n.to_f32() * ch),
+        .Stack => (capped(cw + 44.0, 116.0, full), HEAD_H + 16.0 + std.num.min(n, SILO).to_f32() * ch),
+        .Heap => {
+            let levels = heap_levels(n)
+            let base = std.num.max(1, 1 << (levels - 1)).to_f32()
+            (capped(base * (cw + 6.0) + 22.0, 120.0, full), HEAD_H + 12.0 + levels.to_f32() * ch)
+        },
+        .Grid => (capped(s.cols.to_f32() * (cw + 1.0) + 40.0, 120.0, full), HEAD_H + 26.0 + std.num.max(s.rows, 1).to_f32() * ch),
+        _ => {
+            let w = capped(n.to_f32() * (cw + 3.0) + 22.0, 150.0, full)
+            let rows = (n + per_row(s, w) - 1) / per_row(s, w)
+            (w, HEAD_H + 12.0 + rows.to_f32() * ch)
+        },
+    }
+}
+
+/// Places a function's machines in rows on a floor `width` points wide: input and output first, then
+/// single values, then containers.
+pub fn lay_factory(plants: Vec<Plant>, width: f32) -> Factory {
+    let full = width - FLOOR_LEFT - FLOOR_RIGHT
+    let none = Shape { kind: .Unset, items: 0, chars: 1, key_chars: 0, rows: 0, cols: 0 }
+    let dock = (full - 22.0) * 0.5
+    let machines: Vec<Machine> = [
+        Machine { role: .Input, name: "Input", shape: none, at: ui.Rect { x: FLOOR_LEFT, y: 16.0, w: dock, h: DOCK_H }, row: 0 },
+        Machine { role: .Output, name: "Output", shape: none, at: ui.Rect { x: FLOOR_LEFT + dock + 22.0, y: 16.0, w: dock, h: DOCK_H }, row: 0 },
+    ]
+    let bottoms: Vec<f32> = [16.0 + DOCK_H]
+    let x = FLOOR_LEFT
+    let y = bottoms[0] + GUTTER
+    let tall: f32 = 0.0
+    for pass in 0..2u64 {
+        for p in plants {
+            if is_plain(p.shape.kind) != (pass == 0) {
+                continue
+            }
+            let (w, h) = machine_size(p.shape, full)
+            if x > FLOOR_LEFT && x + w > FLOOR_LEFT + full {
+                bottoms.push(y + tall)
+                y += tall + GUTTER
+                x = FLOOR_LEFT
+                tall = 0.0
+            }
+            machines.push(Machine { role: .Variable, name: p.name.clone(), shape: p.shape, at: ui.Rect { x, y, w, h }, row: bottoms.len() })
+            x += w + 20.0
+            tall = std.num.max(tall, h)
+        }
+    }
+    if tall > 0.0 {
+        bottoms.push(y + tall)
+    }
+    let height = bottoms[bottoms.len() - 1] + GUTTER + 6.0
+    Factory { machines: move machines, bottoms: move bottoms, height }
+}
+
+pub fn Factory.find(f: Factory, name: str) -> Option<u64> {
+    for i in 0..f.machines.len() {
+        if f.machines[i].role == .Variable && f.machines[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// The variable whose machine is at a point of the floor.
+pub fn Factory.hit(f: Factory, x: f32, y: f32) -> Option<str> {
+    for m in f.machines {
+        if m.role == .Variable && x >= m.at.x && x <= m.at.x + m.at.w && y >= m.at.y && y <= m.at.y + m.at.h {
+            return .Some(m.name.clone())
+        }
+    }
+    .None
+}
+
+/// Where each item of `v` rests inside its machine. Items without room get no height.
+pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
+    let (cw, pitch) = cell_size(s)
+    let out: Vec<ui.Rect> = []
+    let n = v.items.len()
+    let top = HEAD_H + 9.0
+    match v.kind {
+        .Grid => {
+            for r in 0..v.rows.len() {
+                for c in 0..v.rows[r] {
+                    out.push(ui.Rect { x: 26.0 + c.to_f32() * (cw + 1.0), y: top + 10.0 + r.to_f32() * pitch, w: cw, h: if 26.0 + (c + 1).to_f32() * (cw + 1.0) > w { 0.0 } else { pitch - 1.0 } })
+                }
+            }
+        },
+        .Rec => {
+            for i in 0..n {
+                out.push(ui.Rect { x: 11.0, y: top + i.to_f32() * pitch, w: w - 22.0, h: pitch - 3.0 })
+            }
+        },
+        .Stack => {
+            let hidden = if n > SILO { n - SILO } else { 0 }
+            let floor = HEAD_H + 8.0 + std.num.min(std.num.max(s.items, 1), SILO).to_f32() * pitch
+            for i in 0..n {
+                let up = if i >= hidden { i - hidden + 1 } else { 0 }
+                out.push(ui.Rect { x: (w - cw) * 0.5, y: floor - up.to_f32() * pitch, w: cw, h: if i >= hidden { pitch - 2.0 } else { 0.0 } })
+            }
+        },
+        .Heap => {
+            for i in 0..n {
+                let level: u64 = 0
+                while (2u64 << level) <= i + 1 {
+                    level += 1
+                }
+                let across = 1u64 << level
+                let step = (w - 22.0) / across.to_f32()
+                let slot = i + 1 - across
+                // Four levels at most, and none so crowded that crates overlap.
+                let fits = level < 4 && step >= cw
+                out.push(ui.Rect { x: 11.0 + (slot.to_f32() + 0.5) * step - cw * 0.5, y: top + level.to_f32() * pitch, w: cw, h: if fits { 25.0 } else { 0.0 } })
+            }
+        },
+        _ => {
+            let across = per_row(s, w)
+            let high: f32 = if v.kind == .Map { 26.0 } else if v.kind == .Set { 24.0 } else if v.kind == .Str { 25.0 } else { 27.0 }
+            for i in 0..n {
+                out.push(ui.Rect { x: 11.0 + (i % across).to_f32() * (cw + 3.0), y: top + (i / across).to_f32() * pitch, w: cw, h: high })
+            }
+        },
+    }
+    out
+}
+
+// Motion
+
+/// For each item of `new`, which item of `old` it was. Whatever is left over on either side was added or
+/// removed.
+pub fn match_items(old: judge.Value, new: judge.Value) -> Vec<Option<u64>> {
+    let n = new.items.len()
+    let m = old.items.len()
+    let out: Vec<Option<u64>> = []
+    for _ in 0..n {
+        out.push(.None)
+    }
+    if old.kind != new.kind {
+        return out
+    }
+    if new.kind is .Map | .Rec {
+        for i in 0..n {
+            for j in 0..m {
+                if old.keys[j] == new.keys[i] {
+                    out[i] = .Some(j)
+                }
+            }
+        }
+        return out
+    }
+    if new.kind == .Grid {
+        for i in 0..n {
+            if i < m && old.rows == new.rows {
+                out[i] = .Some(i)
+            }
+        }
+        return out
+    }
+    let used: Vec<bool> = []
+    for _ in 0..m {
+        used.push(false)
+    }
+    let loose = new.kind is .Set | .Heap
+    let head: u64 = 0
+    let tail: u64 = 0
+    if !loose {
+        while head < n && head < m && old.items[head] == new.items[head] {
+            head += 1
+        }
+        while tail + head < n && tail + head < m && old.items[m - 1 - tail] == new.items[n - 1 - tail] {
+            tail += 1
+        }
+    }
+    for i in 0..n {
+        if i < head {
+            out[i] = .Some(i)
+            used[i] = true
+        } else if i >= n - tail {
+            out[i] = .Some(i + m - n)
+            used[i + m - n] = true
+        }
+    }
+    // What is left between the two ends has been rearranged, replaced, or both.
+    let moved = loose || n == m
+    if moved {
+        for i in 0..n {
+            if out[i].is_none() {
+                for j in 0..m {
+                    if !used[j] && old.items[j] == new.items[i] {
+                        out[i] = .Some(j)
+                        used[j] = true
+                        break
+                    }
+                }
+            }
+        }
+    }
+    if !loose && n == m {
+        for i in 0..n {
+            if out[i].is_none() && !used[i] {
+                out[i] = .Some(i)
+                used[i] = true
+            }
+        }
+    }
+    out
+}
+
+/// What travelled where during the last step, read off the line that ran and the values that changed.
+pub fn flows(d: Debugger, f: Factory) -> Vec<Flow> {
+    let out: Vec<Flow> = []
+    let line = d.line_done()
+    let .Some(t) = d.trace else { return out }
+    if line.is_empty() || !d.same_call() || is_counting_loop(line) {
+        return out
+    }
+    let used = ingredients(line)
+    let from_input = reads_input(line)
+    let changed: Vec<str> = []
+    for id in t.steps[d.pos].values {
+        let v = t.values[id]
+        if v.kind != .Unset && d.id_at(d.from, v.name) != .Some(id) {
+            changed.push(v.name.clone())
+        }
+    }
+    for name in changed {
+        let .Some(to) = f.find(name) else { continue }
+        if !used.contains(name) || is_counted(line, name) {
+            continue
+        }
+        let fresh = d.value_at(d.pos, name)
+        if from_input {
+            out.push(Flow { from: 0, to, text: parcel_text(fresh, .None) })
+            continue
+        }
+        for word in used {
+            if word == name || changed.contains(word) || out.len() >= 6 {
+                continue
+            }
+            if d.value_at(d.from, word) is .Some(v) {
+                if f.find(word) is .Some(from) {
+                    if v.kind != .Unset {
+                        out.push(Flow { from, to, text: parcel_text(.Some(v), fresh) })
+                    }
+                }
+            }
+        }
+    }
+    if t.steps[d.pos].printed > t.steps[d.from].printed {
+        for word in used {
+            if out.len() >= 6 {
+                break
+            }
+            if d.value_at(d.from, word) is .Some(v) {
+                if f.find(word) is .Some(from) {
+                    out.push(Flow { from, to: 1, text: parcel_text(.Some(v), .None) })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Label on a parcel: the value itself, or for something taken out of a container, what it became.
+priv fn parcel_text(v: Option<judge.Value>, became: Option<judge.Value>) -> str {
+    if v is .Some(x) {
+        if x.is_scalar() {
+            return x.text()
+        }
+        if became is .Some(b) {
+            if b.is_scalar() {
+                return b.text()
+            }
+        }
+        if x.kind == .Str && x.items.len() <= 8 {
+            return std.text.join(x.items, "")
+        }
+    }
+    "…"
+}
+
+/// Corners of the way a parcel takes: down to a belt, along it, and by the main belt if the two rows are
+/// not neighbors.
+pub fn route(f: Factory, from: u64, to: u64, lane: f32) -> Vec<(f32, f32)> {
+    let a = f.machines[from]
+    let b = f.machines[to]
+    let ax = a.at.x + a.at.w * 0.5 + lane
+    let bx = b.at.x + b.at.w * 0.5 + lane
+    let below = a.at.y + a.at.h
+    let belt = GUTTER * 0.5 + lane * 0.4
+    if a.row == b.row {
+        let y = f.bottoms[a.row] + belt
+        return [(ax, below), (ax, y), (bx, y), (bx, b.at.y + b.at.h)]
+    }
+    if b.row == a.row + 1 {
+        let y = f.bottoms[a.row] + belt
+        return [(ax, below), (ax, y), (bx, y), (bx, b.at.y)]
+    }
+    if a.row == b.row + 1 {
+        let y = f.bottoms[b.row] + belt
+        return [(ax, a.at.y), (ax, y), (bx, y), (bx, b.at.y + b.at.h)]
+    }
+    let bus = BUS_X + lane * 0.4
+    if b.row > a.row {
+        let (y0, y1) = (f.bottoms[a.row] + belt, f.bottoms[b.row - 1] + belt)
+        [(ax, below), (ax, y0), (bus, y0), (bus, y1), (bx, y1), (bx, b.at.y)]
+    } else {
+        let (y0, y1) = (f.bottoms[a.row - 1] + belt, f.bottoms[b.row] + belt)
+        [(ax, a.at.y), (ax, y0), (bus, y0), (bus, y1), (bx, y1), (bx, b.at.y + b.at.h)]
+    }
+}
+
+priv fn gap(a: f32, b: f32) -> f32 {
+    if a > b { a - b } else { b - a }
+}
+
+/// The point a share `q` of the way along a route of straight legs.
+pub fn along(way: Vec<(f32, f32)>, q: f32) -> (f32, f32) {
+    let total: f32 = 0.0
+    for i in 1..way.len() {
+        total += gap(way[i].0, way[i - 1].0) + gap(way[i].1, way[i - 1].1)
+    }
+    let left = total * q
+    for i in 1..way.len() {
+        let (x0, y0) = way[i - 1]
+        let (x1, y1) = way[i]
+        let leg = gap(x0, x1) + gap(y0, y1)
+        if left <= leg && leg > 0.0 {
+            return (x0 + (x1 - x0) * left / leg, y0 + (y1 - y0) * left / leg)
+        }
+        left -= leg
+    }
+    way[way.len() - 1]
+}
+
+priv fn ease(t: f32) -> f32 {
+    let q = capped(t, 0.0, 1.0)
+    q * q * (3.0 - 2.0 * q)
+}
+
+/// Overshoots a little before it settles on 1.
+priv fn spring_in(t: f32) -> f32 {
+    let q = capped(t, 0.0, 1.0) - 1.0
+    1.0 + q * q * (2.4 * q + 1.4)
+}
+
+// Painting
+
+fn kind_ink(kind: judge.ValueKind) -> ui.Color {
+    rgb(match kind {
+        .Int => 0xF6C453u32,
+        .Float => 0x8FB4DEu32,
+        .Bool => 0x6FC9A8u32,
+        .Char | .Str => 0xA9CF8Bu32,
+        .Ptr | .Unset => 0xA09191u32,
+        .Seq => 0xF08A45u32,
+        .Stack => 0xE8707Au32,
+        .Queue => 0x62BDB4u32,
+        .Heap => 0xBDA2E4u32,
+        .Set => 0xE093AEu32,
+        .Map => 0x7CC7A0u32,
+        .Rec => 0xCFC1ACu32,
+        .Grid => 0x8FB4DEu32,
+    })
+}
+
+/// What the machine for a kind of value is called on its plate.
+fn kind_name(kind: judge.ValueKind) -> str {
+    match kind {
+        .Unset => "not set",
+        .Int => "int",
+        .Float => "float",
+        .Bool => "bool",
+        .Char => "char",
+        .Str => "text",
+        .Ptr => "link",
+        .Seq => "array",
+        .Stack => "stack",
+        .Queue => "queue",
+        .Heap => "heap",
+        .Set => "set",
+        .Map => "map",
+        .Rec => "record",
+        .Grid => "grid",
+    }
+}
+
+fn words_at(mut v: ui.View<Msg>, text: str, at: ui.Rect, size: f32, face: u8, ink: ui.Color, align: ui.TextAlign = .Center) {
+    let line = ui.Rect { x: at.x, y: at.y + (at.h - size * 1.5) * 0.5, w: at.w, h: size * 1.5 }
+    let _ = v.paint_text(text, ui.PaintText { at: line, color: ink, font: ui.Font { align, ..font(size, face) } })
+}
+
+priv fn boxed(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color, radius: f32, edge: ui.Color, width: f32 = 1.0) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill, radius, border_w: width, border_color: edge })
+}
+
+priv fn grown(r: ui.Rect, by: f32) -> ui.Rect {
+    ui.Rect { x: r.x - by, y: r.y - by, w: r.w + by * 2.0, h: r.h + by * 2.0 }
+}
+
+priv fn shifted(r: ui.Rect, dx: f32, dy: f32) -> ui.Rect {
+    ui.Rect { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }
+}
+
+priv fn scaled(r: ui.Rect, k: f32) -> ui.Rect {
+    ui.Rect { x: r.x + r.w * (1.0 - k) * 0.5, y: r.y + r.h * (1.0 - k) * 0.5, w: r.w * k, h: r.h * k }
+}
+
+/// A cogwheel with eight teeth.
+fn gear(mut m: Mesh, x: f32, y: f32, r: f32, turn: f32, ink: ui.Color) {
+    let hub = ui.canvas.Pt.new(x, y)
+    let dark = blend(ink, rgb(INK), 0.45)
+    let steps: u64 = 32
+    let prev = ui.canvas.Pt.new(x, y)
+    for i in 0..steps + 1 {
+        let a = turn + i.to_f32() * 6.2831853 / steps.to_f32()
+        let out = if (i / 2) % 2 == 0 { r } else { r * 0.76 }
+        let here = ui.canvas.Pt.new(x + std.f32.cos(a) * out, y + std.f32.sin(a) * out)
+        if i > 0 {
+            m.wedge(hub, prev, here, ink, dark, dark)
+        }
+        prev = here
+    }
+    let bore = ui.canvas.Pt.new(x + r * 0.3, y)
+    for i in 1..13u64 {
+        let a = i.to_f32() * 6.2831853 / 12.0
+        let here = ui.canvas.Pt.new(x + std.f32.cos(a) * r * 0.3, y + std.f32.sin(a) * r * 0.3)
+        m.wedge(hub, bore, here, rgb(INK), rgb(INK), rgb(INK))
+        bore = here
+    }
+}
+
+/// Paving under everything, with lamplight falling from above.
+priv fn draw_paving(mut v: ui.View<Msg>, pal: Palette, w: f32, h: f32) {
+    v.col_rev("paving", mix_key((w * 4.0).to_u64(), (h * 4.0).to_u64()), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(pal.ink), clip_children: true }) }) { v =>
+        let m = Mesh.new(1.0)
+        for r in 0..(h / 58.0).to_u64() + 1 {
+            for c in 0..(w / 58.0).to_u64() + 1 {
+                m.brick(c.to_f32() * 58.0, r.to_f32() * 58.0, 58.0, 58.0, blend(rgb(0x2B2533u32), rgb(ABYSS), 0.20 + grain(c + r * 13, 23) * 0.36))
+            }
+        }
+        m.glow(w * 0.24, 0.0, w * 0.5, rgb(LAMP), 0.12)
+        m.glow(w * 0.82, h * 0.4, w * 0.45, rgb(LAMP), 0.07)
+        v.tris(m.tris)
+    }
+}
+
+/// A point `a` along a belt from `(x, y)` and `b` across it.
+priv fn on_belt(x: f32, y: f32, down: bool, a: f32, b: f32) -> ui.canvas.Pt {
+    if down { ui.canvas.Pt.new(x + b, y + a) } else { ui.canvas.Pt.new(x + a, y + b) }
+}
+
+/// Four corners on a belt, painted flat.
+priv fn belt_quad(mut m: Mesh, x: f32, y: f32, down: bool, corners: [f32; 8], ink: ui.Color) {
+    m.quad(
+        on_belt(x, y, down, corners[0], corners[1]), on_belt(x, y, down, corners[2], corners[3]),
+        on_belt(x, y, down, corners[4], corners[5]), on_belt(x, y, down, corners[6], corners[7]), ink, ink, ink, ink,
+    )
+}
+
+/// One stretch of conveyor, running right or down, with chevrons that keep rolling.
+priv fn conveyor(mut m: Mesh, x: f32, y: f32, len: f32, down: bool, clock: u64) {
+    let layers: [(f32, u32); 3] = [(9.0, 0x0C0910u32), (7.5, 0x6B5434u32), (6.0, 0x231C2Bu32)]
+    for (half, hex) in layers {
+        belt_quad(mut m, x, y, down, [0.0, 0.0 - half, len, 0.0 - half, len, half, 0.0, half], rgb(hex))
+    }
+    let ink = rgb(0x54465Fu32)
+    let run = (clock % 1_100_000_000u64).to_f32() / 1_100_000_000.0 * 22.0
+    let a = run
+    while a + 7.0 < len {
+        belt_quad(mut m, x, y, down, [a, -4.0, a + 2.5, -4.0, a + 6.5, 0.0, a + 4.0, 0.0], ink)
+        belt_quad(mut m, x, y, down, [a + 4.0, 0.0, a + 6.5, 0.0, a + 2.5, 4.0, a, 4.0], ink)
+        a += 22.0
+    }
+}
+
+/// A leg of a route, lit up while something is on its way.
+priv fn lit_way(mut m: Mesh, way: Vec<(f32, f32)>, half: f32, ink: ui.Color) {
+    for i in 1..way.len() {
+        let (x0, y0) = way[i - 1]
+        let (x1, y1) = way[i]
+        let (l, r) = if x0 < x1 { (x0, x1) } else { (x1, x0) }
+        let (t, b) = if y0 < y1 { (y0, y1) } else { (y1, y0) }
+        m.soft_quad(ui.canvas.Pt.new(l - half, t - half), ui.canvas.Pt.new(r + half, t - half), ui.canvas.Pt.new(r + half, b + half), ui.canvas.Pt.new(l - half, b + half), ink, ink, ink, ink)
+    }
+}
+
+/// How one machine takes part in the current moment.
+priv struct Act {
+    now: Option<judge.Value>,
+    before: Option<judge.Value>,
+    /// 0 until whatever it is waiting for has arrived, then up to 1.
+    land: f32,
+    changed: bool,
+    read: bool,
+    watched: bool,
+    hovered: bool,
+}
+
+priv fn act_of(d: Debugger, m: Machine, i: u64, moves: Vec<Flow>, t: f32) -> Act {
+    let now = d.value_at(d.pos, m.name)
+    let before: Option<judge.Value> = if d.same_call() && d.pos != d.from { d.value_at(d.from, m.name) } else { .None }
+    let changed = t < 1.0 && d.pos != d.from && (d.id_at(d.pos, m.name) != d.id_at(d.from, m.name)) && now.is_some()
+    let waits = false
+    let read = false
+    for f in moves {
+        waits = waits || f.to == i
+        read = read || (f.from == i && t < LANDING)
+    }
+    let land = if !changed { 1.0 } else if waits { capped((t - LANDING) / (1.0 - LANDING), 0.0, 1.0) } else { capped(t / 0.7, 0.0, 1.0) }
+    let hovered = if d.hovered is .Some(name) { name == m.name } else { false }
+    Act { now, before, land, changed, read, watched: d.is_watched(m.name), hovered }
+}
+
+/// An eye on a machine's plate: open while watched, a hint while hovered.
+priv fn draw_eye(mut v: ui.View<Msg>, x: f32, y: f32, open: bool) {
+    let ink = if open { rgb(GOLD) } else { rgb(0xA09191u32) }
+    boxed(mut v, ui.Rect { x: x - 8.0, y: y - 5.0, w: 16.0, h: 10.0 }, if open { rgb(INK) } else { ui.Color.with_alpha(rgb(INK), 0.5) }, 5.0, ink, 1.5)
+    slab(mut v, x - 2.5, y - 2.5, 5.0, 5.0, ink, 2.5)
+}
+
+/// Casing, name plate and lamps of one machine, or its blueprint.
+priv fn draw_casing(mut v: ui.View<Msg>, pal: Palette, m: Machine, a: Act, at: ui.Rect) {
+    let .Some(value) = a.now else {
+        boxed(mut v, at, ui.Color.with_alpha(rgb(0x1B2536u32), 0.55), 6.0, ui.Color.with_alpha(rgb(0x7E9CC4u32), 0.30))
+        words_at(mut v, m.name, ui.Rect { x: at.x + 12.0, y: at.y + 3.0, w: at.w - 24.0, h: HEAD_H - 3.0 }, 15.0, FACE_DISPLAY, ui.Color.with_alpha(rgb(0x9DB4D6u32), 0.55), .Left)
+        if a.watched || a.hovered {
+            draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, a.watched)
+        }
+        return
+    }
+    let hue = kind_ink(value.kind)
+    if a.changed || a.read {
+        let heat = if a.changed && a.land > 0.0 { 1.0 - a.land * 0.7 } else { 0.45 }
+        boxed(mut v, grown(at, 5.0), ui.Color.with_alpha(hue, 0.16 * heat), 10.0, ui.Color.with_alpha(hue, 0.55 * heat), 1.5)
+    }
+    slab(mut v, at.x - 1.0, at.y + 3.0, at.w + 2.0, at.h + 3.0, rgb(INK), 7.0)
+    boxed(mut v, at, rgb(0x322A3Cu32), 6.0, if a.watched { rgb(GOLD) } else if a.hovered { pal.trim_lit } else { blend(pal.trim, hue, 0.25) }, if a.watched { 2.0 } else { 1.5 })
+    slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, HEAD_H - 4.0, blend(hue, rgb(INK), 0.66), 4.0)
+    slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, 2.0, blend(hue, rgb(INK), 0.35), 1.0)
+    for i in 0..2u64 {
+        slab(mut v, if i == 0 { at.x + 5.0 } else { at.x + at.w - 8.0 }, at.y + at.h - 8.0, 3.0, 3.0, pal.trim, 1.5)
+    }
+    // The lamp burns while the machine hands a value out or takes one in.
+    let busy = a.read || (a.changed && a.land < 1.0)
+    slab(mut v, at.x + 10.0, at.y + 10.0, 7.0, 7.0, if busy { rgb(0xFFF1D0u32) } else { blend(hue, rgb(INK), 0.35) }, 3.5)
+    let eye: f32 = if a.watched || a.hovered { 30.0 } else { 8.0 }
+    if eye > 10.0 {
+        draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, a.watched)
+    }
+    let tag = if value.is_scalar() { kind_name(value.kind) } else { "${kind_name(value.kind)} ${value.size}" }
+    let tag_w = v.measure_text(tag, font(TYPE_SMALL, ui.FACE_SEMIBOLD))
+    let name_w = v.measure_text(m.name, font(15.5, FACE_DISPLAY))
+    words_at(mut v, m.name, ui.Rect { x: at.x + 22.0, y: at.y + 2.0, w: at.w - 30.0, h: HEAD_H - 3.0 }, 15.5, FACE_DISPLAY, rgb(PARCHMENT), .Left)
+    if name_w + tag_w + eye + 30.0 < at.w {
+        words_at(mut v, tag, ui.Rect { x: at.x, y: at.y + 3.0, w: at.w - eye, h: HEAD_H - 4.0 }, TYPE_SMALL, ui.FACE_SEMIBOLD, blend(hue, rgb(PARCHMENT), 0.45), .Right)
+    }
+}
+
+/// Rails, belts and struts the crates of a container rest on.
+priv fn draw_fittings(mut v: ui.View<Msg>, m: Machine, a: Act, at: ui.Rect) {
+    let .Some(value) = a.now else { return }
+    let hue = kind_ink(value.kind)
+    let steel = rgb(0x1A1521u32)
+    let (cw, pitch) = cell_size(m.shape)
+    let inner = ui.Rect { x: at.x + 7.0, y: at.y + HEAD_H + 3.0, w: at.w - 14.0, h: at.h - HEAD_H - 9.0 }
+    if value.is_scalar() {
+        boxed(mut v, inner, rgb(0x0E0B13u32), 4.0, blend(hue, rgb(INK), 0.6))
+        slab(mut v, inner.x + 2.0, inner.y + 2.0, inner.w - 4.0, inner.h * 0.38, ui.Color.with_alpha(rgb(0xFFFFFFu32), 0.045), 3.0)
+        return
+    }
+    slab(mut v, inner.x, inner.y, inner.w, inner.h, steel, 4.0)
+    match value.kind {
+        .Seq | .Queue | .Str => {
+            let across = per_row(m.shape, at.w)
+            let rows = (std.num.max(m.shape.items, 1) + across - 1) / across
+            for r in 0..rows {
+                let y = at.y + HEAD_H + 9.0 + r.to_f32() * pitch + (if value.kind == .Str { 24.0 } else { 26.0 })
+                slab(mut v, at.x + 8.0, y, at.w - 16.0, 7.0, rgb(0x4B3D55u32), 3.5)
+                for i in 0..((at.w - 22.0) / 13.0).to_u64() + 1 {
+                    slab(mut v, at.x + 11.0 + i.to_f32() * 13.0, y + 2.0, 3.0, 3.0, rgb(0x15101Bu32), 1.5)
+                }
+            }
+        },
+        .Stack => {
+            for side in 0..2u64 {
+                let x = if side == 0 { at.x + (at.w - cw) * 0.5 - 8.0 } else { at.x + (at.w + cw) * 0.5 + 3.0 }
+                slab(mut v, x, at.y + HEAD_H + 5.0, 5.0, at.h - HEAD_H - 12.0, blend(hue, rgb(INK), 0.55), 2.0)
+            }
+            let hidden = if value.items.len() > SILO { value.size - SILO } else { 0 }
+            if hidden > 0 {
+                words_at(mut v, "+${hidden}", ui.Rect { x: at.x, y: at.y + at.h - 23.0, w: at.w - 8.0, h: 14.0 }, 10.0, ui.FACE_SEMIBOLD, blend(hue, rgb(PARCHMENT), 0.3), .Right)
+            }
+        },
+        .Grid => {
+            for r in 0..value.rows.len() {
+                words_at(mut v, "${r}", ui.Rect { x: at.x + 7.0, y: at.y + HEAD_H + 19.0 + r.to_f32() * pitch, w: 15.0, h: pitch - 1.0 }, 9.0, ui.FACE_MEDIUM, rgb(0x786A7Cu32), .Right)
+            }
+            let most = std.num.min(m.shape.cols, ((at.w - 28.0) / (cw + 1.0)).to_u64())
+            for c in 0..most {
+                words_at(mut v, "${c}", ui.Rect { x: at.x + 26.0 + c.to_f32() * (cw + 1.0), y: at.y + HEAD_H + 5.0, w: cw, h: 13.0 }, 9.0, ui.FACE_MEDIUM, rgb(0x786A7Cu32))
+            }
+        },
+        _ => {},
+    }
+    if value.items.is_empty() && value.kind != .Str {
+        words_at(mut v, "empty", inner, TYPE_SMALL, ui.FACE_MEDIUM, rgb(0x786A7Cu32))
+    }
+}
+
+/// One item: a crate, letter tile, gem or drawer depending on what holds it.
+priv fn draw_item(mut v: ui.View<Msg>, face: u8, kind: judge.ValueKind, r: ui.Rect, text: str, key: str, heat: f32, alpha: f32, first: bool) {
+    if r.h < 2.0 || alpha <= 0.02 {
+        return
+    }
+    let hue = kind_ink(kind)
+    let white = rgb(0xFFF6E2u32)
+    // Shrinks long text rather than letting it leave the crate.
+    let room = if key.is_empty() { r.w - 6.0 } else { r.w * 0.55 }
+    let fit = room / (std.num.max(text_width(text), 1).to_f32() * 0.6)
+    let size = capped(fit, 6.0, CELL_TEXT)
+    match kind {
+        .Str => {
+            boxed(mut v, r, ui.Color.with_alpha(blend(rgb(PARCHMENT), hue, heat), alpha), 3.0, ui.Color.with_alpha(rgb(INK), alpha), 1.5)
+            words_at(mut v, if text == " " { "␣" } else { text }, r, 13.5, face, ui.Color.with_alpha(rgb(CARD_INK), alpha))
+        },
+        .Grid => {
+            let hollow = text == "0" || text == "." || text == "?" || text.is_empty()
+            let fill = if hollow { rgb(0x2A2333u32) } else if text == "#" { rgb(0x6E6078u32) } else { blend(hue, rgb(INK), 0.52) }
+            slab(mut v, r.x, r.y, r.w, r.h, ui.Color.with_alpha(blend(fill, white, heat * 0.75), alpha), 2.0)
+            words_at(mut v, text, r, size, face, ui.Color.with_alpha(if hollow { rgb(0x8E8094u32) } else { white }, alpha))
+        },
+        .Set => {
+            boxed(mut v, r, ui.Color.with_alpha(blend(blend(hue, rgb(INK), 0.42), white, heat * 0.6), alpha), r.h * 0.5, ui.Color.with_alpha(blend(hue, white, 0.2), alpha), 1.5)
+            words_at(mut v, text, r, size, face, ui.Color.with_alpha(white, alpha))
+        },
+        .Map | .Rec => {
+            let tab = capped(text_width(key).to_f32() * CELL_CHAR + 14.0, 20.0, r.w * 0.6)
+            boxed(mut v, r, ui.Color.with_alpha(blend(rgb(0x3E3348u32), white, heat * 0.5), alpha), 3.0, ui.Color.with_alpha(blend(hue, rgb(INK), 0.35), alpha), 1.0)
+            slab(mut v, r.x + 1.0, r.y + 1.0, tab - 1.0, r.h - 2.0, ui.Color.with_alpha(blend(hue, rgb(INK), 0.55), alpha), 2.0)
+            words_at(mut v, key, ui.Rect { x: r.x, y: r.y, w: tab, h: r.h }, capped((tab - 6.0) / (std.num.max(text_width(key), 1).to_f32() * 0.6), 6.0, 12.0), face, ui.Color.with_alpha(blend(hue, white, 0.55), alpha))
+            words_at(mut v, text, ui.Rect { x: r.x + tab, y: r.y, w: r.w - tab, h: r.h }, capped((r.w - tab - 6.0) / (std.num.max(text_width(text), 1).to_f32() * 0.6), 6.0, CELL_TEXT), face, ui.Color.with_alpha(white, alpha))
+        },
+        _ => {
+            let wood = if text == "?" { rgb(0x4A4152u32) } else if first { blend(rgb(GOLD), rgb(INK), 0.30) } else { blend(hue, rgb(INK), 0.45) }
+            boxed(mut v, r, ui.Color.with_alpha(blend(wood, white, heat * 0.65), alpha), 3.5, ui.Color.with_alpha(rgb(INK), alpha), 1.5)
+            slab(mut v, r.x + 2.0, r.y + 2.0, r.w - 4.0, 2.0, ui.Color.with_alpha(ui.Color.with_alpha(blend(wood, white, 0.45), alpha), alpha), 1.0)
+            words_at(mut v, text, r, size, face, ui.Color.with_alpha(white, alpha))
+        },
+    }
+}
+
+/// Where new items come in from and old ones leave to.
+priv fn doorway(kind: judge.ValueKind, r: ui.Rect, first: bool) -> ui.Rect {
+    match kind {
+        .Stack => shifted(r, 0.0, -34.0),
+        .Queue => shifted(r, if first { -36.0 } else { 36.0 }, 0.0),
+        .Seq | .Str => shifted(r, 0.0, -26.0),
+        .Heap => shifted(r, 0.0, 26.0),
+        _ => scaled(r, 0.4),
+    }
+}
+
+priv fn shifted_by(at: ui.Rect, r: ui.Rect) -> ui.Rect {
+    shifted(r, at.x, at.y)
+}
+
+priv fn key_of(x: judge.Value, i: u64) -> str {
+    if i < x.keys.len() { x.keys[i].clone() } else { "" }
+}
+
+/// The contents of a machine. `flying` picks the items on the move, which are painted above all others.
+priv fn draw_goods(mut v: ui.View<Msg>, s: AppState, m: Machine, a: Act, at: ui.Rect, flying: bool) {
+    let .Some(now) = a.now else { return }
+    let face = s.output_face
+    if now.is_scalar() {
+        if !flying {
+            draw_reading(mut v, face, now, a, at)
+        }
+        return
+    }
+    let moving = a.changed && a.land < 1.0
+    let u = ease(a.land)
+    let shown = if moving && a.land <= 0.0 { a.before ?? now } else { now }
+    let rests = cells(m.shape, at.w, shown)
+    if !moving || a.land <= 0.0 {
+        if !flying {
+            for i in 0..rests.len() {
+                draw_item(mut v, face, shown.kind, shifted_by(at, rests[i]), shown.items[i], key_of(shown, i), 0.0, 1.0, i == 0 && shown.kind == .Heap)
+            }
+        }
+        return
+    }
+    let old = a.before ?? judge.Value { name: "", kind: now.kind, size: 0, items: [], keys: [], rows: [] }
+    let was = cells(m.shape, at.w, old)
+    let pairs = match_items(old, now)
+    let gone: Vec<bool> = []
+    for _ in 0..was.len() {
+        gone.push(true)
+    }
+    for i in 0..rests.len() {
+        let to = rests[i]
+        if pairs[i] is .Some(j) {
+            gone[j] = false
+            let from = if was[j].h > 0.0 { was[j] } else { to }
+            let far = gap(from.x, to.x) + gap(from.y, to.y)
+            if (far > 2.0) != flying {
+                continue
+            }
+            let same = old.items[j] == now.items[i]
+            // Crates trading places hop over each other in opposite directions.
+            let hop = if far > 2.0 && now.kind is .Seq | .Str { swell(u) * (if to.x > from.x { -20.0 } else { 14.0 }) } else { 0.0 }
+            let r = ui.Rect { x: from.x + (to.x - from.x) * u, y: from.y + (to.y - from.y) * u + hop, w: to.w, h: if to.h > 0.0 { to.h } else { from.h } }
+            draw_item(mut v, face, now.kind, scaled(shifted_by(at, r), if same { 1.0 } else { 1.0 + swell(a.land) * 0.28 }), now.items[i], key_of(now, i), if same { 0.0 } else { 1.0 - u }, if to.h > 0.0 { 1.0 } else { 1.0 - u }, i == 0 && now.kind == .Heap)
+        } else if flying {
+            let from = doorway(now.kind, to, false)
+            let q = spring_in(a.land)
+            let r = ui.Rect { x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q, w: to.w, h: to.h }
+            draw_item(mut v, face, now.kind, shifted_by(at, r), now.items[i], key_of(now, i), 1.0 - u, capped(a.land * 3.0, 0.0, 1.0), i == 0 && now.kind == .Heap)
+        }
+    }
+    if flying {
+        for j in 0..was.len() {
+            if gone[j] {
+                let to = doorway(old.kind, was[j], j == 0)
+                let r = ui.Rect { x: was[j].x + (to.x - was[j].x) * u, y: was[j].y + (to.y - was[j].y) * u, w: was[j].w, h: was[j].h }
+                draw_item(mut v, face, old.kind, shifted_by(at, r), old.items[j], key_of(old, j), 0.0, 1.0 - u, false)
+            }
+        }
+    }
+}
+
+priv fn reading_size(text: str, room: f32) -> f32 {
+    capped((room - 8.0) / (std.num.max(text_width(text), 1).to_f32() * 0.6), 8.0, 23.0)
+}
+
+priv fn reading_ink(x: judge.Value) -> ui.Color {
+    if x.kind == .Unset {
+        rgb(0x786A7Cu32)
+    } else if x.kind == .Bool && x.text() == "false" {
+        rgb(0xE8707Au32)
+    } else {
+        blend(kind_ink(x.kind), rgb(0xFFFFFFu32), 0.25)
+    }
+}
+
+priv fn reading_label(x: judge.Value) -> str {
+    if x.kind == .Unset { "—" } else if x.kind == .Char { "'${x.text()}'" } else { x.text() }
+}
+
+/// A single value on a dial: the old reading rolls up and away as the new one comes in.
+priv fn draw_reading(mut v: ui.View<Msg>, face: u8, now: judge.Value, a: Act, at: ui.Rect) {
+    let room = ui.Rect { x: at.x + 8.0, y: at.y + HEAD_H + 3.0, w: at.w - 16.0, h: at.h - HEAD_H - 9.0 }
+    let u = ease(a.land)
+    let new_text = reading_label(now)
+    if !a.changed || a.land >= 1.0 {
+        words_at(mut v, new_text, room, reading_size(new_text, room.w), face, reading_ink(now))
+        return
+    }
+    if a.before is .Some(old) {
+        if u < 1.0 {
+            let text = reading_label(old)
+            words_at(mut v, text, shifted(room, 0.0, 0.0 - u * 19.0), reading_size(text, room.w) * (1.0 - u * 0.35), face, ui.Color.with_alpha(reading_ink(old), (1.0 - u) * (1.0 - u)))
+        }
+    }
+    if a.land > 0.0 {
+        words_at(mut v, new_text, shifted(room, 0.0, (1.0 - spring_in(a.land)) * 20.0), reading_size(new_text, room.w) * (1.0 + swell(a.land) * 0.18), face, ui.Color.with_alpha(blend(reading_ink(now), rgb(0xFFFFFFu32), 1.0 - u), u))
+    }
+}
+
+/// Difference between two whole numbers, for the tag that floats off a changed one.
+priv fn change_of(a: Act) -> Option<i64> {
+    let .Some(now) = a.now else { return .None }
+    let .Some(old) = a.before else { return .None }
+    if now.kind != .Int || old.kind != .Int || !a.changed {
+        return .None
+    }
+    let (x, y) = (std.num.parse_i64(now.text()) ?? 0, std.num.parse_i64(old.text()) ?? 0)
+    let big: i64 = 4_000_000_000_000_000_000
+    if x > big || x < -big || y > big || y < -big { .None } else { .Some(x - y) }
+}
+
+/// Position numbers under crates, little flags for variables used as indexes, and brackets around what
+/// the next line is about to touch.
+priv fn draw_marks(mut v: ui.View<Msg>, s: AppState, m: Machine, a: Act, at: ui.Rect) {
+    // A machine still waiting for its parcel shows what it held before.
+    let .Some(now) = (if a.changed && a.land <= 0.0 { a.before.clone() } else { a.now.clone() }) else { return }
+    if !(now.kind is .Seq | .Queue | .Str | .Grid) {
+        return
+    }
+    let d = s.dbg
+    let rests = cells(m.shape, at.w, now)
+    let taken: Vec<(u64, u64)> = []
+    let flags: Vec<(str, u64, u64)> = []
+    for (box_name, var, which) in d.pointers {
+        if box_name != m.name || (which == 1 && now.kind != .Grid) {
+            continue
+        }
+        if d.value_at(d.pos, var) is .Some(x) {
+            if x.kind == .Int {
+                let n = std.num.parse_i64(x.text()) ?? -1
+                let most = if now.kind != .Grid { rests.len() } else if which == 0 { now.rows.len() } else { m.shape.cols }
+                if n >= 0 && n.to_u64() < most {
+                    flags.push((var.clone(), n.to_u64(), which))
+                    taken.push((n.to_u64(), which))
+                }
+            }
+        }
+    }
+    if now.kind != .Grid {
+        for i in 0..rests.len() {
+            if !taken.contains((i, 0)) {
+                let r = rests[i]
+                words_at(mut v, "${i}", ui.Rect { x: at.x + r.x, y: at.y + r.y + r.h + 6.0, w: r.w, h: 12.0 }, 9.0, ui.FACE_MEDIUM, rgb(0x786A7Cu32))
+            }
+        }
+    }
+    let quick = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.18 } }
+    for f in 0..flags.len() {
+        let (var, n, which) = (flags[f].0.clone(), flags[f].1, flags[f].2)
+        // Flags on the same spot line up side by side.
+        let ahead: f32 = 0.0
+        for g in 0..f {
+            if flags[g].1 == n && flags[g].2 == which {
+                ahead += text_width(flags[g].0).to_f32() * 6.6 + 8.0
+            }
+        }
+        let wide = text_width(var).to_f32() * 6.6 + 7.0
+        let (tx, ty) = if now.kind != .Grid {
+            (at.x + rests[n].x + rests[n].w * 0.5 - wide * 0.5 + ahead, at.y + rests[n].y + rests[n].h + 5.0)
+        } else if which == 0 {
+            (at.x + 24.0 - wide - ahead, at.y + HEAD_H + 23.0 + n.to_f32() * cell_size(m.shape).1)
+        } else {
+            (at.x + 26.0 + (n.to_f32() + 0.5) * (cell_size(m.shape).0 + 1.0) - wide * 0.5 + ahead, at.y + HEAD_H + 5.0)
+        }
+        let x = v.spring("flag_x_${m.name}_${var}_${which}", tx, quick)
+        let y = v.spring("flag_y_${m.name}_${var}_${which}", ty, quick)
+        boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, rgb(GOLD), 3.0, rgb(INK))
+        words_at(mut v, var, ui.Rect { x, y, w: wide, h: 14.0 }, 11.0, s.output_face, rgb(INK))
+    }
+    let .Some(t) = d.trace else { return }
+    let line = t.steps[d.pos].line
+    if line >= d.lines.len() || d.progress(s.now_ns) < 0.9 {
+        return
+    }
+    for sub in subscripts(d.lines[line].text) {
+        if sub.name != m.name {
+            continue
+        }
+        let .Some(n) = eval_index(sub.index, d, d.pos) else { continue }
+        let cell = n
+        let whole: u64 = 1
+        if now.kind == .Grid {
+            if n >= now.rows.len() {
+                continue
+            }
+            cell = 0
+            for r in 0..n {
+                cell += now.rows[r]
+            }
+            if eval_index(sub.second, d, d.pos) is .Some(c) {
+                if c >= now.rows[n] {
+                    continue
+                }
+                cell += c
+            } else {
+                whole = now.rows[n]
+            }
+        }
+        if cell < rests.len() && whole > 0 && cell + whole <= rests.len() {
+            let (r, last) = (rests[cell], rests[cell + whole - 1])
+            if r.h > 0.0 {
+                let pulse = 2.5 + wave(s.now_ns, 900, 0.0) * 1.2
+                boxed(mut v, grown(ui.Rect { x: at.x + r.x, y: at.y + r.y, w: last.x + last.w - r.x, h: r.h }, pulse), ui.Color.clear(), 5.0, rgb(0xFFE7A6u32), 2.0)
+            }
+        }
+    }
+}
+
+/// Tail of `text` that fits `rows` lines of `cols` characters.
+priv fn last_lines(text: str, cols: u64, rows: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    for line in text.split("\n") {
+        let cut = line.clone()
+        while text_width(cut) > cols {
+            let at = cut.floor_char_boundary(cols)
+            all.push(cut[0..at].clone())
+            cut = cut[at..cut.len()].clone()
+        }
+        all.push(move cut)
+    }
+    // A final line break would only show as a blank row.
+    if all.len() > 1 && all[all.len() - 1].is_empty() {
+        let _ = all.pop() ?? ""
+    }
+    if all.len() > rows { all.slice(all.len() - rows, all.len()) } else { all }
+}
+
+/// The input hopper or the output press, each with a strip of paper.
+priv fn draw_dock(mut v: ui.View<Msg>, s: AppState, pal: Palette, m: Machine, busy: bool, land: f32) {
+    let .Some(t) = s.dbg.trace else { return }
+    let input = m.role == .Input
+    let hue = rgb(if input { 0x62BDB4u32 } else { 0xF08A45u32 })
+    let at = m.at
+    if busy {
+        boxed(mut v, grown(at, 5.0), ui.Color.with_alpha(hue, 0.14), 10.0, ui.Color.with_alpha(hue, 0.5), 1.5)
+    }
+    slab(mut v, at.x - 1.0, at.y + 3.0, at.w + 2.0, at.h + 3.0, rgb(INK), 7.0)
+    boxed(mut v, at, rgb(0x322A3Cu32), 6.0, blend(pal.trim, hue, 0.45), 1.5)
+    slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, HEAD_H - 4.0, blend(hue, rgb(INK), 0.45), 4.0)
+    words_at(mut v, m.name, ui.Rect { x: at.x + 12.0, y: at.y + 2.0, w: 120.0, h: HEAD_H - 3.0 }, 15.5, FACE_DISPLAY, rgb(PARCHMENT), .Left)
+    let paper = ui.Rect { x: at.x + 9.0, y: at.y + HEAD_H + 3.0, w: at.w - 18.0, h: at.h - HEAD_H - 9.0 }
+    boxed(mut v, paper, rgb(PARCHMENT), 2.0, rgb(INK))
+    let end = t.steps[s.dbg.pos].printed
+    let from = if s.dbg.pos == s.dbg.from + 1 { t.steps[s.dbg.from].printed } else { end }
+    // New output is printed letter by letter.
+    let upto = if from < end { from + ((end - from).to_f32() * land).to_u64() } else { end }
+    let text = if input { t.input.clone() } else { t.output[0..t.output.floor_char_boundary(std.num.min(upto, t.output.len()))].clone() }
+    let cols = ((paper.w - 12.0) / 6.9).to_u64()
+    let lines = if input { last_lines(text, cols, 1000) } else { last_lines(text, cols, 2) }
+    for i in 0..std.num.min(lines.len(), 2) {
+        words_at(mut v, if input && i == 1 && lines.len() > 2 { "${lines[1]} …" } else { lines[i] }, ui.Rect { x: paper.x + 7.0, y: paper.y + 1.0 + i.to_f32() * 15.0, w: paper.w - 8.0, h: if lines.len() == 1 { paper.h - 2.0 } else { 16.0 } }, 11.5, s.output_face, rgb(CARD_INK), .Left)
+    }
+    if text.trim().is_empty() {
+        words_at(mut v, if input { "No input" } else { "Nothing printed yet" }, paper, TYPE_SMALL, ui.FACE_MEDIUM, rgb(CARD_NOTE))
+    }
+}
+
+/// The parcels under way, then the dust they kick up on arrival.
+priv fn draw_parcels(mut v: ui.View<Msg>, s: AppState, f: Factory, moves: Vec<Flow>, t: f32) {
+    for i in 0..moves.len() {
+        let hue = if f.machines[moves[i].from].role == .Input { rgb(0x62BDB4u32) } else { kind_ink(f.machines[moves[i].from].shape.kind) }
+        if t < LANDING {
+            // Parcels set off one after another.
+            let q = ease(capped(t / LANDING * 1.25 - i.to_f32() * 0.05, 0.0, 1.0))
+            let (x, y) = along(route(f, moves[i].from, moves[i].to, (i % 4).to_f32() * 7.0 - 7.0), q)
+            let text = if text_width(moves[i].text) > 12 { "${moves[i].text[0..moves[i].text.floor_char_boundary(11)]}…" } else { moves[i].text.clone() }
+            let w = capped(text_width(text).to_f32() * CELL_CHAR + 14.0, 26.0, 130.0)
+            let r = ui.Rect { x: x - w * 0.5, y: y - 13.0 + wave(s.now_ns, 210, i.to_f32() * 0.3) * 1.2, w, h: 24.0 }
+            slab(mut v, r.x + 2.0, r.y + 5.0, r.w, r.h, ui.Color.with_alpha(rgb(INK), 0.5), 5.0)
+            boxed(mut v, r, blend(hue, rgb(INK), 0.18), 4.0, rgb(0xFFF1D0u32), 1.5)
+            words_at(mut v, text, r, CELL_TEXT, s.output_face, rgb(INK))
+        }
+    }
+}
+
+/// Steam, sparks and the floating difference as a machine takes in a new value.
+priv fn draw_arrival(mut v: ui.View<Msg>, s: AppState, a: Act, at: ui.Rect, seed: u64) {
+    if !a.changed || a.land <= 0.0 || a.land >= 1.0 {
+        return
+    }
+    let fade = 1.0 - a.land
+    let hue = if a.now is .Some(x) { kind_ink(x.kind) } else { rgb(GOLD) }
+    for i in 0..4u64 {
+        let r = 4.0 + a.land * (9.0 + grain(i, seed) * 6.0)
+        let x = at.x + at.w - 20.0 + (grain(i, seed + 3) - 0.5) * 26.0 * a.land
+        slab(mut v, x - r, at.y - a.land * (18.0 + grain(i, seed + 7) * 22.0) - r, r * 2.0, r * 2.0, ui.Color.with_alpha(rgb(0xE9E0F0u32), 0.22 * fade), r)
+    }
+    for i in 0..7u64 {
+        let turn = (i.to_f32() + grain(i, seed + 11)) * 0.9
+        let far = 0.5 + a.land * 0.5
+        let x = at.x + at.w * 0.5 + std.f32.cos(turn) * (at.w * 0.5 + 14.0) * far
+        let y = at.y + at.h * 0.5 + std.f32.sin(turn) * (at.h * 0.5 + 14.0) * far
+        let r = 2.6 * fade
+        slab(mut v, x - r, y - r, r * 2.0, r * 2.0, ui.Color.with_alpha(blend(hue, rgb(0xFFFFFFu32), 0.4), fade), r)
+    }
+    if change_of(a) is .Some(diff) {
+        if diff != 0 {
+            words_at(mut v, if diff > 0 { "+${diff}" } else { "${diff}" }, ui.Rect { x: at.x + at.w - 92.0, y: at.y - 6.0 - a.land * 20.0, w: 90.0, h: 18.0 }, 14.0, FACE_DISPLAY, ui.Color.with_alpha(rgb(if diff > 0 { 0x8FE0BCu32 } else { 0xFF9C94u32 }), capped(fade * 2.0, 0.0, 1.0)), .Right)
+        }
+    }
+}
+
+/// Struts between the crates of a heap, from each one to the two below it.
+priv fn branches(mut m: Mesh, s: Shape, a: Act, at: ui.Rect) {
+    let .Some(value) = (if a.changed && a.land <= 0.0 { a.before.clone() } else { a.now.clone() }) else { return }
+    if value.kind != .Heap {
+        return
+    }
+    let rests = cells(s, at.w, value)
+    let ink = blend(kind_ink(.Heap), rgb(INK), 0.45)
+    for i in 1..rests.len() {
+        let (up, r) = (rests[(i - 1) / 2], rests[i])
+        if r.h > 0.0 {
+            let (x0, y0) = (at.x + up.x + up.w * 0.5, at.y + up.y + up.h - 2.0)
+            let (x1, y1) = (at.x + r.x + r.w * 0.5, at.y + r.y + 2.0)
+            m.quad(ui.canvas.Pt.new(x0 - 1.5, y0), ui.canvas.Pt.new(x0 + 1.5, y0), ui.canvas.Pt.new(x1 + 1.5, y1), ui.canvas.Pt.new(x1 - 1.5, y1), ink, ink, ink, ink)
+        }
+    }
+}
+
+/// How far down the floor has to be scrolled to follow the action. It moves only when a machine that
+/// changed would be out of sight, so it depends on the last few steps rather than just this one.
+pub fn follow(d: Debugger, f: Factory, h: f32) -> f32 {
+    let .Some(t) = d.trace else { return 0.0 }
+    let most = std.num.max(f.height - h, 0.0)
+    let y: f32 = 0.0
+    if most <= 0.0 {
+        return y
+    }
+    let first = if d.pos > 80 { d.pos - 80 } else { 0 }
+    for i in first..d.pos + 1 {
+        if i == 0 || t.steps[i].calls != t.steps[d.pos].calls {
+            continue
+        }
+        for id in t.steps[i].values {
+            if t.steps[i - 1].values.contains(id) {
+                continue
+            }
+            if f.find(t.values[id].name) is .Some(m) {
+                let at = f.machines[m].at
+                if at.y + at.h + 24.0 > y + h {
+                    y = at.y + at.h + 24.0 - h
+                }
+                if at.y - 24.0 < y {
+                    y = at.y - 24.0
+                }
+            }
+        }
+        if t.steps[i].printed > t.steps[i - 1].printed {
+            y = 0.0
+        }
+    }
+    capped(y, 0.0, most)
+}
+
+/// The plan for the function running at the current step.
+pub fn Debugger.plan(d: Debugger) -> Vec<Plant> {
+    if d.trace is .Some(t) {
+        if d.pos < t.steps.len() {
+            let calls = t.steps[d.pos].calls
+            for p in d.plans {
+                if p.call == calls[calls.len() - 1] {
+                    return p.plants.clone()
+                }
+            }
+        }
+    }
+    []
+}
+
+/// Tavi works the bellows while the program runs, and takes its ending personally.
+priv fn AppState.foreman_mood(s: AppState) -> HeroMood {
+    let .Some(t) = s.dbg.trace else { return .Idle }
+    if s.dbg.pos + 1 == t.steps.len() && t.ending != .Limit {
+        return if t.ending == .Crashed { .Hurt } else { .Victory }
+    }
+    if s.dbg.playing { .Casting } else { .Idle }
+}
+
+/// Draws the whole floor, `w` by `h` points, scrolling when there are more machines than fit.
+pub fn draw_factory(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32, h: f32) {
+    let d = s.dbg
+    let f = lay_factory(d.plan(), w)
+    let most = std.num.max(f.height - h, 0.0)
+    let want = capped(follow(d, f, h) + d.floor_nudge, 0.0, most)
+    let t = d.progress(s.now_ns)
+    let moves: Vec<Flow> = if t < 1.0 { flows(d, f) } else { [] }
+    // Belts hold still along with the cards when motion is turned off.
+    let clock: u64 = if s.still_cards && t >= 1.0 && !d.playing { 0 } else { s.now_ns }
+    let full = ui.Box { w: .Fill, h: .Fill }
+    let room = v.style(ui.Style { clip_children: true })
+    v.stack("factory", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: room }) { v =>
+        draw_paving(mut v, pal, w, h)
+        v.stack("floor", full) { v =>
+            let glide = ui.motion.Token { enter: ui.motion.Spring { duration: 0.34, bounce: 0.14 }, exit: ui.motion.Spring { duration: 0.34, bounce: 0.14 } }
+            let acts: Vec<Act> = []
+            let spots: Vec<ui.Rect> = []
+            for i in 0..f.machines.len() {
+                let m = f.machines[i]
+                acts.push(act_of(d, m, i, moves, t))
+                spots.push(ui.Rect { x: v.spring("mx_${i}_${m.name}", m.at.x, glide), y: v.spring("my_${i}_${m.name}", m.at.y, glide), w: m.at.w, h: m.at.h })
+            }
+            let gone = v.spring("floor_y", want, glide)
+            for i in 0..spots.len() {
+                spots[i].y -= gone
+                f.machines[i].at.y -= gone
+            }
+            for i in 0..f.bottoms.len() {
+                f.bottoms[i] -= gone
+            }
+            v.col("belts", full) { v =>
+                let mesh = Mesh.new(1.0)
+                let last = f.bottoms.len() - 1
+                if last > 0 {
+                    conveyor(mut mesh, BUS_X, f.bottoms[0] + GUTTER * 0.5, f.bottoms[last] - f.bottoms[0], true, clock)
+                }
+                for b in f.bottoms {
+                    conveyor(mut mesh, BUS_X, b + GUTTER * 0.5, w - BUS_X - 14.0, false, clock)
+                }
+                for i in 2..f.machines.len() {
+                    if acts[i].now.is_some() {
+                        // The chute each machine drops its parcels down.
+                        let y = spots[i].y + spots[i].h
+                        belt_quad(mut mesh, spots[i].x + spots[i].w * 0.5, y, true, [0.0, -8.0, f.bottoms[f.machines[i].row] + 11.0 - y, -8.0, f.bottoms[f.machines[i].row] + 11.0 - y, 8.0, 0.0, 8.0], rgb(0x0C0910u32))
+                        belt_quad(mut mesh, spots[i].x + spots[i].w * 0.5, y, true, [0.0, -6.0, f.bottoms[f.machines[i].row] + 11.0 - y, -6.0, f.bottoms[f.machines[i].row] + 11.0 - y, 6.0, 0.0, 6.0], rgb(0x3A2F44u32))
+                    }
+                }
+                for i in 0..moves.len() {
+                    let glow = if t < LANDING { 0.34 } else { 0.34 * (1.0 - (t - LANDING) / (1.0 - LANDING)) }
+                    lit_way(mut mesh, route(f, moves[i].from, moves[i].to, (i % 4).to_f32() * 7.0 - 7.0), 2.5, ui.Color.with_alpha(rgb(0xFFD98Au32), glow))
+                }
+                for i in 2..f.machines.len() {
+                    if acts[i].now.is_some() {
+                        // Two whole teeth per change, so a resting cog always looks the same.
+                        let turn = if acts[i].changed { ease(acts[i].land) * 1.5707963 } else { 0.0 }
+                        gear(mut mesh, spots[i].x + spots[i].w - 1.0, spots[i].y + spots[i].h - 15.0, 14.0, turn, blend(rgb(0xB08A4Au32), kind_ink(f.machines[i].shape.kind), 0.35))
+                    }
+                }
+                v.tris(mesh.tris)
+            }
+            v.col("casings", full) { v =>
+                for i in 0..2u64 {
+                    let busy = for m in moves {
+                        if m.from == i || m.to == i {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    let waits = i == 1 && busy
+                    draw_dock(mut v, s, pal, f.machines[i], busy, if waits { capped((t - LANDING) / (1.0 - LANDING), 0.0, 1.0) } else { capped(t * 1.6, 0.0, 1.0) })
+                }
+                for i in 2..f.machines.len() {
+                    draw_casing(mut v, pal, f.machines[i], acts[i], spots[i])
+                    draw_fittings(mut v, f.machines[i], acts[i], spots[i])
+                }
+            }
+            v.col("struts", full) { v =>
+                let mesh = Mesh.new(1.0)
+                for i in 2..f.machines.len() {
+                    branches(mut mesh, f.machines[i].shape, acts[i], spots[i])
+                }
+                v.tris(mesh.tris)
+            }
+            v.col("goods", full) { v =>
+                for i in 2..f.machines.len() {
+                    draw_goods(mut v, s, f.machines[i], acts[i], spots[i], false)
+                }
+            }
+            v.col("marks", full) { v =>
+                for i in 2..f.machines.len() {
+                    draw_marks(mut v, s, f.machines[i], acts[i], spots[i])
+                }
+            }
+            v.col("flying", full) { v =>
+                for i in 2..f.machines.len() {
+                    draw_goods(mut v, s, f.machines[i], acts[i], spots[i], true)
+                    draw_arrival(mut v, s, acts[i], spots[i], i + d.pos % 97)
+                }
+                draw_parcels(mut v, s, f, moves, t)
+            }
+        }
+        if h - f.height > 190.0 {
+            // On a quiet floor there is room for the foreman.
+            let foot = h - 26.0
+            v.col("dusk", full) { v =>
+                let m = Mesh.new(1.0)
+                m.glow(w - 150.0, foot - 60.0, 170.0, rgb(LAMP), 0.22)
+                m.move_to(w - 112.0, foot - 2.0)
+                m.shadow(0.0, 0.0, 0.72)
+                v.tris(m.tris)
+            }
+            draw_brazier(mut v, 70, s.props, w - 214.0, foot, 1.25, clock, 0.2, true)
+            draw_tavi(mut v, "foreman", s.hero_art, s.gear_tier, s.foreman_mood(), w - 112.0, foot, 150.0, clock)
+        }
+        v.on_input { move ev =>
+            match move ev.kind {
+                .Move => .Send(.DebugHover { name: f.hit(ev.x, ev.y) }),
+                .Leave => .Send(.DebugHover { name: .None }),
+                .Down { .. } => if f.hit(ev.x, ev.y) is .Some(name) { .Send(.DebugWatch { name }) } else { .Pass },
+                // Stops at the ends instead of winding up beyond them.
+                .Wheel { dy, .. } => .Send(.DebugFloorScroll { dy: capped(want + dy, 0.0, most) - want }),
+                _ => .Pass,
+            }
+        }
+        if most > 0.0 {
+            v.col("rail", full) { v =>
+                let long = h * h / f.height
+                slab(mut v, w - 7.0, 4.0 + want / most * (h - long - 8.0), 4.0, long, ui.Color.with_alpha(pal.trim_lit, 0.45), 2.0)
+            }
+        }
+    }
+}

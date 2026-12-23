@@ -14,9 +14,9 @@ const FOE_X: f32 = 230.0
 const FOE_Y: f32 = 100.0
 const FOE_SIDE: f32 = 112.0
 const BOSS_SIDE: f32 = 142.0
-/// Torches hang this far in from each side and down from the top of the stage.
-const TORCH_X: f32 = 22.0
-const TORCH_Y: f32 = 52.0
+/// The painted wall's torch cups, this far in from each side and down from the top of the stage.
+const TORCH_X: f32 = 33.4
+const TORCH_Y: f32 = 63.0
 
 /// How long the closing victory or defeat pose holds.
 const FINALE_NS: u64 = 1_800_000_000u64
@@ -50,8 +50,8 @@ pub fn strike_ns(cases: u64) -> u64 {
     if cases == 0 {
         return FIZZLE_NS
     }
-    let each = 2_800_000_000u64 / cases
-    if each < 260_000_000u64 { 260_000_000u64 } else if each > 560_000_000u64 { 560_000_000u64 } else { each }
+    let each = 3_600_000_000u64 / cases
+    if each < 340_000_000u64 { 340_000_000u64 } else if each > 850_000_000u64 { 850_000_000u64 } else { each }
 }
 
 priv fn resting(landed: u64, total: u64) -> Beat {
@@ -142,7 +142,7 @@ pub fn AppState.enemy_health(s: AppState) -> f32 {
 }
 
 /// Rises 0 to 1 and falls back, peaking halfway.
-priv fn swell(t: f32) -> f32 {
+fn swell(t: f32) -> f32 {
     4.0 * t * (1.0 - t)
 }
 
@@ -157,44 +157,6 @@ priv fn gear_ink(pal: Palette, tier: GearTier) -> ui.Color {
 
 priv fn pt(x: f32, y: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(x, y)
-}
-
-/// Firelit wall between two pillars, with flagstones running toward the viewer.
-priv fn arena_stone(mut m: Mesh, hue: ui.Color, seed: u64) {
-    let joint = rgb(0x130F1Au32)
-    let foot = STAGE_TOP + STAGE_H
-    let ground = STAGE_TOP + 112.0
-    m.quad(pt(0.0, STAGE_TOP), pt(ARENA_W, STAGE_TOP), pt(ARENA_W, foot), pt(0.0, foot), joint, joint, joint, joint)
-    for r in 0..7u64 {
-        for i in 0..8u64 {
-            let x = i.to_f32() * 44.0 - (if r % 2 == 0 { 0.0 } else { 22.0 })
-            let y = STAGE_TOP + r.to_f32() * 16.0
-            // Two torches light the wall; the middle and the vault above stay dark.
-            let dx = if x + 22.0 < ARENA_W * 0.5 { x + 22.0 - TORCH_X } else { ARENA_W - TORCH_X - x - 22.0 }
-            let dy = y + 8.0 - STAGE_TOP - TORCH_Y
-            let near = 1.0 - (dx * dx + dy * dy) / 7200.0
-            let lamp = if near > 0.0 { near } else { 0.0 }
-            let stone = blend(blend(rgb(0x37354Au32), hue, 0.06), rgb(ABYSS), 0.42 - r.to_f32() * 0.05 + grain(i + r * 9, seed + 3) * 0.16)
-            m.brick(x, y, 44.0, 16.0, blend(stone, rgb(LAMP), lamp * 0.30))
-        }
-    }
-    for r in 0..3u64 {
-        let y0 = ground + r.to_f32() * (r + 1).to_f32() * 8.5
-        let y1 = ground + (r + 1).to_f32() * (r + 2).to_f32() * 8.5
-        let s0 = 1.0 + (y0 - ground) / 90.0
-        let s1 = 1.0 + (y1 - ground) / 90.0
-        for i in 0..8u64 {
-            let a = (i.to_f32() - 4.0) * 46.0 + (if r % 2 == 0 { 0.0 } else { 23.0 })
-            let c = ARENA_W * 0.5
-            let tone = blend(blend(rgb(FLOOR_STONE), rgb(ABYSS), 0.34 - r.to_f32() * 0.10 + grain(i + r * 7, seed + 11) * 0.14), rgb(LAMP), 0.07)
-            m.quad(pt(c + a * s0 + 0.8, y0 + 0.8), pt(c + (a + 46.0) * s0 - 0.8, y0 + 0.8), pt(c + (a + 46.0) * s1 - 0.8, y1 - 0.6), pt(c + a * s1 + 0.8, y1 - 0.6), blend(tone, rgb(ABYSS), 0.25), blend(tone, rgb(ABYSS), 0.25), tone, tone)
-        }
-    }
-    // Contact shade where wall meets floor, and darkness gathering under the vault.
-    let night = ui.Color.with_alpha(rgb(ABYSS), 0.75)
-    let clear = ui.Color.with_alpha(rgb(ABYSS), 0.0)
-    m.quad(pt(0.0, ground - 12.0), pt(ARENA_W, ground - 12.0), pt(ARENA_W, ground), pt(0.0, ground), clear, clear, night, night)
-    m.quad(pt(0.0, STAGE_TOP), pt(ARENA_W, STAGE_TOP), pt(ARENA_W, STAGE_TOP + 34.0), pt(0.0, STAGE_TOP + 34.0), night, night, clear, clear)
 }
 
 /// Where the creature is, how big, and whether it is still there.
@@ -337,13 +299,13 @@ priv fn paint_front(s: AppState, pal: Palette, b: Beat, clock: u64, mut c: ui.ca
             if won {
                 burst(mut c, home, b.t, 8, pal.warning)
                 if b.t > 0.3 {
-                    paint_glints(mut c, home.x, home.y + 14.0, 1.0, clock, 0.0)
+                    paint_glints(mut c, home.x, home.y + 40.0, 1.1, clock, 0.0)
                 }
             }
         },
         .Rest => {
             if cleared {
-                paint_glints(mut c, home.x, home.y + 14.0, 1.0, clock, 0.0)
+                paint_glints(mut c, home.x, STAGE_TOP + FLOOR_Y + 8.0, 1.1, clock, 0.0)
             }
         },
     }
@@ -368,8 +330,8 @@ fn headline(s: AppState, b: Beat) -> str {
 /// Draws the arena at the bottom of the right pane.
 pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
     let b = s.beat()
-    // Hold one pose while the player is just typing, so the editor stays idle between keystrokes.
-    let clock: u64 = if s.battle_animating() { s.now_ns } else { 700_000_000u64 }
+    // With motion turned off, hold one pose between fights so the editor can idle.
+    let clock: u64 = if s.battle_animating() || !s.still_cards { s.now_ns } else { 700_000_000u64 }
     let floor = s.floors[floor_of(s.floors, s.active_problem)]
     let hue = domain_color(floor.domain)
     let hp = s.enemy_health()
@@ -382,15 +344,12 @@ pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
     let shell = v.style(ui.Style { bg: .Some(pal.bg_panel), clip_children: true })
 
     v.stack("arena", ui.Box { w: .Fixed { pt: ARENA_W }, h: .Fixed { pt: ARENA_H }, style: shell }) { v =>
-        v.col_rev("stone", floor.first, ui.Box { w: .Fill, h: .Fill }) { v =>
-            let m = Mesh.new(1.0)
-            arena_stone(mut m, hue, floor.first)
-            v.tris(m.tris)
-        }
+        draw_prop(mut v, "hall", 0, s.props, "arena", ui.Rect { x: 0.0, y: STAGE_TOP, w: ARENA_W, h: STAGE_H })
         v.col("ground", ui.Box { w: .Fill, h: .Fill }) { v =>
+            slab(mut v, 0.0, STAGE_TOP, ARENA_W, STAGE_H, ui.Color.with_alpha(hue, 0.006), 0.0)
             let m = Mesh.new(1.0)
-            m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 8.0, 66.0 + wave(clock, 620, 0.0) * 4.0, rgb(LAMP), 0.50)
-            m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 8.0, 66.0 - wave(clock, 620, 0.4) * 4.0, rgb(LAMP), 0.50)
+            m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 + wave(clock, 620, 0.0) * 6.0, rgb(LAMP), 0.20)
+            m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 - wave(clock, 620, 0.4) * 6.0, rgb(LAMP), 0.20)
             m.move_to(TAVI_X + step, STAGE_TOP + FLOOR_Y - 3.0)
             m.shadow(0.0, 0.0, 0.62)
             if foe.alive {
@@ -398,15 +357,17 @@ pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
                 m.shadow(0.0, 0.0, side * 0.0066)
                 m.glow(foe.x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * foe.opacity)
             } else if b.phase == .Rest {
-                m.move_to(FOE_X, STAGE_TOP + FLOOR_Y)
-                m.treasure(0.0, 0.0, false, clock)
+                m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 24.0, 72.0, rgb(GOLD), 0.14)
             }
             v.tris(m.tris)
         }
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
-            paint_brazier(mut c, pt(TORCH_X, STAGE_TOP + TORCH_Y), 1.0, 0.0, clock, true)
-            paint_brazier(mut c, pt(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y), 1.0, 0.4, clock, true)
             paint_behind(s, pal, b, mut c)
+        }
+        draw_flame(mut v, 0, s.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
+        draw_flame(mut v, 1, s.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
+        if !foe.alive && b.phase == .Rest {
+            draw_chest(mut v, 0, s.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 8.0, 1.1)
         }
         if foe.alive {
             draw_foe(mut v, "foe_at", s.foe_art, kind, foe.x, STAGE_TOP + FLOOR_Y, side, foe.opacity, clock, 0.1)
@@ -416,9 +377,14 @@ pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
         v.col("hud", ui.Box { w: .Fill, h: .Fill }) { v =>
             let left = font(TYPE_HEAD, FACE_DISPLAY)
             let right = ui.Font { align: .Right, ..font(TYPE_SMALL, ui.FACE_SEMIBOLD) }
-            let _ = v.paint_text(headline(s, b), ui.PaintText { at: ui.Rect { x: 12.0, y: 5.0, w: 232.0, h: 21.0 }, color: pal.text_primary, font: left })
-            let _ = v.paint_text("HP ${(hp * 100.0).to_u64()}%", ui.PaintText { at: ui.Rect { x: ARENA_W - 92.0, y: 9.0, w: 80.0, h: 16.0 }, color: pal.text_secondary, font: right })
-            gauge(mut v, pal, ui.Rect { x: 12.0, y: 27.0, w: ARENA_W - 24.0, h: 11.0 }, hp, if hp > 0.5 { pal.danger } else { pal.accent }, b.total)
+            // Health only matters mid-fight; at rest the headline has the strip to itself.
+            let fighting = b.phase != .Rest
+            slab(mut v, 0.0, 0.0, ARENA_W, STAGE_TOP - 1.0, pal.bg_panel, 0.0)
+            let _ = v.paint_text(headline(s, b), ui.PaintText { at: ui.Rect { x: 12.0, y: if fighting { 5.0 } else { 10.0 }, w: 232.0, h: 21.0 }, color: pal.text_primary, font: left })
+            if fighting {
+                let _ = v.paint_text("HP ${(hp * 100.0).to_u64()}%", ui.PaintText { at: ui.Rect { x: ARENA_W - 92.0, y: 9.0, w: 80.0, h: 16.0 }, color: pal.text_secondary, font: right })
+                gauge(mut v, pal, ui.Rect { x: 12.0, y: 27.0, w: ARENA_W - 24.0, h: 11.0 }, hp, if hp > 0.5 { pal.danger } else { pal.accent }, b.total)
+            }
             slab(mut v, 0.0, STAGE_TOP - 1.0, ARENA_W, 1.0, pal.trim, 0.0)
 
             let foot = STAGE_TOP + STAGE_H

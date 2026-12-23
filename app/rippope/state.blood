@@ -6,6 +6,7 @@ namespace rippope
 pub enum ViewMode {
     Editor,
     Map,
+    Debug,
 }
 
 /// Messages dispatched from the UI chrome, code viewport, and CSES map.
@@ -35,6 +36,27 @@ pub enum Msg {
     OpenStatement { idx: u64 },
     ToggleProblemSolved { idx: u64 },
     LoadSolution { lang: editor.Language },
+    /// Pointer over test card `i`, from -1 to 1 across it.
+    CardHover { i: u64, x: f32, y: f32 },
+    CardLeave,
+    CardPick { i: u64 },
+    ToggleCardMotion,
+    ToggleDebug,
+    DebugPlay,
+    DebugStep { forward: bool },
+    DebugSeek { step: u64 },
+    /// Runs on to the next time a line is reached.
+    DebugLine { line: u64 },
+    DebugSpeed { speed: u64 },
+    DebugWatch { name: str },
+    DebugChange { watch: u64, forward: bool },
+    DebugStopOnWatch,
+    DebugHover { name: Option<str> },
+    DebugInput { sample: u64 },
+    /// Records again with whatever is on the clipboard as input.
+    DebugPaste,
+    DebugScroll { dy: f32 },
+    DebugFloorScroll { dy: f32 },
     Quit,
 }
 
@@ -79,6 +101,18 @@ pub struct AppState {
     pub battle_idx: u64,
     /// How many exchanges of the replay have already made their sound.
     pub strikes_heard: u64,
+    /// How many numbers of the samples have already ticked as they were scored.
+    pub numbers_heard: u64,
+    /// The verdict's fanfare and message, held back until the last card has been scored.
+    pub finale_due: bool,
+    pub verdict_banner: str,
+    /// Test card under the pointer, and the hidden test clicked open.
+    pub card_hover: Option<(u64, f32, f32)>,
+    pub picked_card: Option<u64>,
+    /// When the open problem's cards were dealt.
+    pub dealt_ns: u64,
+    /// Preference: test cards hold still instead of floating.
+    pub still_cards: bool,
     /// Structural score of the code in the editor and the gear it has earned Tavi.
     pub gear_score: u64,
     pub gear_tier: GearTier,
@@ -89,7 +123,10 @@ pub struct AppState {
     pub tier_up_ns: u64,
     pub hero_art: HeroArt,
     pub foe_art: FoeArt,
+    pub props: PropArt,
     pub pending_judge_req: Option<judge.Request>,
+    pub dbg: Debugger,
+    pub pending_trace_req: Option<judge.TraceRequest>,
     pub hovered_node: Option<u64>,
     pub selected_map_node: u64,
     pub snap: RenderSnapshot,
@@ -97,6 +134,8 @@ pub struct AppState {
     pub viewport_h: f32,
     pub char_w: f32,
     pub code_face: u8,
+    /// Code face without ligatures, so program output is shown exactly as printed.
+    pub output_face: u8,
     pub math_faces: MathFaces,
     pub editor_focused: bool,
     pub cursor_blink_on: bool,
@@ -104,7 +143,6 @@ pub struct AppState {
     pub cursor_blink_reset: bool,
     pub top_bar_rev: u64,
     pub left_pane_rev: u64,
-    pub right_pane_rev: u64,
     pub pointer_dragging: bool,
     pub status_banner: str,
     pub pending_clipboard_write: Option<str>,
@@ -165,6 +203,13 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         now_ns: 0,
         is_judging: false,
         verdict_ns: 0,
+        numbers_heard: 0,
+        finale_due: false,
+        verdict_banner: "",
+        card_hover: .None,
+        picked_card: .None,
+        dealt_ns: 0,
+        still_cards: false,
         verdict_won: false,
         battle_idx: 0,
         strikes_heard: 0,
@@ -175,7 +220,10 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         tier_up_ns: 0,
         hero_art: HeroArt.none(),
         foe_art: FoeArt.none(),
+        props: PropArt.none(),
         pending_judge_req: .None,
+        dbg: Debugger.new(),
+        pending_trace_req: .None,
         hovered_node: .None,
         selected_map_node: 0,
         snap: move snap,
@@ -183,6 +231,7 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         viewport_h: view_h,
         char_w,
         code_face,
+        output_face: code_face,
         math_faces: MathFaces {},
         editor_focused: true,
         cursor_blink_on: true,
@@ -190,7 +239,6 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         cursor_blink_reset: true,
         top_bar_rev: 1,
         left_pane_rev: 1,
-        right_pane_rev: 1,
         pointer_dragging: false,
         status_banner: "⌘↵: Run Local Judge  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format",
         pending_clipboard_write: .None,
@@ -204,7 +252,6 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
 pub fn AppState.refresh_panes(mut s: AppState) {
     s.top_bar_rev += 1
     s.left_pane_rev += 1
-    s.right_pane_rev += 1
 }
 
 /// Remembers the viewport height reported with an input event, ignoring collapsed layouts.
@@ -353,8 +400,32 @@ pub fn AppState.step_juice(mut s: AppState, now_ns: u64) -> bool {
             s.strikes_heard = case_no + 1
             s.queue_sound(if passed { .BracketSnap } else { .Backspace }, 0.45, 1.0 + case_no.to_f32() * 0.06)
         }
+        let lit = s.numbers_lit()
+        if lit > s.numbers_heard {
+            s.numbers_heard = lit
+            // The pitch climbs as the numbers come in.
+            s.queue_sound(.KeyClick, 0.50, 0.95 + (if lit > 14 { 14.0 } else { lit.to_f32() }) * 0.05)
+        }
+    } else if s.finale_due {
+        s.play_finale()
     }
     was_anim || s.fx.is_animating()
+}
+
+/// Fanfare and message for the last verdict.
+priv fn AppState.play_finale(mut s: AppState) {
+    s.finale_due = false
+    s.status_banner = s.verdict_banner.clone()
+    if s.verdict_won {
+        s.fx.spawn_ac_celebration(340.0, 260.0)
+        s.queue_sound(.VerdictAc, 0.85, 1.0)
+    } else {
+        let (cx, cy) = caret_screen_xy(s)
+        s.fx.spawn_error_feedback(cx, cy)
+        s.queue_sound(.VerdictFail, 0.78, 1.0)
+    }
+    s.refresh_panes()
+    s.pending_haptic = true
 }
 
 /// Refreshes the virtualized `RenderSnapshot` and keeps the caret scrolled into view when requested.
@@ -409,6 +480,10 @@ pub fn AppState.start_judge(mut s: AppState) {
         s.queue_sound(.UiClick, 0.60, 0.92)
         return
     }
+    if s.view_mode == .Debug {
+        // The verdict is played out beside the editor.
+        s.leave_debug()
+    }
     let src = s.ed.buf.text()
     if idx < s.drafts.len() {
         s.drafts[idx] = src.clone()
@@ -416,6 +491,8 @@ pub fn AppState.start_judge(mut s: AppState) {
     let cases = build_judge_cases(p)
     s.judged_source = src.clone()
     s.is_judging = true
+    s.picked_card = .None
+    s.finale_due = false
     s.ed.clear_diagnostics()
     s.pending_judge_req = .Some(judge.Request {
         problem_idx: idx,
@@ -428,7 +505,6 @@ pub fn AppState.start_judge(mut s: AppState) {
     s.status_banner = "Compiling & running ${s.ed.lang.label()} against ${p.samples.len() + p.hidden_cases.len()} tests…"
     s.queue_sound(.JudgeStart, 0.65, 1.0)
     s.top_bar_rev += 1
-    s.right_pane_rev += 1
     s.pending_haptic = true
     s.sync_snapshot(false)
 }
@@ -485,9 +561,12 @@ pub fn AppState.apply_judge_report(mut s: AppState, move report: judge.Report) {
     s.verdict_won = overall == .Accepted
     s.battle_idx = idx
     s.strikes_heard = 0
+    s.numbers_heard = 0
+    s.finale_due = true
     let passed = report.passed
     let total = report.total
     let max_ms = report.max_runtime_ms
+    let ran = report.cases.len()
     let diag_copy = report.diagnostics.clone()
 
     if idx < s.reports.len() {
@@ -513,31 +592,21 @@ pub fn AppState.apply_judge_report(mut s: AppState, move report: judge.Report) {
             }
             s.keep_solution(idx, lang, source)
             let opened = s.clear_room(idx)
-            s.fx.spawn_ac_celebration(340.0, 260.0)
-            s.queue_sound(.VerdictAc, 0.85, 1.0)
-            if opened > 0 {
-                s.queue_sound(.MapUnlock, 0.70, 1.0)
-            }
-            s.status_banner = "✓ Victory! ${p.title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
+            s.verdict_banner = "✓ Victory! ${p.title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
             s.dirty_save = true
         },
-        .JudgeError => {
-            s.queue_sound(.VerdictFail, 0.65, 1.0)
-            s.status_banner = "The judge could not run. Details are in the right panel."
-        },
-        _ => {
-            let (cx, cy) = caret_screen_xy(s)
-            s.fx.spawn_error_feedback(cx, cy)
-            s.queue_sound(.VerdictFail, 0.78, if overall == .WrongAnswer { 1.0 } else { 0.92 })
-            s.status_banner = if overall == .CompileError {
-                "✗ ${overall.label()}. Details are in the right panel."
-            } else {
-                "✗ ${overall.label()}: ${passed} of ${total} tests passed"
-            }
-        },
+        .JudgeError => s.verdict_banner = "The judge could not run. Details are in the right panel.",
+        .CompileError => s.verdict_banner = "✗ ${overall.label()}. Details are in the right panel.",
+        _ => s.verdict_banner = "✗ ${overall.label()}: ${passed} of ${total} tests passed",
     }
-    s.refresh_panes()
-    s.pending_haptic = true
+    if ran == 0 || idx != s.active_problem {
+        // There is no replay to wait for.
+        s.play_finale()
+    } else {
+        s.status_banner = "Scoring ${ran} tests…"
+        // The problem pane waits for the finale, since a new best time would give the result away.
+        s.top_bar_rev += 1
+    }
 }
 
 /// Saves the active buffer into `drafts` and switches the editor to problem `idx`.
@@ -549,8 +618,12 @@ pub fn AppState.switch_to_problem(mut s: AppState, idx: u64) {
         s.drafts[s.active_problem] = s.ed.buf.text()
     }
     s.active_problem = idx
+    s.dbg = Debugger { speed: s.dbg.speed, recording: s.dbg.recording, stop_on_watch: s.dbg.stop_on_watch, ..Debugger.new() }
     s.selected_map_node = idx
     s.view_floor = floor_of(s.floors, idx)
+    s.dealt_ns = s.now_ns
+    s.picked_card = .None
+    s.card_hover = .None
     s.ed.set_text(s.drafts[idx])
     if idx < s.reports.len() {
         if s.reports[idx] is .Some(rep) {
@@ -570,6 +643,12 @@ pub fn AppState.switch_to_problem(mut s: AppState, idx: u64) {
 /// Applies text read from the OS clipboard into the editor and refreshes the render snapshot.
 pub fn AppState.apply_os_paste(mut s: AppState, text: Option<str>) {
     s.pending_clipboard_paste = false
+    if s.view_mode == .Debug {
+        if text is .Some(input) {
+            s.debug_input(0, .Some(input.clone()))
+        }
+        return
+    }
     let _ = s.ed.paste_text(text)
     s.status_banner = "Pasted from clipboard"
     s.sync_snapshot(true)

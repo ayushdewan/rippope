@@ -1,0 +1,341 @@
+/// Records a whole run of a program, so the debugger can replay it in either direction.
+///
+/// The helpers in `resources/debug` run the program and write `trace.txt`, one record per line with
+/// tabs between fields:
+///
+///     N  id  name  kind  size  contents     a value a variable took; ids count up from 0
+///     S  line  depth  printed  calls  ids   the state just before `line` runs
+///     E  how  line  printed  message        why the recording ended: ok, limit or crash
+///
+/// `printed` counts bytes of output so far. Items of a value are separated by 0x1F, rows of a grid by
+/// 0x1E, and a key from its value by 0x1D.
+namespace judge
+
+const TRACE_TIMEOUT_NS: u64 = 10_000_000_000u64
+
+/// What a variable is, which decides the machine that shows it.
+@derive(Copy, Eq, Show)
+pub enum ValueKind {
+    /// Declared but not given a value yet.
+    Unset,
+    Int,
+    Float,
+    Bool,
+    Char,
+    Str,
+    Ptr,
+    Seq,
+    Stack,
+    Queue,
+    Heap,
+    Set,
+    Map,
+    Rec,
+    Grid,
+}
+
+/// Something a variable held at some point. Long containers list only their first items.
+@derive(Eq)
+pub struct Value {
+    pub name: str,
+    pub kind: ValueKind,
+    /// Real number of elements, even when fewer are listed.
+    pub size: u64,
+    /// Elements, characters of a string, or the text of a scalar.
+    pub items: Vec<str>,
+    /// Keys of a map or field names of a record, one per item.
+    pub keys: Vec<str>,
+    /// Items in each row of a grid.
+    pub rows: Vec<u64>,
+}
+
+pub fn Value.is_scalar(v: Value) -> bool {
+    v.kind is .Unset | .Int | .Float | .Bool | .Char | .Ptr
+}
+
+/// Text of a scalar.
+pub fn Value.text(v: Value) -> str {
+    if v.items.is_empty() { "?" } else { v.items[0].clone() }
+}
+
+pub struct Step {
+    /// Line about to run, counted from 0.
+    pub line: u64,
+    pub depth: u64,
+    /// Bytes printed so far.
+    pub printed: u64,
+    /// Innermost calls, oldest first.
+    pub calls: Vec<str>,
+    /// Indexes into `Trace.values` of every variable in reach.
+    pub values: Vec<u64>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Ending {
+    Finished,
+    /// The program was still going when the recording filled up.
+    Limit,
+    Crashed,
+    /// Nothing was recorded; `Trace.message` says why.
+    Failed,
+}
+
+pub struct TraceRequest {
+    pub problem_idx: u64,
+    pub lang: editor.Language,
+    pub source: str,
+    pub input: str,
+    /// Directory with the recording helpers.
+    pub helpers: str = "resources/debug",
+}
+
+pub struct Trace {
+    pub problem_idx: u64,
+    pub source: str,
+    pub input: str,
+    pub output: str,
+    pub values: Vec<Value>,
+    pub steps: Vec<Step>,
+    pub ending: Ending,
+    pub end_line: u64,
+    pub message: str,
+    pub diagnostics: Vec<editor.Diagnostic>,
+}
+
+priv fn failed_trace(req: TraceRequest, message: str) -> Trace {
+    Trace {
+        problem_idx: req.problem_idx, source: req.source.clone(), input: req.input.clone(), output: "", values: [], steps: [],
+        ending: .Failed, end_line: 0, message: truncate_preview(message, MAX_CAPTURED_PREVIEW), diagnostics: [],
+    }
+}
+
+priv fn kind_of(name: str) -> ValueKind {
+    match name {
+        "int" => .Int,
+        "float" => .Float,
+        "bool" => .Bool,
+        "char" => .Char,
+        "str" => .Str,
+        "ptr" => .Ptr,
+        "seq" => .Seq,
+        "stack" => .Stack,
+        "queue" => .Queue,
+        "heap" => .Heap,
+        "set" => .Set,
+        "map" => .Map,
+        "rec" => .Rec,
+        "grid" => .Grid,
+        _ => .Unset,
+    }
+}
+
+priv fn chars_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let from = i
+        i += 1
+        // An escaped character such as \n counts as one.
+        if text.byte(from) == '\\' && i < text.len() {
+            i += 1
+        }
+        while i < text.len() && (text.byte(i) & 0xC0u8) == 0x80u8 {
+            i += 1
+        }
+        out.push(text[from..i].clone())
+    }
+    out
+}
+
+priv fn read_value(name: str, kind: ValueKind, size: u64, body: str) -> Value {
+    let v = Value { name: name.clone(), kind, size, items: [], keys: [], rows: [] }
+    match kind {
+        .Unset => {},
+        .Int | .Float | .Bool | .Char | .Ptr => v.items.push(body.clone()),
+        .Str => v.items = chars_of(body),
+        .Grid => {
+            if size > 0 {
+                for row in body.split("\u{1e}") {
+                    let cells: Vec<str> = if row.is_empty() { [] } else { row.split("\u{1f}") }
+                    v.rows.push(cells.len())
+                    for c in move cells {
+                        v.items.push(move c)
+                    }
+                }
+            }
+        },
+        .Map | .Rec => {
+            if size > 0 {
+                for pair in body.split("\u{1f}") {
+                    let parts = pair.split("\u{1d}")
+                    v.keys.push(parts[0].clone())
+                    v.items.push(if parts.len() > 1 { parts[1].clone() } else { "" })
+                }
+            }
+        },
+        _ => {
+            if size > 0 {
+                v.items = body.split("\u{1f}")
+            }
+        },
+    }
+    v
+}
+
+priv fn number(text: str) -> u64 {
+    std.num.parse_u64(text) ?? 0
+}
+
+priv fn line_index(text: str) -> u64 {
+    let n = number(text)
+    if n > 0 { n - 1 } else { 0 }
+}
+
+/// Reads a recording. One cut off in the middle keeps every complete step.
+pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
+    let t = failed_trace(req, "")
+    t.output = output.clone()
+    t.ending = .Limit
+    for line in raw.split("\n") {
+        let f = line.split("\t")
+        if f[0] == "N" && f.len() == 6 && number(f[1]) == t.values.len() {
+            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5]))
+        } else if f[0] == "S" && f.len() == 6 {
+            let ids: Vec<u64> = []
+            if !f[5].is_empty() {
+                for id in f[5].split(",") {
+                    let n = number(id)
+                    if n < t.values.len() {
+                        ids.push(n)
+                    }
+                }
+            }
+            t.steps.push(Step { line: line_index(f[1]), depth: number(f[2]), printed: number(f[3]), calls: f[4].split(">"), values: move ids })
+        } else if f[0] == "E" && f.len() == 5 {
+            t.ending = if f[1] == "ok" { .Finished } else if f[1] == "crash" { .Crashed } else { .Limit }
+            t.end_line = line_index(f[2])
+            t.message = f[4].clone()
+        }
+    }
+    if t.steps.is_empty() {
+        t.message = if t.ending == .Crashed { t.message.clone() } else { "The program ended before running a line that can be shown." }
+        t.ending = .Failed
+    }
+    t
+}
+
+priv fn read_text_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let bytes = std.sys.Fs.read(path)?
+        .Some(std.text.from_utf8(bytes)?)
+    } catch {
+        _ => .None,
+    }
+}
+
+priv fn command(program: str, move args: Vec<str>, cwd: str, timeout_ns: u64) -> std.sys.Command {
+    std.sys.Command { program: program.clone(), args: move args, cwd: cwd.clone(), stdout: .Capture, stderr: .Capture, timeout_ns }
+}
+
+/// Runs `req.source` on `req.input` and records it. Needs the same services as the judge's worker.
+pub fn run_trace_with_env(req: TraceRequest, env: Env) -> Trace needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if req.lang != .Cpp && req.lang != .Python {
+        return failed_trace(req, "The debugger follows C++ and Python. Pick one of them in Preferences.")
+    }
+    let work_dir = "${env.tmp_dir}/rippope_trace_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+    if !make_dir_quiet(work_dir) {
+        return failed_trace(req, "Could not create a scratch directory: ${work_dir}")
+    }
+    defer {
+        let _ = remove_tree_quiet(work_dir)
+    }
+    let cpp = req.lang == .Cpp
+    let src_name = if cpp { "solution.cpp" } else { "solution.py" }
+    let helpers: Vec<str> = if cpp { ["trace.hpp", "instrument.py"] } else { ["trace_py.py"] }
+    for name in helpers {
+        let .Some(text) = read_text_file("${req.helpers}/${name}") else {
+            return failed_trace(req, "The debugger's ${name} is missing from ${req.helpers}.")
+        }
+        let _ = write_text_file("${work_dir}/${name}", text)
+    }
+    if !write_text_file("${work_dir}/${src_name}", req.source) || !write_text_file("${work_dir}/input.txt", req.input) {
+        return failed_trace(req, "Could not write the program to ${work_dir}.")
+    }
+
+    let py = pick_python_bin()
+    let run = "exec ${py} trace_py.py < input.txt > output.txt 2> errors.txt"
+    if cpp {
+        let _ = make_dir_quiet("${work_dir}/bits")
+        let _ = write_text_file("${work_dir}/bits/stdc++.h", BITS_STDCPP_SHIM)
+        if build_traced(req, work_dir, py) is .Some(failure) {
+            return failure
+        }
+        run = "exec ./traced < input.txt > output.txt 2> errors.txt"
+    } else {
+        match run_command_status(command(py, ["-m", "py_compile", src_name.clone()], work_dir, 10_000_000_000u64)) {
+            .Ok(out) => {
+                if !is_zero_exit(out.status) {
+                    return compile_failure(req, combine_err_text(out.stdout, out.stderr, work_dir), src_name)
+                }
+            },
+            .Err(err) => return failed_trace(req, "Failed to invoke the Python interpreter (${err.path})"),
+        }
+    }
+    // Output goes to a file rather than a pipe, so the program can tell how much it has printed.
+    match run_command_status(command("/bin/sh", ["-c", run], work_dir, TRACE_TIMEOUT_NS)) {
+        .Ok(_) => {},
+        .Err(err) => {
+            if !(err.kind is .TimedOut) {
+                return failed_trace(req, "Failed to start the program (${err.path})")
+            }
+        },
+    }
+    let raw = read_text_file("${work_dir}/trace.txt") ?? ""
+    let t = read_trace(req, raw, read_text_file("${work_dir}/output.txt") ?? "")
+    if t.ending == .Failed && raw.is_empty() {
+        t.message = truncate_preview(read_text_file("${work_dir}/errors.txt") ?? "The program did not start.", MAX_CAPTURED_PREVIEW)
+    }
+    t
+}
+
+priv fn compile_failure(req: TraceRequest, text: str, src_name: str) -> Trace {
+    let t = failed_trace(req, text)
+    t.diagnostics = parse_compiler_diagnostics(req.lang, text, src_name)
+    t
+}
+
+/// Instruments and compiles a C++ program. Returns a report only if that did not work.
+priv fn build_traced(req: TraceRequest, work_dir: str, py: str) -> Option<Trace> needs { std.sys.Fs, std.sys.Process } {
+    let steps: [Vec<str>; 2] = [
+        [py.clone(), "instrument.py", "solution.cpp", "traced.cpp", work_dir.clone()],
+        [
+            // Checks turn mistakes that would silently corrupt memory into a stop on the right line.
+            pick_cpp_compiler(), "-std=c++20", "-O0", "-w", "-I", work_dir.clone(), "-ftrivial-auto-var-init=pattern",
+            "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE",
+            "-fsanitize=bounds,signed-integer-overflow,integer-divide-by-zero",
+            "-fsanitize-trap=bounds,signed-integer-overflow,integer-divide-by-zero",
+            "traced.cpp", "-o", "traced",
+        ],
+    ]
+    for step in steps {
+        let args = step.slice(1, step.len())
+        let ok = match run_command_status(command(step[0], move args, work_dir, 20_000_000_000u64)) {
+            .Ok(out) => is_zero_exit(out.status),
+            .Err(_) => false,
+        }
+        if ok {
+            continue
+        }
+        // Errors in the instrumented copy would only confuse, so the original is checked for its own.
+        match run_command_status(command(pick_cpp_compiler(), ["-std=c++20", "-fsyntax-only", "-fdiagnostics-color=never", "-I", work_dir.clone(), "solution.cpp"], work_dir, 20_000_000_000u64)) {
+            .Ok(out) => {
+                if !is_zero_exit(out.status) {
+                    return .Some(compile_failure(req, combine_err_text(out.stdout, out.stderr, work_dir), "solution.cpp"))
+                }
+            },
+            .Err(err) => return .Some(failed_trace(req, "Failed to invoke the C++ compiler (${err.path})")),
+        }
+        return .Some(failed_trace(req, "This program compiles, but the debugger could not follow it."))
+    }
+    .None
+}

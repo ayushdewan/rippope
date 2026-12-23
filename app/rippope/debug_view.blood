@@ -1,0 +1,367 @@
+/// The debugger's screen: the code being run, the factory floor, the watch list and the playback controls.
+namespace rippope
+
+const DEBUG_LINE_H: f32 = 21.0
+const DEBUG_CODE: f32 = 12.5
+const DEBUG_BAR_H: f32 = 74.0
+/// Changes shown for one watched variable.
+const TAPE: u64 = 22
+
+/// Widths of the code and the side panel beside a floor that gets the rest.
+priv fn debug_columns(w: f32) -> (f32, f32) {
+    if w >= 1240.0 { (372.0, 286.0) } else { (290.0, 236.0) }
+}
+
+/// The program, scrolled to the line about to run. Click a line to run on to it.
+priv fn draw_debug_code(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32, h: f32) {
+    let d = s.dbg
+    let shell = v.style(ui.Style { bg: .Some(pal.bg_editor), clip_children: true })
+    let .Some(t) = d.trace else { return }
+    let here = t.steps[d.pos].line
+    let done: Option<u64> = if d.pos == d.from + 1 { .Some(t.steps[d.from].line) } else { .None }
+    let crashed = t.ending == .Crashed && d.pos + 1 == t.steps.len()
+    let most = std.num.max(d.lines.len().to_f32() * DEBUG_LINE_H + 24.0 - h, 0.0)
+    let want = std.num.clamp(here.to_f32() * DEBUG_LINE_H - h * 0.42 + d.code_nudge, 0.0, most)
+    let calm = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.0 } }
+    let quick = ui.motion.Token { enter: ui.motion.Spring { duration: 0.16, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.16, bounce: 0.0 } }
+    let scroll = v.spring("code_scroll", want, calm)
+    let band = v.spring("code_line", here.to_f32(), quick)
+    let cw = s.char_w * DEBUG_CODE / CODE_FONT_SIZE
+    v.col("debug_code", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: shell }) { v =>
+        slab(mut v, 0.0, 0.0, 42.0, 4000.0, pal.bg_gutter, 0.0)
+        if done is .Some(line) {
+            slab(mut v, 42.0, 12.0 + line.to_f32() * DEBUG_LINE_H - scroll, w, DEBUG_LINE_H, ui.Color.with_alpha(pal.success, 0.09), 0.0)
+        }
+        let y = 12.0 + band * DEBUG_LINE_H - scroll
+        let hot = if crashed { pal.danger } else { pal.accent }
+        slab(mut v, 0.0, y, w, DEBUG_LINE_H, ui.Color.with_alpha(hot, 0.24), 0.0)
+        slab(mut v, 0.0, y, 4.0, DEBUG_LINE_H, hot, 0.0)
+        for line in d.lines {
+            let top = 12.0 + line.line_idx.to_f32() * DEBUG_LINE_H - scroll
+            if top < 0.0 - DEBUG_LINE_H || top > h {
+                continue
+            }
+            words_at(mut v, "${line.line_idx + 1}", ui.Rect { x: 6.0, y: top, w: 28.0, h: DEBUG_LINE_H }, 11.0, s.code_face, if line.line_idx == here { pal.gutter_active } else { pal.gutter_num }, .Right)
+            let col: u64 = 0
+            let at: u64 = 0
+            for sp in line.spans {
+                if sp.end <= sp.start || sp.end > line.text.len() || sp.start < at {
+                    continue
+                }
+                col += text_width(line.text[at..sp.start])
+                let run = line.text[sp.start..sp.end]
+                let wide = text_width(run)
+                if !(sp.tone is .Space) {
+                    let x = 52.0 + col.to_f32() * cw
+                    if d.is_watched(run) {
+                        boxed(mut v, ui.Rect { x: x - 2.0, y: top + 2.0, w: wide.to_f32() * cw + 4.0, h: DEBUG_LINE_H - 4.0 }, ui.Color.with_alpha(rgb(GOLD), 0.16), 3.0, ui.Color.with_alpha(rgb(GOLD), 0.6))
+                    }
+                    words_at(mut v, run, ui.Rect { x, y: top, w: wide.to_f32() * cw + 10.0, h: DEBUG_LINE_H }, DEBUG_CODE, s.code_face, tone_color(pal, sp.tone), .Left)
+                }
+                col += wide
+                at = sp.end
+            }
+        }
+        slab(mut v, w - 1.0, 0.0, 1.0, 4000.0, pal.trim, 0.0)
+    }
+    v.on_input { move ev =>
+        match move ev.kind {
+            .Down { .. } => {
+                let row = (ev.y - 12.0 + scroll) / DEBUG_LINE_H
+                if row >= 0.0 && row.to_u64() < d.lines.len() { .Send(.DebugLine { line: row.to_u64() }) } else { .Pass }
+            },
+            .Wheel { dy, .. } => {
+                // Scrolling stops at the ends instead of winding up beyond them.
+                let next = std.num.clamp(want + dy, 0.0, most)
+                .Send(.DebugScroll { dy: next - want })
+            },
+            _ => .Pass,
+        }
+    }
+}
+
+/// Height of a value on a chart: the number itself, or how much a container holds.
+priv fn level(x: judge.Value) -> f64 {
+    if x.kind is .Int | .Float {
+        std.num.parse_f64(x.text()) ?? 0.0
+    } else if x.is_scalar() {
+        if x.text() == "true" { 1.0 } else { 0.0 }
+    } else {
+        x.size.to_f64()
+    }
+}
+
+/// Every change of a watched variable: a chart for numbers, chips for the rest. The current one is lit.
+priv fn draw_tape(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: Watch, wide: f32) {
+    let d = s.dbg
+    let .Some(t) = d.trace else { return }
+    let so_far = d.hits_so_far(w)
+    let n = w.hits.len()
+    // Keeps the current change in view, with a few of the coming ones after it.
+    let first = if n <= TAPE || so_far + 6 <= TAPE { 0 } else { std.num.min(so_far + 6, n) - TAPE }
+    let last = std.num.min(first + TAPE, n)
+    let lo: f64 = 0.0
+    let hi: f64 = 0.0
+    for i in first..last {
+        let y = level(t.values[w.hits[i].1])
+        lo = if y < lo { y } else { lo }
+        hi = if y > hi { y } else { hi }
+    }
+    let span = if hi - lo > 0.0 { hi - lo } else { 1.0 }
+    let bar = wide / TAPE.to_f32()
+    v.col("tape", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 34.0 } }) { v =>
+        boxed(mut v, ui.Rect { x: 0.0, y: 0.0, w: wide, h: 34.0 }, pal.bg_well, 3.0, pal.border_subtle)
+        for i in first..last {
+            let id = w.hits[i].1
+            let share = ((level(t.values[id]) - lo) / span).to_f32()
+            let h = 3.0 + share * 25.0
+            let now = i + 1 == so_far
+            let ink = kind_ink(t.values[id].kind)
+            slab(mut v, (i - first).to_f32() * bar + 2.0, 31.0 - h, bar - 2.0, h, if now { rgb(0xFFF1D0u32) } else if i < so_far { ink } else { ui.Color.with_alpha(ink, 0.25) }, 1.5)
+        }
+    }
+    v.on_input { move ev =>
+        match move ev.kind {
+            .Down { .. } => {
+                let i = first + (std.num.max(ev.x, 0.0) / bar).to_u64()
+                if i < last { .Send(.DebugSeek { step: w.hits[i].0 }) } else { .Pass }
+            },
+            _ => .Pass,
+        }
+    }
+}
+
+/// The value itself on one line.
+fn value_line(x: judge.Value) -> str {
+    if x.kind == .Unset {
+        return "not set yet"
+    }
+    if x.is_scalar() {
+        return x.text()
+    }
+    if x.kind == .Str {
+        return "\"${std.text.join(x.items, "")}\""
+    }
+    let parts: Vec<str> = []
+    for i in 0..std.num.min(x.items.len(), 12) {
+        parts.push(if i < x.keys.len() { "${x.keys[i]}: ${x.items[i]}" } else { x.items[i].clone() })
+    }
+    if x.size > parts.len() {
+        parts.push("…")
+    }
+    if parts.is_empty() { "empty" } else { std.text.join(parts, ", ") }
+}
+
+priv fn draw_watches(mut v: ui.View<Msg>, s: AppState, pal: Palette, wide: f32) {
+    let d = s.dbg
+    let card = v.style(card_style(pal, ui.Insets.all(9.0)))
+    let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), ..button_style(pal) })
+    let hint = v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_REGULAR))
+    for i in 0..d.watches.len() {
+        let w = d.watches[i]
+        let now = d.value_at(d.pos, w.name)
+        let so_far = d.hits_so_far(w)
+        let fresh = d.progress(s.now_ns) < 1.0 && so_far > 0 && w.hits[so_far - 1].0 == d.pos
+        let ink = if fresh { rgb(0xFFF1D0u32) } else if now is .Some(x) { kind_ink(x.kind) } else { pal.text_muted }
+        v.col_at("watch", i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card }) { v =>
+            v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                v.text("name", w.name, v.style(heading_style(pal)))
+                v.row("jumps", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { v =>
+                    v.text("count", "${so_far}/${w.hits.len()}", hint)
+                    v.button_styled("prev", "‹", small, .DebugChange { watch: i, forward: false })
+                    v.button_styled("next", "›", small, .DebugChange { watch: i, forward: true })
+                    v.button_styled("drop", "×", small, .DebugWatch { name: w.name.clone() })
+                }
+            }
+            v.text("value", if now is .Some(x) { value_line(x) } else { "out of reach here" }, v.style(text_style(ink, 13.0, s.output_face)))
+            if !w.hits.is_empty() {
+                draw_tape(mut v, s, pal, w, wide - 18.0)
+            }
+        }
+    }
+    if d.watches.is_empty() {
+        v.col("none", ui.Box { w: .Fill, h: .Hug, style: card }) { v =>
+            v.text("t", "Click any machine to watch its variable. You can then jump between its changes, or make playback stop on them.", hint)
+        }
+    }
+}
+
+/// Watch list, the calls in progress, and what to feed the program.
+priv fn draw_debug_side(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32) {
+    let d = s.dbg
+    let pane = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 12.0) })
+    let head = v.style(heading_style(pal))
+    let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..button_style(pal) })
+    let on = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..button_on_style(pal) })
+    let wide = w - 28.0
+    v.scroll("debug_side", ui.Box { w: .Fixed { pt: w }, h: .Fill, gap: 9.0, style: pane }) { v =>
+        v.row("watch_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+            v.text("h", "Watching", head)
+            v.button_styled("stop", "Stop on change", if d.stop_on_watch { on } else { off }, .DebugStopOnWatch)
+        }
+        draw_watches(mut v, s, pal, wide)
+        if d.trace is .Some(t) {
+            if !t.steps.is_empty() {
+                let step = t.steps[d.pos]
+                v.text("calls_h", "Calls", head)
+                v.col("calls", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { v =>
+                    let n = step.calls.len()
+                    if step.depth > n {
+                        v.text("deeper", "${step.depth - n} more above", v.style(text_style(pal.text_muted, TYPE_SMALL, ui.FACE_REGULAR)))
+                    }
+                    for i in 0..n {
+                        let top = i + 1 == n
+                        let shell = v.style(ui.Style { pad: ui.Insets { left: 10.0 + i.to_f32() * 7.0, top: 3.0, right: 8.0, bottom: 4.0 }, ..box_style(if top { tint(pal.bg_panel, pal.accent, 0.24) } else { pal.bg_panel_elev }, if top { pal.accent } else { pal.border_subtle }, ui.Insets.zero()) })
+                        v.col_at("call", i, ui.Box { w: .Fill, h: .Hug, style: shell }) { v =>
+                            v.text("n", "${step.calls[i]}()", v.style(text_style(if top { pal.trim_lit } else { pal.text_secondary }, 12.0, s.output_face)))
+                        }
+                    }
+                }
+            }
+        }
+        v.text("feed_h", "Input", head)
+        let samples = s.problems[s.active_problem].samples
+        v.col("feed", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>
+            for i in 0..samples.len() {
+                v.button_styled("sample_${i}", samples[i].label, if d.custom_input.is_none() && d.sample == i { on } else { off }, .DebugInput { sample: i })
+            }
+            v.button_styled("paste", "From clipboard", if d.custom_input.is_some() { on } else { off }, .DebugPaste)
+        }
+    }
+}
+
+/// The run as a strip: how deep the calls go, a notch for every watched change, and a handle to drag.
+priv fn draw_scrubber(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32) {
+    let d = s.dbg
+    let .Some(t) = d.trace else { return }
+    let n = t.steps.len()
+    let span = if n > 1 { (n - 1).to_f32() } else { 1.0 }
+    v.col("scrubber", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 26.0 } }) { v =>
+        boxed(mut v, ui.Rect { x: 0.0, y: 3.0, w, h: 20.0 }, pal.bg_well, 3.0, pal.trim)
+        let deepest: u64 = 1
+        for step in t.steps {
+            deepest = std.num.max(deepest, step.depth)
+        }
+        let bars = std.num.min((w / 4.0).to_u64(), n)
+        for b in 0..bars {
+            let at = b * n / bars
+            let depth: u64 = 0
+            for i in at..std.num.max((b + 1) * n / bars, at + 1) {
+                depth = std.num.max(depth, t.steps[i].depth)
+            }
+            let high = 14.0 * depth.to_f32() / deepest.to_f32()
+            let x0 = 2.0 + b.to_f32() * (w - 4.0) / bars.to_f32()
+            slab(mut v, x0, 21.0 - high, (w - 4.0) / bars.to_f32() + 0.3, high, if at <= d.pos { ui.Color.with_alpha(pal.accent, 0.55) } else { ui.Color.with_alpha(pal.text_muted, 0.22) }, 0.0)
+        }
+        for watch in d.watches {
+            for (at, _) in watch.hits {
+                slab(mut v, 2.0 + at.to_f32() / span * (w - 5.0), 4.0, 1.5, 7.0, rgb(GOLD), 0.0)
+            }
+        }
+        if t.ending == .Crashed {
+            slab(mut v, w - 6.0, 4.0, 5.0, 18.0, pal.danger, 1.0)
+        }
+        let x = d.pos.to_f32() / span * (w - 10.0)
+        boxed(mut v, ui.Rect { x, y: 0.0, w: 10.0, h: 26.0 }, pal.trim_lit, 3.0, pal.ink, 1.5)
+    }
+    v.on_drag { ev =>
+        if ev.kind is .Start | .Move { .Some(.DebugSeek { step: (ev.ratio_x() * span + 0.5).to_u64() }) } else { .None }
+    }
+}
+
+priv fn play_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, name: str, primary: bool, move msg: Msg) {
+    let shell = v.style(ui.Style { pad: ui.Insets.xy(if primary { 16.0 } else { 9.0 }, 6.0), ..(if primary { button_primary_style(pal) } else { button_style(pal) }) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: shell }) { v =>
+        v.on_click(move msg)
+        v.system_symbol("sym", symbol, 18.0, 13.0, 2u8, ui.IconTint.Color { color: if primary { pal.ink } else { pal.trim_lit } })
+    }
+    v.describe(0u8, name)
+}
+
+/// Playback controls with the story of the last step above them.
+priv fn draw_debug_bar(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32) {
+    let d = s.dbg
+    let .Some(t) = d.trace else { return }
+    let bar = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets { left: 16.0, top: 8.0, right: 16.0, bottom: 8.0 } })
+    let n = t.steps.len()
+    let crashed = t.ending == .Crashed && d.pos + 1 == n
+    let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..button_style(pal) })
+    let small_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..button_on_style(pal) })
+    v.col("debug_bar", ui.Box { w: .Fill, h: .Fixed { pt: DEBUG_BAR_H }, gap: 6.0, style: bar }) { v =>
+        slab(mut v, 0.0, 0.0, 4000.0, 1.0, pal.trim, 0.0)
+        v.row("words", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { v =>
+            v.text("story", d.story(), v.style(text_style(if crashed { pal.danger } else { pal.text_primary }, 13.0, ui.FACE_MEDIUM)))
+            let end = if t.ending == .Limit { "Step ${d.pos + 1} of the first ${n}" } else { "Step ${d.pos + 1} of ${n}" }
+            v.text("count", end, v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_MEDIUM)))
+        }
+        v.row("controls", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 7.0 }) { v =>
+            play_button(mut v, pal, "start", "backward.end.fill", "First step", false, .DebugSeek { step: 0 })
+            play_button(mut v, pal, "back", "backward.frame.fill", "Step back", false, .DebugStep { forward: false })
+            play_button(mut v, pal, "play", if d.playing { "pause.fill" } else { "play.fill" }, if d.playing { "Pause" } else { "Play" }, true, .DebugPlay)
+            play_button(mut v, pal, "forward", "forward.frame.fill", "Step forward", false, .DebugStep { forward: true })
+            play_button(mut v, pal, "end", "forward.end.fill", "Last step", false, .DebugSeek { step: n - 1 })
+            draw_scrubber(mut v, s, pal, std.num.max(w - 505.0, 120.0))
+            for i in 0..SPEED_NAMES.len() {
+                v.button_styled("speed_${i}", SPEED_NAMES[i], if d.speed == i { small_on } else { small }, .DebugSpeed { speed: i })
+            }
+        }
+    }
+}
+
+/// Shown while the program is being recorded, or when it could not be.
+priv fn draw_debug_wait(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32, h: f32) {
+    v.stack("debug_wait", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(pal.bg_app), clip_children: true }) }) { v =>
+        draw_paving(mut v, pal, w, h)
+        v.col("cogs", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = Mesh.new(1.0)
+            let turn = if s.dbg.recording { (s.now_ns % 6_000_000_000u64).to_f32() / 6_000_000_000.0 * 6.2831853 } else { 0.4 }
+            let (x, y) = (w * 0.5, h * 0.36)
+            m.glow(x, y, 210.0, rgb(LAMP), 0.30)
+            gear(mut m, x - 34.0, y, 46.0, turn, pal.trim_lit)
+            gear(mut m, x + 42.0, y - 22.0, 34.0, 0.0 - turn * 1.35 + 0.3, pal.accent)
+            gear(mut m, x + 30.0, y + 48.0, 25.0, 0.2 - turn * 1.84, rgb(0x62BDB4u32))
+            v.tris(m.tris)
+        }
+        v.col("note", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 40.0, top: h * 0.36 + 100.0, right: 40.0, bottom: 20.0 } }) { v =>
+            if s.dbg.recording {
+                v.text("t", "Building the factory…", v.style(title_style(pal)))
+                v.text("d", "Your program is running once while every step is written down.", v.style(text_style(pal.text_secondary, TYPE_BODY, ui.FACE_REGULAR)))
+            } else {
+                v.text("t", "The machines will not start", v.style(title_style(pal)))
+                if s.dbg.trace is .Some(t) {
+                    v.col("why", ui.Box { w: .Fixed { pt: std.num.min(w - 80.0, 760.0) }, h: .Hug, style: v.style(box_style(pal.bg_well, tint(pal.bg_well, pal.danger, 0.45), ui.Insets.all(12.0))) }) { v =>
+                        v.text("m", t.message, v.style(text_style(pal.text_primary, 12.5, s.output_face)))
+                    }
+                }
+                v.button_styled("back", "Back to the code", v.style(button_primary_style(pal)), .ToggleDebug)
+            }
+        }
+    }
+}
+
+pub fn draw_debug_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let h = std.num.max(vp.h - 48.0 - COURSE_H, 200.0)
+    if !s.prefs_open {
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .ToggleDebug)
+        v.key(ui.KeyIn.Space, ui.Mods {}, .DebugPlay)
+        v.key(ui.KeyIn.Right, ui.Mods {}, .DebugStep { forward: true })
+        v.key(ui.KeyIn.Left, ui.Mods {}, .DebugStep { forward: false })
+        v.key(ui.KeyIn.Home, ui.Mods {}, .DebugSeek { step: 0 })
+        v.key(ui.KeyIn.End, ui.Mods {}, .DebugSeek { step: std.num.max(s.dbg.step_count(), 1) - 1 })
+    }
+    if s.dbg.step_count() == 0 {
+        draw_debug_wait(mut v, s, pal, vp.w, h)
+        return
+    }
+    let (code_w, side_w) = debug_columns(vp.w)
+    let main_h = h - DEBUG_BAR_H
+    v.col("debug", ui.Box { w: .Fill, h: .Fill }) { v =>
+        v.row("debug_main", ui.Box { w: .Fill, h: .Fixed { pt: main_h } }) { v =>
+            draw_debug_code(mut v, s, pal, code_w, main_h)
+            draw_factory(mut v, s, pal, std.num.max(vp.w - code_w - side_w, 260.0), main_h)
+            draw_debug_side(mut v, s, pal, side_w)
+        }
+        draw_debug_bar(mut v, s, pal, vp.w)
+    }
+}

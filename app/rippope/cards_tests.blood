@@ -1,0 +1,160 @@
+/// Tests for the test cards: laying out numbers, marking them, and scoring them in turn.
+namespace rippope
+
+priv fn result(i: u64, verdict: judge.Verdict, actual: str) -> judge.TestCaseResult {
+    judge.TestCaseResult {
+        index: i, label: "case", is_hidden: i > 1, verdict, runtime_ms: 1,
+        exit_code: 0i32, actual: actual.clone(), stderr: "", diff_lines: [],
+    }
+}
+
+/// Weird Algorithm has two samples and two hidden tests.
+priv fn scored(mut app: AppState, verdicts: Vec<judge.Verdict>) {
+    let cases: Vec<judge.TestCaseResult> = []
+    let passed: u64 = 0
+    for i in 0..verdicts.len() {
+        if verdicts[i] == .Accepted {
+            passed += 1
+        }
+        cases.push(result(i, verdicts[i], if verdicts[i] == .Accepted { app.problems[0].samples[0].expected.clone() } else { "3 99" }))
+    }
+    app.apply_judge_report(judge.Report {
+        problem_idx: 0, cses_id: 1068, lang: .Cpp, overall: if passed == verdicts.len() { .Accepted } else { .WrongAnswer },
+        compile_ms: 1, max_runtime_ms: 1, passed, total: verdicts.len(), compile_stderr: "", diagnostics: [], cases: move cases,
+    })
+}
+
+test "numbers are marked by value and place" {
+    assert mark_tokens("3 10 5", "3 10 5") == [.Hit, .Hit, .Hit]
+    assert mark_tokens("3 10 5", "3 99") == [.Hit, .Miss, .Miss]
+    assert mark_tokens("1\n2", "1 2\n") == [.Hit, .Hit]
+    assert mark_tokens("", "4").is_empty()
+    // Nothing printed misses every number; an accepted answer hits them all, whatever it was.
+    assert expected_marks(1068, "3 10", result(0, .RuntimeError, "")) == [.Miss, .Miss]
+    assert expected_marks(1092, "YES", result(0, .Accepted, "NO")) == [.Hit]
+    // With many valid answers, a wrong one is not compared with the example.
+    assert expected_marks(1092, "YES", result(0, .WrongAnswer, "NO")).is_empty()
+}
+
+test "text is laid out on a grid that wraps, splits and stops" {
+    let plain = lay_out("ab  c\nd", 10, 9)
+    assert plain.rows == 2
+    assert plain.words[1].col == 4 && plain.words[1].token == 1
+    assert plain.words[2].row == 1 && plain.words[2].col == 0
+    // Whole numbers move to the next row; only longer ones than a row are split.
+    assert lay_out("1234 5678", 6, 9).words[1].row == 1
+    let long = lay_out("abcdefgh", 3, 9)
+    assert long.rows == 3 && long.words[2].text == "gh" && long.words[2].token == 0
+    assert lay_out("a\nb\nc\nd", 5, 2).words[2].text == "…"
+    assert lay_out("", 5, 2).words[0].text == "nothing"
+    assert lay_out("é→ x", 5, 2).words[1].col == 3
+}
+
+test "cards are scored one after another and the finale waits for the last" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.now_ns = 1_000_000_000u64
+    scored(mut app, [.Accepted, .Accepted, .Accepted, .Accepted])
+    let each = strike_ns(4)
+    assert app.case_progress(0) == 0.0
+    assert app.numbers_lit() == 0
+    let _ = app.step_juice(app.now_ns + each / 4)
+    let lit = app.numbers_lit()
+    assert lit > 0 && lit < 8
+    assert app.case_progress(1) == 0.0
+    assert app.finale_due
+    assert !app.status_banner.contains("Victory")
+    let _ = app.step_juice(app.now_ns + each * 3 / 2)
+    assert app.numbers_lit() == 9
+    assert app.finale_due
+    let _ = app.step_juice(app.now_ns + each * 3)
+    assert !app.finale_due
+    assert app.status_banner.contains("Victory")
+    // Leaving mid-replay must not lose the verdict.
+    scored(mut app, [.WrongAnswer, .Accepted, .Accepted, .Accepted])
+    app.switch_to_problem(1)
+    let _ = app.step_juice(app.now_ns + 1)
+    assert !app.finale_due
+    assert app.status_banner.contains("Wrong Answer")
+}
+
+test "a failed hidden test opens by itself, and clicking the hand opens another" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    app.now_ns = 1_000_000_000u64
+    let _ = w.step(app, mut sh, text)
+    let hand = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tray").child("hand")
+    let .Some(at) = w.rect_of(hand) else {
+        assert false
+        return
+    }
+    let x = at.x + at.w * 0.5 + 31.0
+    let y = at.y + at.h * 0.5
+    // Before a run there is nothing to open.
+    w.input(mut app, ui.Input.Move { x, y })
+    assert app.card_hover is .Some((3, _, _))
+    w.input(mut app, ui.Input.Down { x, y })
+    w.input(mut app, ui.Input.Up { x, y })
+    assert app.picked_card.is_none()
+
+    scored(mut app, [.Accepted, .Accepted, .WrongAnswer, .Accepted])
+    assert app.open_hidden().is_none()
+    app.now_ns += 20_000_000_000u64
+    assert app.open_hidden() == .Some(2)
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Down { x, y })
+    w.input(mut app, ui.Input.Up { x, y })
+    assert app.open_hidden() == .Some(3)
+    // The keyboard stays with the code.
+    assert w.focused() == editor_viewport_id()
+    // A failing sample is the better place to look first.
+    scored(mut app, [.WrongAnswer, .Accepted, .WrongAnswer, .Accepted])
+    app.picked_card = .None
+    app.now_ns += 20_000_000_000u64
+    assert app.open_hidden().is_none()
+}
+
+test "a hidden answer is cut to a snippet whose ellipsis stands for the rest" {
+    let (whole, all) = snippet("1 2 3", 20)
+    assert whole.rows == 1 && all == 3
+    let (cut, shown) = snippet("1\n2\n3\n4\n5", 20)
+    assert cut.rows == SMUDGED_ROWS + 1 && shown == 4
+    assert cut.words[3].text == "…" && cut.words[3].token == 3
+    assert snippet("", 20).1 == 0
+    assert snippet_marks([.Hit, .Hit, .Hit, .Hit, .Hit], 4) == [.Hit, .Hit, .Hit, .Hit]
+    // A mistake past the snippet still shows.
+    assert snippet_marks([.Hit, .Hit, .Hit, .Hit, .Miss], 4) == [.Hit, .Hit, .Hit, .Miss]
+    assert snippet_marks([], 4).is_empty()
+}
+
+test "hidden tests are scored smudged and stay secret until the fight ends" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let start = 1_000_000_000u64
+    let each = strike_ns(4)
+    app.now_ns = start
+    assert app.smudged_case().is_none()
+    scored(mut app, [.Accepted, .Accepted, .WrongAnswer, .Accepted])
+    assert app.smudged_case().is_none()
+    app.now_ns = start + each * 9 / 5
+    assert app.smudged_case() == .Some(2)
+    let before = app.numbers_lit()
+    app.now_ns = start + each * 14 / 5
+    assert app.smudged_case() == .Some(2)
+    assert app.numbers_lit() > before
+    // Its seal is down, but its details wait.
+    assert app.open_hidden().is_none()
+    app.now_ns = start + each * 7 / 2
+    assert app.smudged_case() == .Some(3)
+    app.now_ns = start + each * 4 + 1
+    assert app.smudged_case().is_none()
+    assert app.open_hidden() == .Some(2)
+    // After a win the last card stays for the finale.
+    app.now_ns = start
+    scored(mut app, [.Accepted, .Accepted, .Accepted, .Accepted])
+    app.now_ns = start + each * 4 + 1
+    assert app.smudged_case() == .Some(3)
+    app.now_ns += FINALE_NS
+    assert app.smudged_case().is_none()
+}

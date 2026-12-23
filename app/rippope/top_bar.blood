@@ -32,6 +32,7 @@ pub fn draw_top_bar(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
         v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
             icon_button(mut v, pal, "prefs_btn", "gearshape.fill", "Preferences ⌘,", s.prefs_open, .ShowPrefs { open: true })
             v.button_styled("fmt_btn", "Format ⌘⇧F", button, .FormatCode)
+            icon_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug ⌘⇧D", s.view_mode == .Debug, .ToggleDebug)
             v.button_styled("run_btn", if s.is_judging { "Judging…" } else { "Run ⌘↵" }, run, .RunJudge)
         }
     }

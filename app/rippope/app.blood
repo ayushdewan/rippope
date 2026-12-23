@@ -9,6 +9,9 @@ impl ui.App<Msg> for AppState {
             if !s.prefs_open {
                 v.key(ui.KeyIn.Char { ch: 109u32 }, ui.Mods { cmd: true }, .ToggleMap)
                 v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .RunJudge)
+                // Shift reports capitals on some keyboards.
+                v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
+                v.key(ui.KeyIn.Char { ch: 68u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
             }
             v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .ShowPrefs { open: !s.prefs_open })
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
@@ -24,6 +27,9 @@ impl ui.App<Msg> for AppState {
                     },
                     .Map => {
                         draw_map_view(s, pal, mut v)
+                    },
+                    .Debug => {
+                        draw_debug_view(s, pal, mut v)
                     },
                 }
             }
@@ -206,6 +212,22 @@ impl ui.App<Msg> for AppState {
                 s.load_solution(lang)
                 cmds.focus(editor_viewport_id())
             },
+            .CardHover { i, x, y } => s.card_hover = .Some((i, x, y)),
+            .CardLeave => s.card_hover = .None,
+            .CardPick { i } => {
+                if s.case_progress(i) > 0.0 {
+                    s.picked_card = .Some(i)
+                } else {
+                    s.status_banner = "Run your code to turn this card over"
+                }
+                s.queue_sound(.UiClick, 0.55, 1.1)
+                cmds.focus(editor_viewport_id())
+            },
+            .ToggleCardMotion => {
+                s.still_cards = !s.still_cards
+                s.queue_sound(.UiClick, 0.55, 1.0)
+                s.dirty_save = true
+            },
             .ToggleProblemSolved { idx } => {
                 if idx < s.solved.len() {
                     if s.solved[idx] {
@@ -221,6 +243,45 @@ impl ui.App<Msg> for AppState {
                     s.pending_haptic = true
                 }
             },
+            .ToggleDebug => s.toggle_debug(mut cmds),
+            .DebugPlay => s.debug_play(),
+            .DebugStep { forward } => {
+                if forward {
+                    s.debug_seek(s.dbg.pos + 1)
+                } else if s.dbg.pos > 0 {
+                    s.debug_seek(s.dbg.pos - 1)
+                }
+            },
+            .DebugSeek { step } => s.debug_seek(step),
+            .DebugLine { line } => {
+                if s.dbg.next_visit(line) is .Some(step) {
+                    s.debug_seek(step)
+                } else {
+                    s.queue_sound(.Backspace, 0.4, 1.0)
+                }
+            },
+            .DebugSpeed { speed } => {
+                s.dbg.speed = speed
+                s.queue_sound(.UiClick, 0.5, 0.9 + speed.to_f32() * 0.06)
+            },
+            .DebugWatch { name } => {
+                s.dbg.toggle_watch(name)
+                s.queue_sound(.BracketSnap, 0.5, if s.dbg.is_watched(name) { 1.2 } else { 0.9 })
+            },
+            .DebugChange { watch, forward } => {
+                if s.dbg.next_change(watch, forward) is .Some(step) {
+                    s.debug_seek(step)
+                }
+            },
+            .DebugStopOnWatch => {
+                s.dbg.stop_on_watch = !s.dbg.stop_on_watch
+                s.queue_sound(.UiClick, 0.55, 1.0)
+            },
+            .DebugHover { name } => s.dbg.hovered = name.clone(),
+            .DebugInput { sample } => s.debug_input(sample, .None),
+            .DebugPaste => s.pending_clipboard_paste = true,
+            .DebugScroll { dy } => s.dbg.code_nudge += dy,
+            .DebugFloorScroll { dy } => s.dbg.floor_nudge += dy,
             .Quit => {
                 cmds.quit()
             },

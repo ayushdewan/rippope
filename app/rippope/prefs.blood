@@ -34,7 +34,6 @@ pub fn AppState.change_language(mut s: AppState, lang: editor.Language) {
     s.ed.set_text(s.drafts[s.active_problem])
     s.ed.clear_diagnostics()
     s.scroll_y = 0.0
-    s.right_pane_rev += 1
     s.sync_snapshot(false)
 }
 
@@ -100,6 +99,13 @@ pub fn draw_prefs(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
                         v.text("d", "Typing, verdicts and map sounds", hint)
                     }
                     v.button_styled("toggle", if s.muted { "Off" } else { "On" }, if s.muted { off } else { on }, .ToggleMute)
+                }
+                v.row("cards", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                    v.col("text", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                        v.text("n", "Floating cards", name)
+                        v.text("d", "Test cards sway and lean toward the pointer", hint)
+                    }
+                    v.button_styled("toggle", if s.still_cards { "Off" } else { "On" }, if s.still_cards { off } else { on }, .ToggleCardMotion)
                 }
                 v.row("lines", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                     let relative = s.ed.config.relative_line_numbers

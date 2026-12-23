@@ -3,7 +3,9 @@
 /// Supports normal interactive launch plus headless Retina capture flags:
 /// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
 /// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, `--screenshot-juice <path>`,
-/// `--screenshot-prefs <path>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
+/// `--screenshot-prefs <path>`, `--screenshot-debug <path> --source <file> --step <n>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
+/// `--at <ms>` picks a moment of the animation, counted from the verdict or from entering the room,
+/// and `--width <points>` tries another window size.
 namespace rippope
 
 pub const WINDOW_W: f32 = 1320.0
@@ -46,7 +48,7 @@ priv fn save_progress(app: AppState) -> bool needs { std.sys.Fs, std.sys.Env } {
 }
 
 /// Registers the bundled faces and measures the code font.
-priv fn setup_fonts(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } {
+priv fn setup_fonts(mut sh: ui.Window) -> (u8, u8, f32) needs { ui.WindowHost } {
     // Headings fall back to the system face if this is missing.
     let _ = sh.font(FACE_DISPLAY, "resources/fonts/Grenze-SemiBold.ttf", 0u8)
     // Its default figures are old-style, which turns "C++20" into "C++2o".
@@ -55,9 +57,14 @@ priv fn setup_fonts(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } {
     if sh.font(ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf", 0u8) {
         face = ui.FACE_USER
     }
+    // Program output uses the same face with its ligatures off.
+    let plain = face == ui.FACE_USER && sh.font(FACE_OUTPUT, "resources/fonts/FiraCode-Regular.ttf", 0u8)
+    if plain {
+        let _ = sh.font_features(FACE_OUTPUT, "-calt,-liga")
+    }
     let sample_w = sh.measure_text("MMMMMMMMMM", CODE_FONT_SIZE, face, "")
     let char_w = if sample_w > 20.0 { sample_w / 10.0 } else { 9.0 }
-    (face, char_w)
+    (face, if plain { FACE_OUTPUT } else { face }, char_w)
 }
 
 /// Reads the kept solutions back in. Every problem is tried, since a room can be unmarked and still
@@ -135,11 +142,13 @@ priv enum ScreenshotMode {
     JudgeCe,
     Juice,
     Prefs,
+    Debug,
 }
 
 priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u64 = 1068) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let width: f32 = (std.num.parse_u64(find_arg_value(std.os.args(), "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
     let sh = ui.Window.open(
-        WINDOW_W,
+        width,
         WINDOW_H,
         "rippope",
         ui.tokens.Theme.Dark,
@@ -148,11 +157,13 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
     if !sh.is_open() {
         return 2u8
     }
-    let (face, char_w) = setup_fonts(mut sh)
+    let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
+    app.output_face = output_face
     app.math_faces = setup_math_faces(mut sh)
     app.hero_art = load_hero_art(mut sh)
     app.foe_art = load_foe_art(mut sh)
+    app.props = load_prop_art(mut sh)
     // A nonzero clock lets verdict poses show in captures.
     app.now_ns = 1_000_000_000u64
 
@@ -165,6 +176,28 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
             }
         },
         .Prefs => app.prefs_open = true,
+        .Debug => {
+            let args = std.os.args()
+            if find_arg_value(args, "--source") is .Some(path) {
+                if path.ends_with(".py") {
+                    app.change_language(.Python)
+                }
+                app.ed.set_text(try { std.sys.Fs.read_text(path)? } catch { _ => return 4u8 })
+            }
+            app.view_mode = .Debug
+            app.start_debug()
+            if app.take_pending_trace_request() is .Some(req) {
+                app.apply_trace(judge.run_trace_with_env(req, judge.Env.capture()))
+            }
+            if find_arg_value(args, "--watch") is .Some(names) {
+                for name in names.split(",") {
+                    app.dbg.watch(name)
+                }
+            }
+            let step = std.num.parse_u64(find_arg_value(args, "--step") ?? "") ?? 0
+            app.dbg.go(if step > 0 { step - 1 } else { 0 }, app.now_ns)
+            app.debug_seek(step)
+        },
         .Map => {
             for i in 0..4u64 {
                 app.solved[i] = true
@@ -220,13 +253,17 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
         },
     }
 
-    let w = ui.Scene.open<Msg>(512, WINDOW_W, WINDOW_H)
+    // How long after the last action to take the picture; by default everything has settled.
+    let wait: u64 = if mode == .Juice || mode == .Map { 0 } else { 8000 }
+    let _ = app.step_juice(app.now_ns + (std.num.parse_u64(find_arg_value(std.os.args(), "--at") ?? "") ?? wait) * 1_000_000u64)
+
+    let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
 
     let k0 = w.step_host(app, mut sh)
     if !(k0 is ui.engine.FrameKind.Idle) {
         let _ = sh.present_offscreen(mut w, k0, w.wants_frame())
     }
-    if mode != .Map {
+    if mode != .Map && mode != .Debug {
         w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
     }
     for frame in 1..20u64 {
@@ -267,14 +304,17 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
         return 2u8
     }
 
-    let (face, char_w) = setup_fonts(mut sh)
+    let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
+    app.output_face = output_face
     app.math_faces = setup_math_faces(mut sh)
     app.hero_art = load_hero_art(mut sh)
     app.foe_art = load_foe_art(mut sh)
+    app.props = load_prop_art(mut sh)
     load_progress(mut app)
     load_solutions(mut app)
     app.now_ns = std.sys.Clock.now()
+    app.dealt_ns = app.now_ns
 
     let audio_eng = sfx.Engine.open(app.muted)
     defer {
@@ -298,6 +338,9 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
     let jenv = judge.Env.capture()
     let req_ch = std.sync.Channel.unbounded<judge.Request>()
     let res_ch = std.sync.Channel.unbounded<judge.Report>()
+    // The debugger records on its own worker, so it never waits for the judge.
+    let trace_ch = std.sync.Channel.unbounded<judge.TraceRequest>()
+    let traced_ch = std.sync.Channel.unbounded<judge.Trace>()
 
     scope {
         let worker = fork {
@@ -312,16 +355,29 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
             }
         }
 
+        let tracer = fork {
+            while true {
+                let req = try {
+                    trace_ch.recv()?
+                } catch {
+                    std.sync.ChannelClosed { .. } => break,
+                }
+                let trace = judge.run_trace_with_env(req, jenv)
+                let _ = traced_ch.send(move trace)
+            }
+        }
+
         let open = true
         while open {
             let now_before = std.sys.Clock.now()
-            let wait_ms: u64 = if w.wants_frame() || app.battle_animating() || app.fx.is_animating() {
+            let debugging = app.step_debug()
+            let wait_ms: u64 = if w.wants_frame() || app.battle_animating() || app.dealing() || app.fx.is_animating() || debugging {
                 4u64
-            } else if app.editor_focused && app.view_mode == .Editor {
-                app.ms_until_next_blink(now_before)
-            } else if app.view_mode == .Map {
-                // Torches, embers and creatures animate at about 30 fps.
+            } else if app.view_mode == .Map || !app.still_cards {
+                // Torches, creatures and test cards drift at about 30 fps.
                 32u64
+            } else if app.editor_focused {
+                app.ms_until_next_blink(now_before)
             } else {
                 250u64
             }
@@ -335,7 +391,11 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
 
             let now_after = std.sys.Clock.now()
             // Advance GPU particles, screen micro-shake, and WPM cadence clock.
-            if app.step_juice(now_after) || app.view_mode == .Map {
+            if app.step_juice(now_after) || app.view_mode == .Map || !app.still_cards {
+                w.invalidate()
+            }
+
+            if app.step_debug() {
                 w.invalidate()
             }
 
@@ -348,6 +408,20 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
             if app.take_pending_judge_request() is .Some(req) {
                 let _ = req_ch.try_send(move req)
                 w.invalidate()
+            }
+
+            if app.take_pending_trace_request() is .Some(req) {
+                let _ = trace_ch.try_send(move req)
+                w.invalidate()
+            }
+            while true {
+                match traced_ch.try_recv() {
+                    .Ok(trace) => {
+                        app.apply_trace(move trace)
+                        w.invalidate()
+                    },
+                    .Err(_) => break,
+                }
             }
 
             // Drain completed judge reports from the background worker.
@@ -418,13 +492,18 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
 
         std.sync.Channel.close(req_ch)
         std.sync.Channel.close(res_ch)
+        std.sync.Channel.close(trace_ch)
+        std.sync.Channel.close(traced_ch)
         worker.join_ok()
+        tracer.join_ok()
     }
 
     let _ = save_progress(app)
     save_solutions(mut app)
     std.sync.Channel.release(move req_ch)
     std.sync.Channel.release(move res_ch)
+    std.sync.Channel.release(move trace_ch)
+    std.sync.Channel.release(move traced_ch)
     sh.close()
     0u8
 }
@@ -437,6 +516,9 @@ pub fn main() -> u8 {
         }
         if find_arg_value(args, "--screenshot-prefs") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Prefs)
+        }
+        if find_arg_value(args, "--screenshot-debug") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Debug)
         }
         if find_arg_value(args, "--screenshot-map") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Map)

@@ -1,15 +1,10 @@
-/// Isometric stonework for the dungeon map, built from gradient-shaded triangles.
+/// The dungeon map's isometric grid, and the soft light and shadow laid over its painted scenery.
 /// One grid unit is 72 x 36 points at scale 1; `z` is height in points.
 namespace rippope
 
 pub const ISO_HALF_W: f32 = 36.0
 pub const ISO_HALF_H: f32 = 18.0
 
-pub const FLOOR_STONE: u32 = 0x4C5160u32
-const WALL_STONE: u32 = 0x716F80u32
-const CAP_STONE: u32 = 0x9A9A9Fu32
-const MOSS: u32 = 0x5D7355u32
-const JOINT: u32 = 0x17121Fu32
 pub const ABYSS: u32 = 0x0E0A14u32
 pub const LAMP: u32 = 0xF0A050u32
 
@@ -49,38 +44,31 @@ fn blend(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color.mix_srgb(a, b, if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t })
 }
 
-priv fn push_tri(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color) {
-    m.tris.push(ui.engine.tri_inst(a.x, a.y, b.x, b.y, c.x, c.y, ia, ib, ic, 1.0, ui.engine.NO_CLIP, 0u32))
+/// `sharp` names edges shared with a neighbor, which would show as hairlines if they were smoothed.
+priv fn push_tri(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color, sharp: u32 = 0u32) {
+    m.tris.push(ui.engine.tri_inst(a.x, a.y, b.x, b.y, c.x, c.y, ia, ib, ic, 1.0, ui.engine.NO_CLIP, sharp))
+}
+
+/// One slice of a fan around `hub`; only its outer edge is smoothed.
+pub fn Mesh.wedge(mut m: Mesh, hub: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color) {
+    push_tri(mut m, hub, b, c, ia, ib, ic, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
 }
 
 /// Quad with one color per corner.
 pub fn Mesh.quad(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color, id: ui.Color) {
-    push_tri(mut m, a, b, c, ia, ib, ic)
-    push_tri(mut m, a, c, d, ia, ic, id)
+    push_tri(mut m, a, b, c, ia, ib, ic, ui.engine.TRI_SHARP_CA)
+    push_tri(mut m, a, c, d, ia, ic, id, ui.engine.TRI_SHARP_AB)
+}
+
+/// Quad for building up a soft shape: no edge is smoothed, so neighbors meet without hairlines.
+pub fn Mesh.soft_quad(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color, id: ui.Color) {
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    push_tri(mut m, a, b, c, ia, ib, ic, sharp)
+    push_tri(mut m, a, c, d, ia, ic, id, sharp)
 }
 
 fn toward(p: ui.canvas.Pt, c: ui.canvas.Pt, t: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(p.x + (c.x - p.x) * t, p.y + (c.y - p.y) * t)
-}
-
-/// One worn block: dark joint, uneven painted face, and a chipped light edge along `a`-`b`.
-pub fn Mesh.block(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt, base: ui.Color, shade: f32, seed: u64) {
-    let joint = blend(rgb(JOINT), base, 0.12)
-    m.quad(a, b, c, d, joint, joint, joint, joint)
-    let mid = ui.canvas.Pt.new((a.x + b.x + c.x + d.x) * 0.25, (a.y + b.y + c.y + d.y) * 0.25)
-    let inset = 0.045 + grain(seed, 3) * 0.05
-    let ia = toward(a, mid, inset)
-    let ib = toward(b, mid, inset + grain(seed, 5) * 0.05)
-    let ic = toward(c, mid, inset)
-    let id = toward(d, mid, inset + grain(seed, 7) * 0.05)
-    let tone = blend(blend(base, rgb(MOSS), if grain(seed, 11) > 0.74 { 0.34 } else { 0.0 }), rgb(JOINT), grain(seed, 13) * 0.24)
-    let dark = blend(tone, rgb(ABYSS), shade)
-    let lite = blend(tone, rgb(0xDDE3EAu32), 0.10 + grain(seed, 17) * 0.08)
-    m.quad(ia, ib, ic, id, lite, blend(tone, dark, 0.3), dark, blend(tone, dark, 0.6))
-    let edge = blend(tone, rgb(0xE8EDF2u32), 0.34)
-    let run = 0.55 + grain(seed, 19) * 0.45
-    let e1 = toward(ia, ib, run)
-    m.quad(ia, e1, toward(e1, mid, 0.07), toward(ia, mid, 0.07), edge, blend(edge, tone, 0.6), tone, tone)
 }
 
 /// One upright brick with a hairline joint, lit along its top edge. Takes canvas points.
@@ -94,232 +82,10 @@ pub fn Mesh.brick(mut m: Mesh, x: f32, y: f32, w: f32, h: f32, tone: ui.Color) {
     m.quad(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), lite, tone, dark, dark)
 }
 
-/// A box with its three visible faces: top, the face toward +gy and the face toward +gx.
-pub fn Mesh.box(mut m: Mesh, x0: f32, y0: f32, x1: f32, y1: f32, z0: f32, z1: f32, base: ui.Color, seed: u64) {
-    m.block(m.at(x0, y1, z1), m.at(x1, y1, z1), m.at(x1, y1, z0), m.at(x0, y1, z0), blend(base, rgb(JOINT), 0.18), 0.50, seed)
-    m.block(m.at(x1, y1, z1), m.at(x1, y0, z1), m.at(x1, y0, z0), m.at(x1, y1, z0), blend(base, rgb(JOINT), 0.40), 0.55, seed + 1)
-    m.block(m.at(x0, y1, z1), m.at(x0, y0, z1), m.at(x1, y0, z1), m.at(x1, y1, z1), blend(base, rgb(0xDDE3EAu32), 0.08), 0.15, seed + 2)
-}
-
-/// Sheer rock face fading into the drop below a floor edge.
-priv fn cliff(mut m: Mesh, ax: f32, ay: f32, bx: f32, by: f32, depth: f32, lit: f32, seed: u64) {
-    let steps: u64 = 5
-    for i in 0..steps {
-        let t0 = i.to_f32() / steps.to_f32()
-        let t1 = (i + 1).to_f32() / steps.to_f32()
-        let x0 = ax + (bx - ax) * t0
-        let y0 = ay + (by - ay) * t0
-        let x1 = ax + (bx - ax) * t1
-        let y1 = ay + (by - ay) * t1
-        let top = blend(rgb(ABYSS), rgb(WALL_STONE), lit * (0.75 + grain(seed, i) * 0.25))
-        let gone = ui.Color.with_alpha(rgb(ABYSS), 0.0)
-        let drop = depth * (0.65 + grain(seed + 9, i) * 0.35)
-        m.quad(m.at(x0, y0, 0.0), m.at(x1, y1, 0.0), m.at(x1, y1, -drop), m.at(x0, y0, -drop), top, top, gone, gone)
-        m.block(m.at(x0, y0, 0.0), m.at(x1, y1, 0.0), m.at(x1, y1, -9.0), m.at(x0, y0, -9.0), blend(rgb(ABYSS), rgb(CAP_STONE), lit), 0.4, seed + i)
-    }
-}
-
-/// Paved floor from `(x0, y0)` to `(x1, y1)`, lit by a lamp of strength `glow` at the origin.
-priv fn paving(mut m: Mesh, x0: f32, y0: f32, x1: f32, y1: f32, nx: u64, ny: u64, light: ui.Color, glow: f32, dim: f32, seed: u64) {
-    for i in 0..nx {
-        for j in 0..ny {
-            let ax = x0 + (x1 - x0) * i.to_f32() / nx.to_f32()
-            let bx = x0 + (x1 - x0) * (i + 1).to_f32() / nx.to_f32()
-            let ay = y0 + (y1 - y0) * j.to_f32() / ny.to_f32()
-            let by = y0 + (y1 - y0) * (j + 1).to_f32() / ny.to_f32()
-            let cx = (ax + bx) * 0.5
-            let cy = (ay + by) * 0.5
-            let near = 1.0 - (cx * cx + cy * cy) / 3.4
-            let lamp = if near > 0.0 { near * glow } else { 0.0 }
-            let base = blend(blend(rgb(FLOOR_STONE), rgb(ABYSS), dim), light, lamp)
-            m.block(m.at(ax, by, 0.0), m.at(ax, ay, 0.0), m.at(bx, ay, 0.0), m.at(bx, by, 0.0), base, 0.16, seed + i * 11 + j * 29)
-        }
-    }
-}
-
-/// A back wall piece. `along_y` walls run down-left from the far corner, the others down-right.
-priv fn wall(mut m: Mesh, along_y: bool, edge: f32, from: f32, to: f32, height: f32, light: ui.Color, glow: f32, dim: f32, seed: u64) {
-    let thick: f32 = 0.34
-    let base = blend(blend(rgb(WALL_STONE), rgb(ABYSS), dim), light, glow * 0.30)
-    let cap = blend(rgb(CAP_STONE), rgb(ABYSS), dim * 0.9)
-    let cols = ((to - from) / 0.62).to_u64() + 1
-    for i in 0..cols {
-        let t0 = from + (to - from) * i.to_f32() / cols.to_f32()
-        let t1 = from + (to - from) * (i + 1).to_f32() / cols.to_f32()
-        // Some stretches have crumbled to half height and lost their capstone.
-        let ruin = grain(seed, i * 3 + 1)
-        let top = if ruin > 0.80 { height * (0.45 + grain(seed, i) * 0.25) } else { height }
-        let courses: u64 = if top < height { 2 } else { 3 }
-        for r in 0..courses {
-            let z0 = top * r.to_f32() / courses.to_f32()
-            let z1 = top * (r + 1).to_f32() / courses.to_f32()
-            let tone = blend(base, rgb(ABYSS), 0.34 * (1.0 - r.to_f32() / 2.0))
-            if along_y {
-                m.box(edge - thick, t0, edge, t1, z0, z1, tone, seed + i * 17 + r * 5)
-            } else {
-                m.box(t0, edge - thick, t1, edge, z0, z1, tone, seed + i * 17 + r * 5)
-            }
-        }
-        if top >= height {
-            if along_y {
-                m.box(edge - thick - 0.07, t0, edge + 0.07, t1, height, height + 8.0, cap, seed + i * 31)
-            } else {
-                m.box(t0, edge - thick - 0.07, t1, edge + 0.07, height, height + 8.0, cap, seed + i * 31)
-            }
-        }
-    }
-}
-
-/// Squared post with a flared foot and head.
-priv fn post(mut m: Mesh, x: f32, y: f32, height: f32, dim: f32, seed: u64) {
-    let body = blend(rgb(WALL_STONE), rgb(ABYSS), dim)
-    let head = blend(rgb(CAP_STONE), rgb(ABYSS), dim * 0.9)
-    m.box(x - 0.25, y - 0.25, x + 0.25, y + 0.25, 0.0, 9.0, blend(body, rgb(ABYSS), 0.25), seed)
-    m.box(x - 0.17, y - 0.17, x + 0.17, y + 0.17, 9.0, height * 0.55, body, seed + 3)
-    m.box(x - 0.17, y - 0.17, x + 0.17, y + 0.17, height * 0.55, height, body, seed + 6)
-    m.box(x - 0.25, y - 0.25, x + 0.25, y + 0.25, height, height + 8.0, head, seed + 9)
-}
-
-/// What a platform holds, which decides its walls and lighting.
-@derive(Copy)
-pub struct Chamber {
-    /// Half the platform's side in grid units.
-    pub half: f32,
-    pub door_left: bool,
-    pub door_right: bool,
-    pub light: ui.Color,
-    /// Lamp strength from 0 (sealed and dark) to 1.
-    pub glow: f32,
-    pub seed: u64,
-}
-
-pub const WALL_H: f32 = 40.0
-
-/// A walled platform centered on the mesh origin.
-pub fn Mesh.chamber(mut m: Mesh, c: Chamber) {
-    let r = c.half
-    let dim = 0.62 - c.glow * 0.62
-    let lit = 0.34 + c.glow * 0.42
-    cliff(mut m, 0.0 - r, r, r, r, 74.0, lit, c.seed)
-    cliff(mut m, r, r, r, 0.0 - r, 74.0, lit * 0.68, c.seed + 40)
-    let tiles: u64 = if r > 1.3 { 4 } else { 3 }
-    paving(mut m, 0.0 - r, 0.0 - r, r, r, tiles, tiles, c.light, c.glow * 0.42, dim, c.seed)
-
-    let e = 0.0 - r
-    let gap: f32 = 0.52
-    post(mut m, e - 0.12, e - 0.12, WALL_H + 12.0, dim, c.seed + 70)
-    if c.door_right {
-        wall(mut m, false, e, e + 0.14, 0.0 - gap, WALL_H, c.light, c.glow, dim, c.seed + 100)
-        post(mut m, 0.0 - gap, e - 0.12, WALL_H + 8.0, dim, c.seed + 110)
-        post(mut m, gap, e - 0.12, WALL_H + 8.0, dim, c.seed + 120)
-        wall(mut m, false, e, gap + 0.2, r, WALL_H, c.light, c.glow, dim, c.seed + 130)
-    } else {
-        wall(mut m, false, e, e + 0.14, r, WALL_H, c.light, c.glow, dim, c.seed + 100)
-    }
-    if c.door_left {
-        wall(mut m, true, e, e + 0.14, 0.0 - gap, WALL_H, c.light, c.glow, dim, c.seed + 200)
-        post(mut m, e - 0.12, 0.0 - gap, WALL_H + 8.0, dim, c.seed + 210)
-        post(mut m, e - 0.12, gap, WALL_H + 8.0, dim, c.seed + 220)
-        wall(mut m, true, e, gap + 0.2, r, WALL_H, c.light, c.glow, dim, c.seed + 230)
-    } else {
-        wall(mut m, true, e, e + 0.14, r, WALL_H, c.light, c.glow, dim, c.seed + 200)
-    }
-
-    // Rubble swept against the walls.
-    for i in 0..5u64 {
-        let along = e + 0.35 + grain(c.seed, 300 + i) * (r * 2.0 - 0.8)
-        let off = e + 0.12 + grain(c.seed, 320 + i) * 0.22
-        let s = 0.06 + grain(c.seed, 340 + i) * 0.09
-        let tone = blend(blend(rgb(CAP_STONE), rgb(ABYSS), dim), c.light, c.glow * 0.15)
-        if i % 2 == 0 {
-            m.box(along, off, along + s, off + s, 0.0, 4.0 + s * 30.0, tone, c.seed + 360 + i)
-        } else {
-            m.box(off, along, off + s, along + s, 0.0, 4.0 + s * 30.0, tone, c.seed + 360 + i)
-        }
-    }
-
-    // Brazier plinths on the two side corners.
-    m.box(r - 0.34, e + 0.02, r - 0.02, e + 0.34, 0.0, 22.0, blend(rgb(WALL_STONE), rgb(ABYSS), dim), c.seed + 400)
-    m.box(e + 0.02, r - 0.34, e + 0.34, r - 0.02, 0.0, 22.0, blend(rgb(WALL_STONE), rgb(ABYSS), dim), c.seed + 410)
-}
-
-/// Canvas positions of a chamber's two brazier bowls.
-pub fn brazier_points(x: f32, y: f32, k: f32, half: f32) -> (ui.canvas.Pt, ui.canvas.Pt) {
-    let m = Mesh { ox: x, oy: y, k, tris: [] }
-    let a = half - 0.18
-    (m.at(a, 0.0 - a, 24.0), m.at(0.0 - a, a, 24.0))
-}
-
-/// Stone bridge from the mesh origin toward +gx (down-right) or +gy (down-left).
-pub fn Mesh.bridge(mut m: Mesh, along_x: bool, from: f32, to: f32, lit: f32, seed: u64) {
-    if to <= from {
-        return
-    }
-    let w: f32 = 0.42
-    let n = ((to - from) / 0.6).to_u64() + 1
-    if along_x {
-        cliff(mut m, from, w, to, w, 26.0, 0.30 + lit * 0.34, seed)
-    } else {
-        cliff(mut m, w, to, w, from, 26.0, 0.22 + lit * 0.22, seed)
-    }
-    let base = blend(blend(rgb(FLOOR_STONE), rgb(ABYSS), 0.48 - lit * 0.36), rgb(LAMP), lit * 0.10)
-    let curb = blend(rgb(CAP_STONE), rgb(ABYSS), 0.58 - lit * 0.34)
-    for i in 0..n {
-        let t0 = from + (to - from) * i.to_f32() / n.to_f32()
-        let t1 = from + (to - from) * (i + 1).to_f32() / n.to_f32()
-        let s = seed + i * 7
-        if along_x {
-            m.box(t0, 0.0 - w - 0.10, t1, 0.0 - w + 0.04, 0.0, 6.0, curb, s + 50)
-            m.block(m.at(t0, w, 0.0), m.at(t0, 0.0 - w, 0.0), m.at(t1, 0.0 - w, 0.0), m.at(t1, w, 0.0), base, 0.2, s)
-        } else {
-            m.box(0.0 - w - 0.10, t0, 0.0 - w + 0.04, t1, 0.0, 6.0, curb, s + 50)
-            m.block(m.at(0.0 - w, t1, 0.0), m.at(0.0 - w, t0, 0.0), m.at(w, t0, 0.0), m.at(w, t1, 0.0), base, 0.2, s)
-        }
-    }
-}
-
-/// Stairwell sunk into the floor, barred by an iron grate until it opens.
-pub fn Mesh.stairwell(mut m: Mesh, open: bool, light: ui.Color) {
-    let r: f32 = 0.66
-    let pit = rgb(0x05070Cu32)
-    m.quad(m.at(0.0 - r, r, 0.0), m.at(0.0 - r, 0.0 - r, 0.0), m.at(r, 0.0 - r, 0.0), m.at(r, r, 0.0), pit, pit, pit, pit)
-    for i in 0..5u64 {
-        let t = i.to_f32()
-        let x0 = 0.0 - r + t * 0.26
-        let deep = (4.0 - t) * 4.0
-        let tone = if open { blend(light, rgb(CAP_STONE), t * 0.2) } else { blend(rgb(ABYSS), rgb(WALL_STONE), 0.16 + t * 0.11) }
-        m.block(m.at(x0, r - 0.06, 0.0 - deep), m.at(x0, 0.06 - r, 0.0 - deep), m.at(x0 + 0.26, 0.06 - r, 0.0 - deep), m.at(x0 + 0.26, r - 0.06, 0.0 - deep), tone, 0.2, 900 + i)
-    }
-    if !open {
-        for i in 0..5u64 {
-            let y = 0.0 - r + 0.12 + i.to_f32() * 0.26
-            m.box(0.0 - r - 0.06, y, r + 0.06, y + 0.07, 3.0, 7.0, rgb(0x3A4150u32), 930 + i)
-        }
-    }
-}
-
-/// Drop, far-off pillars and slow mist behind the platforms.
-pub fn Mesh.abyss(mut m: Mesh, w: f32, h: f32, hue: ui.Color, now_ns: u64) {
-    let top = blend(rgb(ABYSS), hue, 0.05)
-    let low = blend(rgb(0x1E1728u32), hue, 0.10)
-    m.quad(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, 0.0), ui.canvas.Pt.new(w, h), ui.canvas.Pt.new(0.0, h), top, top, low, rgb(ABYSS))
-    for i in 0..9u64 {
-        let x = w * (i.to_f32() + grain(i, 41)) / 9.0
-        let pw = 26.0 + grain(i, 43) * 40.0
-        let y = h * (0.05 + grain(i, 47) * 0.35)
-        let near = blend(rgb(ABYSS), rgb(FLOOR_STONE), 0.16 + grain(i, 53) * 0.12)
-        let side = blend(near, rgb(ABYSS), 0.5)
-        let gone = ui.Color.with_alpha(rgb(ABYSS), 0.0)
-        m.quad(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + pw, y + 12.0), ui.canvas.Pt.new(x + pw, h), ui.canvas.Pt.new(x, h), near, near, gone, gone)
-        m.quad(ui.canvas.Pt.new(x + pw, y + 12.0), ui.canvas.Pt.new(x + pw * 1.6, y), ui.canvas.Pt.new(x + pw * 1.6, h), ui.canvas.Pt.new(x + pw, h), side, side, gone, gone)
-    }
-    m.mist(w, h, hue, now_ns, 0)
-}
-
 /// Translucent fog banks that slide sideways.
 pub fn Mesh.mist(mut m: Mesh, w: f32, h: f32, hue: ui.Color, now_ns: u64, layer: u64) {
     let clear = ui.Color.with_alpha(hue, 0.0)
-    let body = ui.Color.with_alpha(blend(rgb(0x7C8CA3u32), hue, 0.25), 0.055)
+    let body = ui.Color.with_alpha(blend(rgb(0x7C8CA3u32), hue, 0.25), 0.028)
     for i in 0..5u64 {
         let x = w * (0.1 + 0.2 * i.to_f32()) + wave(now_ns, 17_000 + i * 2300, grain(i, 61 + layer)) * 70.0
         let y = h * (0.28 + grain(i, 67 + layer) * 0.66)
@@ -333,18 +99,33 @@ pub fn Mesh.mist(mut m: Mesh, w: f32, h: f32, hue: ui.Color, now_ns: u64, layer:
     }
 }
 
-/// Glowing outline on the floor's rim, marking the hero's room or the one under the pointer.
+/// Gold inlay along the floor's edge, marking the hero's room or the one under the pointer. It stops
+/// short of the plinths on the two side corners.
 pub fn Mesh.rim(mut m: Mesh, half: f32, ink: ui.Color) {
-    let r = half - 0.05
-    let q = r - 0.09
-    let soft = ui.Color.scale_alpha(ink, 0.45)
-    let o: [f32; 10] = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0]
-    for i in 0..4u64 {
-        m.quad(
-            m.at(o[i * 2] * r, o[i * 2 + 1] * r, 0.0), m.at(o[i * 2 + 2] * r, o[i * 2 + 3] * r, 0.0),
-            m.at(o[i * 2 + 2] * q, o[i * 2 + 3] * q, 0.0), m.at(o[i * 2] * q, o[i * 2 + 1] * q, 0.0),
-            ink, ink, soft, soft,
-        )
+    let r = half - 0.07
+    let q = r - 0.075
+    let g = r - 0.34
+    let near = 0.50 - half
+    let soft = ui.Color.scale_alpha(ink, 0.42)
+    let clear = ui.Color.scale_alpha(ink, 0.0)
+    // Front edges run from the nearest corner, back edges from the farthest.
+    let sides: [(f32, f32); 2] = [(1.0, near), (-1.0, 0.0 - near)]
+    for (e, stop) in sides {
+        for flip in 0..2u64 {
+            let bands: [(f32, f32, bool); 2] = [(r, q, false), (q, g, true)]
+            for (a, b, fades) in bands {
+                let out = e * a
+                let deep = e * b
+                let outer = if fades { soft } else { ink }
+                let inner = if fades { clear } else { ink }
+                let end = if fades { clear } else { ink }
+                if flip == 0 {
+                    m.soft_quad(m.at(stop, out, 0.0), m.at(out, out, 0.0), m.at(deep, deep, 0.0), m.at(stop, deep, 0.0), end, outer, inner, end)
+                } else {
+                    m.soft_quad(m.at(out, stop, 0.0), m.at(out, out, 0.0), m.at(deep, deep, 0.0), m.at(deep, stop, 0.0), end, outer, inner, end)
+                }
+            }
+        }
     }
 }
 
@@ -359,22 +140,27 @@ pub fn Mesh.shadow(mut m: Mesh, gx: f32, gy: f32, size: f32) {
     push_tri(mut m, c, m.at(gx - size, gy + size, 0.0), m.at(gx - size, gy - size, 0.0), dark, clear, clear)
 }
 
-/// Light fading out from `(x, y)` in canvas points.
+/// Light fading out smoothly from `(x, y)` in canvas points.
 pub fn Mesh.glow(mut m: Mesh, x: f32, y: f32, r: f32, ink: ui.Color, strength: f32) {
-    let ring: [f32; 26] = [
-        1.0, 0.0, 0.866, 0.5, 0.5, 0.866, 0.0, 1.0, -0.5, 0.866, -0.866, 0.5, -1.0, 0.0,
-        -0.866, -0.5, -0.5, -0.866, 0.0, -1.0, 0.5, -0.866, 0.866, -0.5, 1.0, 0.0,
-    ]
+    let arc: [(f32, f32); 7] = [(1.0, 0.0), (0.966, 0.259), (0.866, 0.5), (0.707, 0.707), (0.5, 0.866), (0.259, 0.966), (0.0, 1.0)]
     let c = ui.canvas.Pt.new(x, y)
-    let core = ui.Color.with_alpha(ink, strength)
-    let soft = ui.Color.with_alpha(ink, strength * 0.28)
-    let clear = ui.Color.with_alpha(ink, 0.0)
-    for i in 0..12u64 {
-        let a = ui.canvas.Pt.new(x + ring[i * 2] * r, y + ring[i * 2 + 1] * r)
-        let b = ui.canvas.Pt.new(x + ring[i * 2 + 2] * r, y + ring[i * 2 + 3] * r)
-        let ha = toward(c, a, 0.45)
-        let hb = toward(c, b, 0.45)
-        push_tri(mut m, c, ha, hb, core, soft, soft)
-        m.quad(ha, a, b, hb, soft, clear, clear, soft)
+    for ring in 0..6u64 {
+        let t0 = ring.to_f32() / 6.0
+        let t1 = (ring + 1).to_f32() / 6.0
+        let near = ui.Color.with_alpha(ink, strength * (1.0 - t0 * t0) * (1.0 - t0) * (1.0 - t0))
+        let far = ui.Color.with_alpha(ink, strength * (1.0 - t1 * t1) * (1.0 - t1) * (1.0 - t1))
+        for i in 0..24u64 {
+            let (ax, ay) = quarter_turn(arc[i % 6], i / 6)
+            let (bx, by) = quarter_turn(arc[i % 6 + 1], i / 6)
+            let a = ui.canvas.Pt.new(x + ax * r, y + ay * r)
+            let b = ui.canvas.Pt.new(x + bx * r, y + by * r)
+            m.soft_quad(toward(c, a, t0), toward(c, a, t1), toward(c, b, t1), toward(c, b, t0), near, far, far, near)
+        }
     }
+}
+
+/// Turns a point by `n` quarter circles.
+priv fn quarter_turn(p: (f32, f32), n: u64) -> (f32, f32) {
+    let (x, y) = p
+    if n == 0 { (x, y) } else if n == 1 { (0.0 - y, x) } else if n == 2 { (0.0 - x, 0.0 - y) } else { (y, 0.0 - x) }
 }

@@ -1,0 +1,131 @@
+/// Painted scenery for the map and the arena, baked by `tools/build_props.py`. Whatever art is missing
+/// is simply not drawn.
+namespace rippope
+
+/// Side of a room's canvas in points, and where the room's center sits in it.
+const ROOM_SIDE: f32 = 240.0
+const ROOM_AT_X: f32 = 120.0
+const ROOM_AT_Y: f32 = 125.0
+/// The same for one slab of a bridge, whose anchor is the middle of its far edge.
+const SLAB_SIDE: f32 = 68.0
+const SLAB_AT_X: f32 = 26.0
+const SLAB_AT_Y: f32 = 24.0
+/// Length of a slab in grid units.
+const SLAB_LEN: f32 = 0.5
+/// Half a bridge's width in grid units.
+pub const BRIDGE_HALF: f32 = 0.42
+
+const FLAME_FRAMES: u64 = 16
+const FLAME_FRAME_NS: u64 = 62_000_000u64
+
+const PROP_FILES: [str; 42] = [
+    "abyss", "arena", "brazier", "brazier_dark", "chest", "chest_grand", "lock", "landing", "stairs", "stairs_dark",
+    "room", "room_dark", "room_both", "room_both_dark", "room_left", "room_left_dark", "room_right", "room_right_dark",
+    "slab0_x", "slab0_x_dark", "slab0_y", "slab0_y_dark", "slab1_x", "slab1_x_dark", "slab1_y", "slab1_y_dark",
+    "slab2_x", "slab2_x_dark", "slab2_y", "slab2_y_dark", "slab3_x", "slab3_x_dark", "slab3_y", "slab3_y_dark",
+    "slab_end_x", "slab_end_x_dark", "slab_end_y", "slab_end_y_dark", "corner_x", "corner_x_dark", "corner_y", "corner_y_dark",
+]
+
+/// Uploaded scenery by file name.
+pub struct PropArt {
+    pub images: Map<str, ui.ImageId>,
+}
+
+pub fn PropArt.none() -> PropArt {
+    PropArt { images: Map.new<str, ui.ImageId>() }
+}
+
+pub fn load_prop_art(mut sh: ui.Window) -> PropArt needs { ui.WindowHost, std.sys.Fs } {
+    let art = PropArt.none()
+    let names: Vec<str> = []
+    for name in PROP_FILES {
+        names.push(name.clone())
+    }
+    for i in 0..FLAME_FRAMES {
+        names.push(flame_name(i))
+    }
+    for name in names {
+        let picture = try {
+            image.decode(std.sys.Fs.read("resources/props/${name}.webp")?, image.Caps.default())?
+        } catch {
+            _ => continue,
+        }
+        let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
+        if picture.pixels.len() == w * h * 4 {
+            art.images.insert(name.clone(), sh.upload_image(picture.pixels.view_of(), w, h))
+        }
+    }
+    art
+}
+
+priv fn flame_name(frame: u64) -> str {
+    if frame < 10 { "flame0${frame}" } else { "flame${frame}" }
+}
+
+/// Draws a prop into `at` inside a full-size overlay. `ix` tells apart props that share a key.
+pub fn draw_prop(mut v: ui.View<Msg>, key: str, ix: u64, art: PropArt, name: str, at: ui.Rect) {
+    let .Some(picture) = art.images.lookup(name) else { return }
+    // Padding cannot be negative, so art hanging over the left edge is centered in a narrower box.
+    let over = at.x < 0.0
+    let frame = ui.Box {
+        w: if over { .Fixed { pt: at.x * 2.0 + at.w } } else { .Fill }, h: .Fill, align: if over { .Center } else { .Start },
+        pad: ui.Insets { left: if over { 0.0 } else { at.x }, top: at.y, right: 0.0, bottom: 0.0 },
+    }
+    v.col_at(key, ix, frame) { v =>
+        v.image("art", ui.Size { w: at.w, h: at.h }, picture)
+    }
+}
+
+/// A walled platform with its floor centered on `(x, y)`. Unlit ones are cold and dark.
+pub fn draw_platform(mut v: ui.View<Msg>, ix: u64, art: PropArt, name: str, x: f32, y: f32, k: f32, lit: bool) {
+    draw_prop(mut v, "platform", ix, art, if lit { name.clone() } else { "${name}_dark" }, ui.Rect { x: x - ROOM_AT_X * k, y: y - ROOM_AT_Y * k, w: ROOM_SIDE * k, h: ROOM_SIDE * k })
+}
+
+/// One piece of bridge whose anchor is at `(x, y)`. The two directions mirror each other.
+pub fn draw_slab(mut v: ui.View<Msg>, ix: u64, art: PropArt, piece: str, along_x: bool, x: f32, y: f32, k: f32, lit: bool) {
+    let name = "${piece}${if along_x { "_x" } else { "_y" }}${if lit { "" } else { "_dark" }}"
+    let ax = if along_x { SLAB_AT_X } else { SLAB_SIDE - SLAB_AT_X }
+    draw_prop(mut v, "slab", ix, art, name, ui.Rect { x: x - ax * k, y: y - SLAB_AT_Y * k, w: SLAB_SIDE * k, h: SLAB_SIDE * k })
+}
+
+/// Fire burning with its base at `(x, foot)`, `height` points tall.
+pub fn draw_flame(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f32, height: f32, now_ns: u64, phase: f32) {
+    let frame = (now_ns / FLAME_FRAME_NS + (phase * FLAME_FRAMES.to_f32()).to_u64()) % FLAME_FRAMES
+    // The painted fire fills 40 of its canvas's 48 points and stands 2 above the bottom edge.
+    let k = height / 40.0
+    draw_prop(mut v, "flame", ix, art, flame_name(frame), ui.Rect { x: x - 18.0 * k, y: foot - 46.0 * k, w: 36.0 * k, h: 48.0 * k })
+}
+
+/// Iron bowl standing at `(x, foot)`, burning or cold.
+pub fn draw_brazier(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f32, k: f32, now_ns: u64, phase: f32, lit: bool) {
+    draw_prop(mut v, "brazier", ix, art, if lit { "brazier" } else { "brazier_dark" }, ui.Rect { x: x - 18.4 * k, y: foot - 27.2 * k, w: 36.8 * k, h: 33.2 * k })
+    if lit {
+        draw_flame(mut v, ix, art, x, foot - 10.5 * k, 27.0 * k, now_ns, phase)
+    }
+}
+
+/// Open chest whose nearest corner touches the floor at `(x, foot)`. Grand ones mark a beaten boss.
+pub fn draw_chest(mut v: ui.View<Msg>, ix: u64, art: PropArt, grand: bool, x: f32, foot: f32, k: f32) {
+    let (w, h): (f32, f32) = if grand { (86.0, 89.6) } else { (70.0, 80.8) }
+    draw_prop(mut v, "chest", ix, art, if grand { "chest_grand" } else { "chest" }, ui.Rect { x: x - w * 0.5 * k, y: foot - (h - 6.0) * k, w: w * k, h: h * k })
+}
+
+/// Padlock standing at `(x, foot)` in a sealed room.
+pub fn draw_lock(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f32, k: f32) {
+    draw_prop(mut v, "lock", ix, art, "lock", ui.Rect { x: x - 26.0 * k, y: foot - 50.4 * k, w: 52.0 * k, h: 56.4 * k })
+}
+
+/// Glints that wink in turn on the gold of a chest whose foot is at `(x, foot)`.
+pub fn paint_glints(mut c: ui.canvas.Ctx, x: f32, foot: f32, k: f32, now_ns: u64, phase: f32) {
+    let spots: [f32; 6] = [-13.0, -29.0, 11.0, -33.0, -2.0, -21.0]
+    for i in 0..3u64 {
+        let g = wave(now_ns, 2900, phase + i.to_f32() * 0.33)
+        if g <= 0.45 {
+            continue
+        }
+        let r = 5.0 * (g - 0.45) / 0.55
+        let q = r * 0.16
+        let b = Brush { ox: x + spots[i * 2] * k, oy: foot + spots[i * 2 + 1] * k, k }
+        fill_poly(mut c, b, [0.0, 0.0 - r, q, 0.0 - q, r, 0.0, q, q, 0.0, r, 0.0 - q, q, 0.0 - r, 0.0, 0.0 - q, 0.0 - q], ui.Color.with_alpha(rgb(0xFFF3CFu32), g))
+    }
+}

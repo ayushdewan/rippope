@@ -1,0 +1,754 @@
+/// The debugger's state. A run is recorded once by `judge.run_trace_with_env` and then replayed here, so
+/// stepping back is as easy as stepping forward. `factory.blood` turns each moment into machines.
+namespace rippope
+
+/// Time each step gets while playing, slowest first.
+const STEP_MS: [u64; 5] = [1600, 850, 420, 190, 70]
+const SPEED_NAMES: [str; 5] = ["½×", "1×", "2×", "4×", "12×"]
+/// How long the machines take to act out one step made by hand.
+const HAND_STEP_MS: u64 = 700
+
+/// Room a variable's machine needs, wide enough for everything it holds while its function runs.
+@derive(Copy, Eq)
+pub struct Shape {
+    pub kind: judge.ValueKind,
+    pub items: u64,
+    /// Longest item and key, in characters.
+    pub chars: u64,
+    pub key_chars: u64,
+    pub rows: u64,
+    pub cols: u64,
+}
+
+pub struct Plant {
+    pub name: str,
+    pub shape: Shape,
+}
+
+/// Every machine a function ever needs, in the order its variables appear.
+pub struct Plan {
+    pub call: str,
+    pub plants: Vec<Plant>,
+}
+
+/// `name[index]` or `name[index][second]` somewhere in the source.
+@derive(Eq)
+pub struct Subscript {
+    pub name: str,
+    pub index: str,
+    pub second: str,
+}
+
+/// A watched variable and every change it goes through.
+pub struct Watch {
+    pub name: str,
+    /// Step at which each new value shows up, and which value it is.
+    pub hits: Vec<(u64, u64)>,
+}
+
+pub struct Debugger {
+    pub trace: Option<judge.Trace>,
+    pub lines: Vec<VisibleLine>,
+    pub plans: Vec<Plan>,
+    /// Variables used to index others, as (container, variable, which subscript).
+    pub pointers: Vec<(str, str, u64)>,
+    pub recording: bool,
+    /// The step on show, and the one before it that the machines are moving on from.
+    pub pos: u64,
+    pub from: u64,
+    pub moved_ns: u64,
+    pub playing: bool,
+    pub speed: u64,
+    pub watches: Vec<Watch>,
+    /// Playing pauses whenever a watched variable changes.
+    pub stop_on_watch: bool,
+    /// Sample being fed in, or text pasted instead of one.
+    pub sample: u64,
+    pub custom_input: Option<str>,
+    pub hovered: Option<str>,
+    /// Lines the code has been scrolled by hand since the last step.
+    pub code_nudge: f32,
+    /// The same for the factory floor, in points.
+    pub floor_nudge: f32,
+}
+
+pub fn Debugger.new() -> Debugger {
+    Debugger {
+        trace: .None, lines: [], plans: [], pointers: [], recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
+        watches: [], stop_on_watch: false, sample: 0, custom_input: .None, hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
+    }
+}
+
+// Reading the source
+
+fn is_word_byte(b: u8) -> bool {
+    editor.is_ident_byte(b)
+}
+
+/// `line` with strings and comments blanked out, so only code is left.
+priv fn bare_code(line: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(line.len())
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if quote != 0u8 {
+            if c == '\\' {
+                out.push_byte(32u8)
+                i += 1
+            } else if c == quote {
+                quote = 0u8
+            }
+            out.push_byte(32u8)
+        } else if c == '"' || c == '\'' {
+            quote = c
+            out.push_byte(32u8)
+        } else if c == '#' || (c == '/' && i + 1 < line.len() && line.byte(i + 1) == '/') {
+            break
+        } else {
+            out.push_byte(if c < 128u8 { c } else { 32u8 })
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Where the bracket opened at `open` closes.
+priv fn closing(code: str, open: u64) -> Option<u64> {
+    let depth: u64 = 0
+    for i in open..code.len() {
+        let c = code.byte(i)
+        if c == '[' {
+            depth += 1
+        } else if c == ']' {
+            depth -= 1
+            if depth == 0 {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+/// Calls out each name in `code` with where it starts and ends. Members after a dot are left out.
+priv fn names_in(code: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i: u64 = 0
+    while i < code.len() {
+        if !is_word_byte(code.byte(i)) {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < code.len() && is_word_byte(code.byte(i)) {
+            i += 1
+        }
+        let first = code.byte(from)
+        if !(first >= '0' && first <= '9') && !(from > 0 && code.byte(from - 1) == '.') {
+            out.push((from, i))
+        }
+    }
+    out
+}
+
+pub fn subscripts(line: str) -> Vec<Subscript> {
+    let code = bare_code(line)
+    let out: Vec<Subscript> = []
+    for (from, end) in names_in(code) {
+        if end < code.len() && code.byte(end) == '[' {
+            if closing(code, end) is .Some(shut) {
+                let second = ""
+                if shut + 1 < code.len() && code.byte(shut + 1) == '[' {
+                    if closing(code, shut + 1) is .Some(last) {
+                        second = code[shut + 2..last].trim()
+                    }
+                }
+                out.push(Subscript { name: code[from..end].clone(), index: code[end + 1..shut].trim(), second: move second })
+            }
+        }
+    }
+    out
+}
+
+/// Names whose values a line works with. Ones used only to index something are left out.
+pub fn ingredients(line: str) -> Vec<str> {
+    let code = bare_code(line)
+    let out: Vec<str> = []
+    let skip_to: u64 = 0
+    for (from, end) in names_in(code) {
+        if from < skip_to {
+            continue
+        }
+        let name = code[from..end].clone()
+        let at = end
+        while at < code.len() && code.byte(at) == '[' {
+            let .Some(shut) = closing(code, at) else { break }
+            at = shut + 1
+            skip_to = at
+        }
+        if !out.contains(name) {
+            out.push(move name)
+        }
+    }
+    out
+}
+
+/// Whether `name` is only counted up or down on a line, with nothing else going into it.
+fn is_counted(line: str, name: str) -> bool {
+    for sign in ["++", "--"] {
+        if line.contains("${name}${sign}") || line.contains("${sign}${name}") {
+            return true
+        }
+    }
+    false
+}
+
+/// A loop header with a counter only steps that counter; nothing flows into it.
+priv fn is_counting_loop(line: str) -> bool {
+    line.trim().starts_with("for") && line.contains(";")
+}
+
+pub fn reads_input(line: str) -> bool {
+    for word in ["cin", "scanf", "getline", "getchar", "input", "stdin", "readline"] {
+        if ingredients(line).contains(word) || line.contains(".${word}") {
+            return true
+        }
+    }
+    false
+}
+
+/// Works out sums such as `i - 1` or `2*v + 1` from left to right, `*` first. Anything harder is `.None`.
+pub fn eval_index(expr: str, d: Debugger, step: u64) -> Option<u64> {
+    let total: i64 = 0
+    let term: i64 = 0
+    let sign: i64 = 1
+    let times = false
+    let wants = true
+    let i: u64 = 0
+    while i < expr.len() {
+        let c = expr.byte(i)
+        if c == ' ' {
+            i += 1
+        } else if is_word_byte(c) {
+            if !wants {
+                return .None
+            }
+            let from = i
+            while i < expr.len() && is_word_byte(expr.byte(i)) {
+                i += 1
+            }
+            let text = expr[from..i].clone()
+            if d.value_at(step, text) is .Some(v) {
+                if v.kind != .Int {
+                    return .None
+                }
+                text = v.text()
+            }
+            let n: i64 = try { std.num.parse_i64(text)? } catch { _ => return .None }
+            if n > 1_000_000_000 || n < -1_000_000_000 || term > 1_000_000_000 {
+                return .None
+            }
+            term = if times { term * n } else { n }
+            wants = false
+        } else if wants {
+            return .None
+        } else if c == '*' {
+            times = true
+            wants = true
+            i += 1
+        } else if c == '+' || c == '-' {
+            total += sign * term
+            sign = if c == '-' { -1 } else { 1 }
+            times = false
+            wants = true
+            i += 1
+        } else {
+            return .None
+        }
+    }
+    if wants {
+        return .None
+    }
+    total += sign * term
+    if total < 0 { .None } else { .Some(total.to_u64()) }
+}
+
+// Loading a recording
+
+priv fn text_width(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if (text.byte(i) & 0xC0u8) != 0x80u8 {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn shape_of(v: judge.Value) -> Shape {
+    let s = Shape { kind: v.kind, items: v.items.len(), chars: 1, key_chars: 0, rows: v.rows.len(), cols: 0 }
+    for item in v.items {
+        s.chars = std.num.max(s.chars, text_width(item))
+    }
+    for key in v.keys {
+        s.key_chars = std.num.max(s.key_chars, text_width(key))
+    }
+    for n in v.rows {
+        s.cols = std.num.max(s.cols, n)
+    }
+    s
+}
+
+priv fn merge(a: Shape, b: Shape) -> Shape {
+    Shape {
+        kind: if b.kind == .Unset { a.kind } else { b.kind },
+        items: std.num.max(a.items, b.items), chars: std.num.max(a.chars, b.chars), key_chars: std.num.max(a.key_chars, b.key_chars),
+        rows: std.num.max(a.rows, b.rows), cols: std.num.max(a.cols, b.cols),
+    }
+}
+
+priv fn build_plans(t: judge.Trace) -> Vec<Plan> {
+    let shapes: Vec<Shape> = []
+    for v in t.values {
+        shapes.push(shape_of(v))
+    }
+    let plans: Vec<Plan> = []
+    let at: Map<str, u64> = Map.new<str, u64>()
+    // Most values carry over from one step to the next, so each is merged into a plan only once.
+    let merged: Set<u64> = Set.new<u64>()
+    for step in t.steps {
+        let call = step.calls[step.calls.len() - 1]
+        let p = at.lookup(call) ?? plans.len()
+        if p == plans.len() {
+            at.insert(call.clone(), p)
+            plans.push(Plan { call: call.clone(), plants: [] })
+        }
+        for id in step.values {
+            if !merged.insert(id * 4096 + p % 4096) {
+                continue
+            }
+            let name = t.values[id].name
+            let found = false
+            for plant in mut plans[p].plants {
+                if plant.name == name {
+                    plant.shape = merge(plant.shape, shapes[id])
+                    found = true
+                }
+            }
+            if !found {
+                plans[p].plants.push(Plant { name: name.clone(), shape: shapes[id] })
+            }
+        }
+    }
+    plans
+}
+
+priv fn highlight_all(source: str, lang: editor.Language) -> Vec<VisibleLine> {
+    let ed = editor.Editor.new(source, lang)
+    let out: Vec<VisibleLine> = []
+    for i in 0..ed.buf.line_count() {
+        out.push(VisibleLine { line_idx: i, text: ed.buf.line_text(i), spans: ed.line_spans(i), has_error: false, has_warning: false })
+    }
+    out
+}
+
+/// Takes in a finished recording and starts at its first step. Watches carry over by name.
+pub fn Debugger.load(mut d: Debugger, move t: judge.Trace, lang: editor.Language, now_ns: u64) {
+    d.recording = false
+    d.lines = highlight_all(t.source, lang)
+    d.plans = build_plans(t)
+    d.pointers = []
+    for line in d.lines {
+        for sub in subscripts(line.text) {
+            let parts: [str; 2] = [sub.index.clone(), sub.second.clone()]
+            for which in 0..2u64 {
+                let (alone, seen) = (names_in(parts[which]), (sub.name.clone(), parts[which].clone(), which))
+                if alone.len() == 1 && alone[0].1 - alone[0].0 == parts[which].len() && !d.pointers.contains(seen) {
+                    d.pointers.push(move seen)
+                }
+            }
+        }
+    }
+    d.pos = 0
+    d.from = 0
+    d.moved_ns = now_ns
+    d.code_nudge = 0.0
+    d.floor_nudge = 0.0
+    d.playing = t.ending != .Failed
+    let kept: Vec<str> = []
+    for w in d.watches {
+        kept.push(w.name.clone())
+    }
+    d.trace = .Some(move t)
+    d.watches = []
+    for name in kept {
+        d.watch(name)
+    }
+}
+
+// Looking things up
+
+pub fn Debugger.step_count(d: Debugger) -> u64 {
+    if d.trace is .Some(t) { t.steps.len() } else { 0 }
+}
+
+/// Which value `name` has at `step`, if it is in reach there.
+pub fn Debugger.id_at(d: Debugger, step: u64, name: str) -> Option<u64> {
+    if d.trace is .Some(t) {
+        if step < t.steps.len() {
+            for id in t.steps[step].values {
+                if t.values[id].name == name {
+                    return .Some(id)
+                }
+            }
+        }
+    }
+    .None
+}
+
+pub fn Debugger.value_at(d: Debugger, step: u64, name: str) -> Option<judge.Value> {
+    let .Some(id) = d.id_at(step, name) else { return .None }
+    if d.trace is .Some(t) { .Some(t.values[id].clone()) } else { .None }
+}
+
+/// Text of the line that led from the previous step to this one. Empty when the step was not a single
+/// one forward.
+pub fn Debugger.line_done(d: Debugger) -> str {
+    if d.trace is .Some(t) {
+        if d.pos == d.from + 1 && d.pos < t.steps.len() {
+            let line = t.steps[d.from].line
+            if line < d.lines.len() {
+                return d.lines[line].text.clone()
+            }
+        }
+    }
+    ""
+}
+
+/// Whether both ends of the last move are in the same call, so values can travel between them.
+pub fn Debugger.same_call(d: Debugger) -> bool {
+    if d.trace is .Some(t) {
+        d.from < t.steps.len() && d.pos < t.steps.len() && t.steps[d.from].depth == t.steps[d.pos].depth && t.steps[d.from].calls == t.steps[d.pos].calls
+    } else {
+        false
+    }
+}
+
+/// Duration of the current step's animation.
+pub fn Debugger.span_ns(d: Debugger) -> u64 {
+    (if d.playing && STEP_MS[d.speed] < HAND_STEP_MS { STEP_MS[d.speed] } else { HAND_STEP_MS }) * 1_000_000u64
+}
+
+/// How far the machines are through acting out the last move, from 0 to 1.
+pub fn Debugger.progress(d: Debugger, now_ns: u64) -> f32 {
+    if now_ns <= d.moved_ns {
+        return if d.moved_ns == 0 { 1.0 } else { 0.0 }
+    }
+    let q = (now_ns - d.moved_ns).to_f32() / d.span_ns().to_f32()
+    if q > 1.0 { 1.0 } else { q }
+}
+
+// Moving around
+
+pub fn Debugger.go(mut d: Debugger, to: u64, now_ns: u64) {
+    let n = d.step_count()
+    if n == 0 {
+        return
+    }
+    let next = if to >= n { n - 1 } else { to }
+    d.from = d.pos
+    d.pos = next
+    d.moved_ns = now_ns
+    d.code_nudge = 0.0
+    d.floor_nudge = 0.0
+}
+
+/// The next step that is about to run `line`, starting over from the beginning if there is none left.
+pub fn Debugger.next_visit(d: Debugger, line: u64) -> Option<u64> {
+    let .Some(t) = d.trace else { return .None }
+    let n = t.steps.len()
+    for i in 1..n + 1 {
+        let at = (d.pos + i) % n
+        if t.steps[at].line == line {
+            return .Some(at)
+        }
+    }
+    .None
+}
+
+pub fn Debugger.is_watched(d: Debugger, name: str) -> bool {
+    for w in d.watches {
+        if w.name == name {
+            return true
+        }
+    }
+    false
+}
+
+/// Starts watching `name`, going through the whole recording for its changes.
+pub fn Debugger.watch(mut d: Debugger, name: str) {
+    let hits: Vec<(u64, u64)> = []
+    if d.trace is .Some(t) {
+        let last: Option<u64> = .None
+        for i in 0..t.steps.len() {
+            for id in t.steps[i].values {
+                if t.values[id].name == name {
+                    // Another call's variable of the same name is a change only if it differs.
+                    let fresh = if last is .Some(old) { old != id && t.values[old] != t.values[id] } else { true }
+                    if fresh {
+                        hits.push((i, id))
+                    }
+                    last = .Some(id)
+                }
+            }
+        }
+    }
+    d.watches.push(Watch { name: name.clone(), hits: move hits })
+}
+
+pub fn Debugger.toggle_watch(mut d: Debugger, name: str) {
+    if !d.is_watched(name) {
+        d.watch(name)
+        return
+    }
+    let kept: Vec<Watch> = []
+    let all = std.mem.replace(mut d.watches, [])
+    for w in move all {
+        if w.name != name {
+            kept.push(move w)
+        }
+    }
+    d.watches = move kept
+}
+
+/// How many changes of a watch have happened by the current step.
+pub fn Debugger.hits_so_far(d: Debugger, w: Watch) -> u64 {
+    let n: u64 = 0
+    for (at, _) in w.hits {
+        if at <= d.pos {
+            n += 1
+        }
+    }
+    n
+}
+
+/// The step of the nearest change of watch `i` before or after the current one.
+pub fn Debugger.next_change(d: Debugger, i: u64, forward: bool) -> Option<u64> {
+    if i >= d.watches.len() {
+        return .None
+    }
+    let found: Option<u64> = .None
+    for (at, _) in d.watches[i].hits {
+        if forward && at > d.pos {
+            return .Some(at)
+        }
+        if !forward && at < d.pos {
+            found = .Some(at)
+        }
+    }
+    found
+}
+
+pub fn Debugger.watch_changed(d: Debugger, step: u64) -> bool {
+    for w in d.watches {
+        for (at, _) in w.hits {
+            if at == step && step > 0 {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// What the last step did, in words.
+pub fn Debugger.story(d: Debugger) -> str {
+    let .Some(t) = d.trace else { return "" }
+    if d.pos >= t.steps.len() {
+        return ""
+    }
+    let step = t.steps[d.pos]
+    if d.pos + 1 == t.steps.len() && t.ending == .Crashed {
+        return "Line ${t.end_line + 1} failed. ${t.message}"
+    }
+    if d.pos + 1 == t.steps.len() && t.ending == .Limit {
+        return "The recording stops here. The program was still running."
+    }
+    if d.pos != d.from + 1 {
+        return if d.pos == 0 { "About to start. Press play, or step with the arrow keys." } else { "Jumped to step ${d.pos + 1}" }
+    }
+    let before = t.steps[d.from]
+    if step.depth > before.depth {
+        return "Called ${step.calls[step.calls.len() - 1]}"
+    }
+    if step.depth < before.depth {
+        return "Returned to ${step.calls[step.calls.len() - 1]}"
+    }
+    let parts: Vec<str> = []
+    for id in step.values {
+        let v = t.values[id]
+        let old = d.id_at(d.from, v.name)
+        if old == .Some(id) || parts.len() == 3 {
+            continue
+        }
+        let was: Option<u64> = if old is .Some(o) { if t.values[o].kind == .Unset { .None } else { .Some(o) } } else { .None }
+        if v.kind == .Unset {
+            parts.push("${v.name} is declared")
+        } else if v.is_scalar() {
+            parts.push(if was is .Some(o) { "${v.name}: ${t.values[o].text()} → ${v.text()}" } else { "${v.name} = ${v.text()}" })
+        } else if was is .Some(o) {
+            let n = t.values[o].size
+            parts.push(if v.size > n { "${v.name} grew to ${v.size}" } else if v.size < n { "${v.name} shrank to ${v.size}" } else { "${v.name} changed" })
+        } else {
+            parts.push("${v.name} is ready, size ${v.size}")
+        }
+    }
+    if step.printed > before.printed {
+        parts.push("printed ${step.printed - before.printed} characters")
+    }
+    if parts.is_empty() { "Line ${before.line + 1} ran and changed nothing" } else { std.text.join(parts, ",  ") }
+}
+
+// Operations on the app
+
+/// Sends the code in the editor off to be recorded. Nothing is judged and no progress is touched.
+pub fn AppState.start_debug(mut s: AppState) {
+    if s.dbg.recording {
+        return
+    }
+    let p = s.problems[s.active_problem]
+    let input = if s.dbg.custom_input is .Some(text) {
+        text.clone()
+    } else if s.dbg.sample < p.samples.len() {
+        p.samples[s.dbg.sample].input.clone()
+    } else {
+        ""
+    }
+    let source = s.ed.buf.text()
+    s.drafts[s.active_problem] = source.clone()
+    s.dbg.recording = true
+    s.dbg.playing = false
+    s.dbg.trace = .None
+    s.dbg.hovered = .None
+    s.pending_trace_req = .Some(judge.TraceRequest { problem_idx: s.active_problem, lang: s.ed.lang, source: move source, input: move input })
+    s.queue_sound(.JudgeStart, 0.55, 1.12)
+}
+
+/// Opens the debugger on the code in the editor, or goes back to editing.
+pub fn AppState.toggle_debug(mut s: AppState, mut cmds: ui.Cmds<Msg>) {
+    if s.view_mode == .Debug {
+        s.leave_debug()
+        cmds.focus(editor_viewport_id())
+        s.queue_sound(.UiClick, 0.60, 0.96)
+    } else {
+        s.view_mode = .Debug
+        s.pointer_dragging = false
+        s.hovered_node = .None
+        if s.dbg.sample >= s.problems[s.active_problem].samples.len() {
+            s.dbg.sample = 0
+        }
+        s.start_debug()
+    }
+    s.top_bar_rev += 1
+    s.pending_haptic = true
+}
+
+pub fn AppState.leave_debug(mut s: AppState) {
+    s.view_mode = .Editor
+    s.dbg.playing = false
+    s.cursor_blink_reset = true
+    s.top_bar_rev += 1
+}
+
+pub fn AppState.take_pending_trace_request(mut s: AppState) -> Option<judge.TraceRequest> {
+    let req = std.mem.replace(mut s.pending_trace_req, .None)
+    req
+}
+
+pub fn AppState.apply_trace(mut s: AppState, move t: judge.Trace) {
+    if t.problem_idx != s.active_problem || t.source != s.ed.buf.text() {
+        // The room or the code changed while this was being recorded.
+        s.dbg.recording = false
+        if s.view_mode == .Debug {
+            s.start_debug()
+        }
+        return
+    }
+    if t.ending == .Failed {
+        s.ed.set_diagnostics(t.diagnostics.clone())
+        s.queue_sound(.VerdictFail, 0.6, 1.1)
+    } else {
+        s.queue_sound(.MapUnlock, 0.5, 1.2)
+    }
+    s.dbg.load(move t, s.ed.lang, s.now_ns)
+    s.sync_snapshot(false)
+}
+
+/// Moves to step `to` and makes the sounds of whatever happened on the way.
+pub fn AppState.debug_go(mut s: AppState, to: u64) {
+    let before = s.dbg.pos
+    s.dbg.go(to, s.now_ns)
+    let .Some(t) = s.dbg.trace else { return }
+    if s.dbg.pos == before {
+        return
+    }
+    let quiet: f32 = if s.dbg.playing && s.dbg.speed >= 3 { 0.18 } else { 0.42 }
+    let last = s.dbg.pos + 1 == t.steps.len()
+    if last && t.ending == .Crashed {
+        s.queue_sound(.VerdictFail, 0.6, 1.0)
+    } else if s.dbg.watch_changed(s.dbg.pos) {
+        s.queue_sound(.BracketSnap, quiet, 1.15)
+    } else if t.steps[s.dbg.pos].depth > t.steps[before].depth {
+        s.queue_sound(.SpaceReturn, quiet, 1.2)
+    } else {
+        s.queue_sound(.KeyClick, quiet, 0.9 + (s.dbg.pos % 5).to_f32() * 0.03)
+    }
+}
+
+/// Advances playback. Returns true while something on the factory floor is moving.
+pub fn AppState.step_debug(mut s: AppState) -> bool {
+    if s.view_mode != .Debug {
+        return false
+    }
+    if s.dbg.recording {
+        return true
+    }
+    let n = s.dbg.step_count()
+    if s.dbg.playing && n > 0 {
+        if s.dbg.pos + 1 >= n {
+            s.dbg.playing = false
+        } else if s.now_ns >= s.dbg.moved_ns + STEP_MS[s.dbg.speed] * 1_000_000u64 {
+            s.debug_go(s.dbg.pos + 1)
+            if s.dbg.stop_on_watch && s.dbg.watch_changed(s.dbg.pos) {
+                s.dbg.playing = false
+            }
+        }
+    }
+    s.dbg.playing || s.dbg.progress(s.now_ns) < 1.0
+}
+
+pub fn AppState.debug_play(mut s: AppState) {
+    let n = s.dbg.step_count()
+    if n == 0 {
+        return
+    }
+    if !s.dbg.playing && s.dbg.pos + 1 >= n {
+        s.dbg.go(0, s.now_ns)
+    }
+    s.dbg.playing = !s.dbg.playing
+    s.queue_sound(.UiClick, 0.55, if s.dbg.playing { 1.1 } else { 0.95 })
+}
+
+/// Stops playing and moves to `to`.
+pub fn AppState.debug_seek(mut s: AppState, to: u64) {
+    s.dbg.playing = false
+    s.debug_go(to)
+}
+
+pub fn AppState.debug_input(mut s: AppState, sample: u64, custom: Option<str>) {
+    if s.dbg.recording {
+        return
+    }
+    s.dbg.sample = sample
+    s.dbg.custom_input = custom.clone()
+    s.start_debug()
+}

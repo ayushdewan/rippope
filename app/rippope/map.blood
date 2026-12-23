@@ -65,11 +65,18 @@ fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, rad
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h }, fill, radius })
 }
 
-/// Bridges the gap between two points on one isometric axis, given the higher one first.
-priv fn span_bridge(mut m: Mesh, x0: f32, y0: f32, x1: f32, y1: f32, trim0: f32, trim1: f32, lit: f32, seed: u64) {
-    let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
-    m.move_to(x0, y0)
-    m.bridge(x1 > x0, trim0, dx / (ISO_HALF_W * m.k) - trim1, lit, seed)
+/// Bridges the gap between two points on one isometric axis, given the higher one first. The slabs are
+/// spread to fill it exactly.
+priv fn draw_span(mut v: ui.View<Msg>, art: PropArt, id: u64, x0: f32, y0: f32, x1: f32, trim0: f32, trim1: f32, k: f32, lit: bool) {
+    let along_x = x1 > x0
+    let from_x = if along_x { x1 - x0 } else { x0 - x1 }
+    let last = from_x / (ISO_HALF_W * k) - trim1 - SLAB_LEN
+    let n = if last > trim0 { ((last - trim0) / SLAB_LEN + 0.98).to_u64() } else { 0 }
+    for i in 0..n + 1 {
+        let t = if i == n { last } else { trim0 + (last - trim0) * i.to_f32() / n.to_f32() }
+        let dx = t * ISO_HALF_W * k
+        draw_slab(mut v, id * 32 + i, art, if i == n { "slab_end" } else { "slab${(id + i) % 4}" }, along_x, if along_x { x0 + dx } else { x0 - dx }, y0 + t * ISO_HALF_H * k, k, lit)
+    }
 }
 
 /// Slot size at `col`: landings at column 0, a bare junction where the lower route has no room.
@@ -78,16 +85,28 @@ priv fn slot_half(f: Floor, col: u64, lower: bool) -> f32 {
     if col == 0 {
         LANDING_HALF
     } else if lower && up - col >= f.count - up {
-        0.42
+        BRIDGE_HALF
     } else {
         ROOM_HALF
     }
 }
 
-/// Everything the cached stonework depends on.
+/// Whether the fires at `col` burn: open rooms, the entrance, and the stairs once they unseal.
+priv fn slot_lit(s: AppState, f: Floor, col: u64, lower: bool) -> bool {
+    let up = upper_count(f)
+    if col == 0 {
+        !lower || f.passed(s.solved)
+    } else if lower && up - col >= f.count - up {
+        slot_lit(s, f, col - 1, true)
+    } else {
+        node_status(s.floors, s.solved, if lower { f.first + up + (up - col) } else { f.first + col - 1 }) != .Locked
+    }
+}
+
+/// Everything the cached scenery depends on.
 priv fn floor_key(s: AppState, f: Floor, w: f32, h: f32) -> u64 {
     let key = mix_key(mix_key(s.view_floor, (w * 8.0).to_u64()), (h * 8.0).to_u64())
-    key = mix_key(mix_key(key, s.selected_map_node), s.hovered_node ?? std.u64.MAX)
+    key = mix_key(key, s.props.images.len())
     for i in f.first..f.first + f.count {
         key = mix_key(key, match node_status(s.floors, s.solved, i) {
             .Solved => 0u64,
@@ -98,15 +117,10 @@ priv fn floor_key(s: AppState, f: Floor, w: f32, h: f32) -> u64 {
     key
 }
 
-/// Builds the floor's stonework back to front. It holds nothing that moves, see `floor_key`.
-priv fn build_floor_mesh(s: AppState, pal: Palette, f: Floor, w: f32, h: f32) -> Mesh {
+/// Lays the floor's rooms and bridges back to front. Nothing here moves, see `floor_key`.
+priv fn draw_floor(mut v: ui.View<Msg>, s: AppState, f: Floor, w: f32, h: f32) {
     let k = map_scale(w, h)
-    let hue = domain_color(f.domain)
     let up = upper_count(f)
-    let open = f.passed(s.solved)
-    let amber = rgb(LAMP)
-    let m = Mesh.new(k)
-
     for row in 0..2u64 {
         let lower = row == 1
         // Odd columns are higher on screen, so paint them, then every bridge, then the even ones.
@@ -117,12 +131,12 @@ priv fn build_floor_mesh(s: AppState, pal: Palette, f: Floor, w: f32, h: f32) ->
                     let (bx, by) = slot_xy(f, col + 1, lower, w, h)
                     let ta = slot_half(f, col, lower)
                     let tb = slot_half(f, col + 1, lower)
-                    let seed = f.first * 3 + col * 53 + row * 401
-                    let lit: f32 = if lower { if open { 0.9 } else { 0.35 } } else { 0.7 }
+                    let lit = slot_lit(s, f, col, lower) && slot_lit(s, f, col + 1, lower)
+                    let id = row * 16 + col
                     if ay < by {
-                        span_bridge(mut m, ax, ay, bx, by, ta, tb, lit, seed)
+                        draw_span(mut v, s.props, id, ax, ay, bx, ta, tb, k, lit)
                     } else {
-                        span_bridge(mut m, bx, by, ax, ay, tb, ta, lit, seed)
+                        draw_span(mut v, s.props, id, bx, by, ax, tb, ta, k, lit)
                     }
                 }
                 continue
@@ -131,54 +145,28 @@ priv fn build_floor_mesh(s: AppState, pal: Palette, f: Floor, w: f32, h: f32) ->
                 if (col % 2 == 1) != (pass == 0) {
                     continue
                 }
-                let (cx, cy) = slot_xy(f, col, lower, w, h)
+                let (x, y) = slot_xy(f, col, lower, w, h)
                 let half = slot_half(f, col, lower)
-                m.move_to(cx, cy)
-                if half < 0.5 {
-                    m.box(0.0 - half, 0.0 - half, half, half, -6.0, 0.0, rgb(FLOOR_STONE), f.first + col)
+                let lit = slot_lit(s, f, col, lower)
+                let id = row * 16 + col
+                if half == BRIDGE_HALF {
+                    draw_slab(mut v, 4096 + id, s.props, "corner", true, x, y, k, lit)
                     continue
                 }
-                let valley = col % 2 == 0
-                let seed = f.first * 7 + col * 131 + row * 977
-                let base = Chamber {
-                    half,
-                    door_left: valley && col > 0,
-                    door_right: (valley && col < up) || (lower && col == up),
-                    light: amber,
-                    glow: 0.75,
-                    seed,
-                }
-                if col == 0 {
-                    m.chamber(Chamber { glow: if !lower || open { 0.85 } else { 0.25 }, ..base })
-                    if lower {
-                        m.stairwell(open, amber)
-                    }
-                    continue
-                }
-                let idx = if lower { f.first + up + (up - col) } else { f.first + col - 1 }
-                let st = node_status(s.floors, s.solved, idx)
-                let light = match st {
-                    .Solved => blend(amber, pal.success, 0.45),
-                    .Available => blend(amber, hue, 0.35),
-                    .Locked => rgb(0x6C7A92u32),
-                }
-                m.chamber(Chamber { light, glow: if st == .Locked { 0.10 } else { 0.85 }, ..base })
-                if idx == s.selected_map_node {
-                    m.rim(half, pal.warning)
-                    m.shadow(-0.05, 0.75, 0.42)
-                    if st != .Solved {
-                        m.shadow(0.50, -0.30, 0.46)
-                    }
+                let left = col % 2 == 0
+                let right = (left && col < up) || (lower && col == up)
+                let name = if col == 0 {
+                    if lower { "stairs" } else { "landing" }
+                } else if left && right {
+                    "room_both"
+                } else if left {
+                    "room_left"
+                } else if right {
+                    "room_right"
                 } else {
-                    if s.hovered_node is .Some(o) {
-                        if o == idx {
-                            m.rim(half, ui.Color.with_alpha(pal.text_primary, 0.7))
-                        }
-                    }
-                    if st == .Available {
-                        m.shadow(0.12, 0.12, 0.5)
-                    }
+                    "room"
                 }
+                draw_platform(mut v, id, s.props, name, x, y, k, lit)
             }
         }
         if row == 0 {
@@ -186,42 +174,51 @@ priv fn build_floor_mesh(s: AppState, pal: Palette, f: Floor, w: f32, h: f32) ->
             let (x0, y0) = slot_xy(f, up, false, w, h)
             let (_, y1) = slot_xy(f, up, true, w, h)
             let leg = (y1 - y0) / 6.0
+            let lit = slot_lit(s, f, up, false) && slot_lit(s, f, up, true)
             for i in 0..3u64 {
                 let top = y0 + leg * 2.0 * i.to_f32()
-                let trim: f32 = if i == 0 { ROOM_HALF } else { -0.42 }
-                span_bridge(mut m, x0, top, x0 + leg * 2.0, top + leg, trim, -0.42, 0.55, f.first + 700 + i * 19)
-                span_bridge(mut m, x0 + leg * 2.0, top + leg, x0, top + leg * 2.0, 0.42, if i == 2 { ROOM_HALF } else { -0.42 }, 0.55, f.first + 800 + i * 23)
+                let trim: f32 = if i == 0 { ROOM_HALF } else { 0.0 - BRIDGE_HALF }
+                draw_span(mut v, s.props, 40 + i * 2, x0, top, x0 + leg * 2.0, trim, 0.0 - BRIDGE_HALF, k, lit)
+                draw_span(mut v, s.props, 41 + i * 2, x0 + leg * 2.0, top + leg, x0, BRIDGE_HALF, if i == 2 { ROOM_HALF } else { 0.0 - BRIDGE_HALF }, k, lit)
             }
         }
     }
-    m
 }
 
-/// Firelight, a pool of the realm's color under each waiting creature, glittering chests in the
-/// cleared rooms, then the nearest fog.
-priv fn build_lit_mesh(s: AppState, hue: ui.Color, f: Floor, w: f32, h: f32) -> Mesh {
+/// What lies over the stone: gold inlay around the chosen room, firelight, a pool of the realm's color
+/// under each waiting creature, a warm gleam around each chest, then the nearest fog.
+priv fn build_light_mesh(s: AppState, pal: Palette, hue: ui.Color, f: Floor, w: f32, h: f32) -> Mesh {
     let k = map_scale(w, h)
     let m = Mesh.new(k)
+    for room in 0..f.count {
+        let idx = f.first + room
+        let (x, y) = map_room_xy(f, room, w, h)
+        let st = node_status(s.floors, s.solved, idx)
+        m.move_to(x, y)
+        if idx == s.selected_map_node {
+            m.rim(ROOM_HALF, pal.warning)
+            m.shadow(-0.05, 0.95, 0.44)
+        } else if s.hovered_node is .Some(over) {
+            if over == idx {
+                m.rim(ROOM_HALF, ui.Color.with_alpha(pal.text_primary, 0.7))
+            }
+        }
+        if st == .Available {
+            let (fx, fy) = foe_spot(s, f, room, w, h)
+            m.glow(fx, fy - 14.0 * k, 62.0 * k, hue, 0.30)
+            m.move_to(fx, fy - 3.0 * k)
+            m.shadow(0.0, 0.0, 0.5)
+        } else if st == .Solved {
+            let (cx, foot) = prize_spot(s, f, room, w, h)
+            m.glow(cx, foot - 22.0 * k, 58.0 * k, rgb(GOLD), 0.26 + wave(s.now_ns, 3100, room.to_f32() * 0.19) * 0.04)
+        }
+    }
     for i in 0..f.count + 2 {
         let (p, q, lit) = room_fires(s, f, i, w, h)
         if lit {
-            let flick = wave(s.now_ns, 620, i.to_f32() * 0.23) * 3.0
-            m.glow(p.x, p.y - 8.0 * k, (42.0 + flick) * k, rgb(LAMP), 0.42)
-            m.glow(q.x, q.y - 8.0 * k, (42.0 - flick) * k, rgb(LAMP), 0.42)
-        }
-        if i < f.count && node_status(s.floors, s.solved, f.first + i) == .Available {
-            let (x, y) = foe_spot(s, f, i, w, h)
-            m.glow(x, y - 22.0 * k, 52.0 * k, hue, 0.30)
-        }
-    }
-    for room in 0..f.count {
-        let idx = f.first + room
-        if s.solved[idx] {
-            let (x, y) = map_room_xy(f, room, w, h)
-            m.move_to(x, y)
-            // The hero stands on the left of the chosen room.
-            let (gx, gy): (f32, f32) = if idx == s.selected_map_node { (0.46, -0.36) } else { (0.0, 0.0) }
-            m.treasure(gx, gy, room + 1 == f.count, s.now_ns)
+            let flick = wave(s.now_ns, 620, i.to_f32() * 0.23) * 4.0 + wave(s.now_ns, 230, i.to_f32() * 0.41) * 1.5
+            m.glow(p.x, p.y - 16.0 * k, (62.0 + flick) * k, rgb(LAMP), 0.34)
+            m.glow(q.x, q.y - 16.0 * k, (62.0 - flick) * k, rgb(LAMP), 0.34)
         }
     }
     m.mist(w, h, hue, s.now_ns, 5)
@@ -275,67 +272,46 @@ priv fn foe_spot(s: AppState, f: Floor, room: u64, w: f32, h: f32) -> (f32, f32)
     if f.first + room == s.selected_map_node { (x + 40.0 * k, y + 8.0 * k) } else { (x, y + 18.0 * k) }
 }
 
-/// Iron padlock over a sealed room.
-priv fn paint_sealed(mut c: ui.canvas.Ctx, x: f32, y: f32, k: f32) {
-    let b = Brush { ox: x, oy: y, k }
-    let bow: [(f32, u32); 2] = [(8.5, INK), (4.5, 0x8A8896u32)]
-    for (width, ink) in bow {
-        let st = ui.canvas.StrokeStyle { width: width * k, ink: rgb(ink), caps: ui.CAP_ROUND }
-        c.arc(b.at(0.0, -12.0), 8.5 * k, 3.1415927, 6.2831853, st)
-        c.line(b.at(-8.5, -12.0), b.at(-8.5, -7.0), st)
-        c.line(b.at(8.5, -12.0), b.at(8.5, -7.0), st)
-    }
-    cel(mut c, b, [-12.0, -5.0, 12.0, -5.0, 15.0, 0.0, 12.0, 14.0, 0.0, 18.0, -12.0, 14.0, -15.0, 0.0], rgb(0x5C5A6Bu32))
-    fill_poly(mut c, b, [-12.0, -5.0, 12.0, -5.0, 9.0, 1.0, -9.0, 1.0], rgb(0x8A8896u32))
-    fill_poly(mut c, b, [12.0, -5.0, 15.0, 0.0, 12.0, 14.0, 0.0, 18.0, 4.0, 1.0], rgb(0x403D4Fu32))
-    dot(mut c, b, 0.0, 5.0, 3.2, rgb(INK))
-    c.line(b.at(0.0, 5.0), b.at(0.0, 11.0), ui.canvas.StrokeStyle { width: 2.6 * k, ink: rgb(INK), caps: ui.CAP_ROUND })
+/// Where the chest or padlock in `room` touches the floor; it moves aside for the hero too.
+priv fn prize_spot(s: AppState, f: Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
+    let k = map_scale(w, h)
+    let (x, y) = map_room_xy(f, room, w, h)
+    if f.first + room == s.selected_map_node { (x + 34.0 * k, y + 14.0 * k) } else { (x, y + 20.0 * k) }
 }
 
-/// Brass-rimmed iron bowl with a faceted flame; unlit bowls hold only coals. `Mesh.glow` casts its light.
-pub fn paint_brazier(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, k: f32, phase: f32, now_ns: u64, lit: bool) {
-    let b = Brush { ox: at.x, oy: at.y, k }
-    if lit {
-        let lean = wave(now_ns, 620, phase) * 2.2
-        let rise = wave(now_ns, 410, phase + 0.3) * 2.0
-        fill_poly(mut c, b, [0.0, -2.0, -8.0, -5.0, -8.5, -11.0, -4.5, -15.0 - rise, -4.0, -11.0, lean, -26.0 - rise, 5.0, -14.0, 7.5, -17.0 + rise, 8.5, -8.0, 7.0, -3.0], rgb(0xD9502Eu32))
-        fill_poly(mut c, b, [0.0, -2.0, -5.5, -5.0, -5.0, -10.0, lean * 0.7, -20.0 - rise, 5.0, -10.0, 5.5, -4.0], rgb(0xF59A3Eu32))
-        fill_poly(mut c, b, [0.0, -2.0, -3.0, -4.0, -2.6, -8.0, lean * 0.4, -13.0, 2.8, -7.0, 3.0, -4.0], rgb(0xFFE7A0u32))
-    } else {
-        fill_poly(mut c, b, [-7.0, -2.0, -4.0, -5.0, 0.0, -3.5, 4.0, -5.5, 7.0, -2.0], rgb(0x4A4656u32))
-    }
-    cel(mut c, b, [-10.0, -2.0, 10.0, -2.0, 6.0, 5.0, -6.0, 5.0], rgb(0x35303Fu32))
-    c.line(b.at(-9.5, -2.0), b.at(9.5, -2.0), ui.canvas.StrokeStyle { width: 2.4 * k, ink: rgb(if lit { 0xE0B566u32 } else { 0x6B5A44u32 }), caps: ui.CAP_ROUND })
-}
-
-/// Both bowls of place `i` and whether they burn: rooms first, then the entrance and the stairs.
+/// Where both braziers of place `i` stand and whether they burn: rooms first, then the entrance and the stairs.
 priv fn room_fires(s: AppState, f: Floor, i: u64, w: f32, h: f32) -> (ui.canvas.Pt, ui.canvas.Pt, bool) {
     let room = i < f.count
     let (x, y) = if room { map_room_xy(f, i, w, h) } else { slot_xy(f, 0, i == f.count + 1, w, h) }
     let lit = if room {
         node_status(s.floors, s.solved, f.first + i) != .Locked
     } else {
-        i == f.count || f.passed(s.solved)
+        slot_lit(s, f, 0, i == f.count + 1)
     }
-    let (p, q) = brazier_points(x, y, map_scale(w, h), if room { ROOM_HALF } else { LANDING_HALF })
-    (p, q, lit)
+    // On top of the plinths in the two side corners.
+    let k = map_scale(w, h)
+    let dx = ((if room { ROOM_HALF } else { LANDING_HALF }) - 0.19) * 2.0 * ISO_HALF_W * k
+    (ui.canvas.Pt.new(x - dx, y - 18.0 * k), ui.canvas.Pt.new(x + dx, y - 18.0 * k), lit)
 }
 
-/// Fires, lock or treasure sparkle of place `i`. Each gets its own canvas, which caps filled shapes.
-priv fn paint_fixtures(s: AppState, f: Floor, i: u64, w: f32, h: f32, mut c: ui.canvas.Ctx) {
+/// Braziers, chests and padlocks.
+priv fn draw_fixtures(mut v: ui.View<Msg>, s: AppState, f: Floor, w: f32, h: f32) {
     let k = map_scale(w, h)
-    let (p, q, lit) = room_fires(s, f, i, w, h)
-    paint_brazier(mut c, p, k, i.to_f32() * 0.23, s.now_ns, lit)
-    paint_brazier(mut c, q, k, i.to_f32() * 0.23 + 0.4, s.now_ns, lit)
-    if i >= f.count {
-        return
+    for i in 0..f.count + 2 {
+        let (p, q, lit) = room_fires(s, f, i, w, h)
+        draw_brazier(mut v, i * 2, s.props, p.x, p.y, k, s.now_ns, i.to_f32() * 0.23, lit)
+        draw_brazier(mut v, i * 2 + 1, s.props, q.x, q.y, k, s.now_ns, i.to_f32() * 0.23 + 0.4, lit)
     }
-    let (x, y) = map_room_xy(f, i, w, h)
-    let ox: f32 = if f.first + i == s.selected_map_node { 29.0 * k } else { 0.0 }
-    match node_status(s.floors, s.solved, f.first + i) {
-        .Solved => paint_glints(mut c, x + ox, y, k, s.now_ns, i.to_f32() * 0.21),
-        .Locked => paint_sealed(mut c, x + ox, y, k),
-        .Available => {},
+    for room in 0..f.count {
+        let (x, foot) = prize_spot(s, f, room, w, h)
+        match node_status(s.floors, s.solved, f.first + room) {
+            .Solved => {
+                draw_chest(mut v, room, s.props, room + 1 == f.count, x, foot, k)
+                v.canvas("glints_${room}", ui.Size { w, h }) { mut c, _ => paint_glints(mut c, x, foot, k, s.now_ns, room.to_f32() * 0.21) }
+            },
+            .Locked => draw_lock(mut v, room, s.props, x, foot, k),
+            .Available => {},
+        }
     }
 }
 
@@ -437,24 +413,23 @@ pub fn draw_map_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
             }
 
             v.stack("map_canvas_host", ui.Box { w: .Fill, h: .Fill, style: stage }) { v =>
-                v.col("abyss", ui.Box { w: .Fill, h: .Fill }) { v =>
+                draw_prop(mut v, "abyss", 0, s.props, "abyss", ui.Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h })
+                v.col("haze", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    slab(mut v, 0.0, 0.0, canvas_w, canvas_h, ui.Color.with_alpha(hue, 0.007), 0.0)
                     let mesh = Mesh.new(k)
-                    mesh.abyss(canvas_w, canvas_h, hue, s.now_ns)
+                    mesh.mist(canvas_w, canvas_h, hue, s.now_ns, 0)
                     v.tris(mesh.tris)
                 }
                 v.col_rev("stone", floor_key(s, floor, canvas_w, canvas_h), ui.Box { w: .Fill, h: .Fill }) { v =>
-                    let mesh = build_floor_mesh(s, pal, floor, canvas_w, canvas_h)
-                    v.tris(mesh.tris)
-                }
-                v.col("lit", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    let mesh = build_lit_mesh(s, hue, floor, canvas_w, canvas_h)
-                    v.tris(mesh.tris)
-                }
-                for i in 0..floor.count + 2 {
-                    v.canvas("fixtures_${i}", ui.Size { w: canvas_w, h: canvas_h }) { mut c, _ =>
-                        paint_fixtures(s, floor, i, canvas_w, canvas_h, mut c)
+                    v.stack("floor", ui.Box { w: .Fill, h: .Fill }) { v =>
+                        draw_floor(mut v, s, floor, canvas_w, canvas_h)
                     }
                 }
+                v.col("light", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    let mesh = build_light_mesh(s, pal, hue, floor, canvas_w, canvas_h)
+                    v.tris(mesh.tris)
+                }
+                draw_fixtures(mut v, s, floor, canvas_w, canvas_h)
                 for room in 0..floor.count {
                     let idx = floor.first + room
                     if node_status(s.floors, s.solved, idx) == .Available {

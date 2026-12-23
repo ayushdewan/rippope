@@ -1,0 +1,892 @@
+/// Test cases as playing cards: samples lie face up on parchment, hidden tests are a fanned hand of
+/// card backs. They bob and lean toward the pointer, and score one by one in step with the arena.
+///
+/// The toolkit cannot rotate nodes, so each card is a mesh and its words are painted along its tilt.
+namespace rippope
+
+const CARD_W: f32 = 268.0
+/// Room kept around a card so it can sway without touching its neighbors.
+const CARD_MARGIN: f32 = 7.0
+const BAND_H: f32 = 27.0
+const WELL_LABEL_H: f32 = 17.0
+const WELL_ROW_H: f32 = 17.0
+const WELL_PAD: f32 = 5.0
+const WELL_TEXT_X: f32 = 19.0
+const CARD_TEXT: f32 = 12.0
+/// Rows shown before a long input or answer is cut short.
+const WELL_ROWS: u64 = 9
+/// Rows of a hidden test's answer shown, smudged, while it is scored.
+const SMUDGED_ROWS: u64 = 3
+
+const HAND_W: f32 = 56.0
+const HAND_H: f32 = 78.0
+const HAND_AREA_W: f32 = 282.0
+const HAND_AREA_H: f32 = 108.0
+const HAND_TOP: f32 = 17.0
+
+const PARCHMENT: u32 = 0xF0E3C8u32
+const PARCHMENT_LOW: u32 = 0xDDC9A3u32
+const WELL_FILL: u32 = 0xD2BD95u32
+const CARD_INK: u32 = 0x2B1C2Eu32
+const CARD_NOTE: u32 = 0x75604Fu32
+const HIT: u32 = 0x5CC595u32
+const HIT_DEEP: u32 = 0x2F7F61u32
+const MISS: u32 = 0xEE9C8Eu32
+const MISS_DEEP: u32 = 0xB3303Fu32
+const CARD_BACK: u32 = 0x4A2F5Au32
+
+/// Progress of a case long after its turn.
+const SETTLED: f32 = 1000.0
+
+/// When, within a case's turn, its last number has been judged and the seal comes down.
+const SEAL_AT: f32 = 0.5
+
+@derive(Copy, Eq, Show)
+pub enum Mark {
+    Plain,
+    Hit,
+    Miss,
+}
+
+/// A run of characters without spaces, placed on a character grid.
+pub struct Word {
+    pub text: str,
+    /// Which whitespace-separated token this belongs to; long tokens span several words.
+    pub token: u64,
+    pub row: u64,
+    pub col: u64,
+    pub len: u64,
+}
+
+pub struct Laid {
+    pub words: Vec<Word>,
+    pub rows: u64,
+}
+
+/// Breaks `text` onto a grid `cols` wide, keeping its own lines. Each space moves on by `gap` columns.
+pub fn lay_out(text: str, cols: u64, max_rows: u64, gap: u64 = 1) -> Laid {
+    let words: Vec<Word> = []
+    let n = text.len()
+    let i: u64 = 0
+    let row: u64 = 0
+    let col: u64 = 0
+    let token: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == '\n' {
+            row += 1
+            col = 0
+            i += 1
+            continue
+        }
+        if c <= 32u8 {
+            col += gap
+            i += 1
+            continue
+        }
+        let end = i
+        let len: u64 = 0
+        while end < n && text.byte(end) > 32u8 {
+            if (text.byte(end) & 0xC0u8) != 0x80u8 {
+                len += 1
+            }
+            end += 1
+        }
+        if col > 0 && col + len > cols {
+            row += 1
+            col = 0
+        }
+        // A token wider than the card continues on the next row.
+        while i < end {
+            if row >= max_rows {
+                words.push(Word { text: "…", token: std.u64.MAX, row: max_rows, col: 0, len: 1 })
+                return Laid { words: move words, rows: max_rows + 1 }
+            }
+            let from = i
+            let run: u64 = 0
+            while i < end && run < cols {
+                i += 1
+                while i < end && (text.byte(i) & 0xC0u8) == 0x80u8 {
+                    i += 1
+                }
+                run += 1
+            }
+            words.push(Word { text: text[from..i].clone(), token, row, col, len: run })
+            col += run
+            if i < end {
+                row += 1
+                col = 0
+            }
+        }
+        token += 1
+    }
+    if words.is_empty() {
+        words.push(Word { text: "nothing", token: std.u64.MAX, row: 0, col: 0, len: 7 })
+    }
+    let rows = words[words.len() - 1].row + 1
+    Laid { words: move words, rows }
+}
+
+priv fn split_tokens(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i == text.len() || text.byte(i) <= 32u8 {
+            if i > from {
+                out.push(text[from..i].clone())
+            }
+            from = i + 1
+        }
+    }
+    out
+}
+
+/// Marks each token of `text` by whether `other` has the same one in the same place.
+pub fn mark_tokens(text: str, other: str) -> Vec<Mark> {
+    let mine = split_tokens(text)
+    let theirs = split_tokens(other)
+    let out: Vec<Mark> = []
+    for i in 0..mine.len() {
+        out.push(if i < theirs.len() && mine[i] == theirs[i] { .Hit } else { .Miss })
+    }
+    out
+}
+
+/// Marks for a sample's expected answer. A failing answer to a problem with many right ones cannot
+/// be compared number by number, so nothing is marked.
+pub fn expected_marks(cses_id: u64, expected: str, r: judge.TestCaseResult) -> Vec<Mark> {
+    if r.verdict == .Accepted {
+        mark_tokens(expected, expected)
+    } else if judge.has_checker(cses_id) {
+        []
+    } else {
+        mark_tokens(expected, r.actual)
+    }
+}
+
+/// The start of a hidden answer, and how many marks it takes. When the answer is cut short, the
+/// ellipsis takes the last one, on behalf of everything left out.
+pub fn snippet(expected: str, cols: u64) -> (Laid, u64) {
+    let laid = lay_out(expected, cols, SMUDGED_ROWS, 2)
+    let shown: u64 = 0
+    for w in mut laid.words {
+        if w.token != std.u64.MAX {
+            shown = w.token + 1
+        } else if w.row == SMUDGED_ROWS {
+            w.token = shown
+            shown += 1
+        }
+    }
+    (move laid, shown)
+}
+
+/// Fits the marks of a whole answer to its snippet.
+pub fn snippet_marks(marks: Vec<Mark>, shown: u64) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    for i in 0..marks.len() {
+        if i < shown {
+            out.push(marks[i])
+        } else if marks[i] == .Miss {
+            out[shown - 1] = .Miss
+        }
+    }
+    out
+}
+
+/// When token `i` of `n` lights up within its case's turn.
+priv fn token_at(i: u64, n: u64) -> f32 {
+    0.06 + (SEAL_AT - 0.12) * i.to_f32() / (if n > 0 { n.to_f32() } else { 1.0 })
+}
+
+/// Where case `i` of the open problem is in its turn: 0 before, 1 at the end, large once long past.
+pub fn AppState.case_progress(s: AppState, i: u64) -> f32 {
+    if s.is_judging {
+        return 0.0
+    }
+    let .Some(rep) = s.reports[s.active_problem] else { return 0.0 }
+    if i >= rep.cases.len() {
+        return 0.0
+    }
+    if s.verdict_ns == 0 || s.battle_idx != s.active_problem || s.now_ns < s.verdict_ns {
+        return SETTLED
+    }
+    let each = strike_ns(rep.cases.len())
+    let age = s.now_ns - s.verdict_ns
+    if age <= each * i {
+        return 0.0
+    }
+    (age - each * i).to_f32() / each.to_f32()
+}
+
+/// How many numbers have lit up so far, for the ticking sound.
+pub fn AppState.numbers_lit(s: AppState) -> u64 {
+    let p = s.problems[s.active_problem]
+    let first = p.samples.len()
+    let total: u64 = 0
+    for i in 0..first + p.hidden_cases.len() {
+        let t = s.case_progress(i)
+        if t <= 0.0 {
+            break
+        }
+        let n = if i < first { split_tokens(p.samples[i].expected).len() } else { snippet(p.hidden_cases[i - first].expected, s.well_cols()).1 }
+        for j in 0..n {
+            if t >= token_at(j, n) {
+                total += 1
+            }
+        }
+    }
+    total
+}
+
+/// A card's position and tilt. Points are given in the card's own space, from its top-left corner.
+@derive(Copy)
+priv struct Pose {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    turn: f32,
+    /// Perspective: the side toward positive values comes nearer.
+    lean_x: f32,
+    lean_y: f32,
+    scale: f32,
+    /// Width factor while turning over.
+    flip: f32,
+}
+
+priv fn Pose.at(p: Pose, x: f32, y: f32) -> ui.canvas.Pt {
+    let hw = p.w * 0.5
+    let hh = p.h * 0.5
+    let ux = x - hw
+    let uy = y - hh
+    let near = p.scale * (1.0 + (ux / hw * p.lean_x + uy / hh * p.lean_y) * 0.035)
+    let sx = ux * near * p.flip
+    let sy = uy * near
+    // Turns stay well under a tenth of a circle, where these series are exact enough.
+    let c = 1.0 - p.turn * p.turn * 0.5
+    let q = p.turn - p.turn * p.turn * p.turn / 6.0
+    ui.canvas.Pt.new(p.x + hw + sx * c - sy * q, p.y + hh + sx * q + sy * c)
+}
+
+/// Rounded rectangle on a card, shaded from `top` to `low`.
+priv fn plate(mut m: Mesh, p: Pose, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, top: ui.Color, low: ui.Color) {
+    let bend: [(f32, f32); 5] = [(1.0, 0.0), (0.924, 0.383), (0.707, 0.707), (0.383, 0.924), (0.0, 1.0)]
+    let first = p.at(x0, y0 + r)
+    let prev = first
+    let prev_ink = blend(top, low, r / (y1 - y0))
+    let mid = p.at((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    let mid_ink = blend(top, low, 0.5)
+    let first_ink = prev_ink
+    for corner in 0..4u64 {
+        for i in 0..5u64 {
+            let (a, b) = bend[i]
+            let (x, y) = if corner == 0 {
+                (x0 + r - r * a, y0 + r - r * b)
+            } else if corner == 1 {
+                (x1 - r + r * b, y0 + r - r * a)
+            } else if corner == 2 {
+                (x1 - r + r * a, y1 - r + r * b)
+            } else {
+                (x0 + r - r * b, y1 - r + r * a)
+            }
+            let here = p.at(x, y)
+            let ink = blend(top, low, (y - y0) / (y1 - y0))
+            m.wedge(mid, prev, here, mid_ink, prev_ink, ink)
+            prev = here
+            prev_ink = ink
+        }
+    }
+    m.wedge(mid, prev, first, mid_ink, prev_ink, first_ink)
+}
+
+/// Straight bar between two points of a card.
+priv fn bar(mut m: Mesh, p: Pose, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, ink: ui.Color) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    let nx = 0.0 - dy / len * width * 0.5
+    let ny = dx / len * width * 0.5
+    m.quad(p.at(x0 + nx, y0 + ny), p.at(x1 + nx, y1 + ny), p.at(x1 - nx, y1 - ny), p.at(x0 - nx, y0 - ny), ink, ink, ink, ink)
+}
+
+priv fn cross(mut m: Mesh, p: Pose, x: f32, y: f32, r: f32, width: f32, ink: ui.Color) {
+    bar(mut m, p, x - r, y - r, x + r, y + r, width, ink)
+    bar(mut m, p, x - r, y + r, x + r, y - r, width, ink)
+}
+
+priv fn tick(mut m: Mesh, p: Pose, x: f32, y: f32, r: f32, width: f32, ink: ui.Color) {
+    bar(mut m, p, x - r, y, x - r * 0.18, y + r * 0.78, width, ink)
+    bar(mut m, p, x - r * 0.42, y + r * 0.70, x + r, y - r * 0.80, width, ink)
+}
+
+/// Wax seal pressed onto a scored card, slamming down over the first part of `t`.
+priv fn seal(mut m: Mesh, p: Pose, x: f32, y: f32, good: bool, t: f32) {
+    let land = if t < 0.16 { 2.1 - t / 0.16 * 1.25 } else if t < 0.30 { 0.85 + (t - 0.16) / 0.14 * 0.15 } else { 1.0 }
+    let r = 13.0 * land
+    let wax = rgb(if good { HIT_DEEP } else { MISS_DEEP })
+    plate(mut m, p, x - r - 2.0, y - r - 2.0, x + r + 2.0, y + r + 2.0, r * 0.95, rgb(INK), rgb(INK))
+    plate(mut m, p, x - r, y - r, x + r, y + r, r * 0.92, blend(wax, rgb(0xFFFFFFu32), 0.24), wax)
+    plate(mut m, p, x - r * 0.72, y - r * 0.72, x + r * 0.72, y + r * 0.72, r * 0.66, blend(wax, rgb(INK), 0.18), blend(wax, rgb(0xFFFFFFu32), 0.10))
+    if good {
+        tick(mut m, p, x, y, r * 0.42, r * 0.24, rgb(PARCHMENT))
+    } else {
+        cross(mut m, p, x, y, r * 0.36, r * 0.24, rgb(PARCHMENT))
+    }
+}
+
+/// Paints one short piece of text with its left edge at a card point and centered on it vertically.
+priv fn ink_piece(mut v: ui.View<Msg>, p: Pose, x: f32, y: f32, text: str, size: f32, face: u8, ink: ui.Color) {
+    let at = p.at(x, y)
+    let pt = size * p.scale
+    let _ = v.paint_text(text, ui.PaintText {
+        at: ui.Rect { x: at.x, y: at.y - pt * 0.75, w: 260.0, h: pt * 1.5 }, color: ink, font: font(pt, face),
+    })
+}
+
+/// Paints a phrase word by word, so it follows the card's tilt.
+priv fn ink_phrase(mut v: ui.View<Msg>, p: Pose, x: f32, y: f32, text: str, size: f32, face: u8, ink: ui.Color) {
+    let pen = x
+    for word in split_tokens(text) {
+        ink_piece(mut v, p, pen, y, word, size, face, ink)
+        pen += v.measure_text(word, font(size, face)) + size * 0.26
+    }
+}
+
+/// Paints monospaced text in short pieces for the same reason.
+priv fn ink_word(mut v: ui.View<Msg>, p: Pose, x: f32, y: f32, w: Word, size: f32, cw: f32, face: u8, ink: ui.Color) {
+    let from: u64 = 0
+    let i: u64 = 0
+    let col: u64 = 0
+    let start: u64 = 0
+    let n = w.text.len()
+    while i < n {
+        i += 1
+        while i < n && (w.text.byte(i) & 0xC0u8) == 0x80u8 {
+            i += 1
+        }
+        col += 1
+        if col - start == 6 || i == n {
+            ink_piece(mut v, p, x + start.to_f32() * cw, y, w.text[from..i], size, face, ink)
+            from = i
+            start = col
+        }
+    }
+}
+
+/// Ink rubbed sideways over `len` characters. Its shape comes from `seed` alone, never from the text.
+priv fn smudge(mut m: Mesh, p: Pose, x: f32, y: f32, len: u64, cw: f32, seed: u64, ink: ui.Color) {
+    let steps = len * 2 + 2
+    let gone = ui.Color.with_alpha(ink, 0.0)
+    let dx = cw * 0.5
+    let px = x - dx
+    let pa: f32 = 0.0
+    let ph: f32 = 3.0
+    let pc = y
+    for i in 1..steps + 1 {
+        let nx = x + (i.to_f32() - 1.0) * dx
+        let a: f32 = if i == steps { 0.0 } else { 0.42 + grain(i, seed) * 0.42 }
+        let h = 5.0 + grain(i, seed + 5) * 2.4
+        let c = y + (grain(i, seed + 9) - 0.5) * 2.2
+        let pi = ui.Color.with_alpha(ink, pa)
+        let ni = ui.Color.with_alpha(ink, a)
+        m.soft_quad(p.at(px, pc - ph), p.at(nx, c - h), p.at(nx, c), p.at(px, pc), gone, gone, ni, pi)
+        m.soft_quad(p.at(px, pc), p.at(nx, c), p.at(nx, c + h), p.at(px, pc + ph), pi, ni, gone, gone)
+        px = nx
+        pa = a
+        ph = h
+        pc = c
+    }
+}
+
+/// One labelled block of program text on a card.
+priv struct Well {
+    label: str,
+    laid: Laid,
+    marks: Vec<Mark>,
+    /// Marks appear one at a time from the start of the turn instead of all at once.
+    paced: bool,
+    alarm: bool,
+    /// The text is a secret: only blurred ink shows where it is.
+    smudged: bool,
+}
+
+priv fn Well.height(w: Well) -> f32 {
+    WELL_LABEL_H + w.laid.rows.to_f32() * WELL_ROW_H + WELL_PAD * 2.0 + 5.0
+}
+
+/// Characters that fit across a well.
+priv fn AppState.well_cols(s: AppState) -> u64 {
+    ((CARD_W - WELL_TEXT_X * 2.0) / (s.char_w * CARD_TEXT / CODE_FONT_SIZE)).to_u64()
+}
+
+priv fn AppState.well(s: AppState, label: str, text: str, marks: Vec<Mark>, paced: bool, alarm: bool) -> Well {
+    // Judged answers are spaced out to leave room for a cross after each number.
+    Well { label: label.clone(), laid: lay_out(text, s.well_cols(), WELL_ROWS, if paced || !marks.is_empty() { 2 } else { 1 }), marks: marks.clone(), paced, alarm, smudged: false }
+}
+
+/// How token `w` looks at `t`: its mark once lit, and how far through its pop it is.
+priv fn lit_mark(well: Well, token: u64, t: f32) -> (Mark, f32) {
+    if token >= well.marks.len() {
+        return (.Plain, 1.0)
+    }
+    let from: f32 = if well.paced { token_at(token, well.marks.len()) } else { SEAL_AT }
+    if t < from {
+        return (.Plain, 1.0)
+    }
+    let q = (t - from) / 0.24
+    (well.marks[token], if q > 1.0 { 1.0 } else { q })
+}
+
+/// A face-up card `h` points tall: a colored band with the name, then its wells.
+priv fn draw_face(mut v: ui.View<Msg>, s: AppState, p: Pose, title: str, note: str, wells: Vec<Well>, verdict: Option<bool>, t: f32) {
+    let sealed = verdict.is_some() && t >= SEAL_AT
+    let good = verdict ?? false
+    let cw = s.char_w * CARD_TEXT / CODE_FONT_SIZE
+    let size = ui.Box { w: .Fill, h: .Fill }
+    v.col("body", size) { v =>
+        let m = Mesh.new(1.0)
+        // The shadow slides opposite the tilt, as if one lamp hung over the table.
+        let dark = ui.Color.with_alpha(rgb(0x07040Au32), 0.50)
+        let below = Pose { x: p.x - 2.0 - p.turn * 70.0 - p.lean_x * 2.5, y: p.y + 5.0 + (p.scale - 1.0) * 90.0, ..p }
+        plate(mut m, below, 0.0, 0.0, p.w, p.h, 9.0, dark, dark)
+        plate(mut m, p, 0.0, 0.0, p.w, p.h, 9.0, rgb(INK), rgb(INK))
+        plate(mut m, p, 2.0, 2.0, p.w - 2.0, p.h - 2.0, 7.5, rgb(0xFFF7E4u32), rgb(PARCHMENT_LOW))
+        plate(mut m, p, 4.5, 4.5, p.w - 4.5, p.h - 4.5, 5.5, rgb(PARCHMENT), rgb(PARCHMENT_LOW))
+        let band = if sealed { rgb(if good { HIT_DEEP } else { MISS_DEEP }) } else if s.is_judging || (t > 0.0 && t < SEAL_AT) { rgb(0xC4632Au32) } else { rgb(0x2E6B70u32) }
+        plate(mut m, p, 4.5, 4.5, p.w - 4.5, 4.5 + BAND_H - 4.0, 5.0, blend(band, rgb(0xFFFFFFu32), 0.16), band)
+        let y = BAND_H + 4.0
+        for well in wells {
+            let top = y + WELL_LABEL_H
+            let bottom = y + well.height() - 5.0
+            if bottom <= p.h {
+                plate(mut m, p, 11.0, top, p.w - 11.0, bottom, 4.0, blend(rgb(WELL_FILL), rgb(CARD_INK), 0.12), rgb(WELL_FILL))
+                for w in well.laid.words {
+                    let (mark, q) = lit_mark(well, w.token, t)
+                    if mark == .Plain {
+                        continue
+                    }
+                    let grow = 1.8 + swell(q) * 3.0
+                    let x = WELL_TEXT_X + w.col.to_f32() * cw
+                    let cy = top + WELL_PAD + (w.row.to_f32() + 0.5) * WELL_ROW_H
+                    let ink = rgb(if mark == .Hit { HIT } else { MISS })
+                    let end = x + (w.len.to_f32() + (if mark == .Miss { 1.15 } else { 0.0 })) * cw
+                    plate(mut m, p, x - grow, cy - 6.5 - grow * 0.5, end + grow, cy + 6.5 + grow * 0.5, 3.0, blend(ink, rgb(0xFFFFFFu32), 0.25 + swell(q) * 0.5), ink)
+                }
+                if well.smudged {
+                    for w in well.laid.words {
+                        if w.text != "…" {
+                            let (mark, _) = lit_mark(well, w.token, t)
+                            let ink = rgb(if mark == .Miss { 0x7E1626u32 } else { CARD_INK })
+                            smudge(mut m, p, WELL_TEXT_X + w.col.to_f32() * cw, top + WELL_PAD + (w.row.to_f32() + 0.5) * WELL_ROW_H, w.len, cw, w.row * 40 + w.col, ink)
+                        }
+                    }
+                }
+            }
+            y += well.height()
+        }
+        v.tris(m.tris)
+    }
+    v.col("ink", size) { v =>
+        ink_phrase(mut v, p, 13.0, 4.5 + (BAND_H - 4.0) * 0.5, title, 15.5, FACE_DISPLAY, rgb(0xFFF4DCu32))
+        if !note.is_empty() {
+            let wide = v.measure_text(note, font(TYPE_SMALL, ui.FACE_SEMIBOLD))
+            ink_piece(mut v, p, p.w - (if sealed { 34.0 } else { 14.0 }) - wide, 4.5 + (BAND_H - 4.0) * 0.5, note, TYPE_SMALL, ui.FACE_SEMIBOLD, rgb(0xFFE9C4u32))
+        }
+        let y = BAND_H + 4.0
+        for well in wells {
+            if y + well.height() - 5.0 <= p.h {
+                ink_phrase(mut v, p, 12.0, y + WELL_LABEL_H * 0.5 + 0.5, well.label, TYPE_SMALL, ui.FACE_SEMIBOLD, rgb(CARD_NOTE))
+                for w in well.laid.words {
+                    if well.smudged && w.text != "…" {
+                        continue
+                    }
+                    let (mark, q) = lit_mark(well, w.token, t)
+                    let pop = if mark == .Plain { 1.0 } else { 1.0 + swell(q) * 0.40 }
+                    let x = WELL_TEXT_X + w.col.to_f32() * cw - w.len.to_f32() * cw * (pop - 1.0) * 0.5
+                    let cy = y + WELL_LABEL_H + WELL_PAD + (w.row.to_f32() + 0.5) * WELL_ROW_H
+                    let ink = rgb(if mark == .Miss || well.alarm { 0x7E1626u32 } else { CARD_INK })
+                    ink_word(mut v, p, x, cy, w, CARD_TEXT * pop, cw * pop, s.output_face, ink)
+                }
+            }
+            y += well.height()
+        }
+    }
+    v.col("marks", size) { v =>
+        let m = Mesh.new(1.0)
+        let y = BAND_H + 4.0
+        for well in wells {
+            if y + well.height() - 5.0 <= p.h {
+                for w in well.laid.words {
+                    let (mark, q) = lit_mark(well, w.token, t)
+                    if mark == .Miss {
+                        let x = WELL_TEXT_X + ((w.col + w.len).to_f32() + 0.62) * cw
+                        let cy = y + WELL_LABEL_H + WELL_PAD + (w.row.to_f32() + 0.5) * WELL_ROW_H
+                        cross(mut m, p, x, cy, 2.7 * (1.0 + swell(q) * 1.6), 2.0 + swell(q) * 1.4, rgb(0xC4142Eu32))
+                    }
+                }
+            }
+            y += well.height()
+        }
+        if sealed {
+            seal(mut m, p, p.w - 15.0, 14.0, good, t - SEAL_AT)
+        }
+        v.tris(m.tris)
+    }
+}
+
+/// How a scored card reacts as its seal lands: a proud bump, or a shudder.
+priv fn react(s: AppState, mut p: Pose, good: bool, t: f32) {
+    if t < SEAL_AT || t > SEAL_AT + 0.7 {
+        return
+    }
+    let u = (t - SEAL_AT) / 0.7
+    let fade = (1.0 - u) * (1.0 - u)
+    if good {
+        p.scale += fade * 0.055
+        p.turn += wave(s.now_ns, 170, 0.0) * 0.030 * fade
+    } else {
+        p.x += wave(s.now_ns, 110, 0.0) * 7.0 * fade
+        p.turn += wave(s.now_ns, 150, 0.2) * 0.020 * fade
+    }
+}
+
+/// Idle sway, livelier while the judge is running, plus the flight in when a room is entered.
+priv fn sway(s: AppState, mut p: Pose, i: u64, busy: f32) {
+    let phase = grain(i, 811)
+    if !s.still_cards {
+        p.x += wave(s.now_ns, 5300, phase) * 1.3
+        p.y += wave(s.now_ns, 3700, phase + 0.3) * 2.2
+        p.turn += wave(s.now_ns, 6100, phase + 0.6) * 0.011
+        p.lean_x += wave(s.now_ns, 4700, phase + 0.1) * 0.35
+        p.y += wave(s.now_ns, 520, phase) * 2.0 * busy
+        p.turn += wave(s.now_ns, 690, phase + 0.4) * 0.012 * busy
+    }
+    let away = 1.0 - s.dealt(i)
+    p.y += away * away * 120.0
+    p.turn += away * away * (if i % 2 == 0 { 0.16 } else { -0.16 })
+}
+
+/// How far card `i` has flown to its place, from 0 to 1.
+priv fn AppState.dealt(s: AppState, i: u64) -> f32 {
+    if s.dealt_ns == 0 || s.still_cards {
+        return 1.0
+    }
+    let start = s.dealt_ns + i * 65_000_000u64
+    if s.now_ns <= start {
+        return 0.0
+    }
+    let q = (s.now_ns - start).to_f32() / 420_000_000.0
+    if q > 1.0 { 1.0 } else { 1.0 - (1.0 - q) * (1.0 - q) * (1.0 - q) }
+}
+
+/// True while cards are still flying in after a room is entered.
+pub fn AppState.dealing(s: AppState) -> bool {
+    s.dealt_ns > 0 && !s.still_cards && s.now_ns < s.dealt_ns + 1_200_000_000u64
+}
+
+const LIFT: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.26, bounce: 0.30 },
+    exit: ui.motion.Spring { duration: 0.30, bounce: 0.10 },
+}
+
+priv fn draw_sample(mut v: ui.View<Msg>, s: AppState, i: u64) {
+    let prob = s.problems[s.active_problem]
+    let c = prob.samples[i]
+    let t = s.case_progress(i)
+    let result: Option<judge.TestCaseResult> = if t > 0.0 { s.case_result(i) } else { .None }
+    let many = judge.has_checker(prob.cses_id)
+    let marks: Vec<Mark> = if result is .Some(r) { expected_marks(prob.cses_id, c.expected, r) } else { [] }
+    let wells: Vec<Well> = [
+        s.well("Input", c.input, [], false, false),
+        s.well(if many { "Expected, or any valid answer" } else { "Expected" }, c.expected, marks, true, false),
+    ]
+    let verdict: Option<bool> = .None
+    let note = if s.is_judging { "Running…" } else { "" }
+    if result is .Some(r) {
+        verdict = .Some(r.verdict == .Accepted)
+        if t >= SEAL_AT {
+            note = "${r.verdict.short_code()}  ${r.runtime_ms} ms"
+            if r.verdict == .WrongAnswer {
+                wells.push(s.well("Yours", r.actual, if many { [] } else { mark_tokens(r.actual, c.expected) }, false, many))
+            } else if r.verdict != .Accepted && !r.stderr.is_empty() {
+                wells.push(s.well("What happened", r.stderr, [], false, true))
+            }
+        }
+    }
+    draw_card(mut v, s, i, c.label, note, wells, verdict, t)
+}
+
+/// A swaying face-up card that answers the pointer.
+priv fn draw_card(mut v: ui.View<Msg>, s: AppState, i: u64, title: str, note: str, wells: Vec<Well>, verdict: Option<bool>, t: f32) {
+    let full = BAND_H + 9.0
+    for well in wells {
+        full += well.height()
+    }
+    let h = v.spring("card_h_${i}", full, LIFT)
+    let busy = v.spring("busy_${i}", if s.is_judging { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    let over = false
+    let lx: f32 = 0.0
+    let ly: f32 = 0.0
+    if s.card_hover is .Some((card, x, y)) {
+        if card == i {
+            over = true
+            lx = x
+            ly = y
+        }
+    }
+    let lift = v.spring("lift_${i}", if over { 1.0 } else if t > 0.0 && t < SEAL_AT { 0.6 } else { 0.0 }, LIFT)
+    let lean_x = v.spring("lean_x_${i}", lx, LIFT)
+    let lean_y = v.spring("lean_y_${i}", ly, LIFT)
+    let p = Pose { x: CARD_MARGIN, y: CARD_MARGIN - lift * 3.0, w: CARD_W, h, turn: lean_x * lean_y * 0.012, lean_x, lean_y, scale: 1.0 + lift * 0.018, flip: 1.0 }
+    sway(s, mut p, i, busy)
+    react(s, mut p, verdict ?? false, t)
+    v.stack_ix(i, ui.Box { w: .Fixed { pt: CARD_W + CARD_MARGIN * 2.0 }, h: .Fixed { pt: h + CARD_MARGIN * 2.0 } }) { v =>
+        draw_face(mut v, s, p, title, note, wells, verdict, t)
+    }
+    v.on_input { move ev =>
+        match move ev.kind {
+            .Move => .Send(.CardHover { i, x: ev.x / ev.rect.w * 2.0 - 1.0, y: ev.y / ev.rect.h * 2.0 - 1.0 }),
+            .Leave => .Send(.CardLeave),
+            _ => .Pass,
+        }
+    }
+}
+
+/// Horizontal center of card `j` in a hand of `n`.
+priv fn hand_x(j: u64, n: u64) -> f32 {
+    let room = if n > 1 { (HAND_AREA_W - HAND_W - 16.0) / (n - 1).to_f32() } else { 0.0 }
+    let step = if room > HAND_W + 6.0 { HAND_W + 6.0 } else { room }
+    HAND_AREA_W * 0.5 + (j.to_f32() - (n - 1).to_f32() * 0.5) * step
+}
+
+/// The hand card under `x`. Later cards overlap earlier ones.
+pub fn hand_hit(x: f32, n: u64) -> Option<u64> {
+    for back in 0..n {
+        let j = n - 1 - back
+        let dx = x - hand_x(j, n)
+        if dx >= HAND_W * -0.5 && dx <= HAND_W * 0.5 {
+            return .Some(j)
+        }
+    }
+    .None
+}
+
+/// One hidden test: a card back that turns over when its case is scored.
+priv fn draw_hand_card(mut v: ui.View<Msg>, s: AppState, i: u64, j: u64, n: u64, picked: bool) {
+    let t = s.case_progress(i)
+    let result: Option<judge.TestCaseResult> = if t > 0.0 { s.case_result(i) } else { .None }
+    let good = if result is .Some(r) { r.verdict == .Accepted } else { false }
+    let over = if s.card_hover is .Some((card, _, _)) { card == i } else { false }
+    let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.7 } else { 0.0 }, LIFT)
+    let busy = v.spring("busy_${i}", if s.is_judging { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    let from_mid = j.to_f32() - (n - 1).to_f32() * 0.5
+    let turned = if t < 0.14 { 0.0 } else if t > 0.46 { 1.0 } else { (t - 0.14) / 0.32 }
+    let half = if turned < 0.5 { 1.0 - turned * 2.0 } else { turned * 2.0 - 1.0 }
+    let p = Pose {
+        x: hand_x(j, n) - HAND_W * 0.5, y: HAND_TOP + from_mid * from_mid * 1.3 - lift * 13.0 - swell(turned) * 8.0, w: HAND_W, h: HAND_H,
+        turn: from_mid * 0.045, lean_x: 0.0, lean_y: 0.0, scale: 1.0 + lift * 0.05, flip: if half < 0.05 { 0.05 } else { half },
+    }
+    sway(s, mut p, i, busy)
+    react(s, mut p, good, t)
+    let front = turned >= 0.5
+    v.stack_ix(j, ui.Box { w: .Fill, h: .Fill }) { v =>
+        v.col("body", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = Mesh.new(1.0)
+            let dark = ui.Color.with_alpha(rgb(0x07040Au32), 0.45)
+            plate(mut m, Pose { x: p.x - 2.0 - from_mid * 1.2, y: p.y + 4.0 + lift * 6.0, ..p }, 0.0, 0.0, HAND_W, HAND_H, 7.0, dark, dark)
+            plate(mut m, p, 0.0, 0.0, HAND_W, HAND_H, 7.0, rgb(INK), rgb(INK))
+            plate(mut m, p, 1.8, 1.8, HAND_W - 1.8, HAND_H - 1.8, 5.8, rgb(0xFFF7E4u32), rgb(PARCHMENT_LOW))
+            if front {
+                let wash = rgb(if good { HIT } else { MISS })
+                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, blend(rgb(PARCHMENT), wash, 0.35), blend(rgb(PARCHMENT_LOW), wash, 0.60))
+                if good {
+                    tick(mut m, p, HAND_W * 0.5, HAND_H * 0.47, 12.0, 6.6, rgb(HIT_DEEP))
+                } else {
+                    cross(mut m, p, HAND_W * 0.5, HAND_H * 0.47, 10.5, 6.6, rgb(0xC2243Au32))
+                }
+            } else {
+                let back = rgb(CARD_BACK)
+                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, blend(back, rgb(0xFFFFFFu32), 0.12), blend(back, rgb(INK), 0.35))
+                // Brass diamonds, one inside another.
+                let cx = HAND_W * 0.5
+                let cy = HAND_H * 0.5
+                let rings: [(f32, u32); 4] = [(1.0, 0xC99A4Au32), (0.86, 0x3A2347u32), (0.70, 0xE0B566u32), (0.60, 0x2C1A38u32)]
+                for (k, hex) in rings {
+                    let ink = rgb(hex)
+                    m.quad(p.at(cx, cy - 29.0 * k), p.at(cx + 20.0 * k, cy), p.at(cx, cy + 29.0 * k), p.at(cx - 20.0 * k, cy), blend(ink, rgb(0xFFFFFFu32), 0.15), ink, blend(ink, rgb(INK), 0.2), ink)
+                }
+            }
+            v.tris(m.tris)
+        }
+        // Lettering would not narrow with the card, so it waits until the turn is nearly over.
+        if p.flip > 0.7 {
+            v.col("ink", ui.Box { w: .Fill, h: .Fill }) { v =>
+                let name = "${i + 1}"
+                if front {
+                    if result is .Some(r) {
+                        ink_piece(mut v, p, 9.0, 13.5, name, 13.0, FACE_DISPLAY, rgb(CARD_INK))
+                        let foot = if good { "${r.runtime_ms} ms" } else { r.verdict.short_code() }
+                        let wide = v.measure_text(foot, font(10.0, ui.FACE_SEMIBOLD))
+                        ink_piece(mut v, p, (HAND_W - wide) * 0.5, HAND_H - 13.0, foot, 10.0, ui.FACE_SEMIBOLD, rgb(CARD_INK))
+                    }
+                } else {
+                    let wide = v.measure_text(name, font(19.0, FACE_DISPLAY))
+                    ink_piece(mut v, p, (HAND_W - wide) * 0.5, HAND_H * 0.5, name, 19.0, FACE_DISPLAY, rgb(0xF6D48Cu32))
+                }
+            }
+        }
+    }
+}
+
+/// The hidden test whose smudged answer is on the table. It comes out as the last sample finishes, and
+/// after a win the last one stays for the finale.
+pub fn AppState.smudged_case(s: AppState) -> Option<u64> {
+    let p = s.problems[s.active_problem]
+    let .Some(rep) = s.reports[s.active_problem] else { return .None }
+    let first = p.samples.len()
+    if rep.cases.len() <= first {
+        return .None
+    }
+    let b = s.beat()
+    match b.phase {
+        .Strike { case_no, .. } => if case_no >= first {
+            .Some(case_no)
+        } else if case_no + 1 == first && b.t >= 0.6 {
+            .Some(first)
+        } else {
+            .None
+        },
+        .Finale { won } => if won { .Some(rep.cases.len() - 1) } else { .None },
+        _ => .None,
+    }
+}
+
+/// The hidden test whose details are open: the one clicked, else the first that failed when every
+/// sample passed. Nothing is revealed until the fight is over.
+pub fn AppState.open_hidden(s: AppState) -> Option<u64> {
+    if s.smudged_case().is_some() {
+        return .None
+    }
+    let p = s.problems[s.active_problem]
+    let first = p.samples.len()
+    if s.picked_card is .Some(i) {
+        if i >= first && s.case_progress(i) >= SEAL_AT {
+            return .Some(i)
+        }
+    }
+    let .Some(rep) = s.reports[s.active_problem] else { return .None }
+    for i in 0..rep.cases.len() {
+        if rep.cases[i].verdict != .Accepted {
+            return if i >= first && s.case_progress(i) >= SEAL_AT { .Some(i) } else { .None }
+        }
+    }
+    .None
+}
+
+/// The hidden test being scored, face up like a sample but with its answer smudged. The card keeps one
+/// height for all of a problem's tests, so nothing jumps from one to the next.
+pub fn draw_smudged(mut v: ui.View<Msg>, s: AppState) {
+    let prob = s.problems[s.active_problem]
+    let n = prob.hidden_cases.len()
+    let turn = s.smudged_case()
+    let room = v.spring("smudged_room_${s.active_problem}", if turn.is_some() { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    if n == 0 || room < 0.01 {
+        return
+    }
+    let first = prob.samples.len()
+    let i = turn ?? first + n - 1
+    let expected = prob.hidden_cases[i - first].expected
+    let t = s.case_progress(i)
+    let marks: Vec<Mark> = []
+    let verdict: Option<bool> = .None
+    let note = ""
+    let (laid, shown) = snippet(expected, s.well_cols())
+    if t > 0.0 {
+        if s.case_result(i) is .Some(r) {
+            marks = snippet_marks(expected_marks(prob.cses_id, expected, r), shown)
+            verdict = .Some(r.verdict == .Accepted)
+            if t >= SEAL_AT {
+                note = "${r.verdict.short_code()}  ${r.runtime_ms} ms"
+            }
+        }
+    }
+    for c in prob.hidden_cases {
+        let (other, _) = snippet(c.expected, s.well_cols())
+        if other.rows > laid.rows {
+            laid.rows = other.rows
+        }
+    }
+    let label = if judge.has_checker(prob.cses_id) { "Expected, or any valid answer" } else { "Expected" }
+    let well = Well { label, laid: move laid, marks: move marks, paced: true, alarm: false, smudged: true }
+    let h = BAND_H + 9.0 + well.height() + CARD_MARGIN * 2.0
+    // Clipped only while it slides, so the seal can slam down past the card's edge.
+    let shell = v.style(ui.Style { clip_children: room < 0.99, pad: ui.Insets.xy(11.0, 0.0) })
+    v.col("smudged", ui.Box { w: .Fill, h: .Fixed { pt: h * room }, style: shell }) { v =>
+        draw_card(mut v, s, i, prob.hidden_cases[i - first].label, note, [move well], verdict, t)
+    }
+}
+
+/// Face-up card for one hidden test, laid under the hand.
+priv fn draw_hidden_detail(mut v: ui.View<Msg>, s: AppState, i: u64) {
+    let .Some(r) = s.case_result(i) else { return }
+    let wells: Vec<Well> = []
+    if r.verdict == .Accepted {
+        wells.push(s.well("Result", "Matched in ${r.runtime_ms} ms", [], false, false))
+    } else if r.verdict == .WrongAnswer {
+        let want = ""
+        let got = ""
+        for line in r.diff_lines {
+            if line.kind == .Expected {
+                want.push(line.text)
+                want.push("\n")
+            } else if line.kind == .Actual {
+                got.push(line.text)
+                got.push("\n")
+            }
+        }
+        let many = judge.has_checker(s.problems[s.active_problem].cses_id)
+        wells.push(s.well(if many { "One valid answer" } else { "Wanted" }, want, if many { [] } else { mark_tokens(want, got) }, false, false))
+        wells.push(s.well("Yours", got, if many { [] } else { mark_tokens(got, want) }, false, many))
+    } else {
+        wells.push(s.well("What happened", r.stderr, [], false, true))
+    }
+    draw_card(mut v, s, i, r.label, "${r.verdict.short_code()}  ${r.runtime_ms} ms", wells, .Some(r.verdict == .Accepted), s.case_progress(i))
+}
+
+/// The face-up cards: any hidden test opened from the hand, then the samples.
+pub fn draw_table(mut v: ui.View<Msg>, s: AppState) {
+    if s.open_hidden() is .Some(i) {
+        draw_hidden_detail(mut v, s, i)
+    }
+    v.col("samples", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { v =>
+        for i in 0..s.problems[s.active_problem].samples.len() {
+            draw_sample(mut v, s, i)
+        }
+    }
+}
+
+/// The hidden tests, fanned out face down.
+pub fn draw_hand(mut v: ui.View<Msg>, s: AppState) {
+    let p = s.problems[s.active_problem]
+    let n = p.hidden_cases.len()
+    if n == 0 {
+        return
+    }
+    let first = p.samples.len()
+    let turn = s.smudged_case()
+    let open = if turn.is_some() { turn } else { s.open_hidden() }
+    v.stack("hand", ui.Box { w: .Fixed { pt: HAND_AREA_W }, h: .Fixed { pt: HAND_AREA_H } }) { v =>
+        for j in 0..n {
+            draw_hand_card(mut v, s, first + j, j, n, open == .Some(first + j))
+        }
+    }
+    v.on_input { move ev =>
+        let hit = hand_hit(ev.x, n)
+        match move ev.kind {
+            .Move => if hit is .Some(j) { .Send(.CardHover { i: first + j, x: 0.0, y: 0.0 }) } else { .Send(.CardLeave) },
+            .Down { .. } => if hit is .Some(j) { .Send(.CardPick { i: first + j }) } else { .Pass },
+            .Leave => .Send(.CardLeave),
+            _ => .Pass,
+        }
+    }
+}

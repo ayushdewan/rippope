@@ -24,7 +24,6 @@ pub fn AppState.keep_solution(mut s: AppState, idx: u64, lang: editor.Language, 
         s.unsaved_solutions.push(move name)
     }
     s.dirty_save = true
-    s.right_pane_rev += 1
 }
 
 /// Keeps the code of a room cleared by hand after acceptance on cses.fi. Untouched starter code is
@@ -41,7 +40,6 @@ pub fn AppState.keep_claimed_solution(mut s: AppState, idx: u64) {
 /// Takes in a solution read from disk at launch, making it the starting draft for its language.
 pub fn AppState.restore_solution(mut s: AppState, idx: u64, lang: editor.Language, code: str) {
     s.solutions.insert(solution_name(s.problems[idx].cses_id, lang), code.clone())
-    s.right_pane_rev += 1
     if lang != s.ed.lang {
         s.other_drafts.insert("${lang.label()}:${idx}", code.clone())
         return
