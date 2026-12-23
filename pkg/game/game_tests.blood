@@ -1,0 +1,72 @@
+namespace game
+
+test "keystroke sparks and AC celebration simulate smoothly and settle back to idle" {
+    let st = JuiceState.new(42u64)
+    assert !st.is_animating()
+
+    st.spawn_keystroke_sparks(120.0, 240.0, 5, .Accent)
+    assert st.particles.len() == 5
+    assert st.is_animating()
+
+    // Step forward 1 second in 16ms ticks -> all sparks expire cleanly
+    let t: u64 = 16_000_000u64
+    for _ in 0..64u64 {
+        st.step(0.016, t)
+        t += 16_000_000u64
+    }
+    assert st.particles.is_empty()
+    assert !st.is_animating()
+
+    // AC celebration spawns confetti + ring + gentle micro-shake
+    st.spawn_ac_celebration(400.0, 300.0)
+    assert st.particles.len() == 45
+    assert st.shake_amp > 1.0
+    for _ in 0..100u64 {
+        st.step(0.016, t)
+        t += 16_000_000u64
+    }
+    assert st.particles.is_empty()
+    assert st.shake_amp == 0.0
+}
+
+test "typing cadence computes realistic WPM, flow streak, and idle reset" {
+    let st = JuiceState.new(7u64)
+    // Type 25 characters spaced 120ms apart (~100 WPM)
+    let t: u64 = 1_000_000_000u64
+    for _ in 0..25u64 {
+        st.record_keystroke(t)
+        t += 120_000_000u64
+    }
+    assert st.flow_streak == 25
+    assert st.best_streak == 25
+    assert st.current_wpm >= 70 && st.current_wpm <= 130
+    assert pitch_for_streak(st.flow_streak) > 1.05
+
+    // Idle for 5 seconds -> current WPM & active streak reset while bests persist
+    st.step(0.016, t + 5_000_000_000u64)
+    assert st.current_wpm == 0
+    assert st.flow_streak == 0
+    assert st.best_streak == 25
+    assert st.best_wpm >= 70
+}
+
+test "save state round-trips solved CSES nodes, best runtimes, and preferences cleanly" {
+    let orig = SaveData {
+        theme_idx: 2,
+        muted: true,
+        relative_lines: true,
+        free_roam: false,
+        active_problem: 4,
+        total_keystrokes: 987,
+        best_wpm: 112,
+        best_streak: 64,
+        solved_ids: [0, 1, 2, 4],
+        best_times: [
+            BestTime { problem_idx: 0, ms: 2 },
+            BestTime { problem_idx: 4, ms: 18 },
+        ],
+    }
+    let encoded = encode_save(orig)
+    let decoded = decode_save(encoded)
+    assert decoded == orig
+}

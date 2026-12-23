@@ -1,0 +1,180 @@
+/// Procedural competitive-programming audio synthesis powered by Blood's `pkg/audio.sfx`
+/// and delivered through a lock-free macOS `AudioToolbox` polyphonic PCM sink.
+namespace sfx
+
+pub const SAMPLE_RATE: u32 = 48_000u32
+
+/// Low-level C FFI audio output service backed by `pkg/sfx/audio_macos.c`.
+pub extern service AudioHost {
+    fn init() -> u32 = "rippope_audio_init";
+    fn upload_stereo(slot: u32, samples: [f32]) -> u32 = "rippope_audio_upload_stereo";
+    fn play(slot: u32, gain: f32, pitch: f32, pan: f32) = "rippope_audio_play";
+    fn set_muted(muted: u32) = "rippope_audio_set_muted";
+    fn shutdown() = "rippope_audio_shutdown";
+}
+
+/// Distinct tactile & feedback sound cues synthesized once at startup via `pkg/audio.sfx`.
+@derive(Copy, Eq, Show)
+pub enum SoundId {
+    KeyClick,
+    SpaceReturn,
+    Backspace,
+    BracketSnap,
+    FormatWhoosh,
+    UiClick,
+    JudgeStart,
+    VerdictAc,
+    VerdictFail,
+    MapUnlock,
+}
+
+/// Slot index inside the native C polyphonic mixer.
+pub fn SoundId.slot(id: SoundId) -> u32 {
+    match id {
+        .KeyClick => 0u32,
+        .SpaceReturn => 1u32,
+        .Backspace => 2u32,
+        .BracketSnap => 3u32,
+        .FormatWhoosh => 4u32,
+        .UiClick => 5u32,
+        .JudgeStart => 6u32,
+        .VerdictAc => 7u32,
+        .VerdictFail => 8u32,
+        .MapUnlock => 9u32,
+    }
+}
+
+/// Lightweight playback cue queued by UI state and drained on the host loop.
+@derive(Copy, Eq)
+pub struct PlayCue {
+    pub id: SoundId,
+    pub gain: f32 = 0.75,
+    pub pitch: f32 = 1.0,
+    pub pan: f32 = 0.0,
+}
+
+/// Synthesizes a clean stereo 48kHz PCM clip for `id` using Blood's `audio.sfx.Track`.
+pub fn synthesize_clip(id: SoundId) -> audio.Buffer {
+    match id {
+        .KeyClick => {
+            let tr = audio.sfx.Track.new(75_000_000u64, SAMPLE_RATE)
+            tr.key_tick(0u64, 0.0, 0.42)
+            tr.tap(0u64, 210.0, 0.55, 16.0, 0.16, 0.0, 0.18)
+            tr.to_buffer()
+        },
+        .SpaceReturn => {
+            let tr = audio.sfx.Track.new(100_000_000u64, SAMPLE_RATE)
+            tr.tap(0u64, 140.0, 0.52, 26.0, 0.22, 0.0, 0.34)
+            tr.key_tick(2_000_000u64, 0.0, 0.28)
+            tr.to_buffer()
+        },
+        .Backspace => {
+            let tr = audio.sfx.Track.new(75_000_000u64, SAMPLE_RATE)
+            tr.mouse_click(0u64, -0.05, 0.30)
+            tr.to_buffer()
+        },
+        .BracketSnap => {
+            let tr = audio.sfx.Track.new(140_000_000u64, SAMPLE_RATE)
+            tr.lock_hit(0u64, 720.0, 0.0, .Tactile)
+            tr.chime(0u64, 1046.5, 75.0, 0.18, 0.04, 0.14)
+            tr.to_buffer()
+        },
+        .FormatWhoosh => {
+            let tr = audio.sfx.Track.new(180_000_000u64, SAMPLE_RATE)
+            tr.wipe_zip(0u64, 130.0, 0.0, 0.26)
+            tr.chime(25_000_000u64, 880.0, 95.0, 0.15, 0.0, 0.12)
+            tr.to_buffer()
+        },
+        .UiClick => {
+            let tr = audio.sfx.Track.new(90_000_000u64, SAMPLE_RATE)
+            tr.tab_switch(0u64, 0.0, 0.34)
+            tr.to_buffer()
+        },
+        .JudgeStart => {
+            let tr = audio.sfx.Track.new(180_000_000u64, SAMPLE_RATE)
+            tr.glide_tone(0u64, 135.0, 340.0, 540.0, -0.05, 0.05, 0.22)
+            tr.to_buffer()
+        },
+        .VerdictAc => {
+            let tr = audio.sfx.Track.new(680_000_000u64, SAMPLE_RATE)
+            tr.chime(0u64, 523.25, 220.0, 0.22, -0.15, 0.24)
+            tr.chime(75_000_000u64, 659.25, 240.0, 0.22, 0.0, 0.26)
+            tr.chime(150_000_000u64, 783.99, 280.0, 0.22, 0.15, 0.28)
+            tr.verify_chime(200_000_000u64, .Shimmer)
+            tr.to_buffer()
+        },
+        .VerdictFail => {
+            let tr = audio.sfx.Track.new(340_000_000u64, SAMPLE_RATE)
+            tr.stamp_thunk(0u64, 0.0, 0.34)
+            tr.sub_lock(25_000_000u64, 185.0, 92.0, 190.0, 0.30)
+            tr.to_buffer()
+        },
+        .MapUnlock => {
+            let tr = audio.sfx.Track.new(540_000_000u64, SAMPLE_RATE)
+            tr.cascade_tick(0u64, 0u64, -0.2, .Tactile)
+            tr.cascade_tick(65_000_000u64, 1u64, 0.0, .Tactile)
+            tr.cascade_tick(130_000_000u64, 2u64, 0.2, .Tactile)
+            tr.chime(175_000_000u64, 1046.5, 260.0, 0.20, 0.0, 0.22)
+            tr.to_buffer()
+        },
+    }
+}
+
+/// Handle to the active native AudioToolbox output sink.
+@derive(Copy)
+pub struct Engine {
+    pub active: bool,
+    pub muted: bool,
+}
+
+/// Opens the native macOS AudioToolbox mixer and pre-uploads all 10 procedural `audio.sfx` clips.
+pub fn Engine.open(muted: bool) -> Engine needs { AudioHost } {
+    let ok = AudioHost.init() != 0u32
+    if !ok {
+        return Engine { active: false, muted }
+    }
+    AudioHost.set_muted(if muted { 1u32 } else { 0u32 })
+
+    let all: Vec<SoundId> = [
+        .KeyClick,
+        .SpaceReturn,
+        .Backspace,
+        .BracketSnap,
+        .FormatWhoosh,
+        .UiClick,
+        .JudgeStart,
+        .VerdictAc,
+        .VerdictFail,
+        .MapUnlock,
+    ]
+    for id in all {
+        let clip = synthesize_clip(id)
+        let slice: [f32] = clip.samples
+        let _ = AudioHost.upload_stereo(id.slot(), slice)
+    }
+    Engine { active: true, muted }
+}
+
+/// Triggers a pre-synthesized cue with lock-free low latency (safe no-op if inactive or muted).
+pub fn Engine.play(eng: Engine, cue: PlayCue) needs { AudioHost } {
+    if !eng.active || eng.muted {
+        return
+    }
+    AudioHost.play(cue.id.slot(), cue.gain, cue.pitch, cue.pan)
+}
+
+/// Updates mute state immediately on the real-time audio mixer.
+pub fn Engine.set_muted(mut eng: Engine, muted: bool) needs { AudioHost } {
+    eng.muted = muted
+    if eng.active {
+        AudioHost.set_muted(if muted { 1u32 } else { 0u32 })
+    }
+}
+
+/// Cleanly stops and frees the native AudioQueue and uploaded clip buffers.
+pub fn Engine.close(mut eng: Engine) needs { AudioHost } {
+    if eng.active {
+        AudioHost.shutdown()
+        eng.active = false
+    }
+}

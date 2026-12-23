@@ -1,0 +1,246 @@
+/// Parses compiler & runtime stderr from C++ (`clang++`/`g++`), Python (`python3`),
+/// Rust (`rustc`), and Blood (`blood`) into 0-based `editor.Diagnostic` markers.
+namespace judge
+
+priv fn find_substr(hay: str, needle: str, from: u64) -> Option<u64> {
+    let hn = hay.len()
+    let nn = needle.len()
+    if nn == 0 || from + nn > hn {
+        return .None
+    }
+    let limit = hn - nn
+    for i in from..=limit {
+        let matched = for j in 0..nn {
+            if hay.byte(i + j) != needle.byte(j) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn parse_uint_at(s: str, start: u64) -> Option<(u64, u64)> {
+    let n = s.len()
+    if start >= n {
+        return .None
+    }
+    let i = start
+    let val: u64 = 0
+    let digits: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            val = val * 10 + (b - 48u8).to_u64()
+            digits += 1
+            i += 1
+        } else {
+            break
+        }
+    }
+    if digits == 0 {
+        return .None
+    }
+    .Some((val, i))
+}
+
+priv fn trim_ws(s: str) -> str {
+    let n = s.len()
+    let lo: u64 = 0
+    while lo < n {
+        let b = s.byte(lo)
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            lo += 1
+        } else {
+            break
+        }
+    }
+    let hi = n
+    while hi > lo {
+        let b = s.byte(hi - 1)
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            hi -= 1
+        } else {
+            break
+        }
+    }
+    s[lo..hi].clone()
+}
+
+priv fn split_err_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = s.len()
+    let start: u64 = 0
+    for i in 0..n {
+        if s.byte(i) == 10u8 {
+            out.push(s[start..i].clone())
+            start = i + 1
+        }
+    }
+    if start < n {
+        out.push(s[start..n].clone())
+    }
+    out
+}
+
+priv fn push_unique_diag(
+    mut diags: Vec<editor.Diagnostic>,
+    line_1: u64,
+    col_1: u64,
+    severity: editor.DiagnosticSeverity,
+    message: str,
+) {
+    if diags.len() >= 32 {
+        return
+    }
+    let line = if line_1 > 0 { line_1 - 1 } else { 0 }
+    let col = if col_1 > 0 { col_1 - 1 } else { 0 }
+    let msg = trim_ws(message)
+    if msg.is_empty() {
+        return
+    }
+    for d in diags {
+        if d.line == line && d.message == msg {
+            return
+        }
+    }
+    diags.push(editor.Diagnostic { line, col, severity, message: move msg })
+}
+
+/// Parses `<filename>:<line>:<col>: error|warning|note: <msg>` (used by clang++, g++, blood).
+priv fn parse_colon_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
+    let marker = "${filename}:"
+    for raw_line in lines {
+        let .Some(idx) = find_substr(raw_line, marker, 0) else { continue }
+        let after_file = idx + marker.len()
+        let .Some((line_1, pos1)) = parse_uint_at(raw_line, after_file) else { continue }
+        let col_1: u64 = 1
+        let rest_pos = pos1
+        if rest_pos < raw_line.len() && raw_line.byte(rest_pos) == 58u8 {
+            if parse_uint_at(raw_line, rest_pos + 1) is .Some((c, pos2)) {
+                col_1 = c
+                rest_pos = pos2
+            }
+        }
+        if rest_pos < raw_line.len() && raw_line.byte(rest_pos) == 58u8 {
+            rest_pos += 1
+        }
+        let tail = trim_ws(raw_line[rest_pos..raw_line.len()])
+        if tail.starts_with("fatal error:") {
+            push_unique_diag(mut out, line_1, col_1, .Error, tail[12..tail.len()])
+        } else if tail.starts_with("error:") {
+            push_unique_diag(mut out, line_1, col_1, .Error, tail[6..tail.len()])
+        } else if tail.starts_with("warning:") {
+            push_unique_diag(mut out, line_1, col_1, .Warning, tail[8..tail.len()])
+        } else if tail.starts_with("note:") {
+            push_unique_diag(mut out, line_1, col_1, .Info, tail[5..tail.len()])
+        } else if !tail.is_empty() && !tail.starts_with("|") {
+            push_unique_diag(mut out, line_1, col_1, .Error, tail)
+        }
+    }
+}
+
+/// Parses Rust/Blood `error[...]: <msg>` followed by `--> <filename>:<line>:<col>`.
+priv fn parse_arrow_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
+    let pending_sev = editor.DiagnosticSeverity.Error
+    let pending_msg = ""
+    let marker = "${filename}:"
+
+    for raw_line in lines {
+        let trimmed = trim_ws(raw_line)
+        if trimmed.starts_with("error") {
+            if find_substr(trimmed, ":", 0) is .Some(colon) {
+                pending_sev = .Error
+                pending_msg = trim_ws(trimmed[colon + 1..trimmed.len()])
+            }
+        } else if trimmed.starts_with("warning") {
+            if find_substr(trimmed, ":", 0) is .Some(colon) {
+                pending_sev = .Warning
+                pending_msg = trim_ws(trimmed[colon + 1..trimmed.len()])
+            }
+        } else if trimmed.starts_with("-->") {
+            if find_substr(trimmed, marker, 3) is .Some(idx) {
+                let after = idx + marker.len()
+                if parse_uint_at(trimmed, after) is .Some((line_1, pos1)) {
+                    let col_1: u64 = 1
+                    if pos1 < trimmed.len() && trimmed.byte(pos1) == 58u8 {
+                        if parse_uint_at(trimmed, pos1 + 1) is .Some((c, _)) {
+                            col_1 = c
+                        }
+                    }
+                    let msg = if pending_msg.is_empty() { "compile error" } else { pending_msg.clone() }
+                    push_unique_diag(mut out, line_1, col_1, pending_sev, msg)
+                    pending_msg = ""
+                }
+            }
+        }
+    }
+}
+
+/// Parses Python syntax and runtime tracebacks (`File "...solution.py", line <N>` + error line).
+priv fn parse_python_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
+    let last_line: u64 = 0
+    let found_file = false
+    for raw_line in lines {
+        let trimmed = trim_ws(raw_line)
+        if find_substr(trimmed, filename, 0).is_some() {
+            if find_substr(trimmed, ", line ", 0) is .Some(lidx) {
+                if parse_uint_at(trimmed, lidx + 7) is .Some((line_1, _)) {
+                    last_line = line_1
+                    found_file = true
+                }
+            }
+        } else if found_file && !trimmed.is_empty() {
+            if trimmed.starts_with("SyntaxError:")
+                || trimmed.starts_with("IndentationError:")
+                || trimmed.starts_with("TabError:")
+                || trimmed.starts_with("NameError:")
+                || trimmed.starts_with("TypeError:")
+                || trimmed.starts_with("ValueError:")
+                || trimmed.starts_with("IndexError:")
+                || trimmed.starts_with("ZeroDivisionError:")
+                || trimmed.starts_with("RecursionError:")
+                || trimmed.starts_with("KeyError:")
+                || trimmed.starts_with("AttributeError:")
+                || trimmed.starts_with("RuntimeError:")
+            {
+                push_unique_diag(mut out, last_line, 1, .Error, trimmed)
+                found_file = false
+            }
+        }
+    }
+    if found_file && last_line > 0 {
+        push_unique_diag(mut out, last_line, 1, .Error, "Python error on line ${last_line}")
+    }
+}
+
+/// Parses compiler/interpreter stderr into structured 0-based `editor.Diagnostic` items.
+pub fn parse_compiler_diagnostics(
+    lang: editor.Language,
+    stderr: str,
+    source_filename: str,
+) -> Vec<editor.Diagnostic> {
+    let out: Vec<editor.Diagnostic> = []
+    if stderr.is_empty() {
+        return out
+    }
+    let lines = split_err_lines(stderr)
+    match lang {
+        .Cpp => parse_colon_style(lines, source_filename, mut out),
+        .Python => parse_python_style(lines, source_filename, mut out),
+        .Rust => {
+            parse_arrow_style(lines, source_filename, mut out)
+            parse_colon_style(lines, source_filename, mut out)
+        },
+        .Blood => {
+            parse_colon_style(lines, source_filename, mut out)
+            parse_arrow_style(lines, source_filename, mut out)
+        },
+        .Plain => {},
+    }
+    out
+}

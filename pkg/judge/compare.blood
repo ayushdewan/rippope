@@ -1,0 +1,138 @@
+/// Competitive-programming whitespace-tolerant output normalization and `pkg/diff` line comparison.
+namespace judge
+
+priv fn split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.is_empty() {
+        return out
+    }
+    let n = s.len()
+    let start: u64 = 0
+    for i in 0..n {
+        if s.byte(i) == 10u8 {
+            out.push(s[start..i].clone())
+            start = i + 1
+        }
+    }
+    if start < n {
+        out.push(s[start..n].clone())
+    }
+    out
+}
+
+priv fn trim_line_end_ws(line: str) -> str {
+    let end = line.len()
+    while end > 0 {
+        let b = line.byte(end - 1)
+        if b == 32u8 || b == 9u8 || b == 13u8 {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    line[0..end].clone()
+}
+
+/// Normalizes judge output using standard CP rules:
+/// - converts CRLF/CR to LF
+/// - trims trailing spaces/tabs from every line
+/// - trims trailing blank lines at the end of the output
+pub fn normalize_output(raw: str) -> str {
+    let lines = split_lines(raw)
+    let cleaned: Vec<str> = Vec.with_capacity(lines.len())
+    for line in lines {
+        cleaned.push(trim_line_end_ws(line))
+    }
+    while !cleaned.is_empty() && cleaned[cleaned.len() - 1].is_empty() {
+        let _ = cleaned.pop() ?? ""
+    }
+    if cleaned.is_empty() {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0..cleaned.len() {
+        if i > 0 {
+            out.push_byte(10u8)
+        }
+        out.push_str(cleaned[i])
+    }
+    out.to_str() ?? ""
+}
+
+priv fn with_trailing_nl(s: str) -> str {
+    if s.is_empty() {
+        return ""
+    }
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1)
+    b.push_str(s)
+    b.push_byte(10u8)
+    b.to_str() ?? ""
+}
+
+/// Compares `expected` and `actual` after CP whitespace normalization.
+/// Returns `(true, [])` on match, or `(false, diff_lines)` produced via `diff.diff_lines` on mismatch.
+pub fn compare_outputs(expected: str, actual: str, max_diff_lines: u64 = 14) -> (bool, Vec<DiffLine>) {
+    let norm_exp = normalize_output(expected)
+    let norm_act = normalize_output(actual)
+    if norm_exp == norm_act {
+        return (true, [])
+    }
+
+    let exp_lines = split_lines(norm_exp)
+    let act_lines = split_lines(norm_act)
+    let a_str = with_trailing_nl(norm_exp)
+    let b_str = with_trailing_nl(norm_act)
+    let a_bytes: [u8] = a_str
+    let b_bytes: [u8] = b_str
+    let edits = diff.diff_lines(a_bytes, b_bytes)
+
+    let out: Vec<DiffLine> = []
+    for ed in edits {
+        if out.len() >= max_diff_lines {
+            break
+        }
+        match ed.op {
+            .Equal => {
+                // Keep at most 1 context line on each edge of an unchanged block.
+                if ed.a_len == 1 && ed.a_start < exp_lines.len() {
+                    out.push(DiffLine { kind: .Same, text: exp_lines[ed.a_start].clone() })
+                } else if ed.a_len > 1 {
+                    let last = ed.a_start + ed.a_len - 1
+                    if ed.a_start < exp_lines.len() && !out.is_empty() {
+                        out.push(DiffLine { kind: .Same, text: exp_lines[ed.a_start].clone() })
+                    }
+                    if out.len() < max_diff_lines && last < exp_lines.len() {
+                        out.push(DiffLine { kind: .Same, text: exp_lines[last].clone() })
+                    }
+                }
+            },
+            .Delete => {
+                for k in 0..ed.a_len {
+                    if out.len() >= max_diff_lines {
+                        break
+                    }
+                    let idx = ed.a_start + k
+                    if idx < exp_lines.len() {
+                        out.push(DiffLine { kind: .Expected, text: exp_lines[idx].clone() })
+                    }
+                }
+            },
+            .Insert => {
+                for k in 0..ed.b_len {
+                    if out.len() >= max_diff_lines {
+                        break
+                    }
+                    let idx = ed.b_start + k
+                    if idx < act_lines.len() {
+                        out.push(DiffLine { kind: .Actual, text: act_lines[idx].clone() })
+                    }
+                }
+            },
+        }
+    }
+
+    if norm_act.is_empty() && out.len() < max_diff_lines {
+        out.push(DiffLine { kind: .Actual, text: "(empty output)" })
+    }
+    (false, move out)
+}

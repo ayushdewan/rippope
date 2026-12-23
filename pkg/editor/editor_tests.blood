@@ -1,0 +1,176 @@
+namespace editor
+
+priv fn has_tone(spans: Vec<syntax.Span>, tone: syntax.Tone) -> bool {
+    for sp in spans {
+        if sp.tone == tone {
+            return true
+        }
+    }
+    false
+}
+
+test "incremental syntax highlighting converges early on single-line edits and propagates multiline comments" {
+    let src = "int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\nint e = 5;"
+    let ed = Editor.new(src, .Cpp)
+
+    // Initial full sync lexes all 5 lines.
+    let s0 = ed.line_spans(0)
+    assert ed.highlight.last_relexed_count() == 5
+    assert has_tone(s0, .Keyword) || has_tone(s0, .Type)
+    assert has_tone(s0, .Number)
+
+    // Second query at the same revision re-lexes 0 lines.
+    let _ = ed.line_spans(3)
+    assert ed.highlight.last_relexed_count() == 0
+
+    // Edit line 1 without changing line count or cross-line lexer state -> converges in 1 line!
+    let pos = ed.buf.line_col_to_byte(1, 9)
+    ed.buf.set_cursor(pos, false)
+    let _ = ed.type_char(57u32) // '9' -> "int b = 29;"
+    let _ = ed.line_spans(1)
+    assert ed.highlight.last_relexed_count() == 1
+
+    // Open a multiline block comment on line 1 -> must propagate down all remaining lines!
+    let l1_start = ed.buf.line_col_to_byte(1, 0)
+    ed.buf.set_cursor(l1_start, false)
+    let _ = ed.type_char(47u32) // '/'
+    let _ = ed.type_char(42u32) // '*'
+    let s4 = ed.line_spans(4)
+    assert ed.highlight.last_relexed_count() == 4
+    assert has_tone(s4, .Comment)
+}
+
+test "auto-pairs, skip-over, selection surround, and pair backspace" {
+    let ed = Editor.new("", .Cpp)
+
+    // Typing '(' inserts '()' with cursor inside.
+    let ev1 = ed.type_char(40u32)
+    assert ev1 is .AutoPaired { .. }
+    assert ed.buf.text() == "()"
+    assert ed.buf.cursor.head == 1
+
+    // Typing ')' skips over existing ')' and reports BracketClosed.
+    let ev2 = ed.type_char(41u32)
+    assert ev2 is .BracketClosed { open_pos: 0, close_pos: 1, .. }
+    assert ed.buf.text() == "()"
+    assert ed.buf.cursor.head == 2
+
+    // Backspace between empty '()' deletes both characters.
+    ed.buf.set_cursor(1, false)
+    let _ = ed.backspace()
+    assert ed.buf.text() == ""
+
+    // Surround selection with brackets.
+    ed.set_text("x + y")
+    ed.buf.select_all()
+    let _ = ed.type_char(40u32)
+    assert ed.buf.text() == "(x + y)"
+    assert ed.buf.selected_text() == "x + y"
+}
+
+test "smart auto-indent on Enter, {|} block expansion, and } dedent" {
+    let ed = Editor.new("void solve() ", .Cpp)
+    ed.buf.set_cursor(ed.buf.len(), false)
+
+    // Type '{' -> auto-pairs to '{}' with cursor between braces.
+    let _ = ed.type_char(123u32)
+    assert ed.buf.text() == "void solve() {}"
+
+    // Press Enter between `{|}` -> expands cleanly into indented 3-line block!
+    let _ = ed.insert_newline()
+    assert ed.buf.text() == "void solve() {\n    \n}"
+    assert ed.buf.cursor_line_col() == piece_table.LineCol { line: 1, col: 4 }
+
+    // Smart dedent when typing '}' on an indented blank line.
+    let ed2 = Editor.new("if (ok) {\n    ", .Cpp)
+    ed2.buf.set_cursor(ed2.buf.len(), false)
+    let ev = ed2.type_char(125u32) // '}'
+    assert ed2.buf.text() == "if (ok) {\n}"
+    assert ev is .BracketClosed { open_pos: 8, close_pos: 10, .. }
+}
+
+test "bracket matching skips strings and line comments" {
+    let ed = Editor.new("int f() { // }\n    const char* s = \"}\";\n    return 0;\n}", .Cpp)
+    // Cursor right after opening '{' at index 8.
+    ed.buf.set_cursor(9, false)
+    let m = ed.matching_brackets()
+    assert m == .Some(BracketPair { open_pos: 8, close_pos: ed.buf.len() - 1 })
+
+    // Cursor right after closing '}' at end of file matches index 8.
+    ed.buf.set_cursor(ed.buf.len(), false)
+    assert ed.matching_brackets() == .Some(BracketPair { open_pos: 8, close_pos: ed.buf.len() - 1 })
+}
+
+test "CP snippet expansion via Tab respects indentation and $0 caret" {
+    let ed = Editor.new("void solve() {\n    fori\n}", .Cpp)
+    // Put cursor right after "fori" on line 1.
+    let pos = ed.buf.line_col_to_byte(1, 8)
+    ed.buf.set_cursor(pos, false)
+
+    let ev = ed.tab()
+    assert ev is .SnippetExpanded { .. }
+    assert ed.buf.text() == "void solve() {\n    for (int i = 0; i < n; i++) {\n        \n    }\n}"
+    assert ed.buf.cursor_line_col() == piece_table.LineCol { line: 2, col: 8 }
+
+    // Also test explicit snippet insertion for Python.
+    let py = Editor.new("", .Python)
+    let ev_py = py.insert_snippet("cp")
+    assert ev_py is .SnippetExpanded { .. }
+    assert py.buf.text().contains("sys.stdin.readline")
+    assert py.buf.cursor_line_col().line == 4
+}
+
+test "line operations: comment toggle, duplicate, delete, move up/down, indent/outdent" {
+    let ed = Editor.new("int a = 1;\nint b = 2;\nint c = 3;", .Cpp)
+
+    // Toggle comment on lines 0..1
+    ed.buf.cursor = piece_table.Cursor { anchor: 0, head: 15, preferred_col: .None }
+    let _ = ed.toggle_line_comment()
+    assert ed.buf.text() == "// int a = 1;\n// int b = 2;\nint c = 3;"
+
+    // Toggle again uncomments cleanly
+    ed.buf.cursor = piece_table.Cursor { anchor: 0, head: 20, preferred_col: .None }
+    let _ = ed.toggle_line_comment()
+    assert ed.buf.text() == "int a = 1;\nint b = 2;\nint c = 3;"
+
+    // Move line 1 up -> swaps with line 0
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(1, 4), false)
+    let _ = ed.move_line_up()
+    assert ed.buf.text() == "int b = 2;\nint a = 1;\nint c = 3;"
+    assert ed.buf.cursor_line_col() == piece_table.LineCol { line: 0, col: 4 }
+
+    // Move line 0 down -> swaps back
+    let _ = ed.move_line_down()
+    assert ed.buf.text() == "int a = 1;\nint b = 2;\nint c = 3;"
+
+    // Duplicate line 1
+    let _ = ed.duplicate_line()
+    assert ed.buf.text() == "int a = 1;\nint b = 2;\nint b = 2;\nint c = 3;"
+
+    // Delete duplicated line 2
+    let _ = ed.delete_line()
+    assert ed.buf.text() == "int a = 1;\nint b = 2;\nint c = 3;"
+}
+
+test "built-in formatter re-indents C++ while preserving strings, comments, and preprocessor" {
+    let messy = "  #include <bits/stdc++.h>   \n\n\n\nint main() {   \nconst char* s = \"{{{\"; // }\nif (true) {\nreturn 0;\n}\n}   \n\n"
+    let ed = Editor.new(messy, .Cpp)
+    let ev = ed.format_document()
+    assert ev == .Formatted
+    let expected = "#include <bits/stdc++.h>\n\nint main() {\n    const char* s = \"{{{\"; // }\n    if (true) {\n        return 0;\n    }\n}"
+    assert ed.buf.text() == expected
+
+    // Formatting an already-formatted document is a no-op.
+    assert ed.format_document() == .None
+
+    // Single undo restores the original messy text.
+    assert ed.undo() == .UndoRedo
+    assert ed.buf.text() == messy
+}
+
+test "built-in Python formatter normalizes tabs and collapses excess blank lines" {
+    let messy = "def solve():   \n\t\tx = 1  \n\n\n\n\treturn x\n"
+    let ed = Editor.new(messy, .Python)
+    let _ = ed.format_document()
+    assert ed.buf.text() == "def solve():\n        x = 1\n\n    return x"
+}

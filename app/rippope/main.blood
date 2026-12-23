@@ -1,0 +1,343 @@
+/// Native Metal GPU entry point for rippope with non-blocking background local judge worker,
+/// procedural `audio.sfx` + macOS AudioToolbox output sink, GPU particle juice, and local save persistence.
+/// Supports normal interactive launch plus headless Retina capture flags:
+/// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
+/// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, and `--screenshot-juice <path>`.
+namespace rippope
+
+pub const WINDOW_W: f32 = 1320.0
+pub const WINDOW_H: f32 = 840.0
+
+priv fn save_dir_and_file() -> Option<(str, str)> needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() {
+            let dir = "${home}/.config/rippope"
+            return .Some((dir.clone(), "${dir}/progress.txt"))
+        }
+    }
+    .None
+}
+
+priv fn load_progress(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
+    let .Some((_, file_path)) = save_dir_and_file() else { return }
+    let text_opt: Option<str> = try {
+        .Some(std.sys.Fs.read_text(file_path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    if text_opt is .Some(raw) {
+        app.apply_save_data(game.decode_save(raw))
+    }
+}
+
+priv fn save_progress(app: AppState) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let .Some((dir, file_path)) = save_dir_and_file() else { return false }
+    let encoded = game.encode_save(app.to_save_data())
+    let bytes: [u8] = encoded
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic(file_path, bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn setup_code_font(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } {
+    let face = ui.FACE_MONO
+    if sh.font(ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf", 0u8) {
+        face = ui.FACE_USER
+    }
+    let sample_w = sh.measure_text("MMMMMMMMMM", CODE_FONT_SIZE, face, "")
+    let char_w = if sample_w > 20.0 { sample_w / 10.0 } else { 9.0 }
+    (face, char_w)
+}
+
+priv fn find_arg_value(args: Vec<str>, flag: str) -> Option<str> {
+    let n = args.len()
+    for i in 0..n {
+        if args[i] == flag && i + 1 < n {
+            return .Some(args[i + 1].clone())
+        }
+    }
+    .None
+}
+
+@derive(Copy, Eq)
+priv enum ScreenshotMode {
+    Editor,
+    Map,
+    JudgeAc,
+    JudgeWa,
+    JudgeCe,
+    Juice,
+}
+
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let sh = ui.Window.open(
+        WINDOW_W,
+        WINDOW_H,
+        "rippope",
+        ui.tokens.Theme.Dark,
+        ui.SurfaceMode.Headless { scale: .Retina2x },
+    )
+    if !sh.is_open() {
+        return 2u8
+    }
+    let (face, char_w) = setup_code_font(mut sh)
+    let app = AppState.new(face, char_w)
+
+    match mode {
+        .Editor => {},
+        .Map => {
+            app.solved[0] = true
+            app.solved[1] = true
+            app.solved[2] = true
+            app.active_problem = 4
+            app.selected_map_node = 4
+            app.view_mode = .Map
+        },
+        .JudgeAc => {
+            app.start_judge()
+            if app.take_pending_judge_request() is .Some(req) {
+                let rep = judge.run_judge(req)
+                app.apply_judge_report(move rep)
+            }
+        },
+        .JudgeWa => {
+            // Introduce a subtle bug (3 * n + 2 instead of 3 * n + 1) to showcase live pkg/diff WA output!
+            app.ed.set_text("#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n;\n    cin >> n;\n    if (n == 1) { cout << \"1\\n\"; return 0; }\n    cout << n << \" 99 1\\n\";\n    return 0;\n}")
+            app.sync_snapshot(false)
+            app.start_judge()
+            if app.take_pending_judge_request() is .Some(req) {
+                let rep = judge.run_judge(req)
+                app.apply_judge_report(move rep)
+            }
+        },
+        .JudgeCe => {
+            app.ed.set_text("#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    long long n;\n    cin >> n;\n    cout << missing_var << '\\n';\n    return 0;\n}")
+            app.ed.buf.set_cursor(app.ed.buf.line_col_to_byte(6, 12), false)
+            app.sync_snapshot(false)
+            app.start_judge()
+            if app.take_pending_judge_request() is .Some(req) {
+                let rep = judge.run_judge(req)
+                app.apply_judge_report(move rep)
+            }
+        },
+        .Juice => {
+            // Seed realistic typing flow WPM, then trigger live AC celebration burst mid-flight!
+            let kt: u64 = 1_000_000_000u64
+            for _ in 0..18u64 {
+                app.fx.record_keystroke(kt)
+                kt += 110_000_000u64
+            }
+            app.now_ns = kt
+            app.start_judge()
+            if app.take_pending_judge_request() is .Some(req) {
+                let rep = judge.run_judge(req)
+                app.apply_judge_report(move rep)
+            }
+            // Step 8 frames (128ms) into the AC celebration so confetti & expanding ring are mid-bloom.
+            for f in 1..9u64 {
+                let _ = app.step_juice(kt + f * 16_000_000u64)
+            }
+        },
+    }
+
+    let w = ui.Scene.open<Msg>(512, WINDOW_W, WINDOW_H)
+    let text = ui.OutlineText { advance: char_w }
+
+    let k0 = w.step(app, mut sh, text)
+    if !(k0 is ui.engine.FrameKind.Idle) {
+        let _ = sh.present_offscreen(mut w, k0, w.wants_frame())
+    }
+    if mode != .Map {
+        w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+    }
+    for frame in 1..20u64 {
+        w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
+        let k = w.step(app, mut sh, text)
+        if !(k is ui.engine.FrameKind.Idle) {
+            let _ = sh.present_offscreen(mut w, k, w.wants_frame())
+        }
+    }
+    let ok = sh.screenshot(out_path)
+    sh.close()
+    if ok { 0u8 } else { 3u8 }
+}
+
+pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let sh = ui.Window.open(
+        WINDOW_W,
+        WINDOW_H,
+        "rippope — CSES Arena",
+        ui.tokens.Theme.Dark,
+        ui.SurfaceMode.Standard { min_w_pt: 960.0, min_h_pt: 600.0 },
+    )
+    if !sh.is_open() {
+        return 2u8
+    }
+
+    let (face, char_w) = setup_code_font(mut sh)
+    let app = AppState.new(face, char_w)
+    load_progress(mut app)
+    app.now_ns = std.sys.Clock.now()
+
+    let audio_eng = sfx.Engine.open(app.muted)
+    defer {
+        audio_eng.close()
+    }
+
+    let w = ui.Scene.open<Msg>(512, WINDOW_W, WINDOW_H)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(
+        32,
+        ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 },
+    )
+    let text = ui.OutlineText { advance: char_w }
+
+    let init_kind = w.step(app, mut sh, text)
+    if !(init_kind is ui.engine.FrameKind.Idle) {
+        let _ = sh.present(mut w, init_kind, w.wants_frame())
+    }
+    w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+
+    // Run a dedicated background judge worker so compilation & execution never stall the GPU UI loop.
+    let jenv = judge.Env.capture()
+    let req_ch = std.sync.Channel.unbounded<judge.Request>()
+    let res_ch = std.sync.Channel.unbounded<judge.Report>()
+
+    scope {
+        let worker = fork {
+            while true {
+                let req = try {
+                    req_ch.recv()?
+                } catch {
+                    std.sync.ChannelClosed { .. } => break,
+                }
+                let report = judge.run_judge_with_env(req, jenv)
+                let _ = res_ch.send(move report)
+            }
+        }
+
+        let open = true
+        while open {
+            let now_before = std.sys.Clock.now()
+            let wait_ms: u64 = if w.wants_frame() || app.is_judging || app.fx.is_animating() {
+                4u64
+            } else if app.editor_focused && app.view_mode == .Editor {
+                app.ms_until_next_blink(now_before)
+            } else {
+                32u64
+            }
+            open = {
+                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+                sh.poll_inputs(wait_ms, mut into, mut w, mut app, text)
+            }
+            if !open {
+                break
+            }
+
+            let now_after = std.sys.Clock.now()
+            // Advance GPU particles, screen micro-shake, and WPM cadence clock.
+            if app.step_juice(now_after) {
+                w.invalidate()
+            }
+
+            // Advance cursor blink clock (resets solid-ON on any keystroke/click/focus).
+            if app.update_cursor_blink(now_after) {
+                w.invalidate()
+            }
+
+            // Dispatch any new judge job queued by Run / ⌘↵.
+            if app.take_pending_judge_request() is .Some(req) {
+                let _ = req_ch.try_send(move req)
+                w.invalidate()
+            }
+
+            // Drain completed judge reports from the background worker.
+            while true {
+                match res_ch.try_recv() {
+                    .Ok(report) => {
+                        app.apply_judge_report(move report)
+                        w.invalidate()
+                    },
+                    .Err(_) => break,
+                }
+            }
+
+            // Drain procedural SFX cues to the real-time AudioToolbox mixer.
+            if audio_eng.muted != app.muted {
+                audio_eng.set_muted(app.muted)
+            }
+            if !app.pending_sounds.is_empty() {
+                for cue in app.pending_sounds {
+                    audio_eng.play(cue)
+                }
+                app.pending_sounds.clear()
+            }
+
+            // Persist local CSES progression & preferences whenever modified.
+            if app.dirty_save {
+                let _ = save_progress(app)
+                app.dirty_save = false
+            }
+
+            if app.pending_clipboard_write is .Some(copied) {
+                let _ = sh.clipboard_write(copied)
+                app.pending_clipboard_write = .None
+            }
+            if app.pending_clipboard_paste {
+                let clip = sh.clipboard_read()
+                app.apply_os_paste(clip)
+                w.invalidate()
+            }
+            if app.pending_haptic {
+                if sh.has_cap(ui.CAP_HAPTICS) {
+                    let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
+                }
+                app.pending_haptic = false
+            }
+
+            let kind = w.step(app, mut sh, text)
+            if !(kind is ui.engine.FrameKind.Idle) {
+                let _ = sh.present(mut w, kind, w.wants_frame())
+            }
+        }
+
+        std.sync.Channel.close(req_ch)
+        std.sync.Channel.close(res_ch)
+        worker.join_ok()
+    }
+
+    let _ = save_progress(app)
+    std.sync.Channel.release(move req_ch)
+    std.sync.Channel.release(move res_ch)
+    sh.close()
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost } {
+        let args = std.os.args()
+        if find_arg_value(args, "--screenshot-map") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Map)
+        }
+        if find_arg_value(args, "--screenshot-judge-ac") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .JudgeAc)
+        }
+        if find_arg_value(args, "--screenshot-judge-wa") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .JudgeWa)
+        }
+        if find_arg_value(args, "--screenshot-judge-ce") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .JudgeCe)
+        }
+        if find_arg_value(args, "--screenshot-juice") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Juice)
+        }
+        if find_arg_value(args, "--screenshot") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Editor)
+        }
+        run_interactive()
+    }
+}

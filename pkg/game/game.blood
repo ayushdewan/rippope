@@ -1,0 +1,335 @@
+/// Pure arcade juice layer (`caps: []`): GPU-ready particle simulation, typing flow / WPM
+/// cadence tracker, and subtle screen micro-shake physics.
+namespace game
+
+/// Visual style of an active GPU particle.
+@derive(Copy, Eq, Show)
+pub enum ParticleKind {
+    Spark,
+    Confetti,
+    Ring,
+}
+
+/// Color role resolved against the active editor `Palette` when painting.
+@derive(Copy, Eq, Show)
+pub enum ParticleTint {
+    Accent,
+    Success,
+    Warning,
+    Danger,
+    Keyword,
+}
+
+/// Single live particle simulated in viewport-local pixel coordinates.
+@derive(Copy)
+pub struct Particle {
+    pub kind: ParticleKind,
+    pub tint: ParticleTint,
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub size: f32,
+    pub age: f32,
+    pub life: f32,
+}
+
+/// Complete real-time visual & cadence juice state attached to the editor.
+pub struct JuiceState {
+    pub particles: Vec<Particle>,
+    pub shake_amp: f32,
+    pub shake_phase: f32,
+    pub shake_x: f32,
+    pub shake_y: f32,
+    pub rng_state: u64,
+    pub keystroke_times_ns: Vec<u64>,
+    pub last_key_ns: u64,
+    pub flow_streak: u64,
+    pub best_streak: u64,
+    pub current_wpm: u64,
+    pub best_wpm: u64,
+    pub total_keystrokes: u64,
+    pub last_tick_ns: u64,
+}
+
+/// Creates a fresh `JuiceState` with deterministic initial seed.
+pub fn JuiceState.new(seed: u64 = 0x9E37_79B9_7F4A_7C15u64) -> JuiceState {
+    JuiceState {
+        particles: Vec.with_capacity(96),
+        shake_amp: 0.0,
+        shake_phase: 0.0,
+        shake_x: 0.0,
+        shake_y: 0.0,
+        rng_state: if seed == 0 { 0xCAFE_BABEu64 } else { seed },
+        keystroke_times_ns: Vec.with_capacity(128),
+        last_key_ns: 0,
+        flow_streak: 0,
+        best_streak: 0,
+        current_wpm: 0,
+        best_wpm: 0,
+        total_keystrokes: 0,
+        last_tick_ns: 0,
+    }
+}
+
+priv fn next_rand_u64(mut st: JuiceState) -> u64 {
+    let x = st.rng_state
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    st.rng_state = if x == 0 { 1 } else { x }
+    st.rng_state
+}
+
+priv fn rand_unit(mut st: JuiceState) -> f32 {
+    let r = next_rand_u64(mut st) & 0xFFFFu64
+    r.to_f32() / 65535.0
+}
+
+priv fn rand_signed(mut st: JuiceState) -> f32 {
+    rand_unit(mut st) * 2.0 - 1.0
+}
+
+priv fn push_particle(mut st: JuiceState, p: Particle) {
+    if st.particles.len() >= 140 {
+        return
+    }
+    st.particles.push(p)
+}
+
+/// Records a typing event at monotonic timestamp `now_ns`, updating rolling WPM and flow streak.
+pub fn JuiceState.record_keystroke(mut st: JuiceState, now_ns: u64) {
+    st.total_keystrokes += 1
+    let gap_ns = if now_ns >= st.last_key_ns && st.last_key_ns > 0 {
+        now_ns - st.last_key_ns
+    } else {
+        0
+    }
+    if st.last_key_ns == 0 || gap_ns <= 2_000_000_000u64 {
+        st.flow_streak += 1
+    } else {
+        st.flow_streak = 1
+    }
+    if st.flow_streak > st.best_streak {
+        st.best_streak = st.flow_streak
+    }
+    st.last_key_ns = now_ns
+
+    // Keep timestamps within the trailing 8-second rolling window for responsive WPM.
+    let window_ns: u64 = 8_000_000_000u64
+    st.keystroke_times_ns.push(now_ns)
+    let cutoff = if now_ns > window_ns { now_ns - window_ns } else { 0 }
+    let keep_from: u64 = 0
+    while keep_from < st.keystroke_times_ns.len() && st.keystroke_times_ns[keep_from] < cutoff {
+        keep_from += 1
+    }
+    if keep_from > 0 {
+        let kept: Vec<u64> = Vec.with_capacity(st.keystroke_times_ns.len() - keep_from)
+        for i in keep_from..st.keystroke_times_ns.len() {
+            kept.push(st.keystroke_times_ns[i])
+        }
+        st.keystroke_times_ns = move kept
+    }
+
+    let count = st.keystroke_times_ns.len()
+    if count >= 4 {
+        let span_ns = now_ns - st.keystroke_times_ns[0]
+        // Minimum 1.5s denominator avoids wild spikes on the first 3 keystrokes.
+        let eff_s = if span_ns < 1_500_000_000u64 {
+            1.5
+        } else {
+            span_ns.to_f32() / 1_000_000_000.0
+        }
+        let wpm_f = (count.to_f32() / 5.0) * (60.0 / eff_s)
+        let wpm = wpm_f.to_u64()
+        st.current_wpm = if wpm > 260 { 260 } else { wpm }
+        if st.current_wpm > st.best_wpm {
+            st.best_wpm = st.current_wpm
+        }
+    }
+}
+
+/// Subtle pitch ratio derived from typing streak so fast coding has gentle harmonic momentum.
+pub fn pitch_for_streak(streak: u64) -> f32 {
+    let clamped = if streak > 32 { 32 } else { streak }
+    0.96 + (clamped.to_f32() / 32.0) * 0.16
+}
+
+/// Spawns subtle crisp sparks radiating from the caret `(x, y)`.
+pub fn JuiceState.spawn_keystroke_sparks(
+    mut st: JuiceState,
+    x: f32,
+    y: f32,
+    count: u64,
+    tint: ParticleTint,
+) {
+    for _ in 0..count {
+        let vx = rand_signed(mut st) * 95.0
+        let vy = -35.0 - rand_unit(mut st) * 90.0
+        let size = 2.4 + rand_unit(mut st) * 2.4
+        let life = 0.22 + rand_unit(mut st) * 0.16
+        push_particle(mut st, Particle {
+            kind: .Spark,
+            tint,
+            x,
+            y,
+            vx,
+            vy,
+            size,
+            age: 0.0,
+            life,
+        })
+    }
+}
+
+/// Spawns an expanding subtle halo ring at `(x, y)` (used for bracket-close, format, and AC).
+pub fn JuiceState.spawn_ring(mut st: JuiceState, x: f32, y: f32, tint: ParticleTint, size: f32, life: f32) {
+    push_particle(mut st, Particle {
+        kind: .Ring,
+        tint,
+        x,
+        y,
+        vx: 0.0,
+        vy: 0.0,
+        size,
+        age: 0.0,
+        life,
+    })
+}
+
+/// Triggers an AC celebration confetti shower and luminous expanding ring inside the viewport.
+pub fn JuiceState.spawn_ac_celebration(mut st: JuiceState, cx: f32, cy: f32) {
+    st.spawn_ring(cx, cy, .Success, 16.0, 0.55)
+    st.trigger_shake(2.2)
+
+    let tints: Vec<ParticleTint> = [.Success, .Accent, .Warning, .Keyword]
+    for i in 0..44u64 {
+        let tint = tints[i % tints.len()]
+        let vx = rand_signed(mut st) * 240.0
+        let vy = -110.0 - rand_unit(mut st) * 220.0
+        let size = 4.0 + rand_unit(mut st) * 4.5
+        let life = 0.70 + rand_unit(mut st) * 0.45
+        let ox = rand_signed(mut st) * 140.0
+        let oy = rand_signed(mut st) * 24.0
+        push_particle(mut st, Particle {
+            kind: .Confetti,
+            tint,
+            x: cx + ox,
+            y: cy + oy,
+            vx,
+            vy,
+            size,
+            age: 0.0,
+            life,
+        })
+    }
+}
+
+/// Triggers a short tactile error micro-shake + crimson sparks on WA / CE / TLE / RE.
+pub fn JuiceState.spawn_error_feedback(mut st: JuiceState, x: f32, y: f32) {
+    st.trigger_shake(4.5)
+    st.spawn_keystroke_sparks(x, y, 10, .Danger)
+}
+
+/// Adds a decaying micro-shake impulse (in logical points).
+pub fn JuiceState.trigger_shake(mut st: JuiceState, amp: f32) {
+    if amp > st.shake_amp {
+        st.shake_amp = amp
+    }
+    st.shake_phase = 0.0
+}
+
+/// Returns true while any particle or micro-shake needs active frame ticks.
+pub fn JuiceState.is_animating(st: JuiceState) -> bool {
+    !st.particles.is_empty() || st.shake_amp > 0.08
+}
+
+/// Advances all particles, micro-shake decay, and idle WPM decay by `dt_s` seconds.
+pub fn JuiceState.step(mut st: JuiceState, dt_s: f32, now_ns: u64) {
+    let dt = if dt_s <= 0.0 {
+        0.0
+    } else if dt_s > 0.05 {
+        0.05
+    } else {
+        dt_s
+    }
+
+    // 1. Advance particles and compact dead ones.
+    if !st.particles.is_empty() && dt > 0.0 {
+        let alive: Vec<Particle> = Vec.with_capacity(st.particles.len())
+        for p in st.particles {
+            let next_age = p.age + dt
+            if next_age >= p.life {
+                continue
+            }
+            match p.kind {
+                .Spark => {
+                    let drag = 1.0 - dt * 5.0
+                    let damp = if drag < 0.2 { 0.2 } else { drag }
+                    alive.push(Particle {
+                        kind: .Spark,
+                        tint: p.tint,
+                        x: p.x + p.vx * dt,
+                        y: p.y + p.vy * dt,
+                        vx: p.vx * damp,
+                        vy: (p.vy + 240.0 * dt) * damp,
+                        size: p.size,
+                        age: next_age,
+                        life: p.life,
+                    })
+                },
+                .Confetti => {
+                    let drag = 1.0 - dt * 1.8
+                    let damp = if drag < 0.4 { 0.4 } else { drag }
+                    alive.push(Particle {
+                        kind: .Confetti,
+                        tint: p.tint,
+                        x: p.x + p.vx * dt,
+                        y: p.y + p.vy * dt,
+                        vx: p.vx * damp,
+                        vy: p.vy + 390.0 * dt,
+                        size: p.size,
+                        age: next_age,
+                        life: p.life,
+                    })
+                },
+                .Ring => {
+                    alive.push(Particle {
+                        kind: .Ring,
+                        tint: p.tint,
+                        x: p.x,
+                        y: p.y,
+                        vx: 0.0,
+                        vy: 0.0,
+                        size: p.size + 185.0 * dt,
+                        age: next_age,
+                        life: p.life,
+                    })
+                },
+            }
+        }
+        st.particles = move alive
+    }
+
+    // 2. Exponentially decay camera micro-shake.
+    if st.shake_amp > 0.08 && dt > 0.0 {
+        st.shake_phase += dt * 58.0
+        let decay = 1.0 - dt * 16.0
+        st.shake_amp = st.shake_amp * (if decay < 0.1 { 0.1 } else { decay })
+        let sign_x = if (st.shake_phase.to_u64() % 2) == 0 { 1.0 } else { -1.0 }
+        let sign_y = if ((st.shake_phase * 1.3).to_u64() % 2) == 0 { 0.5 } else { -0.5 }
+        st.shake_x = st.shake_amp * sign_x
+        st.shake_y = st.shake_amp * sign_y
+    } else if st.shake_amp <= 0.08 {
+        st.shake_amp = 0.0
+        st.shake_x = 0.0
+        st.shake_y = 0.0
+    }
+
+    // 3. Gently clear current WPM & streak after 4 seconds of typing inactivity.
+    if st.last_key_ns > 0 && now_ns > st.last_key_ns + 4_000_000_000u64 {
+        st.current_wpm = 0
+        st.flow_streak = 0
+    }
+    st.last_tick_ns = now_ns
+}

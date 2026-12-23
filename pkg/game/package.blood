@@ -1,0 +1,13 @@
+/// Pure arcade juice & progression layer: keystroke/celebration particles, typing flow/WPM
+/// cadence, screen micro-shake, and local CSES progress serialization.
+Package {
+    name: "game"
+    caps: []
+    deps: [
+        Dep { name: "editor" },
+    ]
+    batches: [
+        Batch { name: "game", include: ["pkg/game/*.blood"], exclude: ["pkg/game/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/game/*_tests.blood"] }
+    ]
+}

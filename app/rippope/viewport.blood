@@ -1,0 +1,500 @@
+/// Virtualized, GPU-painted piece-table code viewport using `View.paint_rect`,
+/// `View.paint_text`, `View.spring`, and `View.on_input`.
+namespace rippope
+
+pub const CODE_FONT_SIZE: f32 = 15.0
+pub const CODE_LINE_H: f32 = 24.0
+pub const CODE_PAD_TOP: f32 = 12.0
+pub const CODE_PAD_X: f32 = 14.0
+pub const GUTTER_WIDTH: f32 = 58.0
+
+/// Cached visual snapshot of one visible line prepared before `draw` (so `draw` only borrows `AppState`).
+pub struct VisibleLine {
+    pub line_idx: u64,
+    pub text: str,
+    pub spans: Vec<syntax.Span>,
+    pub has_error: bool,
+    pub has_warning: bool,
+}
+
+/// Immutable frame snapshot derived from `editor.Editor` for zero-mutation rendering in `draw`.
+pub struct RenderSnapshot {
+    pub total_lines: u64,
+    pub cursor_line: u64,
+    pub cursor_col: u64,
+    pub sel_start_line: u64,
+    pub sel_start_col: u64,
+    pub sel_end_line: u64,
+    pub sel_end_col: u64,
+    pub has_selection: bool,
+    pub selected_bytes: u64,
+    pub bracket_open: Option<piece_table.LineCol>,
+    pub bracket_close: Option<piece_table.LineCol>,
+    pub lines: Vec<VisibleLine>,
+    pub first_line: u64,
+}
+
+priv fn count_utf8_cols(s: str, byte_end: u64) -> u64 {
+    let limit = if byte_end > s.len() { s.len() } else { byte_end }
+    let cols: u64 = 0
+    for i in 0..limit {
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            cols += 1
+        }
+    }
+    cols
+}
+
+priv fn visual_col_to_byte(line_text: str, target_col: u64) -> u64 {
+    let n = line_text.len()
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if col >= target_col {
+            return i
+        }
+        i += 1
+        while i < n && (line_text.byte(i) & 0xC0u8) == 0x80u8 {
+            i += 1
+        }
+        col += 1
+    }
+    n
+}
+
+/// Builds a virtualized `RenderSnapshot` covering the lines visible in `[scroll_y, scroll_y + view_h]`.
+pub fn build_render_snapshot(
+    mut ed: editor.Editor,
+    scroll_y: f32,
+    view_h: f32,
+) -> RenderSnapshot {
+    let total_lines = ed.buf.line_count()
+    let cursor_lc = ed.buf.cursor_line_col()
+    let cursor_line_text = ed.buf.line_text(cursor_lc.line)
+    let cursor_vis_col = count_utf8_cols(cursor_line_text, cursor_lc.col)
+
+    let has_selection = ed.buf.cursor.has_selection()
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    let s_lc = if has_selection { ed.buf.byte_to_line_col(sel_lo) } else { cursor_lc }
+    let e_lc = if has_selection { ed.buf.byte_to_line_col(sel_hi) } else { cursor_lc }
+    let s_vis = if has_selection {
+        count_utf8_cols(ed.buf.line_text(s_lc.line), s_lc.col)
+    } else {
+        cursor_vis_col
+    }
+    let e_vis = if has_selection {
+        count_utf8_cols(ed.buf.line_text(e_lc.line), e_lc.col)
+    } else {
+        cursor_vis_col
+    }
+
+    let b_open: Option<piece_table.LineCol> = .None
+    let b_close: Option<piece_table.LineCol> = .None
+    if ed.matching_brackets() is .Some(pair) {
+        let olc = ed.buf.byte_to_line_col(pair.open_pos)
+        let clc = ed.buf.byte_to_line_col(pair.close_pos)
+        b_open = .Some(piece_table.LineCol {
+            line: olc.line,
+            col: count_utf8_cols(ed.buf.line_text(olc.line), olc.col),
+        })
+        b_close = .Some(piece_table.LineCol {
+            line: clc.line,
+            col: count_utf8_cols(ed.buf.line_text(clc.line), clc.col),
+        })
+    }
+
+    let first_f = (scroll_y - CODE_PAD_TOP) / CODE_LINE_H
+    let first_line: u64 = if first_f <= 0.0 { 0 } else { first_f.to_u64() }
+    let vis_count: u64 = ((view_h / CODE_LINE_H).to_u64()) + 4
+    let end_line = if first_line + vis_count > total_lines {
+        total_lines
+    } else {
+        first_line + vis_count
+    }
+
+    let lines: Vec<VisibleLine> = Vec.with_capacity(if end_line > first_line { end_line - first_line } else { 0 })
+    for line_idx in first_line..end_line {
+        let text = ed.buf.line_text(line_idx)
+        let spans = ed.line_spans(line_idx)
+        let has_error = false
+        let has_warning = false
+        for d in ed.diagnostics {
+            if d.line == line_idx {
+                match d.severity {
+                    .Error => has_error = true,
+                    .Warning => has_warning = true,
+                    .Info => {},
+                }
+            }
+        }
+        lines.push(VisibleLine {
+            line_idx,
+            text: move text,
+            spans: move spans,
+            has_error,
+            has_warning,
+        })
+    }
+
+    RenderSnapshot {
+        total_lines,
+        cursor_line: cursor_lc.line,
+        cursor_col: cursor_vis_col,
+        sel_start_line: s_lc.line,
+        sel_start_col: s_vis,
+        sel_end_line: e_lc.line,
+        sel_end_col: e_vis,
+        has_selection,
+        selected_bytes: sel_hi - sel_lo,
+        bracket_open: b_open,
+        bracket_close: b_close,
+        lines: move lines,
+        first_line,
+    }
+}
+
+/// Maps viewport-local pointer coordinates `(x, y)` to a UTF-8 byte offset inside `ed.buf`.
+pub fn point_to_byte(
+    mut ed: editor.Editor,
+    x: f32,
+    y: f32,
+    scroll_y: f32,
+    char_w: f32,
+) -> u64 {
+    let total_lines = ed.buf.line_count()
+    let doc_y = y + scroll_y - CODE_PAD_TOP
+    let line: u64 = if doc_y <= 0.0 {
+        0
+    } else {
+        let raw = (doc_y / CODE_LINE_H).to_u64()
+        if raw >= total_lines { total_lines - 1 } else { raw }
+    }
+
+    let code_x = x - GUTTER_WIDTH - CODE_PAD_X
+    let target_col: u64 = if code_x <= 0.0 || char_w <= 0.0 {
+        0
+    } else {
+        ((code_x + char_w * 0.5) / char_w).to_u64()
+    }
+
+    let (line_start, _) = ed.buf.line_range(line)
+    let text = ed.buf.line_text(line)
+    line_start + visual_col_to_byte(text, target_col)
+}
+
+/// Computes the maximum valid vertical scroll offset for `total_lines` inside `view_h`.
+pub fn max_scroll_y(total_lines: u64, view_h: f32) -> f32 {
+    let content_h = CODE_PAD_TOP * 2.0 + total_lines.to_f32() * CODE_LINE_H + CODE_LINE_H * 2.0
+    if content_h > view_h { content_h - view_h } else { 0.0 }
+}
+
+/// Adjusts `scroll_y` so `cursor_line` stays comfortably inside `[0, view_h]`.
+pub fn scroll_to_keep_cursor_visible(scroll_y: f32, cursor_line: u64, total_lines: u64, view_h: f32) -> f32 {
+    if view_h <= CODE_LINE_H * 2.0 {
+        return scroll_y
+    }
+    let caret_top = CODE_PAD_TOP + cursor_line.to_f32() * CODE_LINE_H
+    let caret_bot = caret_top + CODE_LINE_H
+    let margin = CODE_LINE_H * 1.5
+    let next = scroll_y
+    if caret_top - margin < next {
+        next = caret_top - margin
+    } else if caret_bot + margin > next + view_h {
+        next = caret_bot + margin - view_h
+    }
+    let cap = max_scroll_y(total_lines, view_h)
+    if next < 0.0 { 0.0 } else if next > cap { cap } else { next }
+}
+
+priv fn line_number_label(line_idx: u64, cursor_line: u64, relative: bool) -> str {
+    if !relative || line_idx == cursor_line {
+        return "${line_idx + 1}"
+    }
+    let diff = if line_idx > cursor_line { line_idx - cursor_line } else { cursor_line - line_idx }
+    "${diff}"
+}
+
+priv fn count_leading_spaces(s: str) -> u64 {
+    let n = s.len()
+    let cols: u64 = 0
+    for i in 0..n {
+        let b = s.byte(i)
+        if b == 32u8 {
+            cols += 1
+        } else if b == 9u8 {
+            cols += 4
+        } else {
+            break
+        }
+    }
+    cols
+}
+
+/// Computes the viewport-local pixel coordinate of the caret center for particle emission.
+pub fn caret_screen_xy(s: AppState) -> (f32, f32) {
+    let cx = GUTTER_WIDTH + CODE_PAD_X + s.snap.cursor_col.to_f32() * s.char_w
+    let cy = CODE_PAD_TOP + s.snap.cursor_line.to_f32() * CODE_LINE_H - s.scroll_y + CODE_LINE_H * 0.5
+    (cx, cy)
+}
+
+priv fn particle_color(pal: Palette, tint: game.ParticleTint) -> ui.Color {
+    match tint {
+        .Accent => pal.accent,
+        .Success => pal.success,
+        .Warning => pal.warning,
+        .Danger => pal.danger,
+        .Keyword => pal.syn_keyword,
+    }
+}
+
+/// Draws the entire virtualized code editor viewport using direct GPU `paint_rect` and
+/// `paint_text` marks, with spring-interpolated caret physics, micro-shake, and GPU particles.
+pub fn draw_code_viewport(
+    s: AppState,
+    pal: Palette,
+    mut v: ui.View<Msg>,
+) {
+    let code_font = ui.Font {
+        size_pt: CODE_FONT_SIZE,
+        face: s.code_face,
+        align: .Left,
+        explicit_face: true,
+    }
+    let gutter_font = ui.Font {
+        size_pt: 13.0,
+        face: s.code_face,
+        align: .Right,
+        explicit_face: true,
+    }
+
+    let vp_style = v.style(ui.Style {
+        bg: .Some(pal.bg_editor),
+        clip_children: true,
+    })
+
+    let sx = s.fx.shake_x
+    let sy = s.fx.shake_y
+
+    // Zero-lag horizontal caret so fast typing lands immediately on frame 1;
+    // crisp 55ms vertical spring for fluid line-to-line jumps.
+    let target_cx = GUTTER_WIDTH + CODE_PAD_X + s.snap.cursor_col.to_f32() * s.char_w + sx
+    let target_cy = CODE_PAD_TOP + s.snap.cursor_line.to_f32() * CODE_LINE_H - s.scroll_y + sy
+    let caret_y_motion = ui.motion.Token {
+        enter: ui.motion.Spring { duration: 0.055, bounce: 0.0 },
+        exit: ui.motion.Spring { duration: 0.055, bounce: 0.0 },
+    }
+    let caret_cx = target_cx
+    let caret_cy = v.spring("caret_y", target_cy, caret_y_motion)
+
+    v.col("code_viewport", ui.Box { w: .Fill, h: .Fill, style: vp_style }) { v =>
+        // 1. Gutter background strip and subtle divider line
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: 0.0, y: 0.0, w: GUTTER_WIDTH, h: 4000.0 },
+            fill: pal.bg_gutter,
+        })
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: GUTTER_WIDTH - 1.0, y: 0.0, w: 1.0, h: 4000.0 },
+            fill: pal.border_subtle,
+        })
+
+        // 2. Active line subtle band across the viewport
+        let active_y = CODE_PAD_TOP + s.snap.cursor_line.to_f32() * CODE_LINE_H - s.scroll_y + sy
+        if active_y + CODE_LINE_H >= 0.0 && active_y <= s.viewport_h + CODE_LINE_H {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: GUTTER_WIDTH, y: active_y, w: 4000.0, h: CODE_LINE_H },
+                fill: pal.bg_active_line,
+            })
+            // Crisp left accent pip on the active line
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: 0.0, y: active_y + 2.0, w: 3.0, h: CODE_LINE_H - 4.0 },
+                fill: pal.accent,
+                radius: 1.5,
+            })
+        }
+
+        // 3. Per-visible-line layers: diagnostics, selection, indent guides, gutter number, syntax spans
+        let indent_w = s.ed.config.indent_width
+        for vl in s.snap.lines {
+            let y = CODE_PAD_TOP + vl.line_idx.to_f32() * CODE_LINE_H - s.scroll_y + sy
+
+            // Diagnostic tint + gutter indicator dot
+            if vl.has_error {
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect { x: GUTTER_WIDTH, y, w: 4000.0, h: CODE_LINE_H },
+                    fill: ui.Color.with_alpha(pal.danger, 0.12),
+                })
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect { x: 7.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    fill: pal.danger,
+                    radius: 3.5,
+                })
+            } else if vl.has_warning {
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect { x: 7.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    fill: pal.warning,
+                    radius: 3.5,
+                })
+            }
+
+            // Selection highlight rect on this line
+            if s.snap.has_selection && vl.line_idx >= s.snap.sel_start_line && vl.line_idx <= s.snap.sel_end_line {
+                let line_cols = count_utf8_cols(vl.text, vl.text.len())
+                let c0 = if vl.line_idx == s.snap.sel_start_line { s.snap.sel_start_col } else { 0 }
+                let c1 = if vl.line_idx == s.snap.sel_end_line { s.snap.sel_end_col } else { line_cols + 1 }
+                if c1 > c0 {
+                    let sel_x = GUTTER_WIDTH + CODE_PAD_X + c0.to_f32() * s.char_w + sx
+                    let sw = (c1 - c0).to_f32() * s.char_w
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: sel_x, y: y + 1.0, w: sw, h: CODE_LINE_H - 2.0 },
+                        fill: pal.bg_selection,
+                        radius: 4.0,
+                    })
+                }
+            }
+
+            // Indentation guides inside leading whitespace
+            if indent_w > 0 {
+                let lead = count_leading_spaces(vl.text)
+                let col = indent_w
+                while col <= lead {
+                    let gx = GUTTER_WIDTH + CODE_PAD_X + col.to_f32() * s.char_w + sx
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: gx, y, w: 1.0, h: CODE_LINE_H },
+                        fill: pal.indent_guide,
+                    })
+                    col += indent_w
+                }
+            }
+
+            // Gutter line number
+            let num_color = if vl.line_idx == s.snap.cursor_line {
+                pal.gutter_active
+            } else {
+                pal.gutter_num
+            }
+            let num_str = line_number_label(vl.line_idx, s.snap.cursor_line, s.ed.config.relative_line_numbers)
+            let _ = v.paint_text(num_str, ui.PaintText {
+                at: ui.Rect { x: 8.0, y: y + 3.0, w: GUTTER_WIDTH - 18.0, h: CODE_LINE_H },
+                color: num_color,
+                font: gutter_font,
+            })
+
+            // Syntax-colored token runs
+            if !vl.text.is_empty() {
+                let text_len = vl.text.len()
+                let col_cursor: u64 = 0
+                let prev_byte: u64 = 0
+                for sp in vl.spans {
+                    if sp.end > sp.start && sp.end <= text_len {
+                        if sp.start > prev_byte {
+                            col_cursor += count_utf8_cols(vl.text[prev_byte..sp.start], sp.start - prev_byte)
+                        }
+                        let run_text = vl.text[sp.start..sp.end]
+                        let run_cols = count_utf8_cols(run_text, run_text.len())
+                        if !(sp.tone is .Space) {
+                            let tx = GUTTER_WIDTH + CODE_PAD_X + col_cursor.to_f32() * s.char_w + sx
+                            let tw = run_cols.to_f32() * s.char_w + 12.0
+                            let _ = v.paint_text(run_text, ui.PaintText {
+                                at: ui.Rect { x: tx, y: y + 2.0, w: tw, h: CODE_LINE_H },
+                                color: tone_color(pal, sp.tone),
+                                font: code_font,
+                            })
+                        }
+                        col_cursor += run_cols
+                        prev_byte = sp.end
+                    }
+                }
+            }
+        }
+
+        // 4. Matching bracket highlight boxes
+        if s.snap.bracket_open is .Some(bo) {
+            let by = CODE_PAD_TOP + bo.line.to_f32() * CODE_LINE_H - s.scroll_y + sy
+            let bx = GUTTER_WIDTH + CODE_PAD_X + bo.col.to_f32() * s.char_w + sx
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: bx - 1.0, y: by + 1.0, w: s.char_w + 2.0, h: CODE_LINE_H - 2.0 },
+                fill: pal.bg_bracket,
+                radius: 3.0,
+                border_w: 1.0,
+                border_color: pal.warning,
+            })
+        }
+        if s.snap.bracket_close is .Some(bc) {
+            let by = CODE_PAD_TOP + bc.line.to_f32() * CODE_LINE_H - s.scroll_y + sy
+            let bx = GUTTER_WIDTH + CODE_PAD_X + bc.col.to_f32() * s.char_w + sx
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: bx - 1.0, y: by + 1.0, w: s.char_w + 2.0, h: CODE_LINE_H - 2.0 },
+                fill: pal.bg_bracket,
+                radius: 3.0,
+                border_w: 1.0,
+                border_color: pal.warning,
+            })
+        }
+
+        // 5. Blinking glowing caret (solid while typing/navigating, 530ms blink when idle)
+        if s.editor_focused && s.cursor_blink_on {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: caret_cx - 3.0, y: caret_cy + 1.0, w: 8.5, h: CODE_LINE_H - 2.0 },
+                fill: pal.cursor_glow,
+                radius: 4.0,
+            })
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: caret_cx, y: caret_cy + 2.0, w: 2.5, h: CODE_LINE_H - 4.0 },
+                fill: pal.cursor,
+                radius: 1.25,
+            })
+        }
+
+        // 6. GPU-instanced keystroke sparks, AC celebration confetti, and luminous shockwave rings
+        for pt in s.fx.particles {
+            let frac = if pt.life > 0.0 { pt.age / pt.life } else { 1.0 }
+            let rem = if frac < 1.0 { 1.0 - frac } else { 0.0 }
+            let alpha = rem * rem
+            let base_col = particle_color(pal, pt.tint)
+            match pt.kind {
+                .Spark => {
+                    let r = pt.size * 0.5
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: pt.x - r, y: pt.y - r, w: pt.size, h: pt.size },
+                        fill: ui.Color.with_alpha(base_col, alpha * 0.85),
+                        radius: r,
+                    })
+                },
+                .Confetti => {
+                    let w = pt.size * 1.45
+                    let h = pt.size * 0.72
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: pt.x - w * 0.5, y: pt.y - h * 0.5, w, h },
+                        fill: ui.Color.with_alpha(base_col, alpha * 0.92),
+                        radius: 1.5,
+                    })
+                },
+                .Ring => {
+                    let rad = pt.size
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: pt.x - rad, y: pt.y - rad, w: rad * 2.0, h: rad * 2.0 },
+                        fill: ui.Color.with_alpha(base_col, alpha * 0.06),
+                        radius: rad,
+                        border_w: 1.8 * rem,
+                        border_color: ui.Color.with_alpha(base_col, alpha * 0.70),
+                    })
+                },
+            }
+        }
+    }
+
+    // Attach raw pointer/wheel/keyboard handler directly to `code_viewport`.
+    v.on_input { move ev =>
+        match move ev.kind {
+            .Down { clicks, .. } => .Send(.PointerDown { x: ev.x, y: ev.y, clicks, shift: ev.mods.shift, vh: ev.rect.h }),
+            .Move => .Send(.PointerMove { x: ev.x, y: ev.y, vh: ev.rect.h }),
+            .Up { .. } => .Send(.PointerUp),
+            .Wheel { dy, .. } => .Send(.Scroll { dy, vh: ev.rect.h }),
+            .Key { key, .. } => .Send(.EditorKey { key, mods: ev.mods, vh: ev.rect.h }),
+            .Text { text } => .Send(.EditorText { text: move text, vh: ev.rect.h }),
+            .Focus => .Send(.EditorFocusChanged { focused: true }),
+            .Blur => .Send(.EditorFocusChanged { focused: false }),
+            _ => .Pass,
+        }
+    }
+}

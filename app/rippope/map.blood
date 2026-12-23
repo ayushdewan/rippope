@@ -1,0 +1,423 @@
+/// Slay-the-Spire-style non-linear CSES progression map with animated curved bezier trails,
+/// interactive node hit-testing, and an inspector footer.
+namespace rippope
+
+pub const MAP_NODE_RADIUS: f32 = 24.0
+pub const MAP_HIT_RADIUS: f32 = 34.0
+
+/// Converts a problem's normalized `(map_x, map_y)` into canvas-local pixel coordinates.
+pub fn map_node_xy(p: CsesProblem, canvas_w: f32, canvas_h: f32) -> (f32, f32) {
+    let pad_x: f32 = 44.0
+    let pad_top: f32 = 54.0
+    let pad_bot: f32 = 58.0
+    let usable_w = if canvas_w > pad_x * 2.0 { canvas_w - pad_x * 2.0 } else { 100.0 }
+    let usable_h = if canvas_h > pad_top + pad_bot { canvas_h - pad_top - pad_bot } else { 100.0 }
+    (pad_x + p.map_x * usable_w, pad_top + p.map_y * usable_h)
+}
+
+/// Returns the node index under pointer `(x, y)` inside the map canvas, if any.
+pub fn hit_test_map_node(
+    problems: Vec<CsesProblem>,
+    x: f32,
+    y: f32,
+    canvas_w: f32,
+    canvas_h: f32,
+) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_d2: f32 = MAP_HIT_RADIUS * MAP_HIT_RADIUS
+    for i in 0..problems.len() {
+        let (nx, ny) = map_node_xy(problems[i], canvas_w, canvas_h)
+        let dx = x - nx
+        let dy = y - ny
+        let d2 = dx * dx + dy * dy
+        if d2 <= best_d2 {
+            best_d2 = d2
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+priv fn prereq_names_str(problems: Vec<CsesProblem>, prereqs: Vec<u64>) -> str {
+    if prereqs.is_empty() {
+        return "Starting node"
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..prereqs.len() {
+        if i > 0 {
+            out.push_str(" or ")
+        }
+        let pid = prereqs[i]
+        if pid < problems.len() {
+            out.push_str(problems[pid].title)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn paint_map_edges_and_rings(
+    s: AppState,
+    pal: Palette,
+    cw: f32,
+    ch: f32,
+    mut c: ui.canvas.Ctx,
+) {
+    let n = s.problems.len()
+
+    // 1. Draw curved cubic-bezier edges between connected nodes.
+    for i in 0..n {
+        let src = s.problems[i]
+        let (x0, y0) = map_node_xy(src, cw, ch)
+        let src_st = node_status(s.problems, s.solved, i, s.free_roam)
+
+        for dst_idx in src.next_nodes {
+            if dst_idx >= n {
+                continue
+            }
+            let dst = s.problems[dst_idx]
+            let (x1, y1) = map_node_xy(dst, cw, ch)
+            let dst_st = node_status(s.problems, s.solved, dst_idx, s.free_roam)
+            let mid_x = (x0 + x1) * 0.5
+            let p0 = ui.canvas.Pt.new(x0 + MAP_NODE_RADIUS, y0)
+            let p1 = ui.canvas.Pt.new(x1 - MAP_NODE_RADIUS, y1)
+            let c1 = ui.canvas.Pt.new(mid_x, y0)
+            let c2 = ui.canvas.Pt.new(mid_x, y1)
+
+            let hovered_edge = if s.hovered_node is .Some(h) {
+                h == i || h == dst_idx
+            } else {
+                false
+            }
+
+            if src_st == .Solved && dst_st == .Solved {
+                // Both solved: luminous completed path
+                let ink = if hovered_edge { pal.success } else { ui.Color.with_alpha(pal.success, 0.65) }
+                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
+                    width: if hovered_edge { 3.0 } else { 2.2 },
+                    ink,
+                    caps: ui.CAP_ROUND,
+                })
+            } else if src_st == .Solved && dst_st == .Available {
+                // Active frontier path: crisp accent trail + animated flowing light pulse!
+                let base_ink = ui.Color.with_alpha(pal.accent, if hovered_edge { 0.72 } else { 0.36 })
+                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
+                    width: if hovered_edge { 2.8 } else { 2.0 },
+                    ink: base_ink,
+                    caps: ui.CAP_ROUND,
+                })
+                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
+                    width: 3.0,
+                    ink: pal.accent,
+                    s0: 0.0,
+                    s1: 0.28,
+                    tail_feather_px: 28.0,
+                    caps: ui.CAP_ROUND,
+                    drift: ui.canvas.Drift.Slide { period_ns: 1_900_000_000u64 },
+                })
+            } else if s.free_roam || (src_st == .Available && dst_st == .Available) {
+                // Open route in free roam
+                let ink = ui.Color.with_alpha(pal.border_strong, if hovered_edge { 0.95 } else { 0.55 })
+                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
+                    width: 1.8,
+                    ink,
+                    dash_period: 10.0,
+                    dash_duty: 0.55,
+                    caps: ui.CAP_ROUND,
+                })
+            } else {
+                // Unexplored Spire dashed trail
+                let ink = ui.Color.with_alpha(pal.border_strong, if hovered_edge { 0.80 } else { 0.38 })
+                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
+                    width: 1.6,
+                    ink,
+                    dash_period: 9.0,
+                    dash_duty: 0.42,
+                    caps: ui.CAP_ROUND,
+                })
+            }
+        }
+    }
+
+    // 2. Draw crisp circular/breathing aura rings around nodes.
+    let tau: f32 = 6.2831853
+    for i in 0..n {
+        let p = s.problems[i]
+        let (nx, ny) = map_node_xy(p, cw, ch)
+        let center = ui.canvas.Pt.new(nx, ny)
+        let st = node_status(s.problems, s.solved, i, s.free_roam)
+        let dcol = domain_color(pal, p.domain)
+        let is_current = i == s.active_problem
+        let is_hovered = if s.hovered_node is .Some(h) { h == i } else { false }
+
+        if is_current {
+            // Breathing outer beacon ring on active problem
+            c.arc(center, MAP_NODE_RADIUS + 7.0, 0.0, tau, ui.canvas.StrokeStyle {
+                width: 2.2,
+                ink: pal.accent,
+                caps: ui.CAP_ROUND,
+                drift: ui.canvas.Drift.Breathe { period_ns: 1_800_000_000u64, low: 0.25 },
+            })
+        } else if st == .Available && !s.free_roam {
+            // Soft breathing ring inviting the player to choose this branch
+            c.arc(center, MAP_NODE_RADIUS + 5.0, 0.0, tau, ui.canvas.StrokeStyle {
+                width: 1.8,
+                ink: ui.Color.with_alpha(dcol, 0.75),
+                caps: ui.CAP_ROUND,
+                drift: ui.canvas.Drift.Breathe { period_ns: 2_200_000_000u64, low: 0.18 },
+            })
+        }
+
+        if is_hovered {
+            c.arc(center, MAP_NODE_RADIUS + 10.0, 0.0, tau, ui.canvas.StrokeStyle {
+                width: 1.5,
+                ink: ui.Color.with_alpha(pal.text_primary, 0.55),
+                caps: ui.CAP_ROUND,
+            })
+        }
+    }
+}
+
+/// Renders the full non-linear CSES progression map view.
+pub fn draw_map_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let canvas_w = if vp.w > 80.0 { vp.w - 48.0 } else { 1240.0 }
+    let canvas_h = if vp.h > 260.0 { vp.h - 216.0 } else { 580.0 }
+    let done = solved_count(s.solved)
+    let total = s.problems.len()
+    let pct = if total > 0 { done.to_f32() / total.to_f32() } else { 0.0 }
+
+    let wrap_style = v.style(ui.Style {
+        bg: .Some(pal.bg_app),
+        pad: ui.Insets.xy(24.0, 14.0),
+    })
+    let hdr_style = v.style(ui.Style {
+        bg: .Some(pal.bg_panel),
+        border: .Some(pal.border_subtle),
+        border_w: 1.0,
+        radius: 10.0,
+        pad: ui.Insets.xy(16.0, 10.0),
+    })
+    let canvas_card = v.style(ui.Style {
+        bg: .Some(pal.bg_editor),
+        border: .Some(pal.border_subtle),
+        border_w: 1.0,
+        radius: 12.0,
+        clip_children: true,
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(pal.text_primary),
+        font: ui.Font { size_pt: 15.0, face: ui.FACE_BOLD, explicit_face: true },
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(pal.text_secondary),
+        font: ui.Font { size_pt: 12.0, face: ui.FACE_REGULAR, explicit_face: true },
+    })
+    let mono_st = v.style(ui.Style {
+        color: .Some(pal.accent),
+        font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
+    })
+    let pill_idle = v.style(ui.Style {
+        bg: .Some(pal.bg_panel_elev),
+        hover_bg: .Some(ui.Color.over_srgb(pal.bg_panel_elev, pal.text_primary, 0.08)),
+        border: .Some(pal.border_subtle),
+        border_w: 1.0,
+        radius: 6.0,
+        pad: ui.Insets.xy(10.0, 5.0),
+        color: .Some(pal.text_secondary),
+        font: ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM, explicit_face: true },
+    })
+    let pill_on = v.style(ui.Style {
+        bg: .Some(pal.accent_soft),
+        border: .Some(pal.accent),
+        border_w: 1.0,
+        radius: 6.0,
+        pad: ui.Insets.xy(10.0, 5.0),
+        color: .Some(pal.accent),
+        font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true },
+    })
+    let prog_track = v.style(ui.Style {
+        bg: .Some(pal.bg_app),
+        border: .Some(pal.border_subtle),
+        border_w: 1.0,
+        radius: 4.0,
+        clip_children: true,
+    })
+    let prog_fill = v.style(ui.Style {
+        bg: .Some(pal.success),
+        radius: 3.0,
+    })
+
+    v.col("map_view", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: wrap_style }) { v =>
+        // 1. Map Header Bar
+        v.row("map_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0, style: hdr_style }) { v =>
+            v.row("map_hdr_left", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
+                v.text("map_title", "CSES EXPEDITION MAP", title_st)
+                v.text("map_sub", "Choose any unlocked branch — backtrack anytime to clear all 16 nodes", sub_st)
+            }
+            v.row("map_hdr_right", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
+                v.text("prog_lbl", "${done} / ${total} cleared", mono_st)
+                v.row("prog_bar", ui.Box { w: .Fixed { pt: 110.0 }, h: .Fixed { pt: 8.0 }, style: prog_track }) { v =>
+                    v.rect("prog_in", ui.Box { w: .Fixed { pt: 108.0 * pct }, h: .Fill, style: prog_fill })
+                }
+                let roam_st = if s.free_roam { pill_on } else { pill_idle }
+                v.button_styled("free_roam_btn", if s.free_roam { "Free Roam: ON" } else { "Free Roam" }, roam_st, .ToggleFreeRoam)
+                v.button_styled("back_btn", "Editor (Esc)", pill_idle, .ToggleMap)
+            }
+        }
+
+        // 2. Interactive Non-Linear DAG Canvas
+        v.stack("map_canvas_host", ui.Box { w: .Fill, h: .Fill, style: canvas_card }) { v =>
+            let tier_names: Vec<str> = ["I · ORIGIN", "II · BASICS", "III · CORE", "IV · DOMAINS", "V · DEPTH", "VI · SUMMIT"]
+            let tier_xs: Vec<f32> = [0.08, 0.24, 0.41, 0.58, 0.76, 0.92]
+            let tier_font = ui.Font { size_pt: 10.5, face: ui.FACE_BOLD, align: .Center, explicit_face: true }
+            let code_font = ui.Font { size_pt: 12.5, face: s.code_face, align: .Center, explicit_face: true }
+            let name_font = ui.Font { size_pt: 11.5, face: ui.FACE_SEMIBOLD, align: .Center, explicit_face: true }
+            let id_font = ui.Font { size_pt: 10.0, face: s.code_face, align: .Center, explicit_face: true }
+
+            // Layer 1: Tier vertical guide bands & headers
+            v.col("map_tiers_layer", ui.Box { w: .Fill, h: .Fill }) { v =>
+                for t in 0..tier_names.len() {
+                    let tx = 44.0 + tier_xs[t] * (canvas_w - 88.0)
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: tx - 0.5, y: 34.0, w: 1.0, h: canvas_h - 46.0 },
+                        fill: ui.Color.with_alpha(pal.border_subtle, 0.45),
+                    })
+                    let _ = v.paint_text(tier_names[t], ui.PaintText {
+                        at: ui.Rect { x: tx - 64.0, y: 12.0, w: 128.0, h: 18.0 },
+                        color: pal.text_muted,
+                        font: tier_font,
+                    })
+                }
+            }
+
+            // Layer 2: Bezier curves + breathing halo rings on GPU canvas
+            v.canvas("map_paths", ui.Size { w: canvas_w, h: canvas_h }) { mut c, _ =>
+                paint_map_edges_and_rings(s, pal, canvas_w, canvas_h, mut c)
+            }
+
+            // Layer 3: Node medallions + crisp labels painted cleanly on top of curves
+            v.col("map_nodes_layer", ui.Box { w: .Fill, h: .Fill }) { v =>
+                for i in 0..s.problems.len() {
+                    let p = s.problems[i]
+                    let (nx, ny) = map_node_xy(p, canvas_w, canvas_h)
+                    let st = node_status(s.problems, s.solved, i, s.free_roam)
+                    let dcol = domain_color(pal, p.domain)
+                    let is_current = i == s.active_problem
+                    let is_hovered = if s.hovered_node is .Some(h) { h == i } else { false }
+
+                    let fill = match st {
+                        .Solved => ui.Color.over_srgb(pal.bg_panel, pal.success, 0.24),
+                        .Available => ui.Color.over_srgb(pal.bg_panel, dcol, if is_hovered { 0.28 } else { 0.16 }),
+                        .Locked => pal.bg_panel,
+                    }
+                    let rim = match st {
+                        .Solved => pal.success,
+                        .Available => if is_current { pal.accent } else { dcol },
+                        .Locked => if is_hovered { pal.border_strong } else { pal.border_subtle },
+                    }
+                    let ink = match st {
+                        .Solved => pal.success,
+                        .Available => dcol,
+                        .Locked => pal.text_muted,
+                    }
+                    let title_ink = match st {
+                        .Solved => pal.text_primary,
+                        .Available => pal.text_primary,
+                        .Locked => pal.text_muted,
+                    }
+
+                    let r = MAP_NODE_RADIUS
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: nx - r, y: ny - r, w: r * 2.0, h: r * 2.0 },
+                        fill,
+                        radius: r,
+                        border_w: if is_current || is_hovered { 2.5 } else { 1.8 },
+                        border_color: rim,
+                    })
+
+                    let glyph = if st == .Solved { "✓" } else { p.domain.code() }
+                    let _ = v.paint_text(glyph, ui.PaintText {
+                        at: ui.Rect { x: nx - r, y: ny - 8.5, w: r * 2.0, h: 18.0 },
+                        color: ink,
+                        font: code_font,
+                    })
+
+                    // Subtle label pill below the medallion
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect { x: nx - 72.0, y: ny + r + 5.0, w: 144.0, h: 32.0 },
+                        fill: ui.Color.with_alpha(pal.bg_app, 0.88),
+                        radius: 6.0,
+                        border_w: if is_current { 1.0 } else { 0.0 },
+                        border_color: ui.Color.with_alpha(pal.accent, 0.5),
+                    })
+                    let _ = v.paint_text(p.title, ui.PaintText {
+                        at: ui.Rect { x: nx - 70.0, y: ny + r + 7.0, w: 140.0, h: 15.0 },
+                        color: title_ink,
+                        font: name_font,
+                    })
+                    let _ = v.paint_text("#${p.cses_id} · ${p.domain.code()}", ui.PaintText {
+                        at: ui.Rect { x: nx - 70.0, y: ny + r + 22.0, w: 140.0, h: 13.0 },
+                        color: if st == .Locked { pal.gutter_num } else { pal.text_muted },
+                        font: id_font,
+                    })
+                }
+            }
+        }
+        v.on_input { move ev =>
+            match move ev.kind {
+                .Move => .Send(.MapHover { x: ev.x, y: ev.y, w: ev.rect.w, h: ev.rect.h }),
+                .Down { .. } => .Send(.MapClick { x: ev.x, y: ev.y, w: ev.rect.w, h: ev.rect.h }),
+                .Leave => .Send(.MapLeave),
+                .Key { key: .Escape, .. } => .Send(.ToggleMap),
+                _ => .Pass,
+            }
+        }
+
+        // 3. Bottom Inspector Footer for Hovered / Selected Node
+        let focus_idx = s.hovered_node ?? s.selected_map_node
+        let fp = s.problems[focus_idx]
+        let f_status = node_status(s.problems, s.solved, focus_idx, s.free_roam)
+        let f_col = domain_color(pal, fp.domain)
+        let dom_pill = v.style(ui.Style {
+            bg: .Some(ui.Color.with_alpha(f_col, 0.16)),
+            border: .Some(f_col),
+            border_w: 1.0,
+            radius: 5.0,
+            pad: ui.Insets.xy(8.0, 3.0),
+            color: .Some(f_col),
+            font: ui.Font { size_pt: 11.0, face: ui.FACE_BOLD, explicit_face: true },
+        })
+        let open_btn = v.style(ui.Style {
+            bg: .Some(pal.accent),
+            hover_bg: .Some(ui.Color.over_srgb(pal.accent, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.12)),
+            radius: 7.0,
+            pad: ui.Insets.xy(14.0, 6.0),
+            color: .Some(pal.bg_app),
+            font: ui.Font { size_pt: 12.0, face: ui.FACE_BOLD, explicit_face: true },
+        })
+
+        v.row("map_footer", ui.Box { w: .Fill, h: .Fixed { pt: 64.0 }, align: .Center, justify: .SpaceBetween, gap: 14.0, style: hdr_style }) { v =>
+            v.col("foot_info", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
+                v.row("foot_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
+                    v.text("f_dom", fp.domain.label(), dom_pill)
+                    v.text("f_id", "CSES #${fp.cses_id}", mono_st)
+                    v.text("f_title", fp.title, title_st)
+                    let st_label = match f_status {
+                        .Solved => "•  SOLVED",
+                        .Available => "•  UNLOCKED",
+                        .Locked => "•  LOCKED (solve ${prereq_names_str(s.problems, fp.prereqs)})",
+                    }
+                    v.text("f_state", st_label, sub_st)
+                }
+                v.text("f_summary", fp.summary, sub_st)
+            }
+            v.row("foot_actions", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
+                let mark_lbl = if f_status == .Solved { "Mark Unsolved" } else { "Mark Solved ✓" }
+                v.button_styled("toggle_solved_btn", mark_lbl, pill_idle, .ToggleProblemSolved { idx: focus_idx })
+                if f_status != .Locked {
+                    v.button_styled("open_node_btn", "Open in Editor →", open_btn, .SelectProblem { idx: focus_idx })
+                }
+            }
+        }
+    }
+}

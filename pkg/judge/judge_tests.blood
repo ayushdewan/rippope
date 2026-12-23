@@ -1,0 +1,141 @@
+namespace judge
+
+test "normalize_output and compare_outputs tolerate CP trailing spaces, CRLF, and blank lines" {
+    assert normalize_output("3 10 5 16 8 4 2 1  \r\n\r\n") == "3 10 5 16 8 4 2 1"
+    let (ok, lines) = compare_outputs("81\n256\n921450052", "81  \r\n256\t\n921450052\n\n")
+    assert ok
+    assert lines.is_empty()
+}
+
+test "compare_outputs produces structured pkg/diff expected vs actual lines on WA" {
+    let (ok, lines) = compare_outputs("YES\n9\nLDDRRRRRU", "YES\n10\nLDDRRRRRUU")
+    assert !ok
+    assert lines.len() >= 3
+    let saw_exp = false
+    let saw_act = false
+    for dl in lines {
+        if dl.kind == .Expected && dl.text == "9" { saw_exp = true }
+        if dl.kind == .Actual && dl.text == "10" { saw_act = true }
+    }
+    assert saw_exp
+    assert saw_act
+}
+
+test "parse_compiler_diagnostics extracts C++, Python, and Rust error lines accurately" {
+    let cpp_err = "/tmp/x/solution.cpp:9:12: error: expected ';' after expression\n/tmp/x/solution.cpp:4:9: warning: unused variable 'k'\n"
+    let cpp_diags = parse_compiler_diagnostics(.Cpp, cpp_err, "solution.cpp")
+    assert cpp_diags.len() == 2
+    assert cpp_diags[0].line == 8
+    assert cpp_diags[0].col == 11
+    assert cpp_diags[0].severity == .Error
+    assert cpp_diags[1].line == 3
+    assert cpp_diags[1].severity == .Warning
+
+    let py_err = "  File \"/tmp/x/solution.py\", line 5\n    if n == 1\n             ^\nSyntaxError: expected ':'\n"
+    let py_diags = parse_compiler_diagnostics(.Python, py_err, "solution.py")
+    assert py_diags.len() == 1
+    assert py_diags[0].line == 4
+    assert py_diags[0].severity == .Error
+
+    let rs_err = "error[E0425]: cannot find value `x` in this scope\n --> solution.rs:6:15\n  |\n6 |     println!(\"{}\", x);\n"
+    let rs_diags = parse_compiler_diagnostics(.Rust, rs_err, "solution.rs")
+    assert rs_diags.len() == 1
+    assert rs_diags[0].line == 5
+    assert rs_diags[0].col == 14
+    assert rs_diags[0].severity == .Error
+}
+
+test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim for AC, WA, CE, and TLE" {
+    provide { std.sys.Host } {
+        let cases: Vec<TestCaseInput> = [
+            TestCaseInput { label: "Sample #1", input: "3", expected: "3 10 5 16 8 4 2 1" },
+            TestCaseInput { label: "Edge #2", input: "1", expected: "1" },
+        ]
+
+        // 1. AC
+        let ac_cpp = "#include <bits/stdc++.h>\nusing namespace std;\nint main(){\n    long long n; cin >> n;\n    while (true) { cout << n; if (n == 1) break; cout << ' '; n = (n % 2 == 0) ? n / 2 : 3 * n + 1; }\n    cout << '\\n';\n}\n"
+        let r_ac = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Cpp,
+            source: ac_cpp,
+            time_limit_ms: 1000,
+            cases: cases.clone(),
+        })
+        assert r_ac.overall == .Accepted
+        assert r_ac.passed == 2
+        assert r_ac.total == 2
+        assert r_ac.cases.len() == 2
+        assert r_ac.cases[0].verdict == .Accepted
+
+        // 2. WA with diff
+        let wa_cpp = "#include <bits/stdc++.h>\nusing namespace std;\nint main(){ cout << \"42\\n\"; }\n"
+        let r_wa = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Cpp,
+            source: wa_cpp,
+            time_limit_ms: 1000,
+            cases: cases.clone(),
+        })
+        assert r_wa.overall == .WrongAnswer
+        assert r_wa.passed == 0
+        assert !r_wa.cases[0].diff_lines.is_empty()
+
+        // 3. CE with inline diagnostic
+        let ce_cpp = "#include <bits/stdc++.h>\nint main() {\n    int x = \n}\n"
+        let r_ce = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Cpp,
+            source: ce_cpp,
+            time_limit_ms: 1000,
+            cases: cases.clone(),
+        })
+        assert r_ce.overall == .CompileError
+        assert !r_ce.diagnostics.is_empty()
+
+        // 4. TLE with tight 250ms timeout
+        let tle_cpp = "#include <bits/stdc++.h>\nint main() { volatile long long x = 0; while (true) { x++; } }\n"
+        let r_tle = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Cpp,
+            source: tle_cpp,
+            time_limit_ms: 250,
+            cases: [TestCaseInput { label: "Loop", input: "3", expected: "3" }],
+        })
+        assert r_tle.overall == .TimeLimitExceeded
+        assert r_tle.cases.len() == 1
+        assert r_tle.cases[0].verdict == .TimeLimitExceeded
+    }
+}
+
+test "local judge runs Python solution for AC and RuntimeError" {
+    provide { std.sys.Host } {
+        let py_ac = "n = int(input())\nout = [str(n)]\nwhile n != 1:\n    n = n // 2 if n % 2 == 0 else 3 * n + 1\n    out.append(str(n))\nprint(' '.join(out))\n"
+        let r_ac = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Python,
+            source: py_ac,
+            time_limit_ms: 1000,
+            cases: [TestCaseInput { label: "Sample #1", input: "3", expected: "3 10 5 16 8 4 2 1" }],
+        })
+        assert r_ac.overall == .Accepted
+        assert r_ac.passed == 1
+
+        let py_re = "n = int(input())\nprint(n // 0)\n"
+        let r_re = run_judge(Request {
+            problem_idx: 0,
+            cses_id: 1068,
+            lang: .Python,
+            source: py_re,
+            time_limit_ms: 1000,
+            cases: [TestCaseInput { label: "Sample #1", input: "3", expected: "3" }],
+        })
+        assert r_re.overall == .RuntimeError
+        assert !r_re.diagnostics.is_empty()
+        assert r_re.diagnostics[0].line == 1
+    }
+}

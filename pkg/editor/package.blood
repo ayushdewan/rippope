@@ -1,0 +1,14 @@
+/// Competitive programming editor controller: incremental syntax highlighting,
+/// smart auto-indent, auto-pairs, bracket matching, built-in formatting, and CP snippets.
+Package {
+    name: "editor"
+    caps: []
+    deps: [
+        Dep { name: "piece_table" },
+        Dep { name: "syntax", source: .Blood },
+    ]
+    batches: [
+        Batch { name: "editor", include: ["pkg/editor/*.blood"], exclude: ["pkg/editor/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/editor/*_tests.blood"] }
+    ]
+}

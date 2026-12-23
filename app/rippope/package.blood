@@ -1,0 +1,19 @@
+/// rippope native Metal GPU competitive programming editor & game shell.
+Package {
+    name: "rippope"
+    entry: "rippope.main"
+    deps: [
+        Dep { name: "piece_table" },
+        Dep { name: "editor" },
+        Dep { name: "judge" },
+        Dep { name: "game" },
+        Dep { name: "sfx", allow_ffi: true, caps: [.Fs] },
+        Dep { name: "syntax", source: .Blood },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+    ]
+    batches: [
+        Batch { name: "rippope", include: ["app/rippope/*.blood"], exclude: ["app/rippope/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/rippope/*_tests.blood"] }
+    ]
+}

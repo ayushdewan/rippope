@@ -1,0 +1,659 @@
+/// Local multi-language compiler & test runner built on `std.sys.Fs` and `std.sys.Process`.
+/// Compiles C++ (with a macOS-safe `bits/stdc++.h` shim), Python, Rust, and Blood solutions in
+/// isolated scratch directories and executes test cases with strict process-group TLE timeouts.
+namespace judge
+
+const MAX_CAPTURED_PREVIEW: u64 = 4096
+
+const BITS_STDCPP_SHIM: str = "#pragma once\n#include <algorithm>\n#include <array>\n#include <bitset>\n#include <cassert>\n#include <chrono>\n#include <climits>\n#include <cmath>\n#include <complex>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <deque>\n#include <functional>\n#include <iomanip>\n#include <iostream>\n#include <limits>\n#include <list>\n#include <map>\n#include <numeric>\n#include <queue>\n#include <random>\n#include <set>\n#include <sstream>\n#include <stack>\n#include <string>\n#include <tuple>\n#include <unordered_map>\n#include <unordered_set>\n#include <utility>\n#include <vector>\n"
+
+priv fn truncate_preview(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let cut = max_bytes
+    while cut > 0 && (s.byte(cut) & 0xC0u8) == 0x80u8 {
+        cut -= 1
+    }
+    "${s[0..cut]}\n… (truncated)"
+}
+
+priv fn strip_trailing_slash(s: str) -> str {
+    let end = s.len()
+    while end > 1 && s.byte(end - 1) == 47u8 {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+priv fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn temp_root() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("TMPDIR") is .Some(dir) {
+        if !dir.is_empty() {
+            return strip_trailing_slash(dir)
+        }
+    }
+    "/tmp"
+}
+
+priv fn write_text_file(path: str, content: str) -> bool needs { std.sys.Fs } {
+    let bytes: [u8] = content
+    try {
+        std.sys.Fs.write_atomic(path, bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn pick_cpp_compiler() -> str needs { std.sys.Fs } {
+    if path_exists("/usr/bin/clang++") {
+        return "/usr/bin/clang++"
+    }
+    if path_exists("/usr/bin/g++") {
+        return "/usr/bin/g++"
+    }
+    "clang++"
+}
+
+priv fn pick_python_bin() -> str needs { std.sys.Fs } {
+    if path_exists("/opt/homebrew/bin/python3") {
+        return "/opt/homebrew/bin/python3"
+    }
+    if path_exists("/usr/bin/python3") {
+        return "/usr/bin/python3"
+    }
+    "python3"
+}
+
+priv fn make_dir_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn remove_tree_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove_tree(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Immutable environment snapshot captured on the caller thread so background judge workers
+/// only need shareable services (`Fs`, `Process`, `Clock`).
+pub struct Env {
+    pub tmp_dir: str,
+    pub home_dir: str,
+    pub blood_env: Option<Vec<str>>,
+}
+
+/// Captures temp/home directories and Blood compiler environment from `std.sys.Env`.
+pub fn Env.capture() -> Env needs { std.sys.Fs, std.sys.Env } {
+    let tmp_dir = temp_root()
+    let home_dir = match std.sys.Env.var("HOME") {
+        .Some(h) => strip_trailing_slash(h),
+        .None => "",
+    }
+    let blood_env = blood_build_env()
+    Env { tmp_dir, home_dir, blood_env }
+}
+
+priv fn pick_rustc_bin(env: Env) -> str needs { std.sys.Fs } {
+    if !env.home_dir.is_empty() {
+        let cargo_rustc = "${env.home_dir}/.cargo/bin/rustc"
+        if path_exists(cargo_rustc) {
+            return cargo_rustc
+        }
+    }
+    "rustc"
+}
+
+priv fn pick_blood_bin(env: Env) -> str needs { std.sys.Fs } {
+    if !env.home_dir.is_empty() {
+        let local_blood = "${env.home_dir}/.blood/bin/blood"
+        if path_exists(local_blood) {
+            return local_blood
+        }
+    }
+    "blood"
+}
+
+priv fn blood_build_env() -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("BLOOD_CC").is_some() || !path_exists("/usr/bin/clang") {
+        return .None
+    }
+    let entries = std.sys.Env.vars_bytes()
+    let env: Vec<str> = Vec.with_capacity(entries.len() + 1)
+    for e in entries {
+        let k = e.key.to_str() ?? ""
+        let v = e.value.to_str() ?? ""
+        if !k.is_empty() && k != "BLOOD_CC" {
+            env.push("${k}=${v}")
+        }
+    }
+    env.push("BLOOD_CC=/usr/bin/clang")
+    .Some(move env)
+}
+
+priv fn run_command_status(cmd: std.sys.Command) -> Result<std.sys.Output, std.sys.IoError> needs { std.sys.Process } {
+    try {
+        .Ok(std.sys.Process.run_status(cmd)?)
+    } catch {
+        e => .Err(e),
+    }
+}
+
+priv fn is_zero_exit(ex: std.sys.Exit) -> bool {
+    match ex {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+priv fn exit_code_i32(ex: std.sys.Exit) -> i32 {
+    match ex {
+        .Code { code } => code.to_i32(),
+        .Signal { number } => -(number.to_i32()),
+        .Unknown => -1,
+    }
+}
+
+priv fn strip_work_dir(text: str, work_dir: str) -> str {
+    let prefix = "${work_dir}/"
+    let plen = prefix.len()
+    let n = text.len()
+    if plen == 0 || n < plen {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if i + plen <= n {
+            let matched = for j in 0..plen {
+                if text.byte(i + j) != prefix.byte(j) {
+                    break false
+                }
+            } else {
+                true
+            }
+            if matched {
+                i += plen
+                continue
+            }
+        }
+        out.push_byte(text.byte(i))
+        i += 1
+    }
+    out.to_str() ?? text.clone()
+}
+
+priv fn combine_err_text(stdout: str, stderr: str, work_dir: str) -> str {
+    let raw = if stderr.is_empty() {
+        stdout.clone()
+    } else if stdout.is_empty() {
+        stderr.clone()
+    } else {
+        "${stderr}\n${stdout}"
+    }
+    strip_work_dir(raw, work_dir)
+}
+
+priv fn error_report(req: Request, verdict: Verdict, msg: str, compile_ms: u64 = 0) -> Report {
+    Report {
+        problem_idx: req.problem_idx,
+        cses_id: req.cses_id,
+        lang: req.lang,
+        overall: verdict,
+        compile_ms,
+        max_runtime_ms: 0,
+        passed: 0,
+        total: req.cases.len(),
+        compile_stderr: truncate_preview(msg, MAX_CAPTURED_PREVIEW),
+        diagnostics: [],
+        cases: [],
+    }
+}
+
+priv fn run_single_case(
+    idx: u64,
+    tc: TestCaseInput,
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    time_limit_ms: u64,
+) -> TestCaseResult needs { std.sys.Process } {
+    let limit_ms = if time_limit_ms < 200 { 200 } else { time_limit_ms }
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: limit_ms * 1_000_000u64,
+    }
+
+    let spawn_res: Result<std.sys.PipeChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_stdin(cmd)?)
+    } catch {
+        e => .Err(e),
+    }
+
+    let child = match move spawn_res {
+        .Ok(c) => move c,
+        .Err(err) => {
+            return TestCaseResult {
+                index: idx,
+                label: tc.label.clone(),
+                is_hidden: tc.is_hidden,
+                verdict: .JudgeError,
+                runtime_ms: 0,
+                exit_code: -1,
+                actual: "",
+                stderr: "Failed to launch process: ${err.path}",
+                diff_lines: [],
+            }
+        },
+    }
+
+    let write_timed_out = false
+    if !tc.input.is_empty() {
+        let in_bytes: [u8] = tc.input
+        let _ = try {
+            child.write_all(in_bytes)?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .TimedOut {
+                    write_timed_out = true
+                }
+            },
+        }
+    }
+
+    if write_timed_out {
+        std.sys.PipeChild.abort(move child)
+        return TestCaseResult {
+            index: idx,
+            label: tc.label.clone(),
+            is_hidden: tc.is_hidden,
+            verdict: .TimeLimitExceeded,
+            runtime_ms: limit_ms,
+            exit_code: -9,
+            actual: "",
+            stderr: "Exceeded time limit of ${limit_ms} ms",
+            diff_lines: [],
+        }
+    }
+
+    let close_res: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.PipeChild.close(move child)?)
+    } catch {
+        e => .Err(e),
+    }
+
+    match move close_res {
+        .Err(err) => {
+            if err.kind is .TimedOut {
+                TestCaseResult {
+                    index: idx,
+                    label: tc.label.clone(),
+                    is_hidden: tc.is_hidden,
+                    verdict: .TimeLimitExceeded,
+                    runtime_ms: limit_ms,
+                    exit_code: -9,
+                    actual: "",
+                    stderr: "Exceeded time limit of ${limit_ms} ms",
+                    diff_lines: [],
+                }
+            } else {
+                TestCaseResult {
+                    index: idx,
+                    label: tc.label.clone(),
+                    is_hidden: tc.is_hidden,
+                    verdict: .JudgeError,
+                    runtime_ms: 0,
+                    exit_code: -1,
+                    actual: "",
+                    stderr: "Process I/O failure on ${err.path}",
+                    diff_lines: [],
+                }
+            }
+        },
+        .Ok(out) => {
+            if out.timed_out {
+                return TestCaseResult {
+                    index: idx,
+                    label: tc.label.clone(),
+                    is_hidden: tc.is_hidden,
+                    verdict: .TimeLimitExceeded,
+                    runtime_ms: if out.elapsed_ms > 0 { out.elapsed_ms } else { limit_ms },
+                    exit_code: exit_code_i32(out.status),
+                    actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
+                    stderr: "Exceeded time limit of ${limit_ms} ms",
+                    diff_lines: [],
+                }
+            }
+            if !is_zero_exit(out.status) {
+                let code = exit_code_i32(out.status)
+                let err_txt = if out.stderr.is_empty() {
+                    if code < 0 {
+                        "Terminated by signal ${-code}"
+                    } else {
+                        "Exited with non-zero status ${code}"
+                    }
+                } else {
+                    out.stderr
+                }
+                return TestCaseResult {
+                    index: idx,
+                    label: tc.label.clone(),
+                    is_hidden: tc.is_hidden,
+                    verdict: .RuntimeError,
+                    runtime_ms: out.elapsed_ms,
+                    exit_code: code,
+                    actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
+                    stderr: truncate_preview(err_txt, MAX_CAPTURED_PREVIEW),
+                    diff_lines: [],
+                }
+            }
+            let (matched, diff_lines) = compare_outputs(tc.expected, out.stdout)
+            TestCaseResult {
+                index: idx,
+                label: tc.label.clone(),
+                is_hidden: tc.is_hidden,
+                verdict: if matched { .Accepted } else { .WrongAnswer },
+                runtime_ms: out.elapsed_ms,
+                exit_code: 0,
+                actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
+                stderr: truncate_preview(out.stderr, MAX_CAPTURED_PREVIEW),
+                diff_lines: move diff_lines,
+            }
+        },
+    }
+}
+
+/// Compiles (when applicable) and evaluates `req.source` against all test cases in `req.cases`,
+/// capturing the host environment automatically.
+pub fn run_judge(req: Request) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let env = Env.capture()
+    run_judge_with_env(req, env)
+}
+
+/// Worker-safe variant of `run_judge` using a pre-captured `Env` (only needs shareable services).
+pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if req.lang == .Plain {
+        return error_report(req, .JudgeError, "Select C++, Python, Blood, or Rust to run the local judge.")
+    }
+    if req.cases.is_empty() {
+        return error_report(req, .JudgeError, "No test cases configured for this problem.")
+    }
+
+    std.sys.Process.ignore_sigpipe()
+
+    let pid = std.sys.Process.pid()
+    let nonce = std.sys.Clock.now()
+    let work_dir = "${env.tmp_dir}/rippope_judge_${pid}_${nonce}"
+    if !make_dir_quiet(work_dir) {
+        return error_report(req, .JudgeError, "Could not create judge scratch directory: ${work_dir}")
+    }
+    defer {
+        let _ = remove_tree_quiet(work_dir)
+    }
+
+    // Prepare source file, compile if needed, and determine run command.
+    let src_name = match req.lang {
+        .Cpp => "solution.cpp",
+        .Python => "solution.py",
+        .Rust => "solution.rs",
+        .Blood => "solution.blood",
+        .Plain => "solution.txt",
+    }
+    let src_path = "${work_dir}/${src_name}"
+    let bin_path = "${work_dir}/solution"
+
+    if !write_text_file(src_path, req.source) {
+        return error_report(req, .JudgeError, "Could not write solution source file.")
+    }
+
+    let run_program = bin_path.clone()
+    let run_args: Vec<str> = []
+    let compile_ms: u64 = 0
+    let compile_stderr = ""
+    let diagnostics: Vec<editor.Diagnostic> = []
+
+    match req.lang {
+        .Cpp => {
+            let bits_dir = "${work_dir}/bits"
+            let _ = make_dir_quiet(bits_dir)
+            let _ = write_text_file("${bits_dir}/stdc++.h", BITS_STDCPP_SHIM)
+
+            let cxx = pick_cpp_compiler()
+            let cmd = std.sys.Command {
+                program: cxx,
+                args: [
+                    "-std=c++20",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-fdiagnostics-color=never",
+                    "-I",
+                    work_dir.clone(),
+                    src_path.clone(),
+                    "-o",
+                    bin_path.clone(),
+                ],
+                cwd: work_dir.clone(),
+                stdout: .Capture,
+                stderr: .Capture,
+                timeout_ns: 15_000_000_000u64,
+            }
+            match run_command_status(cmd) {
+                .Err(err) => {
+                    let msg = if err.kind is .TimedOut {
+                        "C++ compilation timed out after 15s"
+                    } else {
+                        "Failed to invoke C++ compiler (${err.path})"
+                    }
+                    return error_report(req, .JudgeError, msg)
+                },
+                .Ok(out) => {
+                    compile_ms = out.elapsed_ms
+                    let combined = combine_err_text(out.stdout, out.stderr, work_dir)
+                    diagnostics = parse_compiler_diagnostics(.Cpp, combined, src_name)
+                    if !is_zero_exit(out.status) {
+                        return Report {
+                            problem_idx: req.problem_idx,
+                            cses_id: req.cses_id,
+                            lang: req.lang,
+                            overall: .CompileError,
+                            compile_ms,
+                            max_runtime_ms: 0,
+                            passed: 0,
+                            total: req.cases.len(),
+                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
+                            diagnostics: move diagnostics,
+                            cases: [],
+                        }
+                    }
+                    compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
+                },
+            }
+        },
+        .Python => {
+            let py = pick_python_bin()
+            run_program = py.clone()
+            run_args = [src_path.clone()]
+            let check_cmd = std.sys.Command {
+                program: py,
+                args: ["-m", "py_compile", src_path.clone()],
+                cwd: work_dir.clone(),
+                stdout: .Capture,
+                stderr: .Capture,
+                timeout_ns: 10_000_000_000u64,
+            }
+            match run_command_status(check_cmd) {
+                .Err(err) => {
+                    return error_report(req, .JudgeError, "Failed to invoke Python interpreter (${err.path})")
+                },
+                .Ok(out) => {
+                    compile_ms = out.elapsed_ms
+                    let combined = combine_err_text(out.stdout, out.stderr, work_dir)
+                    if !is_zero_exit(out.status) {
+                        diagnostics = parse_compiler_diagnostics(.Python, combined, src_name)
+                        return Report {
+                            problem_idx: req.problem_idx,
+                            cses_id: req.cses_id,
+                            lang: req.lang,
+                            overall: .CompileError,
+                            compile_ms,
+                            max_runtime_ms: 0,
+                            passed: 0,
+                            total: req.cases.len(),
+                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
+                            diagnostics: move diagnostics,
+                            cases: [],
+                        }
+                    }
+                },
+            }
+        },
+        .Rust => {
+            let rustc = pick_rustc_bin(env)
+            let cmd = std.sys.Command {
+                program: rustc,
+                args: ["-O", "--color=never", src_path.clone(), "-o", bin_path.clone()],
+                cwd: work_dir.clone(),
+                stdout: .Capture,
+                stderr: .Capture,
+                timeout_ns: 20_000_000_000u64,
+            }
+            match run_command_status(cmd) {
+                .Err(err) => {
+                    return error_report(req, .JudgeError, "Failed to invoke rustc (${err.path})")
+                },
+                .Ok(out) => {
+                    compile_ms = out.elapsed_ms
+                    let combined = combine_err_text(out.stdout, out.stderr, work_dir)
+                    diagnostics = parse_compiler_diagnostics(.Rust, combined, src_name)
+                    if !is_zero_exit(out.status) {
+                        return Report {
+                            problem_idx: req.problem_idx,
+                            cses_id: req.cses_id,
+                            lang: req.lang,
+                            overall: .CompileError,
+                            compile_ms,
+                            max_runtime_ms: 0,
+                            passed: 0,
+                            total: req.cases.len(),
+                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
+                            diagnostics: move diagnostics,
+                            cases: [],
+                        }
+                    }
+                    compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
+                },
+            }
+        },
+        .Blood => {
+            let pkg_manifest = "Package {\n    name: \"solution\"\n    entry: \"solution.main\"\n}\n"
+            if !write_text_file("${work_dir}/package.blood", pkg_manifest) {
+                return error_report(req, .JudgeError, "Could not write Blood solution manifest.")
+            }
+            let blood_bin = pick_blood_bin(env)
+            let cmd = std.sys.Command {
+                program: blood_bin,
+                args: ["build", "solution.main", "-o", bin_path.clone()],
+                cwd: work_dir.clone(),
+                env: env.blood_env.clone(),
+                stdout: .Capture,
+                stderr: .Capture,
+                timeout_ns: 30_000_000_000u64,
+            }
+            match run_command_status(cmd) {
+                .Err(err) => {
+                    return error_report(req, .JudgeError, "Failed to invoke blood compiler (${err.path})")
+                },
+                .Ok(out) => {
+                    compile_ms = out.elapsed_ms
+                    let combined = combine_err_text(out.stdout, out.stderr, work_dir)
+                    diagnostics = parse_compiler_diagnostics(.Blood, combined, src_name)
+                    if !is_zero_exit(out.status) {
+                        return Report {
+                            problem_idx: req.problem_idx,
+                            cses_id: req.cses_id,
+                            lang: req.lang,
+                            overall: .CompileError,
+                            compile_ms,
+                            max_runtime_ms: 0,
+                            passed: 0,
+                            total: req.cases.len(),
+                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
+                            diagnostics: move diagnostics,
+                            cases: [],
+                        }
+                    }
+                    compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
+                },
+            }
+        },
+        .Plain => {},
+    }
+
+    // Execute every test case sequentially so timings are clean and uncontended.
+    let results: Vec<TestCaseResult> = Vec.with_capacity(req.cases.len())
+    let passed: u64 = 0
+    let max_runtime_ms: u64 = 0
+    let overall = Verdict.Accepted
+
+    for i in 0..req.cases.len() {
+        let tc = req.cases[i]
+        let res = run_single_case(
+            i,
+            tc,
+            run_program,
+            run_args,
+            work_dir,
+            req.time_limit_ms,
+        )
+        if res.runtime_ms > max_runtime_ms {
+            max_runtime_ms = res.runtime_ms
+        }
+        if res.verdict == .Accepted {
+            passed += 1
+        } else {
+            if overall == .Accepted {
+                overall = res.verdict
+            }
+            // Capture Python runtime traceback line markers into editor diagnostics.
+            if req.lang == .Python && res.verdict == .RuntimeError && diagnostics.is_empty() {
+                diagnostics = parse_compiler_diagnostics(.Python, res.stderr, src_name)
+            }
+        }
+        results.push(move res)
+    }
+
+    Report {
+        problem_idx: req.problem_idx,
+        cses_id: req.cses_id,
+        lang: req.lang,
+        overall,
+        compile_ms,
+        max_runtime_ms,
+        passed,
+        total: req.cases.len(),
+        compile_stderr,
+        diagnostics: move diagnostics,
+        cases: move results,
+    }
+}

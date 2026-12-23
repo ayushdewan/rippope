@@ -1,0 +1,156 @@
+/// Competitive programming snippets and templates with indentation-aware `$0` caret placement.
+namespace editor
+
+/// Metadata for a competitive programming snippet shown in the editor snippet bar.
+pub struct SnippetInfo {
+    pub trigger: str,
+    pub title: str,
+    pub body: str,
+}
+
+/// Result of expanding a snippet at a given indentation prefix.
+pub struct ExpandedSnippet {
+    pub text: str,
+    /// Byte offset inside `text` where the cursor should land after insertion.
+    pub cursor_offset: u64,
+}
+
+/// Returns all built-in CP snippets for `lang`.
+pub fn list_snippets(lang: Language) -> Vec<SnippetInfo> {
+    match lang {
+        .Cpp => [
+            SnippetInfo {
+                trigger: "cp",
+                title: "C++20 Fast I/O Template",
+                body: "#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    $0\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    int t = 1;\n    // cin >> t;\n    while (t--) solve();\n    return 0;\n}",
+            },
+            SnippetInfo {
+                trigger: "fastio",
+                title: "Fast I/O Setup",
+                body: "ios::sync_with_stdio(false);\ncin.tie(nullptr);$0",
+            },
+            SnippetInfo {
+                trigger: "fori",
+                title: "For Loop 0..n",
+                body: "for (int i = 0; i < n; i++) {\n    $0\n}",
+            },
+            SnippetInfo {
+                trigger: "dsu",
+                title: "Disjoint Set Union (Union-Find)",
+                body: "struct DSU {\n    vector<int> p, sz;\n    DSU(int n) : p(n), sz(n, 1) { iota(p.begin(), p.end(), 0); }\n    int find(int x) { return p[x] == x ? x : p[x] = find(p[x]); }\n    bool unite(int a, int b) {\n        a = find(a); b = find(b);\n        if (a == b) return false;\n        if (sz[a] < sz[b]) swap(a, b);\n        p[b] = a; sz[a] += sz[b];\n        return true;\n    }\n};$0",
+            },
+            SnippetInfo {
+                trigger: "segtree",
+                title: "Iterative Segment Tree",
+                body: "struct SegTree {\n    int n;\n    vector<long long> t;\n    SegTree(int n) : n(n), t(2 * n, 0) {}\n    void set(int p, long long v) {\n        for (t[p += n] = v; p > 1; p >>= 1) t[p >> 1] = t[p] + t[p ^ 1];\n    }\n    long long query(int l, int r) {\n        long long res = 0;\n        for (l += n, r += n; l < r; l >>= 1, r >>= 1) {\n            if (l & 1) res += t[l++];\n            if (r & 1) res += t[--r];\n        }\n        return res;\n    }\n};$0",
+            },
+            SnippetInfo {
+                trigger: "modint",
+                title: "Modular Exponentiation",
+                body: "constexpr long long MOD = 1'000'000'007LL;\nlong long modpow(long long a, long long e) {\n    long long r = 1;\n    for (a %= MOD; e > 0; e >>= 1, a = a * a % MOD) {\n        if (e & 1) r = r * a % MOD;\n    }\n    return r;\n}$0",
+            },
+            SnippetInfo {
+                trigger: "bfs",
+                title: "Breadth-First Search",
+                body: "vector<int> dist(n, -1);\nqueue<int> q;\ndist[start] = 0;\nq.push(start);\nwhile (!q.empty()) {\n    int u = q.front(); q.pop();\n    for (int v : adj[u]) {\n        if (dist[v] == -1) {\n            dist[v] = dist[u] + 1;\n            q.push(v);\n        }\n    }\n}$0",
+            },
+            SnippetInfo {
+                trigger: "dijkstra",
+                title: "Dijkstra Shortest Path",
+                body: "const long long INF = (1LL << 60);\nvector<long long> dist(n, INF);\npriority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;\ndist[start] = 0;\npq.push({0, start});\nwhile (!pq.empty()) {\n    auto [d, u] = pq.top(); pq.pop();\n    if (d != dist[u]) continue;\n    for (auto [v, w] : adj[u]) {\n        if (d + w < dist[v]) {\n            dist[v] = d + w;\n            pq.push({dist[v], v});\n        }\n    }\n}$0",
+            },
+        ],
+        .Python => [
+            SnippetInfo {
+                trigger: "cp",
+                title: "Python 3 Fast I/O Template",
+                body: "import sys\ninput = sys.stdin.readline\n\ndef solve():\n    $0\n\nif __name__ == \"__main__\":\n    solve()",
+            },
+            SnippetInfo {
+                trigger: "fori",
+                title: "For Loop range(n)",
+                body: "for i in range(n):\n    $0",
+            },
+            SnippetInfo {
+                trigger: "bfs",
+                title: "Breadth-First Search",
+                body: "from collections import deque\ndist = [-1] * n\ndist[start] = 0\nq = deque([start])\nwhile q:\n    u = q.popleft()\n    for v in adj[u]:\n        if dist[v] == -1:\n            dist[v] = dist[u] + 1\n            q.append(v)$0",
+            },
+            SnippetInfo {
+                trigger: "dijkstra",
+                title: "Dijkstra Shortest Path",
+                body: "import heapq\nINF = 10**18\ndist = [INF] * n\ndist[start] = 0\npq = [(0, start)]\nwhile pq:\n    d, u = heapq.heappop(pq)\n    if d != dist[u]:\n        continue\n    for v, w in adj[u]:\n        if d + w < dist[v]:\n            dist[v] = d + w\n            heapq.heappush(pq, (dist[v], v))$0",
+            },
+        ],
+        .Blood => [
+            SnippetInfo {
+                trigger: "cp",
+                title: "Blood Stdin/Stdout CP Template",
+                body: "namespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let input = buf.to_str() ?? \"\"\n        $0\n        0u8\n    }\n}",
+            },
+            SnippetInfo {
+                trigger: "fori",
+                title: "For Loop 0..n",
+                body: "for i in 0..n {\n    $0\n}",
+            },
+        ],
+        .Rust => [
+            SnippetInfo {
+                trigger: "cp",
+                title: "Rust Fast I/O Template",
+                body: "use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    let mut it = input.split_whitespace();\n    $0\n}",
+            },
+            SnippetInfo {
+                trigger: "fori",
+                title: "For Loop 0..n",
+                body: "for i in 0..n {\n    $0\n}",
+            },
+        ],
+        .Plain => [],
+    }
+}
+
+/// Looks up a snippet by exact trigger name for `lang`.
+pub fn lookup_snippet(lang: Language, trigger: str) -> Option<SnippetInfo> {
+    let items = list_snippets(lang)
+    for item in move items {
+        if item.trigger == trigger {
+            return .Some(move item)
+        }
+    }
+    .None
+}
+
+/// Expands a snippet `body`, applying `base_indent` to every subsequent line
+/// and locating the `$0` caret placeholder (or placing the cursor at the end if absent).
+pub fn expand_snippet_body(body: str, base_indent: str) -> ExpandedSnippet {
+    let out = std.bytes.Bytes.with_capacity(body.len() + 32)
+    let bytes: [u8] = body
+    let n = bytes.len()
+    let cursor_offset: Option<u64> = .None
+    let i: u64 = 0
+
+    while i < n {
+        if bytes[i] == 36u8 && i + 1 < n && bytes[i + 1] == 48u8 {
+            // "$0" caret placeholder
+            if cursor_offset.is_none() {
+                cursor_offset = .Some(out.len())
+            }
+            i += 2
+            continue
+        }
+        let b = bytes[i]
+        out.push_byte(b)
+        if b == 10u8 && !base_indent.is_empty() {
+            // Don't add trailing indent to completely empty lines if the next byte is '\n'.
+            if i + 1 < n && bytes[i + 1] != 10u8 {
+                out.push_str(base_indent)
+            }
+        }
+        i += 1
+    }
+
+    let text = out.to_str() ?? ""
+    let final_cursor = cursor_offset ?? text.len()
+    ExpandedSnippet { text: move text, cursor_offset: final_cursor }
+}

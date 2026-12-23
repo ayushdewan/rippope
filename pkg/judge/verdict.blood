@@ -1,0 +1,98 @@
+/// Core judge data types: verdicts, diff lines, per-case results, requests, and full reports.
+namespace judge
+
+/// Outcome of compiling or running a competitive programming solution.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    Accepted,
+    WrongAnswer,
+    TimeLimitExceeded,
+    RuntimeError,
+    CompileError,
+    JudgeError,
+}
+
+/// Compact 2-3 character scoreboard badge code.
+pub fn Verdict.short_code(v: Verdict) -> str {
+    match v {
+        .Accepted => "AC",
+        .WrongAnswer => "WA",
+        .TimeLimitExceeded => "TLE",
+        .RuntimeError => "RE",
+        .CompileError => "CE",
+        .JudgeError => "ERR",
+    }
+}
+
+/// Human-readable verdict label.
+pub fn Verdict.label(v: Verdict) -> str {
+    match v {
+        .Accepted => "Accepted",
+        .WrongAnswer => "Wrong Answer",
+        .TimeLimitExceeded => "Time Limit Exceeded",
+        .RuntimeError => "Runtime Error",
+        .CompileError => "Compilation Error",
+        .JudgeError => "Judge Error",
+    }
+}
+
+/// One test case input/expected specification passed to the local judge.
+pub struct TestCaseInput {
+    pub label: str,
+    pub input: str,
+    pub expected: str,
+    pub is_hidden: bool = false,
+}
+
+/// Kind of line inside a `WrongAnswer` expected-vs-actual diff.
+@derive(Copy, Eq, Show)
+pub enum DiffLineKind {
+    Same,
+    Expected,
+    Actual,
+}
+
+/// Single displayable diff row produced via `pkg/diff`.
+@derive(Eq)
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub text: str,
+}
+
+/// Execution outcome for a single test case.
+pub struct TestCaseResult {
+    pub index: u64,
+    pub label: str,
+    pub is_hidden: bool,
+    pub verdict: Verdict,
+    pub runtime_ms: u64,
+    pub exit_code: i32,
+    pub actual: str,
+    pub stderr: str,
+    pub diff_lines: Vec<DiffLine>,
+}
+
+/// Full input payload sent from the UI to a background judge worker.
+pub struct Request {
+    pub problem_idx: u64,
+    pub cses_id: u64,
+    pub lang: editor.Language,
+    pub source: str,
+    pub time_limit_ms: u64,
+    pub cases: Vec<TestCaseInput>,
+}
+
+/// Complete verdict report returned from the judge worker to the UI.
+pub struct Report {
+    pub problem_idx: u64,
+    pub cses_id: u64,
+    pub lang: editor.Language,
+    pub overall: Verdict,
+    pub compile_ms: u64,
+    pub max_runtime_ms: u64,
+    pub passed: u64,
+    pub total: u64,
+    pub compile_stderr: str,
+    pub diagnostics: Vec<editor.Diagnostic>,
+    pub cases: Vec<TestCaseResult>,
+}

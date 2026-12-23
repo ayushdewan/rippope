@@ -1,0 +1,469 @@
+/// Bracket matching, auto-indent, auto-pair predicates, and built-in code formatter.
+namespace editor
+
+/// Matched opening and closing bracket byte offsets in the document.
+@derive(Copy, Eq, Show)
+pub struct BracketPair {
+    pub open_pos: u64,
+    pub close_pos: u64,
+}
+
+/// Returns the matching closing byte for an opening delimiter, or `.None`.
+pub fn closing_pair_for(b: u8) -> Option<u8> {
+    if b == 40u8 { .Some(41u8) }       // '(' -> ')'
+    else if b == 91u8 { .Some(93u8) }  // '[' -> ']'
+    else if b == 123u8 { .Some(125u8) } // '{' -> '}'
+    else if b == 34u8 { .Some(34u8) }  // '"' -> '"'
+    else if b == 39u8 { .Some(39u8) }  // '\'' -> '\''
+    else { .None }
+}
+
+/// Returns `true` if `b` is one of `)`, `]`, `}`.
+pub fn is_closing_bracket(b: u8) -> bool {
+    b == 41u8 || b == 93u8 || b == 125u8
+}
+
+/// Returns `true` if `b` is one of `(`, `[`, `{`.
+pub fn is_opening_bracket(b: u8) -> bool {
+    b == 40u8 || b == 91u8 || b == 123u8
+}
+
+/// Returns `true` if `b` is ASCII quote `"` or `'`.
+pub fn is_quote_byte(b: u8) -> bool {
+    b == 34u8 || b == 39u8
+}
+
+/// Returns `true` if `b` is ASCII space or tab.
+pub fn is_horiz_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8
+}
+
+/// Returns `true` if `b` is an ASCII identifier byte `[A-Za-z0-9_]`.
+pub fn is_ident_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+/// Builds a string containing `count` ASCII spaces.
+pub fn spaces(count: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(count)
+    for _ in 0..count {
+        out.push_byte(32u8)
+    }
+    out.to_str() ?? ""
+}
+
+/// Returns the leading horizontal whitespace slice of `line`.
+pub fn leading_indent(line: str) -> str {
+    let n = line.len()
+    let i: u64 = 0
+    while i < n && is_horiz_ws(line.byte(i)) {
+        i += 1
+    }
+    if i == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(i)
+    let bytes: [u8] = line
+    out.push_bytes(bytes[0..i])
+    out.to_str() ?? ""
+}
+
+/// Returns `line` with trailing spaces, tabs, and `\r` stripped.
+pub fn trim_trailing_ws(line: str) -> str {
+    let end = line.len()
+    while end > 0 {
+        let b = line.byte(end - 1)
+        if b == 32u8 || b == 9u8 || b == 13u8 {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    if end == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(end)
+    let bytes: [u8] = line
+    out.push_bytes(bytes[0..end])
+    out.to_str() ?? ""
+}
+
+/// Returns `line` with leading spaces and tabs stripped.
+pub fn trim_leading_ws(line: str) -> str {
+    let n = line.len()
+    let start: u64 = 0
+    while start < n && is_horiz_ws(line.byte(start)) {
+        start += 1
+    }
+    if start >= n {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(n - start)
+    let bytes: [u8] = line
+    out.push_bytes(bytes[start..n])
+    out.to_str() ?? ""
+}
+
+/// Returns `true` if every byte in `s` is horizontal whitespace.
+pub fn is_blank_str(s: str) -> bool {
+    for i in 0..s.len() {
+        if !is_horiz_ws(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Returns `true` if `line_prefix` (before the caret) ends with an indent-opening token
+/// (`{`, `:`, `(`, or `[` after ignoring trailing spaces).
+pub fn should_increase_indent(line_prefix: str) -> bool {
+    let trimmed = trim_trailing_ws(line_prefix)
+    if trimmed.is_empty() {
+        return false
+    }
+    let last = trimmed.byte(trimmed.len() - 1)
+    last == 123u8 || last == 58u8 || last == 40u8 || last == 91u8
+}
+
+priv fn matching_open_for(close: u8) -> u8 {
+    if close == 41u8 { 40u8 }
+    else if close == 93u8 { 91u8 }
+    else { 123u8 }
+}
+
+priv fn matching_close_for(open: u8) -> u8 {
+    if open == 40u8 { 41u8 }
+    else if open == 91u8 { 93u8 }
+    else { 125u8 }
+}
+
+priv fn scan_bracket_forward(text: str, open_pos: u64, open_ch: u8, close_ch: u8) -> Option<BracketPair> {
+    let bytes: [u8] = text
+    let n = bytes.len()
+    let depth: u64 = 1
+    let i = open_pos + 1
+    let in_str: u8 = 0u8
+    let in_line_comment = false
+    let in_block_comment = false
+
+    while i < n {
+        let b = bytes[i]
+        if in_line_comment {
+            if b == 10u8 {
+                in_line_comment = false
+            }
+            i += 1
+            continue
+        }
+        if in_block_comment {
+            if b == 42u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+                in_block_comment = false
+                i += 2
+                continue
+            }
+            i += 1
+            continue
+        }
+        if in_str != 0u8 {
+            if b == 92u8 && i + 1 < n {
+                i += 2
+                continue
+            }
+            if b == in_str || b == 10u8 {
+                in_str = 0u8
+            }
+            i += 1
+            continue
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+            in_line_comment = true
+            i += 2
+            continue
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 42u8 {
+            in_block_comment = true
+            i += 2
+            continue
+        }
+        if b == 34u8 || b == 39u8 {
+            in_str = b
+            i += 1
+            continue
+        }
+        if b == open_ch {
+            depth += 1
+        } else if b == close_ch {
+            depth -= 1
+            if depth == 0 {
+                return .Some(BracketPair { open_pos, close_pos: i })
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn scan_bracket_backward(text: str, close_pos: u64, open_ch: u8, close_ch: u8) -> Option<BracketPair> {
+    if close_pos == 0 {
+        return .None
+    }
+    // Forward-scan up to `close_pos` so strings and `//` / `/* */` comments are skipped accurately.
+    let bytes: [u8] = text
+    let n = bytes.len()
+    let stack: Vec<u64> = []
+    let in_str: u8 = 0u8
+    let in_line_comment = false
+    let in_block_comment = false
+    let i: u64 = 0
+
+    while i < close_pos && i < n {
+        let b = bytes[i]
+        if in_line_comment {
+            if b == 10u8 {
+                in_line_comment = false
+            }
+            i += 1
+            continue
+        }
+        if in_block_comment {
+            if b == 42u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+                in_block_comment = false
+                i += 2
+                continue
+            }
+            i += 1
+            continue
+        }
+        if in_str != 0u8 {
+            if b == 92u8 && i + 1 < n {
+                i += 2
+                continue
+            }
+            if b == in_str || b == 10u8 {
+                in_str = 0u8
+            }
+            i += 1
+            continue
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+            in_line_comment = true
+            i += 2
+            continue
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 42u8 {
+            in_block_comment = true
+            i += 2
+            continue
+        }
+        if b == 34u8 || b == 39u8 {
+            in_str = b
+            i += 1
+            continue
+        }
+        if b == open_ch {
+            stack.push(i)
+        } else if b == close_ch {
+            let _ = stack.pop() catch { NotFound { .. } => 0 }
+        }
+        i += 1
+    }
+
+    if in_str != 0u8 || in_line_comment || in_block_comment {
+        return .None
+    }
+    let open_pos = stack.pop() catch { NotFound { .. } => return .None }
+    .Some(BracketPair { open_pos, close_pos })
+}
+
+/// Finds the matching bracket pair adjacent to `cursor_pos` (checking the byte immediately
+/// before the cursor first, then the byte at the cursor). Exits in O(1) without materializing
+/// the document when no bracket is adjacent to `cursor_pos`.
+pub fn find_matching_bracket(pt: piece_table.PieceTable, cursor_pos: u64) -> Option<BracketPair> {
+    let n = pt.len()
+    if n == 0 {
+        return .None
+    }
+
+    // O(1) fast check: avoid materializing `pt.text()` unless cursor touches a bracket!
+    let target_pos: u64 = 0
+    let target_byte: u8 = 0u8
+    let found = false
+
+    if cursor_pos > 0 && cursor_pos <= n {
+        if pt.byte_at(cursor_pos - 1) is .Some(b) {
+            if is_closing_bracket(b) || is_opening_bracket(b) {
+                target_pos = cursor_pos - 1
+                target_byte = b
+                found = true
+            }
+        }
+    }
+    if !found && cursor_pos < n {
+        if pt.byte_at(cursor_pos) is .Some(b) {
+            if is_opening_bracket(b) || is_closing_bracket(b) {
+                target_pos = cursor_pos
+                target_byte = b
+                found = true
+            }
+        }
+    }
+    if !found {
+        return .None
+    }
+
+    let text = pt.text()
+    if is_opening_bracket(target_byte) {
+        return scan_bracket_forward(text, target_pos, target_byte, matching_close_for(target_byte))
+    }
+    scan_bracket_backward(text, target_pos, matching_open_for(target_byte), target_byte)
+}
+
+@derive(Copy)
+priv struct BraceDelta {
+    priv leading_closes: u64,
+    priv net_opens: i64,
+    priv ends_in_block_comment: bool,
+}
+
+/// Counts brace changes on a single trimmed line while ignoring strings, char literals,
+/// `//` comments, and `/* ... */` block comments.
+priv fn analyze_line_braces(line: str, in_block_comment: bool) -> BraceDelta {
+    let bytes: [u8] = line
+    let n = bytes.len()
+    let leading_closes: u64 = 0
+    let seen_non_close = false
+    let net_opens: i64 = 0
+    let block = in_block_comment
+    let in_str: u8 = 0u8
+    let i: u64 = 0
+
+    while i < n {
+        let b = bytes[i]
+        if block {
+            if b == 42u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+                block = false
+                i += 2
+                continue
+            }
+            i += 1
+            continue
+        }
+        if in_str != 0u8 {
+            if b == 92u8 && i + 1 < n {
+                i += 2
+                continue
+            }
+            if b == in_str {
+                in_str = 0u8
+            }
+            i += 1
+            continue
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 47u8 {
+            break
+        }
+        if b == 47u8 && i + 1 < n && bytes[i + 1] == 42u8 {
+            block = true
+            i += 2
+            continue
+        }
+        if b == 34u8 || b == 39u8 {
+            seen_non_close = true
+            in_str = b
+            i += 1
+            continue
+        }
+        if b == 125u8 || b == 93u8 || b == 41u8 {
+            if !seen_non_close {
+                leading_closes += 1
+            } else {
+                net_opens -= 1
+            }
+        } else if b == 123u8 || b == 91u8 || b == 40u8 {
+            seen_non_close = true
+            net_opens += 1
+        } else if !is_horiz_ws(b) {
+            seen_non_close = true
+        }
+        i += 1
+    }
+
+    BraceDelta { leading_closes, net_opens, ends_in_block_comment: block }
+}
+
+/// Formats `source` according to `lang` and `indent_width`:
+/// - For brace-based languages (C++, Blood, Rust): re-indents by brace/paren nesting while
+///   respecting strings and comments, strips trailing whitespace, normalizes tabs, and
+///   collapses runs of 3+ consecutive blank lines down to 1 blank line.
+/// - For Python / Plain: converts leading tabs to `indent_width` spaces, strips trailing
+///   whitespace, and collapses excessive consecutive blank lines.
+pub fn format_source(source: str, lang: Language, indent_width: u64) -> str {
+    let lines = source.lines()
+    let out = std.bytes.Bytes.with_capacity(source.len() + 32)
+    let indent_level: u64 = 0
+    let in_block_comment = false
+    let pending_blank = false
+    let emitted_any = false
+
+    for idx in 0..lines.len() {
+        let raw_line = lines[idx]
+        let trimmed_end = trim_trailing_ws(raw_line)
+        let content = trim_leading_ws(trimmed_end)
+
+        if content.is_empty() {
+            if emitted_any {
+                pending_blank = true
+            }
+            continue
+        }
+
+        if emitted_any {
+            out.push_byte(10u8)
+            if pending_blank {
+                out.push_byte(10u8)
+            }
+        }
+        pending_blank = false
+        emitted_any = true
+
+        if lang.is_brace_based() {
+            // Keep C/C++ preprocessor directives (`#include`, `#define`) flush left.
+            if lang == .Cpp && content.byte(0) == 35u8 {
+                out.push_str(content)
+            } else {
+                let delta = analyze_line_braces(content, in_block_comment)
+                let line_level = if delta.leading_closes >= indent_level {
+                    0
+                } else {
+                    indent_level - delta.leading_closes
+                }
+                let spaces = line_level * indent_width
+                for _ in 0..spaces {
+                    out.push_byte(32u8)
+                }
+                out.push_str(content)
+
+                let next_signed = line_level.to_i64() + delta.net_opens
+                indent_level = if next_signed <= 0 { 0 } else { next_signed.to_u64() }
+                in_block_comment = delta.ends_in_block_comment
+            }
+        } else {
+            // Python / Plain: preserve indentation semantics, converting leading tabs to spaces.
+            let n = trimmed_end.len()
+            let i: u64 = 0
+            while i < n && is_horiz_ws(trimmed_end.byte(i)) {
+                if trimmed_end.byte(i) == 9u8 {
+                    for _ in 0..indent_width {
+                        out.push_byte(32u8)
+                    }
+                } else {
+                    out.push_byte(32u8)
+                }
+                i += 1
+            }
+            out.push_str(content)
+        }
+    }
+
+    out.to_str() ?? ""
+}

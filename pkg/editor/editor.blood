@@ -1,0 +1,731 @@
+/// High-level competitive programming editor controller combining `piece_table`,
+/// incremental `pkg/syntax` highlighting, smart editing, formatting, snippets, and diagnostics.
+namespace editor
+
+/// Severity of an inline editor diagnostic (from compiler or runtime judge output).
+@derive(Copy, Eq, Show)
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
+    Info,
+}
+
+/// Inline diagnostic attached to a 0-based line and column.
+pub struct Diagnostic {
+    pub line: u64,
+    pub col: u64,
+    pub severity: DiagnosticSeverity,
+    pub message: str,
+}
+
+/// Semantic editing event emitted by `Editor` actions to drive game VFX, combo meter, and SFX.
+@derive(Copy, Eq, Show)
+pub enum EditEvent {
+    None,
+    TypedChar { ch: u32, line: u64, col: u64 },
+    AutoPaired { open: u8, close: u8, line: u64, col: u64 },
+    BracketClosed { open_pos: u64, close_pos: u64, line: u64, col: u64 },
+    Newline { line: u64, col: u64 },
+    Deleted { line: u64, col: u64 },
+    SnippetExpanded { line: u64, col: u64 },
+    Formatted,
+    UndoRedo,
+}
+
+/// Editor configuration toggles.
+@derive(Copy, Eq, Show)
+pub struct Config {
+    pub indent_width: u64 = 4,
+    pub auto_pairs: bool = true,
+    pub auto_indent: bool = true,
+    pub relative_line_numbers: bool = false,
+}
+
+/// Complete editor session state over a `piece_table.PieceTable`.
+pub struct Editor {
+    pub buf: piece_table.PieceTable,
+    pub lang: Language,
+    pub config: Config,
+    pub highlight: HighlightCache,
+    pub diagnostics: Vec<Diagnostic>,
+    pub clipboard: str,
+}
+
+/// Creates a new editor initialized with `source` and `lang`.
+pub fn Editor.new(source: str, lang: Language) -> Editor {
+    let cfg = Config { indent_width: lang.default_indent() }
+    Editor {
+        buf: piece_table.PieceTable.from_str(source),
+        lang,
+        config: cfg,
+        highlight: HighlightCache.new(lang),
+        diagnostics: [],
+        clipboard: "",
+    }
+}
+
+/// Replaces the entire buffer contents and resets diagnostics & syntax cache.
+pub fn Editor.set_text(mut ed: Editor, source: str) {
+    ed.buf = piece_table.PieceTable.from_str(source)
+    ed.highlight.invalidate_all(ed.lang)
+    ed.diagnostics.clear()
+}
+
+/// Switches the active language and invalidates the syntax cache.
+pub fn Editor.set_language(mut ed: Editor, lang: Language) {
+    if ed.lang == lang {
+        return
+    }
+    ed.lang = lang
+    ed.config.indent_width = lang.default_indent()
+    ed.highlight.invalidate_all(lang)
+}
+
+/// Replaces inline diagnostics (e.g., after a compile/judge pass).
+pub fn Editor.set_diagnostics(mut ed: Editor, move diags: Vec<Diagnostic>) {
+    ed.diagnostics = move diags
+}
+
+/// Clears all inline diagnostics.
+pub fn Editor.clear_diagnostics(mut ed: Editor) {
+    ed.diagnostics.clear()
+}
+
+/// Returns the highlight spans for 0-based `line`, lazily updating only dirty lines.
+pub fn Editor.line_spans(mut ed: Editor, line: u64) -> Vec<syntax.Span> {
+    ed.highlight.spans_for_line(mut ed.buf, ed.lang, line)
+}
+
+/// Returns the matching bracket pair adjacent to the current cursor, if any.
+pub fn Editor.matching_brackets(ed: Editor) -> Option<BracketPair> {
+    find_matching_bracket(ed.buf, ed.buf.cursor.head)
+}
+
+priv fn Editor.mark_dirty_at(mut ed: Editor, byte_pos: u64) {
+    let lc = ed.buf.byte_to_line_col(byte_pos)
+    ed.highlight.mark_dirty(lc.line)
+}
+
+priv fn can_auto_pair_before(next_byte: Option<u8>, open: u8) -> bool {
+    let .Some(b) = next_byte else { return true }
+    if is_quote_byte(open) {
+        return is_horiz_ws(b) || b == 10u8 || is_closing_bracket(b) || b == 44u8 || b == 59u8
+    }
+    is_horiz_ws(b) || b == 10u8 || is_closing_bracket(b) || b == 44u8 || b == 59u8 || b == 46u8
+}
+
+priv fn byte_to_str(b: u8) -> str {
+    let out = std.bytes.Bytes.with_capacity(1)
+    out.push_byte(b)
+    out.to_str() ?? ""
+}
+
+/// Handles typing a Unicode character with auto-pairs, selection surround, closing skip-over,
+/// and smart closing-brace dedent.
+pub fn Editor.type_char(mut ed: Editor, ch: u32) -> EditEvent {
+    if ch == 10u32 || ch == 13u32 {
+        return ed.insert_newline()
+    }
+
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    ed.mark_dirty_at(sel_lo)
+
+    // ASCII smart pair/bracket rules.
+    if ch <= 0x7Fu32 {
+        let b = ch.to_u8()
+
+        // 1. Surround active selection when typing an opening pair or quote.
+        if ed.config.auto_pairs && sel_lo != sel_hi {
+            if closing_pair_for(b) is .Some(close_b) {
+                let selected = ed.buf.selected_text()
+                let wrapped = std.bytes.Bytes.with_capacity(selected.len() + 2)
+                wrapped.push_byte(b)
+                wrapped.push_str(selected)
+                wrapped.push_byte(close_b)
+                let wrapped_str = wrapped.to_str() ?? ""
+                ed.buf.break_undo_group()
+                ed.buf.replace_range(sel_lo, sel_hi, wrapped_str)
+                // Keep inner text selected for easy repeated wrapping or editing.
+                ed.buf.cursor = piece_table.Cursor {
+                    anchor: sel_lo + 1,
+                    head: sel_lo + 1 + selected.len(),
+                    preferred_col: .None,
+                }
+                let lc = ed.buf.cursor_line_col()
+                return .AutoPaired { open: b, close: close_b, line: lc.line, col: lc.col }
+            }
+        }
+
+        // 2. Skip over an existing identical closing delimiter/quote right under the caret.
+        if ed.config.auto_pairs && sel_lo == sel_hi && (is_closing_bracket(b) || is_quote_byte(b)) {
+            if ed.buf.byte_at(sel_lo) is .Some(next_b) {
+                if next_b == b {
+                    ed.buf.set_cursor(sel_lo + 1, false)
+                    let lc = ed.buf.cursor_line_col()
+                    if is_closing_bracket(b) {
+                        if find_matching_bracket(ed.buf, ed.buf.cursor.head) is .Some(pair) {
+                            return .BracketClosed {
+                                open_pos: pair.open_pos,
+                                close_pos: pair.close_pos,
+                                line: lc.line,
+                                col: lc.col,
+                            }
+                        }
+                    }
+                    return .TypedChar { ch, line: lc.line, col: lc.col }
+                }
+            }
+        }
+
+        // 3. Smart dedent when typing `}` on a whitespace-only line prefix.
+        if ed.config.auto_indent && sel_lo == sel_hi && b == 125u8 {
+            let lc = ed.buf.byte_to_line_col(sel_lo)
+            let (line_start, _) = ed.buf.line_range(lc.line)
+            let prefix = ed.buf.slice_range(line_start, sel_lo)
+            if !prefix.is_empty() && is_blank_str(prefix) {
+                let remove_n = if prefix.len() >= ed.config.indent_width {
+                    ed.config.indent_width
+                } else {
+                    prefix.len()
+                }
+                ed.buf.break_undo_group()
+                ed.buf.replace_range(sel_lo - remove_n, sel_lo, "}")
+                let new_lc = ed.buf.cursor_line_col()
+                if find_matching_bracket(ed.buf, ed.buf.cursor.head) is .Some(pair) {
+                    return .BracketClosed {
+                        open_pos: pair.open_pos,
+                        close_pos: pair.close_pos,
+                        line: new_lc.line,
+                        col: new_lc.col,
+                    }
+                }
+                return .TypedChar { ch, line: new_lc.line, col: new_lc.col }
+            }
+        }
+
+        // 4. Insert auto-pair when followed by whitespace / EOL / delimiter.
+        if ed.config.auto_pairs && sel_lo == sel_hi {
+            if closing_pair_for(b) is .Some(close_b) {
+                let prev_is_ident = if sel_lo > 0 {
+                    if ed.buf.byte_at(sel_lo - 1) is .Some(pb) { is_ident_byte(pb) } else { false }
+                } else {
+                    false
+                }
+                let allow_quote = !is_quote_byte(b) || !prev_is_ident
+                if allow_quote && can_auto_pair_before(ed.buf.byte_at(sel_lo), b) {
+                    let pair_buf = std.bytes.Bytes.with_capacity(2)
+                    pair_buf.push_byte(b)
+                    pair_buf.push_byte(close_b)
+                    let pair_str = pair_buf.to_str() ?? ""
+                    ed.buf.break_undo_group()
+                    ed.buf.insert_str(pair_str)
+                    ed.buf.set_cursor(sel_lo + 1, false)
+                    let lc = ed.buf.cursor_line_col()
+                    return .AutoPaired { open: b, close: close_b, line: lc.line, col: lc.col }
+                }
+            }
+        }
+    }
+
+    // Default character insert.
+    ed.buf.insert_char(ch)
+    let lc = ed.buf.cursor_line_col()
+    if ch <= 0x7Fu32 && is_closing_bracket(ch.to_u8()) {
+        if find_matching_bracket(ed.buf, ed.buf.cursor.head) is .Some(pair) {
+            return .BracketClosed {
+                open_pos: pair.open_pos,
+                close_pos: pair.close_pos,
+                line: lc.line,
+                col: lc.col,
+            }
+        }
+    }
+    .TypedChar { ch, line: lc.line, col: lc.col }
+}
+
+/// Inserts a newline with smart auto-indentation and `{|}` / `(|)` / `[|]` block expansion.
+pub fn Editor.insert_newline(mut ed: Editor) -> EditEvent {
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    ed.mark_dirty_at(sel_lo)
+
+    if !ed.config.auto_indent {
+        ed.buf.insert_str("\n")
+        let lc = ed.buf.cursor_line_col()
+        return .Newline { line: lc.line, col: lc.col }
+    }
+
+    let lc = ed.buf.byte_to_line_col(sel_lo)
+    let (line_start, line_end) = ed.buf.line_range(lc.line)
+    let prefix = ed.buf.slice_range(line_start, sel_lo)
+    let suffix = ed.buf.slice_range(sel_hi, line_end)
+    let base_indent = leading_indent(prefix)
+    let step = spaces(ed.config.indent_width)
+
+    // Check if cursor is directly between an empty bracket pair like `{|}` or `(|)`.
+    let between_pair = if sel_lo == sel_hi && !prefix.is_empty() && !suffix.is_empty() {
+        let prev_b = prefix.byte(prefix.len() - 1)
+        let next_b = suffix.byte(0)
+        if closing_pair_for(prev_b) is .Some(expected_close) {
+            is_opening_bracket(prev_b) && expected_close == next_b
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+
+    if between_pair {
+        let insert_buf = std.bytes.Bytes.with_capacity(base_indent.len() * 2 + step.len() + 2)
+        insert_buf.push_byte(10u8)
+        insert_buf.push_str(base_indent)
+        insert_buf.push_str(step)
+        let target_offset = insert_buf.len()
+        insert_buf.push_byte(10u8)
+        insert_buf.push_str(base_indent)
+        let insert_str = insert_buf.to_str() ?? "\n"
+        ed.buf.break_undo_group()
+        ed.buf.replace_range(sel_lo, sel_hi, insert_str)
+        ed.buf.set_cursor(sel_lo + target_offset, false)
+        let new_lc = ed.buf.cursor_line_col()
+        return .Newline { line: new_lc.line, col: new_lc.col }
+    }
+
+    let insert_buf = std.bytes.Bytes.with_capacity(base_indent.len() + step.len() + 1)
+    insert_buf.push_byte(10u8)
+    insert_buf.push_str(base_indent)
+    if should_increase_indent(prefix) {
+        insert_buf.push_str(step)
+    }
+    let insert_str = insert_buf.to_str() ?? "\n"
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(sel_lo, sel_hi, insert_str)
+    let new_lc = ed.buf.cursor_line_col()
+    .Newline { line: new_lc.line, col: new_lc.col }
+}
+
+/// Deletes backward, removing both sides of an empty auto-pair (`()`, `[]`, `{}`, `""`, `''`).
+pub fn Editor.backspace(mut ed: Editor) -> EditEvent {
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    if sel_lo == 0 && sel_hi == 0 {
+        return .None
+    }
+    let dirty_pos = if sel_lo > 0 { sel_lo - 1 } else { 0 }
+    ed.mark_dirty_at(dirty_pos)
+
+    if ed.config.auto_pairs && sel_lo == sel_hi && sel_lo > 0 && sel_lo < ed.buf.len() {
+        if ed.buf.byte_at(sel_lo - 1) is .Some(prev_b) {
+            if closing_pair_for(prev_b) is .Some(expected_close) {
+                if ed.buf.byte_at(sel_lo) is .Some(next_b) {
+                    if next_b == expected_close {
+                        ed.buf.break_undo_group()
+                        ed.buf.delete_range(sel_lo - 1, sel_lo + 1)
+                        let lc = ed.buf.cursor_line_col()
+                        return .Deleted { line: lc.line, col: lc.col }
+                    }
+                }
+            }
+        }
+    }
+
+    ed.buf.backspace()
+    let lc = ed.buf.cursor_line_col()
+    .Deleted { line: lc.line, col: lc.col }
+}
+
+/// Deletes forward by one UTF-8 character or removes the active selection.
+pub fn Editor.delete_forward(mut ed: Editor) -> EditEvent {
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    if sel_lo == sel_hi && sel_lo >= ed.buf.len() {
+        return .None
+    }
+    ed.mark_dirty_at(sel_lo)
+    ed.buf.delete_forward()
+    let lc = ed.buf.cursor_line_col()
+    .Deleted { line: lc.line, col: lc.col }
+}
+
+/// Handles `Tab`:
+/// 1. If a multi-line or non-empty selection is active, indents all spanned lines.
+/// 2. Otherwise, if the identifier immediately before the caret matches a CP snippet trigger
+///    for the current language, expands that snippet and places the caret at `$0`.
+/// 3. Otherwise, inserts spaces to the next tab stop.
+pub fn Editor.tab(mut ed: Editor) -> EditEvent {
+    if ed.buf.cursor.has_selection() {
+        return ed.indent_lines()
+    }
+
+    let head = ed.buf.cursor.head
+    let lc = ed.buf.byte_to_line_col(head)
+    let (line_start, _) = ed.buf.line_range(lc.line)
+    let prefix = ed.buf.slice_range(line_start, head)
+
+    // Extract identifier immediately preceding cursor.
+    let word_start = prefix.len()
+    while word_start > 0 && is_ident_byte(prefix.byte(word_start - 1)) {
+        word_start -= 1
+    }
+    if word_start < prefix.len() {
+        let before_word = prefix[0..word_start]
+        let trigger = prefix[word_start..prefix.len()]
+        // Only expand when trigger is at start of token/indentation (not after `.` or `::`).
+        let ok_boundary = before_word.is_empty()
+            || is_horiz_ws(before_word.byte(before_word.len() - 1))
+        if ok_boundary {
+            if lookup_snippet(ed.lang, trigger) is .Some(snip) {
+                let indent = leading_indent(prefix)
+                let expanded = expand_snippet_body(snip.body, indent)
+                let replace_from = line_start + word_start
+                ed.mark_dirty_at(replace_from)
+                ed.buf.break_undo_group()
+                ed.buf.replace_range(replace_from, head, expanded.text)
+                ed.buf.set_cursor(replace_from + expanded.cursor_offset, false)
+                let new_lc = ed.buf.cursor_line_col()
+                return .SnippetExpanded { line: new_lc.line, col: new_lc.col }
+            }
+        }
+    }
+
+    // Regular space-tab to next indent_width stop.
+    let rem = lc.col % ed.config.indent_width
+    let pad_count = ed.config.indent_width - rem
+    ed.mark_dirty_at(head)
+    ed.buf.break_undo_group()
+    ed.buf.insert_str(spaces(pad_count))
+    let new_lc = ed.buf.cursor_line_col()
+    .TypedChar { ch: 32u32, line: new_lc.line, col: new_lc.col }
+}
+
+/// Inserts a specific snippet by trigger name at the current cursor (used by the UI snippet bar).
+pub fn Editor.insert_snippet(mut ed: Editor, trigger: str) -> EditEvent {
+    let .Some(snip) = lookup_snippet(ed.lang, trigger) else { return .None }
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    let lc = ed.buf.byte_to_line_col(sel_lo)
+    let (line_start, _) = ed.buf.line_range(lc.line)
+    let indent = leading_indent(ed.buf.slice_range(line_start, sel_lo))
+    let expanded = expand_snippet_body(snip.body, indent)
+    ed.mark_dirty_at(sel_lo)
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(sel_lo, sel_hi, expanded.text)
+    ed.buf.set_cursor(sel_lo + expanded.cursor_offset, false)
+    let new_lc = ed.buf.cursor_line_col()
+    .SnippetExpanded { line: new_lc.line, col: new_lc.col }
+}
+
+/// Indents all lines spanned by the current selection (or current line).
+pub fn Editor.indent_lines(mut ed: Editor) -> EditEvent {
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    let start_line = ed.buf.byte_to_line_col(sel_lo).line
+    let end_lc = ed.buf.byte_to_line_col(sel_hi)
+    let end_line = if sel_hi > sel_lo && end_lc.col == 0 && end_lc.line > start_line {
+        end_lc.line - 1
+    } else {
+        end_lc.line
+    }
+
+    let (block_start, _) = ed.buf.line_range(start_line)
+    let (_, block_end) = ed.buf.line_range(end_line)
+    let pad = spaces(ed.config.indent_width)
+    let out = std.bytes.Bytes.with_capacity((block_end - block_start) + (end_line - start_line + 1) * ed.config.indent_width)
+
+    for line in start_line..=end_line {
+        if line > start_line {
+            out.push_byte(10u8)
+        }
+        let text = ed.buf.line_text(line)
+        if !text.is_empty() {
+            out.push_str(pad)
+            out.push_str(text)
+        }
+    }
+
+    ed.mark_dirty_at(block_start)
+    ed.buf.break_undo_group()
+    let replacement = out.to_str() ?? ""
+    ed.buf.replace_range(block_start, block_end, replacement)
+    ed.buf.cursor = piece_table.Cursor {
+        anchor: block_start,
+        head: block_start + replacement.len(),
+        preferred_col: .None,
+    }
+    .Formatted
+}
+
+/// Outdents (`Shift+Tab`) all lines spanned by the selection (or the current line).
+pub fn Editor.outdent_lines(mut ed: Editor) -> EditEvent {
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    let start_line = ed.buf.byte_to_line_col(sel_lo).line
+    let end_lc = ed.buf.byte_to_line_col(sel_hi)
+    let end_line = if sel_hi > sel_lo && end_lc.col == 0 && end_lc.line > start_line {
+        end_lc.line - 1
+    } else {
+        end_lc.line
+    }
+
+    let (block_start, _) = ed.buf.line_range(start_line)
+    let (_, block_end) = ed.buf.line_range(end_line)
+    let out = std.bytes.Bytes.with_capacity(block_end - block_start)
+    let changed = false
+
+    for line in start_line..=end_line {
+        if line > start_line {
+            out.push_byte(10u8)
+        }
+        let text = ed.buf.line_text(line)
+        let strip: u64 = 0
+        if !text.is_empty() && text.byte(0) == 9u8 {
+            strip = 1
+        } else {
+            while strip < ed.config.indent_width && strip < text.len() && text.byte(strip) == 32u8 {
+                strip += 1
+            }
+        }
+        if strip > 0 {
+            changed = true
+            let bytes: [u8] = text
+            out.push_bytes(bytes[strip..text.len()])
+        } else {
+            out.push_str(text)
+        }
+    }
+
+    if !changed {
+        return .None
+    }
+    ed.mark_dirty_at(block_start)
+    ed.buf.break_undo_group()
+    let replacement = out.to_str() ?? ""
+    ed.buf.replace_range(block_start, block_end, replacement)
+    .Formatted
+}
+
+/// Toggles single-line comments (`// ` or `# `) across the current line or selected lines.
+pub fn Editor.toggle_line_comment(mut ed: Editor) -> EditEvent {
+    let prefix = ed.lang.comment_prefix()
+    let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
+    let start_line = ed.buf.byte_to_line_col(sel_lo).line
+    let end_lc = ed.buf.byte_to_line_col(sel_hi)
+    let end_line = if sel_hi > sel_lo && end_lc.col == 0 && end_lc.line > start_line {
+        end_lc.line - 1
+    } else {
+        end_lc.line
+    }
+
+    // Decide whether to uncomment: true iff every non-blank line already starts with `prefix`.
+    let all_commented = true
+    let any_non_blank = false
+    for line in start_line..=end_line {
+        let trimmed = trim_leading_ws(ed.buf.line_text(line))
+        if !trimmed.is_empty() {
+            any_non_blank = true
+            if !trimmed.starts_with(prefix) {
+                all_commented = false
+            }
+        }
+    }
+    let uncomment = any_non_blank && all_commented
+
+    let (block_start, _) = ed.buf.line_range(start_line)
+    let (_, block_end) = ed.buf.line_range(end_line)
+    let out = std.bytes.Bytes.with_capacity((block_end - block_start) + (end_line - start_line + 1) * 4)
+
+    for line in start_line..=end_line {
+        if line > start_line {
+            out.push_byte(10u8)
+        }
+        let text = ed.buf.line_text(line)
+        let ind = leading_indent(text)
+        let rest = trim_leading_ws(text)
+        if rest.is_empty() {
+            out.push_str(text)
+        } else if uncomment {
+            out.push_str(ind)
+            let drop_len = if rest.len() > prefix.len() && rest.byte(prefix.len()) == 32u8 {
+                prefix.len() + 1
+            } else {
+                prefix.len()
+            }
+            let rbytes: [u8] = rest
+            out.push_bytes(rbytes[drop_len..rest.len()])
+        } else {
+            out.push_str(ind)
+            out.push_str(prefix)
+            out.push_byte(32u8)
+            out.push_str(rest)
+        }
+    }
+
+    ed.mark_dirty_at(block_start)
+    ed.buf.break_undo_group()
+    let replacement = out.to_str() ?? ""
+    ed.buf.replace_range(block_start, block_end, replacement)
+    .Formatted
+}
+
+/// Duplicates the current line immediately below and moves the cursor to the copy.
+pub fn Editor.duplicate_line(mut ed: Editor) -> EditEvent {
+    let lc = ed.buf.cursor_line_col()
+    let (line_start, line_end) = ed.buf.line_range(lc.line)
+    let line_str = ed.buf.slice_range(line_start, line_end)
+    let ins = std.bytes.Bytes.with_capacity(line_str.len() + 1)
+    ins.push_byte(10u8)
+    ins.push_str(line_str)
+    ed.mark_dirty_at(line_start)
+    ed.buf.break_undo_group()
+    ed.buf.insert_at(line_end, ins.to_str() ?? "\n")
+    let target = ed.buf.line_col_to_byte(lc.line + 1, lc.col)
+    ed.buf.set_cursor(target, false)
+    let new_lc = ed.buf.cursor_line_col()
+    .Newline { line: new_lc.line, col: new_lc.col }
+}
+
+/// Deletes the entire current line (including its line break).
+pub fn Editor.delete_line(mut ed: Editor) -> EditEvent {
+    let lc = ed.buf.cursor_line_col()
+    let total_lines = ed.buf.line_count()
+    let (line_start, line_end) = ed.buf.line_range(lc.line)
+    ed.buf.break_undo_group()
+    if total_lines == 1 {
+        if line_end > line_start {
+            ed.mark_dirty_at(0)
+            ed.buf.delete_range(line_start, line_end)
+        } else {
+            return .None
+        }
+    } else if lc.line + 1 < total_lines {
+        // Delete line plus its trailing '\n'
+        ed.mark_dirty_at(line_start)
+        ed.buf.delete_range(line_start, line_end + 1)
+    } else {
+        // Last line: delete preceding '\n' plus this line
+        let del_from = if line_start > 0 { line_start - 1 } else { 0 }
+        ed.mark_dirty_at(del_from)
+        ed.buf.delete_range(del_from, line_end)
+    }
+    let new_lc = ed.buf.cursor_line_col()
+    .Deleted { line: new_lc.line, col: new_lc.col }
+}
+
+/// Swaps the current line with the line above it.
+pub fn Editor.move_line_up(mut ed: Editor) -> EditEvent {
+    let lc = ed.buf.cursor_line_col()
+    if lc.line == 0 {
+        return .None
+    }
+    let (prev_start, _) = ed.buf.line_range(lc.line - 1)
+    let (_, cur_end) = ed.buf.line_range(lc.line)
+    let prev_text = ed.buf.line_text(lc.line - 1)
+    let cur_text = ed.buf.line_text(lc.line)
+    let swapped = std.bytes.Bytes.with_capacity(prev_text.len() + cur_text.len() + 1)
+    swapped.push_str(cur_text)
+    swapped.push_byte(10u8)
+    swapped.push_str(prev_text)
+    ed.mark_dirty_at(prev_start)
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(prev_start, cur_end, swapped.to_str() ?? "")
+    let target = ed.buf.line_col_to_byte(lc.line - 1, lc.col)
+    ed.buf.set_cursor(target, false)
+    .Formatted
+}
+
+/// Swaps the current line with the line below it.
+pub fn Editor.move_line_down(mut ed: Editor) -> EditEvent {
+    let lc = ed.buf.cursor_line_col()
+    if lc.line + 1 >= ed.buf.line_count() {
+        return .None
+    }
+    let (cur_start, _) = ed.buf.line_range(lc.line)
+    let (_, next_end) = ed.buf.line_range(lc.line + 1)
+    let cur_text = ed.buf.line_text(lc.line)
+    let next_text = ed.buf.line_text(lc.line + 1)
+    let swapped = std.bytes.Bytes.with_capacity(cur_text.len() + next_text.len() + 1)
+    swapped.push_str(next_text)
+    swapped.push_byte(10u8)
+    swapped.push_str(cur_text)
+    ed.mark_dirty_at(cur_start)
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(cur_start, next_end, swapped.to_str() ?? "")
+    let target = ed.buf.line_col_to_byte(lc.line + 1, lc.col)
+    ed.buf.set_cursor(target, false)
+    .Formatted
+}
+
+/// Formats the entire document in place using the built-in language formatter,
+/// preserving cursor line/col as closely as possible and recording a single undo step.
+pub fn Editor.format_document(mut ed: Editor) -> EditEvent {
+    let before = ed.buf.text()
+    let formatted = format_source(before, ed.lang, ed.config.indent_width)
+    if formatted == before {
+        return .None
+    }
+    let lc = ed.buf.cursor_line_col()
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(0, ed.buf.len(), formatted)
+    let target = ed.buf.line_col_to_byte(lc.line, lc.col)
+    ed.buf.set_cursor(target, false)
+    ed.highlight.invalidate_all(ed.lang)
+    .Formatted
+}
+
+/// Copies the active selection (or the whole current line if nothing is selected) into `clipboard`.
+pub fn Editor.copy_text(mut ed: Editor) -> str {
+    if ed.buf.cursor.has_selection() {
+        ed.clipboard = ed.buf.selected_text()
+    } else {
+        let lc = ed.buf.cursor_line_col()
+        let line = ed.buf.line_text(lc.line)
+        let out = std.bytes.Bytes.with_capacity(line.len() + 1)
+        out.push_str(line)
+        out.push_byte(10u8)
+        ed.clipboard = out.to_str() ?? ""
+    }
+    ed.clipboard.clone()
+}
+
+/// Cuts the active selection (or current line) into `clipboard`.
+pub fn Editor.cut_text(mut ed: Editor) -> EditEvent {
+    let _ = ed.copy_text()
+    if ed.buf.cursor.has_selection() {
+        let (lo, hi) = ed.buf.cursor.selection_range()
+        ed.mark_dirty_at(lo)
+        ed.buf.break_undo_group()
+        ed.buf.delete_range(lo, hi)
+        let lc = ed.buf.cursor_line_col()
+        return .Deleted { line: lc.line, col: lc.col }
+    }
+    ed.delete_line()
+}
+
+/// Pastes `text` at the current cursor (or `ed.clipboard` if `text` is `.None`).
+pub fn Editor.paste_text(mut ed: Editor, text: Option<str>) -> EditEvent {
+    let payload = match text {
+        .Some(s) => s.clone(),
+        .None => ed.clipboard.clone(),
+    }
+    if payload.is_empty() {
+        return .None
+    }
+    let (lo, _) = ed.buf.cursor.selection_range()
+    ed.mark_dirty_at(lo)
+    ed.buf.break_undo_group()
+    ed.buf.insert_str(payload)
+    let lc = ed.buf.cursor_line_col()
+    .TypedChar { ch: 0u32, line: lc.line, col: lc.col }
+}
+
+/// Undoes the last edit group and invalidates the syntax cache cleanly.
+pub fn Editor.undo(mut ed: Editor) -> EditEvent {
+    if ed.buf.undo() {
+        ed.highlight.invalidate_all(ed.lang)
+        return .UndoRedo
+    }
+    .None
+}
+
+/// Redoes the last undone edit group and invalidates the syntax cache cleanly.
+pub fn Editor.redo(mut ed: Editor) -> EditEvent {
+    if ed.buf.redo() {
+        ed.highlight.invalidate_all(ed.lang)
+        return .UndoRedo
+    }
+    .None
+}

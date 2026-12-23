@@ -1,0 +1,2128 @@
+/// Arena-backed B-Tree / SumTree piece table (`PieceTable`):
+/// - Contiguous fixed-capacity leaves (`MAX_LEAF = 32` pieces) linked as a B+-tree leaf chain
+///   for L1-cache-friendly sequential reads and zero-overhead small-file storage (depth 0).
+/// - Internal nodes (`MAX_INTERNAL = 32` children) augmented with `(child_bytes, child_lfs)`
+///   summaries so byte lookup, line lookup, splits, and deletes are all strict worst-case
+///   O(log_B P) with no `line_starts` array rebuilds.
+/// - Zero-allocation sequential typing fast path using a cached root-to-leaf hint path
+///   and O(1) localized-delta undo/redo.
+namespace piece_table
+
+/// Maximum number of undo entries retained per buffer.
+pub const MAX_UNDO_HISTORY: u64 = 512
+
+priv const BT_MAX_LEAF: u64 = 32
+priv const BT_MIN_LEAF: u64 = 16
+priv const BT_MAX_INTERNAL: u64 = 32
+priv const BT_MIN_INTERNAL: u64 = 16
+priv const BT_NO_NODE: u32 = 0xFFFF_FFFFu32
+priv const BT_EMPTY_PIECE: Piece = Piece { kind: .Original, start: 0, len: 0, lf_count: 0 }
+
+/// Which underlying immutable/append-only buffer a `Piece` references.
+@derive(Copy, Eq, Show)
+pub enum BufferKind {
+    Original,
+    Add,
+}
+
+/// A contiguous byte span in either the original buffer or the append-only add buffer.
+@derive(Copy, Eq, Show)
+pub struct Piece {
+    pub kind: BufferKind,
+    pub start: u64,
+    pub len: u64,
+    pub lf_count: u64,
+}
+
+/// Zero-based line and byte-column coordinate inside the document.
+@derive(Copy, Eq, Show)
+pub struct LineCol {
+    pub line: u64,
+    pub col: u64,
+}
+
+/// Caret and selection anchor. When `anchor == head`, there is no active selection.
+@derive(Copy, Eq, Show)
+pub struct Cursor {
+    pub anchor: u64,
+    pub head: u64,
+    pub preferred_col: Option<u64> = .None,
+}
+
+/// Coarse edit classification used to coalesce consecutive typing into one undo step.
+@derive(Copy, Eq, Show)
+pub enum EditKind {
+    None,
+    Insert,
+    Delete,
+    Replace,
+}
+
+priv struct BtLeaf {
+    priv len: u64,
+    priv pieces: [Piece; 32],
+    priv total_bytes: u64,
+    priv total_lfs: u64,
+    priv prev_leaf: u32,
+    priv next_leaf: u32,
+}
+
+priv struct BtInternal {
+    priv len: u64,
+    priv children: [u32; 32],
+    priv child_bytes: [u64; 32],
+    priv child_lfs: [u64; 32],
+    priv total_bytes: u64,
+    priv total_lfs: u64,
+}
+
+priv struct UndoEntry {
+    priv pos: u64,
+    priv removed: Vec<Piece>,
+    priv removed_len: u64,
+    priv removed_lfs: u64,
+    priv inserted: Option<Piece>,
+    priv before_cursor: Cursor,
+    priv after_cursor: Cursor,
+    priv kind: EditKind,
+}
+
+priv struct BtPath {
+    priv depth: u64,
+    priv nodes: [u32; 8],
+    priv slots: [u64; 8],
+    priv leaf: u32,
+    priv leaf_slot: u64,
+    priv piece_start: u64,
+    priv leaf_start: u64,
+    priv valid: bool,
+}
+
+@derive(Copy)
+priv struct BtLeafHit {
+    priv leaf: u32,
+    priv slot: u64,
+    priv piece_start: u64,
+    priv leaf_start: u64,
+}
+
+@derive(Copy)
+priv struct BtSplitResult {
+    priv right_node: u32,
+    priv left_bytes: u64,
+    priv left_lfs: u64,
+    priv right_bytes: u64,
+    priv right_lfs: u64,
+}
+
+priv struct BtRemoved {
+    priv pieces: Vec<Piece>,
+    priv len: u64,
+    priv lfs: u64,
+}
+
+/// Piece-table document backed by an arena B-Tree / SumTree with O(log_B P) edits &
+/// line lookups, cached root-to-leaf typing hint, cursor/selection state, and O(1) delta undo/redo.
+pub struct PieceTable {
+    priv orig: str,
+    priv add: std.bytes.Bytes,
+    priv leaves: Vec<BtLeaf>,
+    priv internals: Vec<BtInternal>,
+    priv free_leaves: Vec<u32>,
+    priv free_internals: Vec<u32>,
+    priv root: u32,
+    priv height: u64,
+    priv head_leaf: u32,
+    priv tail_leaf: u32,
+    priv total_len: u64,
+    priv total_lfs: u64,
+    priv total_pieces: u64,
+    priv hint: BtPath,
+    pub cursor: Cursor,
+    priv undo_stack: Vec<UndoEntry>,
+    priv undo_head: u64,
+    priv redo_stack: Vec<UndoEntry>,
+    priv allow_coalesce: bool,
+    priv revision: u64,
+}
+
+/// Creates a collapsed cursor at `pos`.
+pub fn Cursor.at(pos: u64) -> Cursor {
+    Cursor { anchor: pos, head: pos, preferred_col: .None }
+}
+
+/// Returns `true` if the cursor spans a non-empty selection.
+pub fn Cursor.has_selection(c: Cursor) -> bool {
+    c.anchor != c.head
+}
+
+/// Returns the ordered `(start, end)` byte range of the selection.
+pub fn Cursor.selection_range(c: Cursor) -> (u64, u64) {
+    if c.anchor <= c.head {
+        (c.anchor, c.head)
+    } else {
+        (c.head, c.anchor)
+    }
+}
+
+priv fn is_utf8_cont(b: u8) -> bool {
+    (b & 0xC0u8) == 0x80u8
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    let is_lower = b >= 97u8 && b <= 122u8
+    let is_upper = b >= 65u8 && b <= 90u8
+    let is_digit = b >= 48u8 && b <= 57u8
+    is_lower || is_upper || is_digit || b == 95u8
+}
+
+priv fn count_lfs_slice(bytes: [u8], start: u64, len: u64) -> u64 {
+    let count: u64 = 0
+    let end = start + len
+    for i in start..end {
+        if bytes[i] == 10u8 {
+            count += 1
+        }
+    }
+    count
+}
+
+priv fn count_lfs_str(s: str, start: u64, len: u64) -> u64 {
+    let bytes: [u8] = s
+    count_lfs_slice(bytes, start, len)
+}
+
+priv fn should_break_coalesce(text: str) -> bool {
+    if text.len() != 1 {
+        return true
+    }
+    let b = text.byte(0)
+    b == 10u8 || b == 13u8 || b == 32u8 || b == 9u8
+}
+
+priv fn push_coalesced_piece(mut out: Vec<Piece>, p: Piece) {
+    if p.len == 0 {
+        return
+    }
+    let n = out.len()
+    if n > 0 {
+        let last = out[n - 1]
+        if last.kind == p.kind && last.start + last.len == p.start {
+            out[n - 1] = Piece {
+                kind: last.kind,
+                start: last.start,
+                len: last.len + p.len,
+                lf_count: last.lf_count + p.lf_count,
+            }
+            return
+        }
+    }
+    out.push(p)
+}
+
+priv fn encode_utf8_scalar(ch: u32, mut out: std.bytes.Bytes) {
+    if ch <= 0x7Fu32 {
+        out.push_byte(ch.to_u8())
+    } else if ch <= 0x7FFu32 {
+        out.push_byte((0xC0u32 | (ch >> 6u32)).to_u8())
+        out.push_byte((0x80u32 | (ch & 0x3Fu32)).to_u8())
+    } else if ch <= 0xFFFFu32 {
+        if ch >= 0xD800u32 && ch <= 0xDFFFu32 {
+            out.push_byte(0xEFu8)
+            out.push_byte(0xBFu8)
+            out.push_byte(0xBDu8)
+        } else {
+            out.push_byte((0xE0u32 | (ch >> 12u32)).to_u8())
+            out.push_byte((0x80u32 | ((ch >> 6u32) & 0x3Fu32)).to_u8())
+            out.push_byte((0x80u32 | (ch & 0x3Fu32)).to_u8())
+        }
+    } else if ch <= 0x10FFFFu32 {
+        out.push_byte((0xF0u32 | (ch >> 18u32)).to_u8())
+        out.push_byte((0x80u32 | ((ch >> 12u32) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | ((ch >> 6u32) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | (ch & 0x3Fu32)).to_u8())
+    } else {
+        out.push_byte(0xEFu8)
+        out.push_byte(0xBFu8)
+        out.push_byte(0xBDu8)
+    }
+}
+
+priv fn new_empty_leaf() -> BtLeaf {
+    BtLeaf {
+        len: 0,
+        pieces: [BT_EMPTY_PIECE; 32],
+        total_bytes: 0,
+        total_lfs: 0,
+        prev_leaf: BT_NO_NODE,
+        next_leaf: BT_NO_NODE,
+    }
+}
+
+priv fn new_empty_internal() -> BtInternal {
+    BtInternal {
+        len: 0,
+        children: [BT_NO_NODE; 32],
+        child_bytes: [0u64; 32],
+        child_lfs: [0u64; 32],
+        total_bytes: 0,
+        total_lfs: 0,
+    }
+}
+
+priv fn empty_path() -> BtPath {
+    BtPath {
+        depth: 0,
+        nodes: [BT_NO_NODE; 8],
+        slots: [0u64; 8],
+        leaf: BT_NO_NODE,
+        leaf_slot: 0,
+        piece_start: 0,
+        leaf_start: 0,
+        valid: false,
+    }
+}
+
+priv fn PieceTable.alloc_leaf(mut pt: PieceTable) -> u32 {
+    if !pt.free_leaves.is_empty() {
+        let id = pt.free_leaves.pop() catch { NotFound { .. } => BT_NO_NODE }
+        if id != BT_NO_NODE {
+            pt.leaves[id.to_u64()] = new_empty_leaf()
+            return id
+        }
+    }
+    let id = pt.leaves.len().to_u32()
+    pt.leaves.push(new_empty_leaf())
+    id
+}
+
+priv fn PieceTable.free_leaf(mut pt: PieceTable, id: u32) {
+    pt.leaves[id.to_u64()].len = 0
+    pt.leaves[id.to_u64()].total_bytes = 0
+    pt.leaves[id.to_u64()].total_lfs = 0
+    pt.leaves[id.to_u64()].prev_leaf = BT_NO_NODE
+    pt.leaves[id.to_u64()].next_leaf = BT_NO_NODE
+    pt.free_leaves.push(id)
+}
+
+priv fn PieceTable.alloc_internal(mut pt: PieceTable) -> u32 {
+    if !pt.free_internals.is_empty() {
+        let id = pt.free_internals.pop() catch { NotFound { .. } => BT_NO_NODE }
+        if id != BT_NO_NODE {
+            pt.internals[id.to_u64()] = new_empty_internal()
+            return id
+        }
+    }
+    let id = pt.internals.len().to_u32()
+    pt.internals.push(new_empty_internal())
+    id
+}
+
+priv fn PieceTable.free_internal(mut pt: PieceTable, id: u32) {
+    pt.internals[id.to_u64()].len = 0
+    pt.internals[id.to_u64()].total_bytes = 0
+    pt.internals[id.to_u64()].total_lfs = 0
+    pt.free_internals.push(id)
+}
+
+/// Creates an empty piece table with cursor at byte 0.
+pub fn PieceTable.empty() -> PieceTable {
+    PieceTable.from_str("")
+}
+
+/// Creates a piece table initialized with `orig` and cursor at byte 0.
+pub fn PieceTable.from_str(orig: str) -> PieceTable {
+    let orig_owned = orig.clone()
+    let n = orig_owned.len()
+    let leaf = new_empty_leaf()
+    let lfs: u64 = 0
+    let pieces_count: u64 = 0
+    if n > 0 {
+        lfs = count_lfs_str(orig_owned, 0, n)
+        leaf.pieces[0] = Piece { kind: .Original, start: 0, len: n, lf_count: lfs }
+        leaf.len = 1
+        leaf.total_bytes = n
+        leaf.total_lfs = lfs
+        pieces_count = 1
+    }
+    let leaves: Vec<BtLeaf> = []
+    leaves.push(move leaf)
+    let hint = empty_path()
+    if n > 0 {
+        hint.leaf = 0u32
+        hint.leaf_slot = 0
+        hint.piece_start = 0
+        hint.leaf_start = 0
+        hint.valid = true
+    }
+    PieceTable {
+        orig: move orig_owned,
+        add: std.bytes.Bytes.new(),
+        leaves: move leaves,
+        internals: [],
+        free_leaves: [],
+        free_internals: [],
+        root: 0u32,
+        height: 0,
+        head_leaf: 0u32,
+        tail_leaf: 0u32,
+        total_len: n,
+        total_lfs: lfs,
+        total_pieces: pieces_count,
+        hint: move hint,
+        cursor: Cursor.at(0),
+        undo_stack: [],
+        undo_head: 0,
+        redo_stack: [],
+        allow_coalesce: false,
+        revision: 0,
+    }
+}
+
+/// Total document length in UTF-8 bytes.
+pub fn PieceTable.len(pt: PieceTable) -> u64 {
+    pt.total_len
+}
+
+/// Returns `true` if the document contains zero bytes.
+pub fn PieceTable.is_empty(pt: PieceTable) -> bool {
+    pt.total_len == 0
+}
+
+/// Number of pieces currently stored across all B-Tree leaves.
+pub fn PieceTable.piece_count(pt: PieceTable) -> u64 {
+    pt.total_pieces
+}
+
+/// Current B-Tree height (0 means all pieces live in a single root leaf).
+pub fn PieceTable.tree_height(pt: PieceTable) -> u64 {
+    pt.height
+}
+
+/// Monotonic revision counter incremented on every document mutation, undo, or redo.
+pub fn PieceTable.revision(pt: PieceTable) -> u64 {
+    pt.revision
+}
+
+/// Total number of lines (always at least 1).
+pub fn PieceTable.line_count(pt: PieceTable) -> u64 {
+    pt.total_lfs + 1
+}
+
+/// Returns `true` if at least one edit can be undone.
+pub fn PieceTable.can_undo(pt: PieceTable) -> bool {
+    pt.undo_stack.len() > pt.undo_head
+}
+
+/// Returns `true` if at least one undone edit can be redone.
+pub fn PieceTable.can_redo(pt: PieceTable) -> bool {
+    !pt.redo_stack.is_empty()
+}
+
+/// Breaks any active typing coalescing group so the next edit starts a fresh undo step.
+pub fn PieceTable.break_undo_group(mut pt: PieceTable) {
+    pt.allow_coalesce = false
+}
+
+priv fn PieceTable.piece_lf_count(pt: PieceTable, kind: BufferKind, start: u64, len: u64) -> u64 {
+    if len == 0 {
+        return 0
+    }
+    match kind {
+        .Original => count_lfs_str(pt.orig, start, len),
+        .Add => count_lfs_slice(pt.add.view_of(), start, len),
+    }
+}
+
+priv fn PieceTable.read_piece_byte(pt: PieceTable, p: Piece, local_offset: u64) -> u8 {
+    let idx = p.start + local_offset
+    match p.kind {
+        .Original => pt.orig.byte(idx),
+        .Add => pt.add.view_of()[idx],
+    }
+}
+
+/// Read-only O(log_B P) descent locating the leaf and slot containing `pos`.
+priv fn PieceTable.locate_readonly(pt: PieceTable, pos: u64, prefer_left_at_boundary: bool) -> Option<BtLeafHit> {
+    if pt.total_pieces == 0 {
+        return .None
+    }
+
+    if pt.hint.valid {
+        let li = pt.hint.leaf.to_u64()
+        let slot = pt.hint.leaf_slot
+        if slot < pt.leaves[li].len {
+            let p = pt.leaves[li].pieces[slot]
+            let ps = pt.hint.piece_start
+            let pe = ps + p.len
+            if prefer_left_at_boundary {
+                if pos > ps && pos <= pe {
+                    return .Some(BtLeafHit { leaf: pt.hint.leaf, slot, piece_start: ps, leaf_start: pt.hint.leaf_start })
+                }
+                if pos == ps && ps == 0 {
+                    return .Some(BtLeafHit { leaf: pt.hint.leaf, slot, piece_start: ps, leaf_start: pt.hint.leaf_start })
+                }
+            } else if pos >= ps && pos < pe {
+                return .Some(BtLeafHit { leaf: pt.hint.leaf, slot, piece_start: ps, leaf_start: pt.hint.leaf_start })
+            }
+        }
+    }
+
+    let node = pt.root
+    let offset: u64 = 0
+    let level = pt.height
+    while level > 0 {
+        let ni = node.to_u64()
+        let n_ch = pt.internals[ni].len
+        let chosen = n_ch - 1
+        for i in 0..n_ch {
+            let cb = pt.internals[ni].child_bytes[i]
+            let hit_child = if prefer_left_at_boundary {
+                pos <= offset + cb
+            } else {
+                pos < offset + cb
+            }
+            if hit_child {
+                chosen = i
+                break
+            }
+            offset += cb
+        }
+        node = pt.internals[ni].children[chosen]
+        level -= 1
+    }
+
+    let li = node.to_u64()
+    let leaf_start = offset
+    let n_p = pt.leaves[li].len
+    if n_p == 0 {
+        return .None
+    }
+    let po = offset
+    for s in 0..n_p {
+        let p = pt.leaves[li].pieces[s]
+        let pe = po + p.len
+        let hit_p = if prefer_left_at_boundary { pos <= pe } else { pos < pe }
+        if hit_p || s + 1 == n_p {
+            return .Some(BtLeafHit { leaf: node, slot: s, piece_start: po, leaf_start })
+        }
+        po = pe
+    }
+    .None
+}
+
+/// Descends to `pos` and populates a full `BtPath` (root-to-leaf) in O(log_B P).
+priv fn PieceTable.descend_path(pt: PieceTable, pos: u64, prefer_left_at_boundary: bool) -> BtPath {
+    let path = empty_path()
+    if pt.total_pieces == 0 {
+        path.leaf = pt.root
+        path.valid = false
+        return path
+    }
+    let node = pt.root
+    let offset: u64 = 0
+    let depth: u64 = 0
+    let level = pt.height
+    while level > 0 {
+        let ni = node.to_u64()
+        let n_ch = pt.internals[ni].len
+        let chosen = n_ch - 1
+        for i in 0..n_ch {
+            let cb = pt.internals[ni].child_bytes[i]
+            let hit_child = if prefer_left_at_boundary {
+                pos <= offset + cb
+            } else {
+                pos < offset + cb
+            }
+            if hit_child {
+                chosen = i
+                break
+            }
+            offset += cb
+        }
+        path.nodes[depth] = node
+        path.slots[depth] = chosen
+        depth += 1
+        node = pt.internals[ni].children[chosen]
+        level -= 1
+    }
+
+    path.depth = depth
+    path.leaf = node
+    path.leaf_start = offset
+    let li = node.to_u64()
+    let n_p = pt.leaves[li].len
+    let po = offset
+    for s in 0..n_p {
+        let p = pt.leaves[li].pieces[s]
+        let pe = po + p.len
+        let hit_p = if prefer_left_at_boundary { pos <= pe } else { pos < pe }
+        if hit_p || s + 1 == n_p {
+            path.leaf_slot = s
+            path.piece_start = po
+            path.valid = true
+            return path
+        }
+        po = pe
+    }
+    path
+}
+
+/// Returns the byte at `pos`, or `.None` if `pos >= len()`.
+pub fn PieceTable.byte_at(pt: PieceTable, pos: u64) -> Option<u8> {
+    if pos >= pt.total_len {
+        return .None
+    }
+    let .Some(hit) = pt.locate_readonly(pos, false) else { return .None }
+    let p = pt.leaves[hit.leaf.to_u64()].pieces[hit.slot]
+    .Some(pt.read_piece_byte(p, pos - hit.piece_start))
+}
+
+/// Clamps `pos` downward to the nearest valid UTF-8 character boundary.
+pub fn PieceTable.floor_char_boundary(pt: PieceTable, pos: u64) -> u64 {
+    let p = if pos > pt.total_len { pt.total_len } else { pos }
+    if p == 0 || p == pt.total_len {
+        return p
+    }
+    while p > 0 {
+        if pt.byte_at(p) is .Some(b) {
+            if !is_utf8_cont(b) {
+                break
+            }
+        } else {
+            break
+        }
+        p -= 1
+    }
+    p
+}
+
+/// Clamps `pos` upward to the nearest valid UTF-8 character boundary.
+pub fn PieceTable.ceil_char_boundary(pt: PieceTable, pos: u64) -> u64 {
+    let p = if pos > pt.total_len { pt.total_len } else { pos }
+    if p == 0 || p == pt.total_len {
+        return p
+    }
+    while p < pt.total_len {
+        if pt.byte_at(p) is .Some(b) {
+            if !is_utf8_cont(b) {
+                break
+            }
+        } else {
+            break
+        }
+        p += 1
+    }
+    p
+}
+
+/// Returns the byte offset of the previous UTF-8 character boundary before `pos`.
+pub fn PieceTable.prev_char_boundary(pt: PieceTable, pos: u64) -> u64 {
+    let p = pt.floor_char_boundary(pos)
+    if p == 0 {
+        return 0
+    }
+    p -= 1
+    while p > 0 {
+        if pt.byte_at(p) is .Some(b) {
+            if !is_utf8_cont(b) {
+                break
+            }
+        }
+        p -= 1
+    }
+    p
+}
+
+/// Returns the byte offset of the next UTF-8 character boundary after `pos`.
+pub fn PieceTable.next_char_boundary(pt: PieceTable, pos: u64) -> u64 {
+    let p = pt.floor_char_boundary(pos)
+    if p >= pt.total_len {
+        return pt.total_len
+    }
+    p += 1
+    while p < pt.total_len {
+        if pt.byte_at(p) is .Some(b) {
+            if !is_utf8_cont(b) {
+                break
+            }
+        }
+        p += 1
+    }
+    p
+}
+
+/// Materializes the entire document by walking the contiguous B+-tree leaf chain directly.
+pub fn PieceTable.text(pt: PieceTable) -> str {
+    if pt.total_len == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(pt.total_len)
+    let orig_bytes: [u8] = pt.orig
+    let add_bytes: [u8] = pt.add.view_of()
+    let cur = pt.head_leaf
+    while cur != BT_NO_NODE {
+        let li = cur.to_u64()
+        let n_p = pt.leaves[li].len
+        for s in 0..n_p {
+            let p = pt.leaves[li].pieces[s]
+            let from = p.start
+            let to = from + p.len
+            match p.kind {
+                .Original => out.push_bytes(orig_bytes[from..to]),
+                .Add => out.push_bytes(add_bytes[from..to]),
+            }
+        }
+        cur = pt.leaves[li].next_leaf
+    }
+    out.to_str() ?? ""
+}
+
+/// Materializes the UTF-8 byte range `[start, end)`, clamped safely to valid char boundaries.
+pub fn PieceTable.slice_range(pt: PieceTable, start: u64, end: u64) -> str {
+    let lo = pt.floor_char_boundary(start)
+    let hi = pt.ceil_char_boundary(end)
+    if lo >= hi {
+        return ""
+    }
+    let .Some(hit) = pt.locate_readonly(lo, false) else { return "" }
+    let out = std.bytes.Bytes.with_capacity(hi - lo)
+    let orig_bytes: [u8] = pt.orig
+    let add_bytes: [u8] = pt.add.view_of()
+
+    let cur = hit.leaf
+    let start_slot = hit.slot
+    let offset = hit.piece_start
+    while cur != BT_NO_NODE && offset < hi {
+        let li = cur.to_u64()
+        let n_p = pt.leaves[li].len
+        for s in start_slot..n_p {
+            let p = pt.leaves[li].pieces[s]
+            let piece_end = offset + p.len
+            if piece_end > lo && offset < hi {
+                let take_start = if lo > offset { lo - offset } else { 0 }
+                let take_end = if hi < piece_end { hi - offset } else { p.len }
+                let from = p.start + take_start
+                let to = p.start + take_end
+                match p.kind {
+                    .Original => out.push_bytes(orig_bytes[from..to]),
+                    .Add => out.push_bytes(add_bytes[from..to]),
+                }
+            }
+            offset = piece_end
+            if offset >= hi {
+                break
+            }
+        }
+        start_slot = 0
+        cur = pt.leaves[li].next_leaf
+    }
+    out.to_str() ?? ""
+}
+
+/// Returns the currently selected text, or `""` if no selection is active.
+pub fn PieceTable.selected_text(pt: PieceTable) -> str {
+    let (lo, hi) = pt.cursor.selection_range()
+    pt.slice_range(lo, hi)
+}
+
+/// Finds the byte offset of the `k`-th `'\n'` (0-indexed) in O(log_B P) using SumTree `child_lfs`.
+priv fn PieceTable.nth_lf_byte_pos(pt: PieceTable, target_lf: u64) -> u64 {
+    if target_lf >= pt.total_lfs {
+        return pt.total_len
+    }
+    let node = pt.root
+    let bytes_before: u64 = 0
+    let lfs_before: u64 = 0
+    let level = pt.height
+    while level > 0 {
+        let ni = node.to_u64()
+        let n_ch = pt.internals[ni].len
+        let chosen = n_ch - 1
+        for i in 0..n_ch {
+            let cl = pt.internals[ni].child_lfs[i]
+            if lfs_before + cl > target_lf {
+                chosen = i
+                break
+            }
+            lfs_before += cl
+            bytes_before += pt.internals[ni].child_bytes[i]
+        }
+        node = pt.internals[ni].children[chosen]
+        level -= 1
+    }
+
+    let li = node.to_u64()
+    let n_p = pt.leaves[li].len
+    let orig_bytes: [u8] = pt.orig
+    let add_bytes: [u8] = pt.add.view_of()
+    for s in 0..n_p {
+        let p = pt.leaves[li].pieces[s]
+        if lfs_before + p.lf_count > target_lf {
+            let need = target_lf - lfs_before
+            let seen: u64 = 0
+            let from = p.start
+            let to = from + p.len
+            match p.kind {
+                .Original => {
+                    for i in from..to {
+                        if orig_bytes[i] == 10u8 {
+                            if seen == need {
+                                return bytes_before + (i - from)
+                            }
+                            seen += 1
+                        }
+                    }
+                },
+                .Add => {
+                    for i in from..to {
+                        if add_bytes[i] == 10u8 {
+                            if seen == need {
+                                return bytes_before + (i - from)
+                            }
+                            seen += 1
+                        }
+                    }
+                },
+            }
+        }
+        lfs_before += p.lf_count
+        bytes_before += p.len
+    }
+    pt.total_len
+}
+
+/// Returns the byte range `(start, end)` of 0-based `line` (excluding any trailing `'\n'`)
+/// in O(log_B P) using SumTree summaries.
+pub fn PieceTable.line_range(pt: PieceTable, line: u64) -> (u64, u64) {
+    let total_lines = pt.total_lfs + 1
+    let clamped = if line >= total_lines { total_lines - 1 } else { line }
+    let start = if clamped == 0 { 0 } else { pt.nth_lf_byte_pos(clamped - 1) + 1 }
+    let end = if clamped < pt.total_lfs { pt.nth_lf_byte_pos(clamped) } else { pt.total_len }
+    (start, end)
+}
+
+/// Returns the text of 0-based `line` without its trailing newline.
+pub fn PieceTable.line_text(pt: PieceTable, line: u64) -> str {
+    let (lo, hi) = pt.line_range(line)
+    pt.slice_range(lo, hi)
+}
+
+/// Returns up to `count` lines starting at 0-based `first_line` for virtualized viewport rendering.
+pub fn PieceTable.visible_lines(pt: PieceTable, first_line: u64, count: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let total = pt.line_count()
+    if first_line >= total || count == 0 {
+        return out
+    }
+    let stop = if first_line + count > total { total } else { first_line + count }
+    for line in first_line..stop {
+        out.push(pt.line_text(line))
+    }
+    out
+}
+
+/// Converts a byte offset into a 0-based `LineCol` in O(log_B P) using SumTree summaries.
+pub fn PieceTable.byte_to_line_col(pt: PieceTable, pos: u64) -> LineCol {
+    let clamped = pt.floor_char_boundary(pos)
+    if clamped == 0 || pt.total_pieces == 0 {
+        return LineCol { line: 0, col: 0 }
+    }
+
+    let node = pt.root
+    let bytes_before: u64 = 0
+    let lfs_before: u64 = 0
+    let level = pt.height
+    while level > 0 {
+        let ni = node.to_u64()
+        let n_ch = pt.internals[ni].len
+        let chosen = n_ch - 1
+        for i in 0..n_ch {
+            let cb = pt.internals[ni].child_bytes[i]
+            if clamped <= bytes_before + cb {
+                chosen = i
+                break
+            }
+            bytes_before += cb
+            lfs_before += pt.internals[ni].child_lfs[i]
+        }
+        node = pt.internals[ni].children[chosen]
+        level -= 1
+    }
+
+    let li = node.to_u64()
+    let n_p = pt.leaves[li].len
+    for s in 0..n_p {
+        let p = pt.leaves[li].pieces[s]
+        let pe = bytes_before + p.len
+        if clamped <= pe {
+            let local_len = clamped - bytes_before
+            if local_len > 0 && p.lf_count > 0 {
+                lfs_before += pt.piece_lf_count(p.kind, p.start, local_len)
+            }
+            break
+        }
+        bytes_before = pe
+        lfs_before += p.lf_count
+    }
+
+    let line_start = if lfs_before == 0 { 0 } else { pt.nth_lf_byte_pos(lfs_before - 1) + 1 }
+    LineCol { line: lfs_before, col: clamped - line_start }
+}
+
+/// Converts a 0-based `(line, col)` coordinate to a valid UTF-8 byte offset clamped to that line.
+pub fn PieceTable.line_col_to_byte(pt: PieceTable, line: u64, col: u64) -> u64 {
+    let (start, end) = pt.line_range(line)
+    let line_len = end - start
+    let target = if col > line_len { end } else { start + col }
+    let aligned = pt.floor_char_boundary(target)
+    if aligned < start { start } else { aligned }
+}
+
+/// Returns the current cursor head's 0-based `LineCol`.
+pub fn PieceTable.cursor_line_col(pt: PieceTable) -> LineCol {
+    pt.byte_to_line_col(pt.cursor.head)
+}
+
+// -----------------------------------------------------------------------------
+// B-Tree Mutation Helpers (SumTree summary bubbling, splitting, rebalancing)
+// -----------------------------------------------------------------------------
+
+priv fn PieceTable.recompute_internal_totals(mut pt: PieceTable, node_id: u32) {
+    let ni = node_id.to_u64()
+    let n = pt.internals[ni].len
+    let tb: u64 = 0
+    let tl: u64 = 0
+    for i in 0..n {
+        tb += pt.internals[ni].child_bytes[i]
+        tl += pt.internals[ni].child_lfs[i]
+    }
+    pt.internals[ni].total_bytes = tb
+    pt.internals[ni].total_lfs = tl
+}
+
+/// Updates cached `child_bytes` / `child_lfs` along `path` after modifying `path.leaf` in place.
+priv fn PieceTable.sync_summaries_up_path(mut pt: PieceTable, path: BtPath) {
+    let cur_bytes = pt.leaves[path.leaf.to_u64()].total_bytes
+    let cur_lfs = pt.leaves[path.leaf.to_u64()].total_lfs
+    let d = path.depth
+    while d > 0 {
+        d -= 1
+        let ni = path.nodes[d].to_u64()
+        let slot = path.slots[d]
+        let old_b = pt.internals[ni].child_bytes[slot]
+        let old_l = pt.internals[ni].child_lfs[slot]
+        pt.internals[ni].child_bytes[slot] = cur_bytes
+        pt.internals[ni].child_lfs[slot] = cur_lfs
+        pt.internals[ni].total_bytes = pt.internals[ni].total_bytes - old_b + cur_bytes
+        pt.internals[ni].total_lfs = pt.internals[ni].total_lfs - old_l + cur_lfs
+        cur_bytes = pt.internals[ni].total_bytes
+        cur_lfs = pt.internals[ni].total_lfs
+    }
+}
+
+/// Inserts a newly split right sibling into internal parents along `path`,
+/// cascading splits upward and growing the root if needed.
+priv fn PieceTable.propagate_split_up(mut pt: PieceTable, path: BtPath, split_in: BtSplitResult) {
+    let sp = split_in
+    let d = path.depth
+    while d > 0 {
+        d -= 1
+        let pid = path.nodes[d]
+        let pi = pid.to_u64()
+        let slot = path.slots[d]
+
+        pt.internals[pi].child_bytes[slot] = sp.left_bytes
+        pt.internals[pi].child_lfs[slot] = sp.left_lfs
+
+        let cur_len = pt.internals[pi].len
+        if cur_len < BT_MAX_INTERNAL {
+            let k = cur_len
+            while k > slot + 1 {
+                pt.internals[pi].children[k] = pt.internals[pi].children[k - 1]
+                pt.internals[pi].child_bytes[k] = pt.internals[pi].child_bytes[k - 1]
+                pt.internals[pi].child_lfs[k] = pt.internals[pi].child_lfs[k - 1]
+                k -= 1
+            }
+            pt.internals[pi].children[slot + 1] = sp.right_node
+            pt.internals[pi].child_bytes[slot + 1] = sp.right_bytes
+            pt.internals[pi].child_lfs[slot + 1] = sp.right_lfs
+            pt.internals[pi].len = cur_len + 1
+            pt.recompute_internal_totals(pid)
+
+            let rem = d
+            let cb = pt.internals[pi].total_bytes
+            let cl = pt.internals[pi].total_lfs
+            while rem > 0 {
+                rem -= 1
+                let ai = path.nodes[rem].to_u64()
+                let aslot = path.slots[rem]
+                let ob = pt.internals[ai].child_bytes[aslot]
+                let ol = pt.internals[ai].child_lfs[aslot]
+                pt.internals[ai].child_bytes[aslot] = cb
+                pt.internals[ai].child_lfs[aslot] = cl
+                pt.internals[ai].total_bytes = pt.internals[ai].total_bytes - ob + cb
+                pt.internals[ai].total_lfs = pt.internals[ai].total_lfs - ol + cl
+                cb = pt.internals[ai].total_bytes
+                cl = pt.internals[ai].total_lfs
+            }
+            pt.hint.valid = false
+            return
+        }
+
+        // Internal node is full (32 children) -> split 17 / 16.
+        let tmp_ch: [u32; 33] = [BT_NO_NODE; 33]
+        let tmp_b: [u64; 33] = [0u64; 33]
+        let tmp_l: [u64; 33] = [0u64; 33]
+        for i in 0..=slot {
+            tmp_ch[i] = pt.internals[pi].children[i]
+            tmp_b[i] = pt.internals[pi].child_bytes[i]
+            tmp_l[i] = pt.internals[pi].child_lfs[i]
+        }
+        tmp_ch[slot + 1] = sp.right_node
+        tmp_b[slot + 1] = sp.right_bytes
+        tmp_l[slot + 1] = sp.right_lfs
+        for i in (slot + 1)..cur_len {
+            tmp_ch[i + 1] = pt.internals[pi].children[i]
+            tmp_b[i + 1] = pt.internals[pi].child_bytes[i]
+            tmp_l[i + 1] = pt.internals[pi].child_lfs[i]
+        }
+
+        let left_n: u64 = 17
+        let right_n: u64 = 16
+        let right_id = pt.alloc_internal()
+        let ri = right_id.to_u64()
+
+        pt.internals[pi].len = left_n
+        let lb: u64 = 0
+        let ll: u64 = 0
+        for i in 0..left_n {
+            pt.internals[pi].children[i] = tmp_ch[i]
+            pt.internals[pi].child_bytes[i] = tmp_b[i]
+            pt.internals[pi].child_lfs[i] = tmp_l[i]
+            lb += tmp_b[i]
+            ll += tmp_l[i]
+        }
+        pt.internals[pi].total_bytes = lb
+        pt.internals[pi].total_lfs = ll
+
+        pt.internals[ri].len = right_n
+        let rb: u64 = 0
+        let rl: u64 = 0
+        for i in 0..right_n {
+            pt.internals[ri].children[i] = tmp_ch[left_n + i]
+            pt.internals[ri].child_bytes[i] = tmp_b[left_n + i]
+            pt.internals[ri].child_lfs[i] = tmp_l[left_n + i]
+            rb += tmp_b[left_n + i]
+            rl += tmp_l[left_n + i]
+        }
+        pt.internals[ri].total_bytes = rb
+        pt.internals[ri].total_lfs = rl
+
+        sp = BtSplitResult {
+            right_node: right_id,
+            left_bytes: lb,
+            left_lfs: ll,
+            right_bytes: rb,
+            right_lfs: rl,
+        }
+    }
+
+    // Root split -> allocate new root internal node and increment height.
+    let new_root = pt.alloc_internal()
+    let nri = new_root.to_u64()
+    pt.internals[nri].len = 2
+    pt.internals[nri].children[0] = pt.root
+    pt.internals[nri].child_bytes[0] = sp.left_bytes
+    pt.internals[nri].child_lfs[0] = sp.left_lfs
+    pt.internals[nri].children[1] = sp.right_node
+    pt.internals[nri].child_bytes[1] = sp.right_bytes
+    pt.internals[nri].child_lfs[1] = sp.right_lfs
+    pt.internals[nri].total_bytes = sp.left_bytes + sp.right_bytes
+    pt.internals[nri].total_lfs = sp.left_lfs + sp.right_lfs
+    pt.root = new_root
+    pt.height += 1
+    pt.hint.valid = false
+}
+
+/// Inserts a single `np` at `pos` into the B-Tree, splitting nodes when full.
+/// Zero heap allocations on every path (fixed stack arrays only).
+priv fn PieceTable.insert_piece_at(mut pt: PieceTable, pos: u64, np: Piece) {
+    if np.len == 0 {
+        return
+    }
+
+    if pt.total_pieces == 0 {
+        let li = pt.root.to_u64()
+        pt.leaves[li].pieces[0] = np
+        pt.leaves[li].len = 1
+        pt.leaves[li].total_bytes = np.len
+        pt.leaves[li].total_lfs = np.lf_count
+        pt.total_len = np.len
+        pt.total_lfs = np.lf_count
+        pt.total_pieces = 1
+        pt.hint = empty_path()
+        pt.hint.leaf = pt.root
+        pt.hint.leaf_slot = 0
+        pt.hint.piece_start = 0
+        pt.hint.leaf_start = 0
+        pt.hint.valid = true
+        pt.revision += 1
+        return
+    }
+
+    // Ultra-fast path: cached hint hits right at the end of an extendable Add piece (anywhere in doc).
+    if pt.hint.valid {
+        let li = pt.hint.leaf.to_u64()
+        let slot = pt.hint.leaf_slot
+        if slot < pt.leaves[li].len {
+            let p = pt.leaves[li].pieces[slot]
+            if pos == pt.hint.piece_start + p.len && p.kind == np.kind && p.start + p.len == np.start {
+                pt.leaves[li].pieces[slot] = Piece {
+                    kind: p.kind,
+                    start: p.start,
+                    len: p.len + np.len,
+                    lf_count: p.lf_count + np.lf_count,
+                }
+                pt.leaves[li].total_bytes += np.len
+                pt.leaves[li].total_lfs += np.lf_count
+                let d = pt.hint.depth
+                while d > 0 {
+                    d -= 1
+                    let ni = pt.hint.nodes[d].to_u64()
+                    let nslot = pt.hint.slots[d]
+                    pt.internals[ni].child_bytes[nslot] += np.len
+                    pt.internals[ni].child_lfs[nslot] += np.lf_count
+                    pt.internals[ni].total_bytes += np.len
+                    pt.internals[ni].total_lfs += np.lf_count
+                }
+                pt.total_len += np.len
+                pt.total_lfs += np.lf_count
+                pt.revision += 1
+                return
+            }
+        }
+    }
+
+    let path = pt.descend_path(pos, true)
+    let leaf_id = path.leaf
+    let li = leaf_id.to_u64()
+    let slot = path.leaf_slot
+    let p = pt.leaves[li].pieces[slot]
+    let pe = path.piece_start + p.len
+
+    if pos == pe && p.kind == np.kind && p.start + p.len == np.start {
+        pt.leaves[li].pieces[slot] = Piece {
+            kind: p.kind,
+            start: p.start,
+            len: p.len + np.len,
+            lf_count: p.lf_count + np.lf_count,
+        }
+        pt.leaves[li].total_bytes += np.len
+        pt.leaves[li].total_lfs += np.lf_count
+        pt.sync_summaries_up_path(path)
+        pt.total_len += np.len
+        pt.total_lfs += np.lf_count
+        pt.hint = move path
+        pt.revision += 1
+        return
+    }
+
+    let repl: [Piece; 3] = [BT_EMPTY_PIECE; 3]
+    let repl_n: u64 = 0
+    let new_slot_offset: u64 = 0
+    let new_piece_start = pos
+
+    if pos == path.piece_start {
+        repl[0] = np
+        repl[1] = p
+        repl_n = 2
+        new_slot_offset = 0
+    } else if pos == pe {
+        repl[0] = p
+        repl[1] = np
+        repl_n = 2
+        new_slot_offset = 1
+    } else {
+        let left_len = pos - path.piece_start
+        let left_lfs = pt.piece_lf_count(p.kind, p.start, left_len)
+        let right_start = p.start + left_len
+        let right_len = p.len - left_len
+        let right_lfs = p.lf_count - left_lfs
+        repl[0] = Piece { kind: p.kind, start: p.start, len: left_len, lf_count: left_lfs }
+        repl[1] = np
+        repl[2] = Piece { kind: p.kind, start: right_start, len: right_len, lf_count: right_lfs }
+        repl_n = 3
+        new_slot_offset = 1
+    }
+
+    let cur_len = pt.leaves[li].len
+    let added_pieces = repl_n - 1
+    let new_len = cur_len + added_pieces
+
+    pt.total_len += np.len
+    pt.total_lfs += np.lf_count
+    pt.total_pieces += added_pieces
+
+    if new_len <= BT_MAX_LEAF {
+        let k = new_len
+        while k > slot + repl_n {
+            k -= 1
+            pt.leaves[li].pieces[k] = pt.leaves[li].pieces[k - added_pieces]
+        }
+        for i in 0..repl_n {
+            pt.leaves[li].pieces[slot + i] = repl[i]
+        }
+        pt.leaves[li].len = new_len
+        pt.leaves[li].total_bytes += np.len
+        pt.leaves[li].total_lfs += np.lf_count
+        pt.sync_summaries_up_path(path)
+        path.leaf_slot = slot + new_slot_offset
+        path.piece_start = new_piece_start
+        path.valid = true
+        pt.hint = move path
+        pt.revision += 1
+        return
+    }
+
+    // Leaf overflow (> 32 pieces) -> split into 2 balanced leaves.
+    let tmp: [Piece; 34] = [BT_EMPTY_PIECE; 34]
+    for i in 0..slot {
+        tmp[i] = pt.leaves[li].pieces[i]
+    }
+    for i in 0..repl_n {
+        tmp[slot + i] = repl[i]
+    }
+    for i in (slot + 1)..cur_len {
+        tmp[i + added_pieces] = pt.leaves[li].pieces[i]
+    }
+
+    let left_n = new_len / 2
+    let right_n = new_len - left_n
+    let right_id = pt.alloc_leaf()
+    let ri = right_id.to_u64()
+
+    let old_next = pt.leaves[li].next_leaf
+    pt.leaves[ri].prev_leaf = leaf_id
+    pt.leaves[ri].next_leaf = old_next
+    pt.leaves[li].next_leaf = right_id
+    if old_next != BT_NO_NODE {
+        pt.leaves[old_next.to_u64()].prev_leaf = right_id
+    } else {
+        pt.tail_leaf = right_id
+    }
+
+    let lb: u64 = 0
+    let ll: u64 = 0
+    for i in 0..left_n {
+        pt.leaves[li].pieces[i] = tmp[i]
+        lb += tmp[i].len
+        ll += tmp[i].lf_count
+    }
+    pt.leaves[li].len = left_n
+    pt.leaves[li].total_bytes = lb
+    pt.leaves[li].total_lfs = ll
+
+    let rb: u64 = 0
+    let rl: u64 = 0
+    for i in 0..right_n {
+        pt.leaves[ri].pieces[i] = tmp[left_n + i]
+        rb += tmp[left_n + i].len
+        rl += tmp[left_n + i].lf_count
+    }
+    pt.leaves[ri].len = right_n
+    pt.leaves[ri].total_bytes = rb
+    pt.leaves[ri].total_lfs = rl
+
+    pt.propagate_split_up(path, BtSplitResult {
+        right_node: right_id,
+        left_bytes: lb,
+        left_lfs: ll,
+        right_bytes: rb,
+        right_lfs: rl,
+    })
+    pt.revision += 1
+}
+
+/// Removes child at `rm_slot` from internal node `path.nodes[level]`, cascading merges or
+/// collapsing the root if an internal node becomes empty or root drops to 1 child.
+priv fn PieceTable.remove_child_at_level(mut pt: PieceTable, path: BtPath, level_in: u64, rm_slot_in: u64) {
+    let level = level_in
+    let rm_slot = rm_slot_in
+
+    while true {
+        let pid = path.nodes[level]
+        let pi = pid.to_u64()
+        let cur_len = pt.internals[pi].len
+        for i in (rm_slot + 1)..cur_len {
+            pt.internals[pi].children[i - 1] = pt.internals[pi].children[i]
+            pt.internals[pi].child_bytes[i - 1] = pt.internals[pi].child_bytes[i]
+            pt.internals[pi].child_lfs[i - 1] = pt.internals[pi].child_lfs[i]
+        }
+        pt.internals[pi].len = cur_len - 1
+        pt.recompute_internal_totals(pid)
+
+        if level == 0 {
+            if pt.internals[pi].len == 1 {
+                let sole_child = pt.internals[pi].children[0]
+                pt.free_internal(pid)
+                pt.root = sole_child
+                pt.height -= 1
+            } else if pt.internals[pi].len == 0 {
+                pt.free_internal(pid)
+                let fresh = pt.alloc_leaf()
+                pt.root = fresh
+                pt.height = 0
+                pt.head_leaf = fresh
+                pt.tail_leaf = fresh
+            }
+            pt.hint.valid = false
+            return
+        }
+
+        let parent_level = level - 1
+        let gp_id = path.nodes[parent_level]
+        let gpi = gp_id.to_u64()
+        let pslot = path.slots[parent_level]
+
+        if pt.internals[pi].len == 0 {
+            pt.free_internal(pid)
+            level = parent_level
+            rm_slot = pslot
+            continue
+        }
+
+        pt.internals[gpi].child_bytes[pslot] = pt.internals[pi].total_bytes
+        pt.internals[gpi].child_lfs[pslot] = pt.internals[pi].total_lfs
+        pt.recompute_internal_totals(gp_id)
+
+        if pt.internals[pi].len < BT_MIN_INTERNAL {
+            let gp_len = pt.internals[gpi].len
+            if pslot > 0 {
+                let left_id = pt.internals[gpi].children[pslot - 1]
+                let li = left_id.to_u64()
+                let llen = pt.internals[li].len
+                if llen + pt.internals[pi].len <= BT_MAX_INTERNAL {
+                    let rlen = pt.internals[pi].len
+                    for i in 0..rlen {
+                        pt.internals[li].children[llen + i] = pt.internals[pi].children[i]
+                        pt.internals[li].child_bytes[llen + i] = pt.internals[pi].child_bytes[i]
+                        pt.internals[li].child_lfs[llen + i] = pt.internals[pi].child_lfs[i]
+                    }
+                    pt.internals[li].len = llen + rlen
+                    pt.recompute_internal_totals(left_id)
+                    pt.internals[gpi].child_bytes[pslot - 1] = pt.internals[li].total_bytes
+                    pt.internals[gpi].child_lfs[pslot - 1] = pt.internals[li].total_lfs
+                    pt.free_internal(pid)
+                    level = parent_level
+                    rm_slot = pslot
+                    continue
+                } else if llen > BT_MIN_INTERNAL {
+                    let rlen = pt.internals[pi].len
+                    let k = rlen
+                    while k > 0 {
+                        pt.internals[pi].children[k] = pt.internals[pi].children[k - 1]
+                        pt.internals[pi].child_bytes[k] = pt.internals[pi].child_bytes[k - 1]
+                        pt.internals[pi].child_lfs[k] = pt.internals[pi].child_lfs[k - 1]
+                        k -= 1
+                    }
+                    pt.internals[pi].children[0] = pt.internals[li].children[llen - 1]
+                    pt.internals[pi].child_bytes[0] = pt.internals[li].child_bytes[llen - 1]
+                    pt.internals[pi].child_lfs[0] = pt.internals[li].child_lfs[llen - 1]
+                    pt.internals[pi].len = rlen + 1
+                    pt.internals[li].len = llen - 1
+                    pt.recompute_internal_totals(left_id)
+                    pt.recompute_internal_totals(pid)
+                    pt.internals[gpi].child_bytes[pslot - 1] = pt.internals[li].total_bytes
+                    pt.internals[gpi].child_lfs[pslot - 1] = pt.internals[li].total_lfs
+                    pt.internals[gpi].child_bytes[pslot] = pt.internals[pi].total_bytes
+                    pt.internals[gpi].child_lfs[pslot] = pt.internals[pi].total_lfs
+                    pt.recompute_internal_totals(gp_id)
+                }
+            } else if pslot + 1 < gp_len {
+                let right_id = pt.internals[gpi].children[pslot + 1]
+                let ri = right_id.to_u64()
+                let rlen = pt.internals[ri].len
+                let llen = pt.internals[pi].len
+                if llen + rlen <= BT_MAX_INTERNAL {
+                    for i in 0..rlen {
+                        pt.internals[pi].children[llen + i] = pt.internals[ri].children[i]
+                        pt.internals[pi].child_bytes[llen + i] = pt.internals[ri].child_bytes[i]
+                        pt.internals[pi].child_lfs[llen + i] = pt.internals[ri].child_lfs[i]
+                    }
+                    pt.internals[pi].len = llen + rlen
+                    pt.recompute_internal_totals(pid)
+                    pt.internals[gpi].child_bytes[pslot] = pt.internals[pi].total_bytes
+                    pt.internals[gpi].child_lfs[pslot] = pt.internals[pi].total_lfs
+                    pt.free_internal(right_id)
+                    level = parent_level
+                    rm_slot = pslot + 1
+                    continue
+                } else if rlen > BT_MIN_INTERNAL {
+                    pt.internals[pi].children[llen] = pt.internals[ri].children[0]
+                    pt.internals[pi].child_bytes[llen] = pt.internals[ri].child_bytes[0]
+                    pt.internals[pi].child_lfs[llen] = pt.internals[ri].child_lfs[0]
+                    pt.internals[pi].len = llen + 1
+                    for i in 1..rlen {
+                        pt.internals[ri].children[i - 1] = pt.internals[ri].children[i]
+                        pt.internals[ri].child_bytes[i - 1] = pt.internals[ri].child_bytes[i]
+                        pt.internals[ri].child_lfs[i - 1] = pt.internals[ri].child_lfs[i]
+                    }
+                    pt.internals[ri].len = rlen - 1
+                    pt.recompute_internal_totals(pid)
+                    pt.recompute_internal_totals(right_id)
+                    pt.internals[gpi].child_bytes[pslot] = pt.internals[pi].total_bytes
+                    pt.internals[gpi].child_lfs[pslot] = pt.internals[pi].total_lfs
+                    pt.internals[gpi].child_bytes[pslot + 1] = pt.internals[ri].total_bytes
+                    pt.internals[gpi].child_lfs[pslot + 1] = pt.internals[ri].total_lfs
+                    pt.recompute_internal_totals(gp_id)
+                }
+            }
+        }
+
+        let rem = parent_level
+        let cb = pt.internals[gpi].total_bytes
+        let cl = pt.internals[gpi].total_lfs
+        while rem > 0 {
+            rem -= 1
+            let ai = path.nodes[rem].to_u64()
+            let aslot = path.slots[rem]
+            let ob = pt.internals[ai].child_bytes[aslot]
+            let ol = pt.internals[ai].child_lfs[aslot]
+            pt.internals[ai].child_bytes[aslot] = cb
+            pt.internals[ai].child_lfs[aslot] = cl
+            pt.internals[ai].total_bytes = pt.internals[ai].total_bytes - ob + cb
+            pt.internals[ai].total_lfs = pt.internals[ai].total_lfs - ol + cl
+            cb = pt.internals[ai].total_bytes
+            cl = pt.internals[ai].total_lfs
+        }
+        pt.hint.valid = false
+        return
+    }
+}
+
+priv fn PieceTable.unlink_leaf(mut pt: PieceTable, leaf_id: u32) {
+    let li = leaf_id.to_u64()
+    let prev = pt.leaves[li].prev_leaf
+    let next = pt.leaves[li].next_leaf
+    if prev != BT_NO_NODE {
+        pt.leaves[prev.to_u64()].next_leaf = next
+    } else {
+        pt.head_leaf = next
+    }
+    if next != BT_NO_NODE {
+        pt.leaves[next.to_u64()].prev_leaf = prev
+    } else {
+        pt.tail_leaf = prev
+    }
+}
+
+/// Rebalances `path.leaf` if empty or underfull (`len < BT_MIN_LEAF`) when `height > 0`.
+priv fn PieceTable.rebalance_leaf_after_delete(mut pt: PieceTable, path: BtPath) {
+    if path.depth == 0 {
+        return
+    }
+    let leaf_id = path.leaf
+    let li = leaf_id.to_u64()
+    let cur_len = pt.leaves[li].len
+    let parent_level = path.depth - 1
+    let pid = path.nodes[parent_level]
+    let pi = pid.to_u64()
+    let pslot = path.slots[parent_level]
+
+    if cur_len == 0 {
+        pt.unlink_leaf(leaf_id)
+        pt.free_leaf(leaf_id)
+        pt.remove_child_at_level(path, parent_level, pslot)
+        return
+    }
+
+    if cur_len >= BT_MIN_LEAF {
+        return
+    }
+
+    let plen = pt.internals[pi].len
+    if pslot > 0 {
+        let left_id = pt.internals[pi].children[pslot - 1]
+        let lli = left_id.to_u64()
+        let llen = pt.leaves[lli].len
+        if llen + cur_len <= BT_MAX_LEAF {
+            for i in 0..cur_len {
+                pt.leaves[lli].pieces[llen + i] = pt.leaves[li].pieces[i]
+            }
+            pt.leaves[lli].len = llen + cur_len
+            pt.leaves[lli].total_bytes += pt.leaves[li].total_bytes
+            pt.leaves[lli].total_lfs += pt.leaves[li].total_lfs
+            pt.internals[pi].child_bytes[pslot - 1] = pt.leaves[lli].total_bytes
+            pt.internals[pi].child_lfs[pslot - 1] = pt.leaves[lli].total_lfs
+            pt.unlink_leaf(leaf_id)
+            pt.free_leaf(leaf_id)
+            pt.remove_child_at_level(path, parent_level, pslot)
+            return
+        } else if llen > BT_MIN_LEAF {
+            let k = cur_len
+            while k > 0 {
+                pt.leaves[li].pieces[k] = pt.leaves[li].pieces[k - 1]
+                k -= 1
+            }
+            let borrowed = pt.leaves[lli].pieces[llen - 1]
+            pt.leaves[li].pieces[0] = borrowed
+            pt.leaves[li].len = cur_len + 1
+            pt.leaves[li].total_bytes += borrowed.len
+            pt.leaves[li].total_lfs += borrowed.lf_count
+            pt.leaves[lli].len = llen - 1
+            pt.leaves[lli].total_bytes -= borrowed.len
+            pt.leaves[lli].total_lfs -= borrowed.lf_count
+            pt.internals[pi].child_bytes[pslot - 1] = pt.leaves[lli].total_bytes
+            pt.internals[pi].child_lfs[pslot - 1] = pt.leaves[lli].total_lfs
+            pt.internals[pi].child_bytes[pslot] = pt.leaves[li].total_bytes
+            pt.internals[pi].child_lfs[pslot] = pt.leaves[li].total_lfs
+            pt.hint.valid = false
+            return
+        }
+    }
+
+    if pslot + 1 < plen {
+        let right_id = pt.internals[pi].children[pslot + 1]
+        let rli = right_id.to_u64()
+        let rlen = pt.leaves[rli].len
+        if cur_len + rlen <= BT_MAX_LEAF {
+            for i in 0..rlen {
+                pt.leaves[li].pieces[cur_len + i] = pt.leaves[rli].pieces[i]
+            }
+            pt.leaves[li].len = cur_len + rlen
+            pt.leaves[li].total_bytes += pt.leaves[rli].total_bytes
+            pt.leaves[li].total_lfs += pt.leaves[rli].total_lfs
+            pt.internals[pi].child_bytes[pslot] = pt.leaves[li].total_bytes
+            pt.internals[pi].child_lfs[pslot] = pt.leaves[li].total_lfs
+            pt.unlink_leaf(right_id)
+            pt.free_leaf(right_id)
+            pt.remove_child_at_level(path, parent_level, pslot + 1)
+            return
+        } else if rlen > BT_MIN_LEAF {
+            let borrowed = pt.leaves[rli].pieces[0]
+            pt.leaves[li].pieces[cur_len] = borrowed
+            pt.leaves[li].len = cur_len + 1
+            pt.leaves[li].total_bytes += borrowed.len
+            pt.leaves[li].total_lfs += borrowed.lf_count
+            for i in 1..rlen {
+                pt.leaves[rli].pieces[i - 1] = pt.leaves[rli].pieces[i]
+            }
+            pt.leaves[rli].len = rlen - 1
+            pt.leaves[rli].total_bytes -= borrowed.len
+            pt.leaves[rli].total_lfs -= borrowed.lf_count
+            pt.internals[pi].child_bytes[pslot] = pt.leaves[li].total_bytes
+            pt.internals[pi].child_lfs[pslot] = pt.leaves[li].total_lfs
+            pt.internals[pi].child_bytes[pslot + 1] = pt.leaves[rli].total_bytes
+            pt.internals[pi].child_lfs[pslot + 1] = pt.leaves[rli].total_lfs
+            pt.hint.valid = false
+            return
+        }
+    }
+}
+
+/// Deletes byte range `[lo, hi)` from the B-Tree, returning the exact removed sub-pieces
+/// in document order for O(1) delta undo.
+priv fn PieceTable.delete_range_raw(mut pt: PieceTable, lo: u64, hi: u64) -> BtRemoved {
+    if lo >= hi || pt.total_pieces == 0 {
+        return BtRemoved { pieces: [], len: 0, lfs: 0 }
+    }
+
+    let removed: Vec<Piece> = []
+    let rem_len: u64 = 0
+    let rem_lfs: u64 = 0
+    let remaining = hi - lo
+
+    while remaining > 0 && pt.total_pieces > 0 {
+        let path = pt.descend_path(lo, false)
+        let leaf_id = path.leaf
+        let li = leaf_id.to_u64()
+        let cur_len = pt.leaves[li].len
+        let slot = path.leaf_slot
+        let p = pt.leaves[li].pieces[slot]
+        let pe = path.piece_start + p.len
+        let chunk_hi = lo + remaining
+
+        // Case 1: deletion is strictly inside the middle of `p` (splits 1 piece into 2).
+        if lo > path.piece_start && chunk_hi < pe {
+            let left_len = lo - path.piece_start
+            let del_len = remaining
+            let right_len = pe - chunk_hi
+            let del_start = p.start + left_len
+            let left_lfs = pt.piece_lf_count(p.kind, p.start, left_len)
+            let del_lfs = pt.piece_lf_count(p.kind, del_start, del_len)
+            let right_lfs = p.lf_count - left_lfs - del_lfs
+            let left_p = Piece { kind: p.kind, start: p.start, len: left_len, lf_count: left_lfs }
+            let del_p = Piece { kind: p.kind, start: del_start, len: del_len, lf_count: del_lfs }
+            let right_p = Piece { kind: p.kind, start: p.start + left_len + del_len, len: right_len, lf_count: right_lfs }
+
+            push_coalesced_piece(mut removed, del_p)
+            rem_len += del_len
+            rem_lfs += del_lfs
+            pt.total_len -= del_len
+            pt.total_lfs -= del_lfs
+            pt.total_pieces += 1
+
+            if cur_len < BT_MAX_LEAF {
+                let k = cur_len
+                while k > slot + 1 {
+                    pt.leaves[li].pieces[k] = pt.leaves[li].pieces[k - 1]
+                    k -= 1
+                }
+                pt.leaves[li].pieces[slot] = left_p
+                pt.leaves[li].pieces[slot + 1] = right_p
+                pt.leaves[li].len = cur_len + 1
+                pt.leaves[li].total_bytes -= del_len
+                pt.leaves[li].total_lfs -= del_lfs
+                pt.sync_summaries_up_path(path)
+                path.leaf_slot = slot
+                path.valid = true
+                pt.hint = move path
+            } else {
+                let tmp: [Piece; 33] = [BT_EMPTY_PIECE; 33]
+                for i in 0..slot {
+                    tmp[i] = pt.leaves[li].pieces[i]
+                }
+                tmp[slot] = left_p
+                tmp[slot + 1] = right_p
+                for i in (slot + 1)..cur_len {
+                    tmp[i + 1] = pt.leaves[li].pieces[i]
+                }
+                let left_n: u64 = 17
+                let right_n: u64 = 16
+                let right_id = pt.alloc_leaf()
+                let ri = right_id.to_u64()
+                let old_next = pt.leaves[li].next_leaf
+                pt.leaves[ri].prev_leaf = leaf_id
+                pt.leaves[ri].next_leaf = old_next
+                pt.leaves[li].next_leaf = right_id
+                if old_next != BT_NO_NODE {
+                    pt.leaves[old_next.to_u64()].prev_leaf = right_id
+                } else {
+                    pt.tail_leaf = right_id
+                }
+                let lb: u64 = 0
+                let ll: u64 = 0
+                for i in 0..left_n {
+                    pt.leaves[li].pieces[i] = tmp[i]
+                    lb += tmp[i].len
+                    ll += tmp[i].lf_count
+                }
+                pt.leaves[li].len = left_n
+                pt.leaves[li].total_bytes = lb
+                pt.leaves[li].total_lfs = ll
+
+                let rb: u64 = 0
+                let rl: u64 = 0
+                for i in 0..right_n {
+                    pt.leaves[ri].pieces[i] = tmp[left_n + i]
+                    rb += tmp[left_n + i].len
+                    rl += tmp[left_n + i].lf_count
+                }
+                pt.leaves[ri].len = right_n
+                pt.leaves[ri].total_bytes = rb
+                pt.leaves[ri].total_lfs = rl
+
+                pt.propagate_split_up(path, BtSplitResult {
+                    right_node: right_id,
+                    left_bytes: lb,
+                    left_lfs: ll,
+                    right_bytes: rb,
+                    right_lfs: rl,
+                })
+            }
+            remaining = 0
+            break
+        }
+
+        // Case 2: trim/delete across one or more pieces within this leaf.
+        let out_n: u64 = 0
+        let new_pieces: [Piece; 32] = [BT_EMPTY_PIECE; 32]
+        for i in 0..slot {
+            new_pieces[out_n] = pt.leaves[li].pieces[i]
+            out_n += 1
+        }
+
+        let offset = path.piece_start
+        let leaf_del_bytes: u64 = 0
+        let leaf_del_lfs: u64 = 0
+        let s = slot
+        while s < cur_len {
+            let cp = pt.leaves[li].pieces[s]
+            let cpe = offset + cp.len
+            if remaining == 0 {
+                new_pieces[out_n] = cp
+                out_n += 1
+            } else {
+                let del_start_doc = if lo > offset { lo } else { offset }
+                let target_end = del_start_doc + remaining
+                if offset < lo {
+                    let l_len = lo - offset
+                    let l_lfs = pt.piece_lf_count(cp.kind, cp.start, l_len)
+                    new_pieces[out_n] = Piece { kind: cp.kind, start: cp.start, len: l_len, lf_count: l_lfs }
+                    out_n += 1
+                }
+                let d_from = if lo > offset { lo - offset } else { 0 }
+                let d_to = if target_end < cpe { target_end - offset } else { cp.len }
+                let d_len = d_to - d_from
+                let d_start = cp.start + d_from
+                let d_lfs = if d_from == 0 && d_to == cp.len {
+                    cp.lf_count
+                } else {
+                    pt.piece_lf_count(cp.kind, d_start, d_len)
+                }
+                push_coalesced_piece(mut removed, Piece { kind: cp.kind, start: d_start, len: d_len, lf_count: d_lfs })
+                rem_len += d_len
+                rem_lfs += d_lfs
+                leaf_del_bytes += d_len
+                leaf_del_lfs += d_lfs
+                remaining -= d_len
+
+                if cpe > target_end {
+                    let r_skip = target_end - offset
+                    let r_len = cpe - target_end
+                    let r_start = cp.start + r_skip
+                    let r_lfs = pt.piece_lf_count(cp.kind, r_start, r_len)
+                    new_pieces[out_n] = Piece { kind: cp.kind, start: r_start, len: r_len, lf_count: r_lfs }
+                    out_n += 1
+                }
+            }
+            offset = cpe
+            s += 1
+        }
+
+        pt.total_pieces = pt.total_pieces - cur_len + out_n
+        pt.total_len -= leaf_del_bytes
+        pt.total_lfs -= leaf_del_lfs
+        for i in 0..out_n {
+            pt.leaves[li].pieces[i] = new_pieces[i]
+        }
+        pt.leaves[li].len = out_n
+        pt.leaves[li].total_bytes -= leaf_del_bytes
+        pt.leaves[li].total_lfs -= leaf_del_lfs
+        pt.sync_summaries_up_path(path)
+        if path.depth > 0 && (out_n == 0 || out_n < BT_MIN_LEAF) {
+            pt.rebalance_leaf_after_delete(path)
+        } else if out_n == 0 {
+            pt.hint.valid = false
+        } else {
+            let safe_slot = if slot < out_n { slot } else { out_n - 1 }
+            path.leaf_slot = safe_slot
+            let p_off = path.leaf_start
+            for k in 0..safe_slot {
+                p_off += pt.leaves[li].pieces[k].len
+            }
+            path.piece_start = p_off
+            path.valid = true
+            pt.hint = move path
+        }
+    }
+
+    pt.revision += 1
+    BtRemoved { pieces: move removed, len: rem_len, lfs: rem_lfs }
+}
+
+// -----------------------------------------------------------------------------
+// Undo / Redo & Public Editing Operations
+// -----------------------------------------------------------------------------
+
+priv fn PieceTable.push_undo_entry(mut pt: PieceTable, move entry: UndoEntry) {
+    pt.undo_stack.push(move entry)
+    let live = pt.undo_stack.len() - pt.undo_head
+    if live > MAX_UNDO_HISTORY {
+        pt.undo_head += 1
+        if pt.undo_head >= MAX_UNDO_HISTORY {
+            let kept: Vec<UndoEntry> = Vec.with_capacity(MAX_UNDO_HISTORY)
+            let start = pt.undo_head
+            let end = pt.undo_stack.len()
+            for idx in start..end {
+                kept.push(pt.undo_stack[idx].clone())
+            }
+            pt.undo_stack = move kept
+            pt.undo_head = 0
+        }
+    }
+}
+
+priv fn PieceTable.commit_edit(
+    mut pt: PieceTable,
+    start: u64,
+    end: u64,
+    text: str,
+    new_cursor: Cursor,
+    kind: EditKind,
+    coalesce_eligible: bool,
+    already_aligned: bool,
+) {
+    let lo = if already_aligned { start } else { pt.floor_char_boundary(start) }
+    let hi = if already_aligned { end } else { pt.ceil_char_boundary(end) }
+    if lo == hi && text.is_empty() {
+        return
+    }
+
+    let before_cursor = pt.cursor
+
+    // Zero-allocation pure-insert fast path.
+    if lo == hi && !text.is_empty() {
+        let add_start = pt.add.len()
+        pt.add.push_str(text)
+        let add_len = text.len()
+        let add_lfs = count_lfs_str(text, 0, add_len)
+        let np = Piece { kind: .Add, start: add_start, len: add_len, lf_count: add_lfs }
+        pt.insert_piece_at(lo, np)
+        pt.cursor = new_cursor
+        if !pt.redo_stack.is_empty() {
+            pt.redo_stack.clear()
+        }
+
+        if coalesce_eligible && pt.allow_coalesce && pt.undo_stack.len() > pt.undo_head {
+            let top_idx = pt.undo_stack.len() - 1
+            if pt.undo_stack[top_idx].kind == .Insert && pt.undo_stack[top_idx].removed_len == 0 {
+                if pt.undo_stack[top_idx].inserted is .Some(prev_ins) {
+                    if lo == pt.undo_stack[top_idx].pos + prev_ins.len
+                        && prev_ins.start + prev_ins.len == np.start
+                    {
+                        pt.undo_stack[top_idx].inserted = .Some(Piece {
+                            kind: .Add,
+                            start: prev_ins.start,
+                            len: prev_ins.len + np.len,
+                            lf_count: prev_ins.lf_count + np.lf_count,
+                        })
+                        pt.undo_stack[top_idx].after_cursor = pt.cursor
+                        pt.allow_coalesce = true
+                        return
+                    }
+                }
+            }
+        }
+
+        pt.push_undo_entry(UndoEntry {
+            pos: lo,
+            removed: [],
+            removed_len: 0,
+            removed_lfs: 0,
+            inserted: .Some(np),
+            before_cursor,
+            after_cursor: pt.cursor,
+            kind,
+        })
+        pt.allow_coalesce = coalesce_eligible
+        return
+    }
+
+    let del = if lo < hi {
+        pt.delete_range_raw(lo, hi)
+    } else {
+        BtRemoved { pieces: [], len: 0, lfs: 0 }
+    }
+
+    let inserted_opt: Option<Piece> = if text.is_empty() {
+        .None
+    } else {
+        let add_start = pt.add.len()
+        pt.add.push_str(text)
+        let add_len = text.len()
+        let add_lfs = count_lfs_str(text, 0, add_len)
+        let np = Piece { kind: .Add, start: add_start, len: add_len, lf_count: add_lfs }
+        pt.insert_piece_at(lo, np)
+        .Some(np)
+    }
+
+    pt.cursor = new_cursor
+    if !pt.redo_stack.is_empty() {
+        pt.redo_stack.clear()
+    }
+
+    if coalesce_eligible
+        && pt.allow_coalesce
+        && kind == .Delete
+        && inserted_opt.is_none()
+        && pt.undo_stack.len() > pt.undo_head
+    {
+        let top_idx = pt.undo_stack.len() - 1
+        if pt.undo_stack[top_idx].kind == .Delete
+            && pt.undo_stack[top_idx].inserted.is_none()
+            && hi == pt.undo_stack[top_idx].pos
+            && del.pieces.len() == 1
+            && !pt.undo_stack[top_idx].removed.is_empty()
+        {
+            let newly_del = del.pieces[0]
+            let first_old = pt.undo_stack[top_idx].removed[0]
+            if newly_del.kind == first_old.kind && newly_del.start + newly_del.len == first_old.start {
+                pt.undo_stack[top_idx].removed[0] = Piece {
+                    kind: newly_del.kind,
+                    start: newly_del.start,
+                    len: newly_del.len + first_old.len,
+                    lf_count: newly_del.lf_count + first_old.lf_count,
+                }
+                pt.undo_stack[top_idx].pos = lo
+                pt.undo_stack[top_idx].removed_len += del.len
+                pt.undo_stack[top_idx].removed_lfs += del.lfs
+                pt.undo_stack[top_idx].after_cursor = pt.cursor
+                pt.allow_coalesce = true
+                return
+            }
+        }
+    }
+
+    pt.push_undo_entry(UndoEntry {
+        pos: lo,
+        removed: move del.pieces,
+        removed_len: del.len,
+        removed_lfs: del.lfs,
+        inserted: inserted_opt,
+        before_cursor,
+        after_cursor: pt.cursor,
+        kind,
+    })
+    pt.allow_coalesce = coalesce_eligible
+}
+
+/// Inserts `text` at byte offset `pos` (clamped to a valid UTF-8 boundary) and moves the cursor after it.
+pub fn PieceTable.insert_at(mut pt: PieceTable, pos: u64, text: str) {
+    if text.is_empty() {
+        return
+    }
+    let at = pt.floor_char_boundary(pos)
+    let next_cursor = Cursor.at(at + text.len())
+    let coalesce = !should_break_coalesce(text)
+    pt.commit_edit(at, at, text, next_cursor, .Insert, coalesce, true)
+}
+
+/// Deletes byte range `[start, end)` and places the cursor at `start`.
+pub fn PieceTable.delete_range(mut pt: PieceTable, start: u64, end: u64) {
+    let lo = pt.floor_char_boundary(start)
+    let hi = pt.ceil_char_boundary(end)
+    if lo >= hi {
+        return
+    }
+    pt.commit_edit(lo, hi, "", Cursor.at(lo), .Delete, false, true)
+}
+
+/// Replaces byte range `[start, end)` with `text` and places the cursor after the inserted text.
+pub fn PieceTable.replace_range(mut pt: PieceTable, start: u64, end: u64, text: str) {
+    let lo = pt.floor_char_boundary(start)
+    let hi = pt.ceil_char_boundary(end)
+    if lo == hi && text.is_empty() {
+        return
+    }
+    let next_cursor = Cursor.at(lo + text.len())
+    let kind: EditKind = if lo == hi { .Insert } else if text.is_empty() { .Delete } else { .Replace }
+    pt.commit_edit(lo, hi, text, next_cursor, kind, false, true)
+}
+
+/// Inserts `text` at the current cursor (replacing any active selection).
+pub fn PieceTable.insert_str(mut pt: PieceTable, text: str) {
+    let (lo, hi) = pt.cursor.selection_range()
+    if lo == hi && text.is_empty() {
+        return
+    }
+    let had_sel = lo != hi
+    let next_cursor = Cursor.at(lo + text.len())
+    let kind: EditKind = if had_sel { .Replace } else { .Insert }
+    let coalesce = !had_sel && !should_break_coalesce(text)
+    pt.commit_edit(lo, hi, text, next_cursor, kind, coalesce, true)
+}
+
+/// Encodes Unicode scalar `ch` as UTF-8 and inserts it at the current cursor.
+pub fn PieceTable.insert_char(mut pt: PieceTable, ch: u32) {
+    let buf = std.bytes.Bytes.with_capacity(4)
+    encode_utf8_scalar(ch, mut buf)
+    let s = buf.to_str() ?? ""
+    pt.insert_str(s)
+}
+
+/// Deletes the active selection, or the UTF-8 character immediately before the cursor.
+pub fn PieceTable.backspace(mut pt: PieceTable) {
+    let (lo, hi) = pt.cursor.selection_range()
+    if lo != hi {
+        pt.commit_edit(lo, hi, "", Cursor.at(lo), .Delete, false, true)
+        return
+    }
+    if lo == 0 {
+        return
+    }
+    let prev = pt.prev_char_boundary(lo)
+    let deleted_newline = if pt.byte_at(prev) is .Some(b) { b == 10u8 } else { false }
+    pt.commit_edit(prev, lo, "", Cursor.at(prev), .Delete, !deleted_newline, true)
+}
+
+/// Deletes the active selection, or the UTF-8 character immediately after the cursor.
+pub fn PieceTable.delete_forward(mut pt: PieceTable) {
+    let (lo, hi) = pt.cursor.selection_range()
+    if lo != hi {
+        pt.commit_edit(lo, hi, "", Cursor.at(lo), .Delete, false, true)
+        return
+    }
+    if lo >= pt.total_len {
+        return
+    }
+    let next = pt.next_char_boundary(lo)
+    pt.commit_edit(lo, next, "", Cursor.at(lo), .Delete, false, true)
+}
+
+/// Moves the cursor to `pos` (clamped to a valid UTF-8 char boundary).
+/// When `extend_selection` is `true`, keeps `anchor` fixed.
+pub fn PieceTable.set_cursor(mut pt: PieceTable, pos: u64, extend_selection: bool) {
+    let aligned = pt.floor_char_boundary(pos)
+    let anchor = if extend_selection { pt.cursor.anchor } else { aligned }
+    pt.cursor = Cursor { anchor, head: aligned, preferred_col: .None }
+    pt.hint = pt.descend_path(aligned, true)
+    pt.allow_coalesce = false
+}
+
+/// Selects the entire document.
+pub fn PieceTable.select_all(mut pt: PieceTable) {
+    pt.cursor = Cursor { anchor: 0, head: pt.total_len, preferred_col: .None }
+    pt.allow_coalesce = false
+}
+
+/// Moves the cursor left by one UTF-8 character (or collapses an active selection to its start).
+pub fn PieceTable.move_left(mut pt: PieceTable, extend_selection: bool) {
+    if !extend_selection && pt.cursor.has_selection() {
+        let (lo, _) = pt.cursor.selection_range()
+        pt.set_cursor(lo, false)
+        return
+    }
+    let next = pt.prev_char_boundary(pt.cursor.head)
+    pt.set_cursor(next, extend_selection)
+}
+
+/// Moves the cursor right by one UTF-8 character (or collapses an active selection to its end).
+pub fn PieceTable.move_right(mut pt: PieceTable, extend_selection: bool) {
+    if !extend_selection && pt.cursor.has_selection() {
+        let (_, hi) = pt.cursor.selection_range()
+        pt.set_cursor(hi, false)
+        return
+    }
+    let next = pt.next_char_boundary(pt.cursor.head)
+    pt.set_cursor(next, extend_selection)
+}
+
+/// Moves the cursor up one line, preserving `preferred_col` across shorter lines.
+pub fn PieceTable.move_up(mut pt: PieceTable, extend_selection: bool) {
+    let lc = pt.byte_to_line_col(pt.cursor.head)
+    let pref = pt.cursor.preferred_col ?? lc.col
+    if lc.line == 0 {
+        let anchor = if extend_selection { pt.cursor.anchor } else { 0 }
+        pt.cursor = Cursor { anchor, head: 0, preferred_col: .Some(pref) }
+        pt.allow_coalesce = false
+        return
+    }
+    let target = pt.line_col_to_byte(lc.line - 1, pref)
+    let anchor = if extend_selection { pt.cursor.anchor } else { target }
+    pt.cursor = Cursor { anchor, head: target, preferred_col: .Some(pref) }
+    pt.allow_coalesce = false
+}
+
+/// Moves the cursor down one line, preserving `preferred_col` across shorter lines.
+pub fn PieceTable.move_down(mut pt: PieceTable, extend_selection: bool) {
+    let lc = pt.byte_to_line_col(pt.cursor.head)
+    let pref = pt.cursor.preferred_col ?? lc.col
+    let last_line = pt.line_count() - 1
+    if lc.line >= last_line {
+        let anchor = if extend_selection { pt.cursor.anchor } else { pt.total_len }
+        pt.cursor = Cursor { anchor, head: pt.total_len, preferred_col: .Some(pref) }
+        pt.allow_coalesce = false
+        return
+    }
+    let target = pt.line_col_to_byte(lc.line + 1, pref)
+    let anchor = if extend_selection { pt.cursor.anchor } else { target }
+    pt.cursor = Cursor { anchor, head: target, preferred_col: .Some(pref) }
+    pt.allow_coalesce = false
+}
+
+/// Moves the cursor to the start of the current line.
+pub fn PieceTable.move_line_start(mut pt: PieceTable, extend_selection: bool) {
+    let lc = pt.byte_to_line_col(pt.cursor.head)
+    let (start, _) = pt.line_range(lc.line)
+    pt.set_cursor(start, extend_selection)
+}
+
+/// Moves the cursor to the end of the current line (before any `'\n'`).
+pub fn PieceTable.move_line_end(mut pt: PieceTable, extend_selection: bool) {
+    let lc = pt.byte_to_line_col(pt.cursor.head)
+    let (_, end) = pt.line_range(lc.line)
+    pt.set_cursor(end, extend_selection)
+}
+
+/// Moves the cursor left by one word boundary.
+pub fn PieceTable.move_word_left(mut pt: PieceTable, extend_selection: bool) {
+    let p = pt.floor_char_boundary(pt.cursor.head)
+    while p > 0 {
+        let prev = pt.prev_char_boundary(p)
+        if pt.byte_at(prev) is .Some(b) {
+            if is_word_byte(b) {
+                break
+            }
+        }
+        p = prev
+    }
+    while p > 0 {
+        let prev = pt.prev_char_boundary(p)
+        if pt.byte_at(prev) is .Some(b) {
+            if !is_word_byte(b) {
+                break
+            }
+        }
+        p = prev
+    }
+    pt.set_cursor(p, extend_selection)
+}
+
+/// Moves the cursor right by one word boundary.
+pub fn PieceTable.move_word_right(mut pt: PieceTable, extend_selection: bool) {
+    let p = pt.floor_char_boundary(pt.cursor.head)
+    while p < pt.total_len {
+        if pt.byte_at(p) is .Some(b) {
+            if is_word_byte(b) {
+                break
+            }
+        }
+        p = pt.next_char_boundary(p)
+    }
+    while p < pt.total_len {
+        if pt.byte_at(p) is .Some(b) {
+            if !is_word_byte(b) {
+                break
+            }
+        }
+        p = pt.next_char_boundary(p)
+    }
+    pt.set_cursor(p, extend_selection)
+}
+
+/// Undoes the most recent edit group using its O(1) localized delta. Returns `true` if state changed.
+pub fn PieceTable.undo(mut pt: PieceTable) -> bool {
+    if pt.undo_stack.len() <= pt.undo_head {
+        return false
+    }
+    let entry = pt.undo_stack.pop() catch { NotFound { .. } => return false }
+    if entry.inserted is .Some(ip) {
+        let _ = pt.delete_range_raw(entry.pos, entry.pos + ip.len)
+    }
+    let at = entry.pos
+    for rp in entry.removed {
+        pt.insert_piece_at(at, rp)
+        at += rp.len
+    }
+    pt.cursor = entry.before_cursor
+    pt.allow_coalesce = false
+    pt.redo_stack.push(move entry)
+    true
+}
+
+/// Reapplies the most recently undone edit group. Returns `true` if state changed.
+pub fn PieceTable.redo(mut pt: PieceTable) -> bool {
+    let entry = pt.redo_stack.pop() catch { NotFound { .. } => return false }
+    if entry.removed_len > 0 {
+        let _ = pt.delete_range_raw(entry.pos, entry.pos + entry.removed_len)
+    }
+    if entry.inserted is .Some(ip) {
+        pt.insert_piece_at(entry.pos, ip)
+    }
+    pt.cursor = entry.after_cursor
+    pt.allow_coalesce = false
+    pt.push_undo_entry(move entry)
+    true
+}

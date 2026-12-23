@@ -1,0 +1,333 @@
+namespace piece_table
+
+priv fn ref_insert(s: str, pos: u64, ins: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + ins.len())
+    let bytes: [u8] = s
+    out.push_bytes(bytes[0..pos])
+    out.push_str(ins)
+    out.push_bytes(bytes[pos..s.len()])
+    out.to_str() ?? ""
+}
+
+priv fn ref_delete(s: str, start: u64, end: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() - (end - start))
+    let bytes: [u8] = s
+    out.push_bytes(bytes[0..start])
+    out.push_bytes(bytes[end..s.len()])
+    out.to_str() ?? ""
+}
+
+priv fn ref_line_count(s: str) -> u64 {
+    let count: u64 = 1
+    for i in 0..s.len() {
+        if s.byte(i) == 10u8 {
+            count += 1
+        }
+    }
+    count
+}
+
+priv fn assert_line_invariants(mut pt: PieceTable, expected: str) needs { std.test.Asserts } {
+    assert pt.text() == expected
+    assert pt.len() == expected.len()
+    assert pt.line_count() == ref_line_count(expected)
+
+    // Reconstruct full text by joining every line_text with '\n'.
+    let rebuilt = std.bytes.Bytes.with_capacity(expected.len())
+    let n_lines = pt.line_count()
+    for line in 0..n_lines {
+        if line > 0 {
+            rebuilt.push_byte(10u8)
+        }
+        rebuilt.push_str(pt.line_text(line))
+    }
+    assert (rebuilt.to_str() ?? "") == expected
+
+    // Verify byte_to_line_col <-> line_col_to_byte round-trip on char boundaries.
+    let p: u64 = 0
+    while p <= pt.len() {
+        let lc = pt.byte_to_line_col(p)
+        assert pt.line_col_to_byte(lc.line, lc.col) == p
+        if p == pt.len() {
+            break
+        }
+        p = pt.next_char_boundary(p)
+    }
+}
+
+test "empty piece table invariants" {
+    let pt = PieceTable.empty()
+    assert pt.is_empty()
+    assert pt.len() == 0
+    assert pt.piece_count() == 0
+    assert pt.line_count() == 1
+    assert pt.text() == ""
+    assert pt.line_text(0) == ""
+    assert pt.cursor_line_col() == LineCol { line: 0, col: 0 }
+    assert !pt.can_undo()
+    assert !pt.can_redo()
+}
+
+test "legacy C split regression: splitting a non-zero-start piece preserves start offset" {
+    // Reproduces the exact bug in the old C v0 (src/piece_table.c:267) where splitting
+    // a piece with start > 0 reset split_node.p.start to local_cursor_pos instead of
+    // cursor_hint->p.start + local_cursor_pos.
+    let pt = PieceTable.from_str("hello world from rippope")
+    // First split at 6 -> pieces: "hello " (0..6), "X" (add), "world from rippope" (start=6, len=18)
+    pt.insert_at(6, "X")
+    assert pt.text() == "hello Xworld from rippope"
+    // Now split INSIDE the second Original piece (start=6) at offset 12 ("world" | " from"):
+    pt.insert_at(12, "Y")
+    assert pt.text() == "hello XworldY from rippope"
+    // And delete inside that same shifted piece:
+    pt.delete_range(14, 18)
+    assert pt.text() == "hello XworldY  rippope"
+    assert_line_invariants(mut pt, "hello XworldY  rippope")
+}
+
+test "sequential typing coalesces add pieces and undo steps" {
+    let pt = PieceTable.empty()
+    pt.insert_str("a")
+    pt.insert_str("b")
+    pt.insert_str("c")
+    assert pt.text() == "abc"
+    assert pt.piece_count() == 1
+    // Space breaks the undo word group.
+    pt.insert_str(" ")
+    pt.insert_str("d")
+    pt.insert_str("e")
+    assert pt.text() == "abc de"
+    assert pt.piece_count() == 1
+
+    // Undo "de" together
+    assert pt.undo()
+    assert pt.text() == "abc "
+    // Undo " "
+    assert pt.undo()
+    assert pt.text() == "abc"
+    // Undo "abc" together
+    assert pt.undo()
+    assert pt.text() == ""
+    assert !pt.undo()
+
+    // Redo all three
+    assert pt.redo()
+    assert pt.text() == "abc"
+    assert pt.redo()
+    assert pt.text() == "abc "
+    assert pt.redo()
+    assert pt.text() == "abc de"
+    assert !pt.redo()
+}
+
+test "utf8 multibyte editing, cursor movement, and boundary clamping" {
+    let pt = PieceTable.from_str("αβγ\n🚀code")
+    assert_line_invariants(mut pt, "αβγ\n🚀code")
+
+    // Move right across 2-byte Greek letters and 4-byte rocket emoji.
+    pt.set_cursor(0, false)
+    pt.move_right(false)
+    assert pt.cursor.head == 2
+    pt.move_right(false)
+    assert pt.cursor.head == 4
+    pt.move_right(false)
+    assert pt.cursor.head == 6
+    pt.move_right(false) // past '\n'
+    assert pt.cursor.head == 7
+    pt.move_right(false) // past 4-byte '🚀'
+    assert pt.cursor.head == 11
+
+    // Backspace deletes the full 4-byte rocket cleanly.
+    pt.backspace()
+    assert pt.text() == "αβγ\ncode"
+    assert pt.cursor.head == 7
+
+    // Insert scalar Unicode char (λ = U+03BB).
+    pt.insert_char(0x03BBu32)
+    assert pt.text() == "αβγ\nλcode"
+    assert_line_invariants(mut pt, "αβγ\nλcode")
+}
+
+test "selection, vertical navigation with preferred_col, and word jumps" {
+    let pt = PieceTable.from_str("int main() {\n  x\n  return 0;\n}")
+    assert pt.line_count() == 4
+    assert pt.visible_lines(1, 2) == ["  x", "  return 0;"]
+
+    // Put cursor at line 0, col 10 -> move down to short line 1 (len 3) -> move down to line 2 (keeps col 10!)
+    let p0 = pt.line_col_to_byte(0, 10)
+    pt.set_cursor(p0, false)
+    assert pt.cursor_line_col() == LineCol { line: 0, col: 10 }
+    pt.move_down(false)
+    assert pt.cursor_line_col() == LineCol { line: 1, col: 3 }
+    pt.move_down(false)
+    assert pt.cursor_line_col() == LineCol { line: 2, col: 10 }
+    pt.move_up(false)
+    assert pt.cursor_line_col() == LineCol { line: 1, col: 3 }
+
+    // Selection + replace
+    pt.set_cursor(0, false)
+    pt.move_word_right(true)
+    assert pt.selected_text() == "int"
+    pt.insert_str("long long")
+    assert pt.line_text(0) == "long long main() {"
+
+    // Line start / end
+    pt.move_line_end(false)
+    assert pt.cursor_line_col() == LineCol { line: 0, col: 18 }
+    pt.move_line_start(false)
+    assert pt.cursor_line_col() == LineCol { line: 0, col: 0 }
+}
+
+test "delta undo/redo compaction beyond MAX_UNDO_HISTORY and incremental line index" {
+    let pt = PieceTable.from_str("line0\nline1\nline2")
+    // Force line index to be built up front so incremental non-LF patching is exercised.
+    assert pt.byte_to_line_col(6) == LineCol { line: 1, col: 0 }
+    assert pt.byte_to_line_col(12) == LineCol { line: 2, col: 0 }
+
+    // 600 distinct undoable edits on line 1 (exceeds MAX_UNDO_HISTORY = 512, triggering compaction).
+    for i in 0..600u64 {
+        pt.break_undo_group()
+        let pos = pt.line_col_to_byte(1, 5)
+        pt.set_cursor(pos, false)
+        if i % 2 == 0 {
+            pt.insert_str("a")
+        } else {
+            pt.insert_str("b")
+        }
+    }
+    assert pt.line_count() == 3
+    assert pt.line_text(0) == "line0"
+    assert pt.line_text(2) == "line2"
+    assert pt.line_text(1).len() == 605
+
+    // Exactly MAX_UNDO_HISTORY edits can be undone.
+    let undone: u64 = 0
+    while pt.undo() {
+        undone += 1
+    }
+    assert undone == MAX_UNDO_HISTORY
+    assert pt.line_text(1).len() == 605 - MAX_UNDO_HISTORY
+    assert pt.line_text(2) == "line2"
+
+    // Redoing all of them restores the full 605-byte line1.
+    let redone: u64 = 0
+    while pt.redo() {
+        redone += 1
+    }
+    assert redone == MAX_UNDO_HISTORY
+    assert pt.line_text(1).len() == 605
+    assert pt.line_text(2) == "line2"
+}
+
+test "btree multi-level splits, merges, and root collapse across 200+ pieces" {
+    let orig = "0123456789\n0123456789\n0123456789\n0123456789\n0123456789\n0123456789\n0123456789\n0123456789\n"
+    let pt = PieceTable.from_str(orig)
+    let model = pt.text()
+
+    // Insert 80 alternating pieces at scattered offsets -> forces multiple leaf & root splits.
+    for i in 0..80u64 {
+        pt.break_undo_group()
+        let pos = (i * 17) % (model.len() + 1)
+        let ch = if i % 5 == 0 { "\n" } else { "X" }
+        pt.insert_at(pos, ch)
+        model = ref_insert(model, pos, ch)
+    }
+    assert pt.tree_height() >= 1
+    assert_line_invariants(mut pt, model)
+
+    // Delete large multi-leaf ranges until empty -> exercises leaf merges + root collapse.
+    while !pt.is_empty() {
+        pt.break_undo_group()
+        let del_len = if pt.len() > 23 { 23 } else { pt.len() }
+        let start = if pt.len() > del_len { (pt.len() - del_len) / 2 } else { 0 }
+        pt.delete_range(start, start + del_len)
+        model = ref_delete(model, start, start + del_len)
+        assert pt.text() == model
+    }
+    assert pt.is_empty()
+    assert pt.tree_height() == 0
+    assert pt.line_count() == 1
+
+    // Undo every deletion and insertion back to the exact original, then redo back to empty.
+    while pt.undo() {}
+    assert pt.text() == orig
+    while pt.redo() {}
+    assert pt.is_empty()
+}
+
+test "property: random edits, cursor ops, and undo/redo match reference string" (seed: u64, mut random: std.Tape) {
+    let initial = "alpha\nbeta\ngamma"
+    let pt = PieceTable.from_str(initial)
+    let model = initial.clone()
+    let history: Vec<str> = [model.clone()]
+    let hist_idx: u64 = 0
+
+    let chunks: Vec<str> = ["x", "\n", "hi ", "std::cin", "λ", "ab\ncd", "{}", "42"]
+    let steps = random.pick(40) + 1
+
+    for _ in 0..steps {
+        let op = random.pick(6)
+        if op <= 1 {
+            // Insert at a random valid char boundary
+            pt.break_undo_group()
+            let raw_pos = random.pick(model.len() + 1)
+            let pos = pt.floor_char_boundary(raw_pos)
+            let chunk = chunks[random.pick(chunks.len())].clone()
+            pt.insert_at(pos, chunk)
+            model = ref_insert(model, pos, chunk)
+            history = history.slice(0, hist_idx + 1)
+            history.push(model.clone())
+            hist_idx += 1
+        } else if op == 2 {
+            // Delete a random range
+            pt.break_undo_group()
+            if model.len() > 0 {
+                let a = pt.floor_char_boundary(random.pick(model.len()))
+                let b_raw = a + random.pick(model.len() - a) + 1
+                let b = pt.ceil_char_boundary(b_raw)
+                if a < b {
+                    pt.delete_range(a, b)
+                    model = ref_delete(model, a, b)
+                    history = history.slice(0, hist_idx + 1)
+                    history.push(model.clone())
+                    hist_idx += 1
+                }
+            }
+        } else if op == 3 {
+            // Undo
+            if hist_idx > 0 {
+                assert pt.undo()
+                hist_idx -= 1
+                model = history[hist_idx].clone()
+            } else {
+                assert !pt.undo()
+            }
+        } else if op == 4 {
+            // Redo
+            if hist_idx + 1 < history.len() {
+                assert pt.redo()
+                hist_idx += 1
+                model = history[hist_idx].clone()
+            } else {
+                assert !pt.redo()
+            }
+        } else {
+            // Cursor backspace at random position
+            pt.break_undo_group()
+            let pos = pt.floor_char_boundary(random.pick(model.len() + 1))
+            pt.set_cursor(pos, false)
+            if pos > 0 {
+                let prev = pt.prev_char_boundary(pos)
+                pt.backspace()
+                model = ref_delete(model, prev, pos)
+                history = history.slice(0, hist_idx + 1)
+                history.push(model.clone())
+                hist_idx += 1
+            } else {
+                pt.backspace()
+            }
+        }
+
+        assert_line_invariants(mut pt, model)
+    }
+}

@@ -1,0 +1,206 @@
+/// Language definitions and incremental line-oriented syntax highlight cache
+/// backed by Blood's zero-allocation `pkg/syntax` lexer.
+namespace editor
+
+/// Supported competitive programming editor languages.
+@derive(Copy, Eq, Show)
+pub enum Language {
+    Cpp,
+    Python,
+    Blood,
+    Rust,
+    Plain,
+}
+
+/// Short display label for the UI language selector.
+pub fn Language.label(lang: Language) -> str {
+    match lang {
+        .Cpp => "C++20",
+        .Python => "Python 3",
+        .Blood => "Blood",
+        .Rust => "Rust",
+        .Plain => "Plain",
+    }
+}
+
+/// Language key passed to `syntax.start(...)`.
+pub fn Language.syntax_name(lang: Language) -> str {
+    match lang {
+        .Cpp => "cpp",
+        .Python => "python",
+        .Blood => "blood",
+        .Rust => "rust",
+        .Plain => "plain",
+    }
+}
+
+/// Default single-line comment prefix (without trailing space).
+pub fn Language.comment_prefix(lang: Language) -> str {
+    match lang {
+        .Python => "#",
+        .Cpp | .Blood | .Rust | .Plain => "//",
+    }
+}
+
+/// Default indentation width in spaces.
+pub fn Language.default_indent(lang: Language) -> u64 {
+    match lang {
+        .Cpp | .Python | .Blood | .Rust => 4,
+        .Plain => 2,
+    }
+}
+
+/// Whether the language uses `{ ... }` brace blocks for formatting.
+pub fn Language.is_brace_based(lang: Language) -> bool {
+    match lang {
+        .Cpp | .Blood | .Rust => true,
+        .Python | .Plain => false,
+    }
+}
+
+/// Incremental syntax highlight cache storing each line's entry `syntax.Lexer`
+/// checkpoint and lexed `Span`s. Re-lexing stops as soon as the post-line lexer
+/// state converges with the cached entry state of the following line.
+pub struct HighlightCache {
+    priv lang: Language,
+    priv synced_rev: u64,
+    priv valid: bool,
+    priv dirty_from: u64,
+    priv entry_states: Vec<syntax.Lexer>,
+    priv line_spans: Vec<Vec<syntax.Span>>,
+    priv last_relexed_lines: u64,
+}
+
+/// Creates a fresh highlight cache for `lang`.
+pub fn HighlightCache.new(lang: Language) -> HighlightCache {
+    HighlightCache {
+        lang,
+        synced_rev: 0,
+        valid: false,
+        dirty_from: 0,
+        entry_states: [],
+        line_spans: [],
+        last_relexed_lines: 0,
+    }
+}
+
+/// Marks the cache dirty starting from 0-based `line` (clamped down if already dirtier).
+pub fn HighlightCache.mark_dirty(mut cache: HighlightCache, line: u64) {
+    if !cache.valid {
+        cache.dirty_from = 0
+        return
+    }
+    if line < cache.dirty_from {
+        cache.dirty_from = line
+    }
+}
+
+/// Forces a full re-lex on the next `sync` (e.g., after a language switch or bulk undo).
+pub fn HighlightCache.invalidate_all(mut cache: HighlightCache, lang: Language) {
+    cache.lang = lang
+    cache.valid = false
+    cache.dirty_from = 0
+    cache.entry_states.clear()
+    cache.line_spans.clear()
+}
+
+/// Number of lines re-lexed during the most recent `sync` call (useful for telemetry & tests).
+pub fn HighlightCache.last_relexed_count(cache: HighlightCache) -> u64 {
+    cache.last_relexed_lines
+}
+
+/// Synchronizes cached line spans with `buf` if `buf.revision()` or `lang` changed.
+pub fn HighlightCache.sync(
+    mut cache: HighlightCache,
+    mut buf: piece_table.PieceTable,
+    lang: Language,
+) {
+    let rev = buf.revision()
+    let line_count = buf.line_count()
+
+    if cache.valid && cache.lang == lang && cache.synced_rev == rev && cache.line_spans.len() == line_count {
+        cache.last_relexed_lines = 0
+        return
+    }
+
+    if cache.lang != lang || !cache.valid {
+        cache.lang = lang
+        cache.entry_states.clear()
+        cache.line_spans.clear()
+        cache.dirty_from = 0
+    }
+
+    // If total line count changed (insertion/deletion of newlines), re-lex from dirty_from
+    // through the rest of the file because later line indices shifted.
+    let count_changed = cache.line_spans.len() != line_count
+    let start_line = if cache.dirty_from < cache.line_spans.len() {
+        cache.dirty_from
+    } else if cache.line_spans.is_empty() {
+        0
+    } else {
+        cache.line_spans.len() - 1
+    }
+
+    // Resize vectors to `line_count` while preserving cached entries before `start_line`.
+    let base_lexer = syntax.start(lang.syntax_name())
+    if cache.entry_states.len() < line_count {
+        let cur = cache.entry_states.len()
+        for _ in cur..line_count {
+            cache.entry_states.push(base_lexer)
+        }
+    }
+    if cache.line_spans.len() < line_count {
+        let cur = cache.line_spans.len()
+        for _ in cur..line_count {
+            cache.line_spans.push([])
+        }
+    }
+    if cache.entry_states.len() > line_count {
+        cache.entry_states = cache.entry_states.slice(0, line_count)
+    }
+    if cache.line_spans.len() > line_count {
+        cache.line_spans = cache.line_spans.slice(0, line_count)
+    }
+
+    let lexer = if start_line == 0 {
+        base_lexer
+    } else {
+        cache.entry_states[start_line]
+    }
+
+    let relexed: u64 = 0
+    for line in start_line..line_count {
+        cache.entry_states[line] = lexer
+        let text = buf.line_text(line)
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, text, mut spans)
+        cache.line_spans[line] = move spans
+        relexed += 1
+
+        // Early-exit convergence when line count didn't shift and next line's entry state matches.
+        if !count_changed && line + 1 < line_count && cache.valid {
+            if cache.entry_states[line + 1] == lexer {
+                break
+            }
+        }
+    }
+
+    cache.synced_rev = rev
+    cache.valid = true
+    cache.dirty_from = line_count
+    cache.last_relexed_lines = relexed
+}
+
+/// Returns a cloned copy of the highlight spans for 0-based `line`.
+pub fn HighlightCache.spans_for_line(
+    mut cache: HighlightCache,
+    mut buf: piece_table.PieceTable,
+    lang: Language,
+    line: u64,
+) -> Vec<syntax.Span> {
+    cache.sync(mut buf, lang)
+    if line >= cache.line_spans.len() {
+        return []
+    }
+    cache.line_spans[line].clone()
+}

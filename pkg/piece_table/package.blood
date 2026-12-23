@@ -1,0 +1,10 @@
+/// Core piece-table text buffer for rippope: unbounded UTF-8 text storage,
+/// lazy line-offset indexing, cursor/selection navigation, and snapshot undo/redo.
+Package {
+    name: "piece_table"
+    caps: []
+    batches: [
+        Batch { name: "piece_table", include: ["pkg/piece_table/*.blood"], exclude: ["pkg/piece_table/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/piece_table/*_tests.blood"] }
+    ]
+}

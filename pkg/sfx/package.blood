@@ -1,0 +1,20 @@
+/// Procedural competitive-programming audio engine powered by Blood's `pkg/audio.sfx`
+/// with a tiny, lock-free macOS AudioToolbox real-time output sink.
+Package {
+    name: "sfx"
+    deps: [
+        Dep { name: "audio", source: .Blood, caps: [.Fs] },
+        Dep { name: "audio.sfx", source: .Blood, caps: [.Fs] },
+    ]
+    ffi: Ffi {
+        symbols: ["rippope_audio_*"]
+        macos: Link {
+            c_sources: ["audio_macos.c"]
+            frameworks: ["AudioToolbox"]
+        }
+    }
+    batches: [
+        Batch { name: "sfx", include: ["pkg/sfx/*.blood"], exclude: ["pkg/sfx/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/sfx/*_tests.blood"] }
+    ]
+}

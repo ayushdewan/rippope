@@ -1,0 +1,262 @@
+namespace rippope
+
+test "3-pane UI renders headlessly with FakeShell and presents quads and text runs" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+
+    let kind = w.step(app, mut sh, text)
+    assert !(kind is ui.engine.FrameKind.Idle)
+    assert sh.quads > 20
+    assert sh.runs > 20
+    assert w.rect_of(editor_viewport_id()).is_some()
+}
+
+test "clicking code viewport focuses editor and places cursor at hit-tested coordinate" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+
+    let .Some(vp_rect) = w.rect_of(editor_viewport_id()) else {
+        assert false
+        return
+    }
+    let click_x = vp_rect.x + GUTTER_WIDTH + CODE_PAD_X + 4.0 * 9.0
+    let click_y = vp_rect.y + CODE_PAD_TOP + 8.0
+    w.input(mut app, ui.Input.Down { x: click_x, y: click_y })
+    w.input(mut app, ui.Input.Up { x: click_x, y: click_y })
+
+    assert app.editor_focused
+    assert app.snap.cursor_line == 0
+    assert app.snap.cursor_col == 4
+}
+
+test "typing, Enter auto-indent, Tab snippet expansion, and Cmd+Shift+F work end-to-end via ui.Scene" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.ed.set_text("void f() ")
+    app.ed.buf.set_cursor(app.ed.buf.len(), false)
+    app.sync_snapshot(false)
+
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 123u32 } })
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    assert app.ed.buf.text() == "void f() {\n    \n}"
+
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 102u32 } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 111u32 } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 114u32 } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 } })
+    w.input(mut app, ui.Input.Key { key: .Tab })
+    assert app.ed.buf.text().contains("for (int i = 0; i < n; i++)")
+
+    w.input(mut app, ui.Input.Key {
+        key: .Char { ch: 102u32 },
+        mods: ui.Mods { cmd: true, shift: true },
+    })
+    assert app.status_banner == "Formatted document"
+}
+
+test "top bar theme cycling, relative line numbers, and language switching update state" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+
+    let top_bar = ui.key("root").child("top_bar")
+    let theme_btn = top_bar.child("actions_group").child("theme_btn")
+    let rel_btn = top_bar.child("actions_group").child("rel_lines")
+    let py_btn = top_bar.child("lang_group").child("lang_1")
+
+    w.input(mut app, ui.Input.Activate { id: theme_btn })
+    assert app.theme == .TokyoNight
+
+    w.input(mut app, ui.Input.Activate { id: rel_btn })
+    assert app.ed.config.relative_line_numbers
+
+    w.input(mut app, ui.Input.Activate { id: py_btn })
+    assert app.ed.lang == .Python
+    assert app.ed.buf.text().contains("def solve():")
+}
+
+test "CSES non-linear map unlocks branching neighbors without locking out alternate branches" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    assert app.problems.len() == 16
+    assert node_status(app.problems, app.solved, 0, false) == .Available
+    assert node_status(app.problems, app.solved, 1, false) == .Locked
+    assert node_status(app.problems, app.solved, 2, false) == .Locked
+    assert node_status(app.problems, app.solved, 3, false) == .Locked
+
+    app.solved[0] = true
+    assert node_status(app.problems, app.solved, 1, false) == .Available
+    assert node_status(app.problems, app.solved, 2, false) == .Available
+    assert node_status(app.problems, app.solved, 3, false) == .Available
+
+    app.solved[1] = true
+    assert node_status(app.problems, app.solved, 4, false) == .Available
+    assert node_status(app.problems, app.solved, 5, false) == .Available
+    assert node_status(app.problems, app.solved, 2, false) == .Available
+    assert node_status(app.problems, app.solved, 3, false) == .Available
+
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+
+    let map_btn = ui.key("root").child("top_bar").child("left_group").child("map_btn")
+    w.input(mut app, ui.Input.Activate { id: map_btn })
+    assert app.view_mode == .Map
+
+    let k = w.step(app, mut sh, text)
+    assert !(k is ui.engine.FrameKind.Idle)
+    assert sh.strokes > 10
+
+    app.ed.set_text("// my custom weird algo draft")
+    app.switch_to_problem(4)
+    assert app.view_mode == .Editor
+    assert app.active_problem == 4
+    assert app.problems[app.active_problem].cses_id == 1621
+    assert app.drafts[0] == "// my custom weird algo draft"
+}
+
+test "Run button executes local judge on Weird Algorithm, marks node solved, and unlocks CSES map branches" {
+    provide { std.sys.Host } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let _ = w.step(app, mut sh, text)
+
+        // Click Run ⌘↵ button in the top bar
+        let run_btn = ui.key("root").child("top_bar").child("actions_group").child("run_btn")
+        w.input(mut app, ui.Input.Activate { id: run_btn })
+        assert app.is_judging
+
+        let .Some(req) = app.take_pending_judge_request() else {
+            assert false
+            return
+        }
+        assert req.cases.len() == 4
+        let report = judge.run_judge(req)
+        assert report.overall == .Accepted
+        assert report.passed == 4
+
+        app.apply_judge_report(move report)
+        assert !app.is_judging
+        assert app.solved[0]
+        assert node_status(app.problems, app.solved, 1, false) == .Available
+        assert node_status(app.problems, app.solved, 2, false) == .Available
+        assert node_status(app.problems, app.solved, 3, false) == .Available
+
+        // Re-render scene with AC verdict card & per-test badges
+        w.invalidate()
+        let k = w.step(app, mut sh, text)
+        assert !(k is ui.engine.FrameKind.Idle)
+    }
+}
+
+test "CompileError report populates inline diagnostics and renders diagnostic strip cleanly" {
+    provide { std.sys.Host } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.ed.set_text("#include <bits/stdc++.h>\nint main() {\n    bad_symbol();\n}\n")
+        app.sync_snapshot(false)
+        app.start_judge()
+        let .Some(req) = app.take_pending_judge_request() else {
+            assert false
+            return
+        }
+        let report = judge.run_judge(req)
+        assert report.overall == .CompileError
+        assert !report.diagnostics.is_empty()
+
+        app.apply_judge_report(move report)
+        assert !app.ed.diagnostics.is_empty()
+        assert !app.solved[0]
+
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let k = w.step(app, mut sh, text)
+        assert !(k is ui.engine.FrameKind.Idle)
+    }
+}
+
+test "cursor blinks at 530ms half-period when idle and resets solid ON on typing" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    // Anchor epoch at t = 1_000_000_000 ns (1.0s)
+    let _ = app.update_cursor_blink(1_000_000_000u64)
+    assert app.cursor_blink_on
+
+    // Still solid ON at +400ms
+    assert !app.update_cursor_blink(1_400_000_000u64)
+    assert app.cursor_blink_on
+
+    // Blinks OFF at +530ms
+    assert app.update_cursor_blink(1_530_000_000u64)
+    assert !app.cursor_blink_on
+
+    // Blinks back ON at +1060ms
+    assert app.update_cursor_blink(2_060_000_000u64)
+    assert app.cursor_blink_on
+
+    // Blinks OFF again at +1590ms
+    assert app.update_cursor_blink(2_590_000_000u64)
+    assert !app.cursor_blink_on
+
+    // Typing resets cursor immediately to solid ON and restarts the 530ms timer
+    let _ = app.ed.type_char(120u32)
+    app.sync_snapshot(true)
+    assert app.cursor_blink_on
+    let _ = app.update_cursor_blink(2_600_000_000u64)
+    assert app.cursor_blink_on
+    assert !app.update_cursor_blink(3_000_000_000u64)
+    assert app.cursor_blink_on
+    assert app.update_cursor_blink(3_130_000_000u64)
+    assert !app.cursor_blink_on
+}
+
+test "Phase 5 juice: typing emits sparks and SFX cues, mute button toggles, and save state round-trips" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+
+    // Typing emits caret sparks and queues a KeyClick sound cue
+    app.now_ns = 1_000_000_000u64
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 120u32 } })
+    assert !app.fx.particles.is_empty()
+    assert !app.pending_sounds.is_empty()
+    assert app.pending_sounds[0].id == .KeyClick
+
+    // Clicking the top-bar SFX button toggles mute cleanly and suppresses further cues
+    let sfx_btn = ui.key("root").child("top_bar").child("actions_group").child("sfx_btn")
+    app.pending_sounds.clear()
+    w.input(mut app, ui.Input.Activate { id: sfx_btn })
+    assert app.muted
+    assert app.dirty_save
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 121u32 } })
+    assert app.pending_sounds.is_empty()
+
+    // Save/load round-trip restores solved nodes, best runtime, theme, and mute state
+    app.solved[0] = true
+    app.best_times[0] = .Some(7)
+    app.theme = .CatppuccinMocha
+    let encoded = game.encode_save(app.to_save_data())
+
+    let restored = AppState.new(ui.FACE_MONO, 9.0)
+    restored.apply_save_data(game.decode_save(encoded))
+    assert restored.solved[0]
+    assert restored.best_times[0] == .Some(7)
+    assert restored.theme == .CatppuccinMocha
+    assert restored.muted
+}
