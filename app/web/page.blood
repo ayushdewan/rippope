@@ -1,0 +1,68 @@
+/// What the page does for the app: `web/host.js` has the other side of every one of these.
+namespace web
+
+extern service Page {
+    /// Gives the renderer its WGSL.
+    fn shaders(scene: [u8], rock: [u8], blur: [u8], finish: [u8]) = "rippope_web_shaders"
+    /// Has the picture called `name` answer to `id`. Returns 0 if there is no such picture.
+    fn art(id: u32, name: [u8], burns: u32) -> u32 = "rippope_web_art"
+    /// Reads what was kept under `key` and returns its length, which can be more than fits in `out`, or
+    /// `NOTHING_KEPT`.
+    fn load(key: [u8], mut out: [u8]) -> u64 = "rippope_web_load"
+    /// Returns 0 if the browser would not keep it.
+    fn save(key: [u8], value: [u8]) -> u32 = "rippope_web_save"
+    /// Starts building and running a `Job`. The answer comes to `judged` or `traced`.
+    fn run(job: [u8]) = "rippope_web_run"
+    fn open_url(url: [u8]) = "rippope_web_open_url"
+    /// Asks for the clipboard. If the visitor allows it, the text comes to `paste`.
+    fn ask_paste() = "rippope_web_ask_paste"
+    /// Shapes a frame's text and icons, keeps the letters for `draw`, and returns how many there are.
+    fn shape(runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], text: [u8], clips: [ui.engine.ClipRect]) -> u32 = "rippope_web_shape"
+    /// Copies out the flags of the letters that `shape` made.
+    fn glyph_flags(mut out: [u32]) = "rippope_web_glyph_flags"
+    /// Draws a frame. `batches` has a kind, a first instance, a count and an image for each draw, and `lights` eight
+    /// numbers for each light.
+    fn draw(quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], order: [u32], batches: [u32], lights: [f32], t: f32) = "rippope_web_draw"
+}
+
+const NOTHING_KEPT: u64 = 0xFFFF_FFFF
+
+/// Work for the page's compilers. `web/judge.js` reads it.
+@derive(std.Json)
+struct Job {
+    /// "judge" or "trace".
+    kind: str,
+    /// "cpp" or "python".
+    lang: str,
+    source: str,
+    /// `<bits/stdc++.h>`, which the browser's compiler comes without.
+    shim: str,
+    inputs: Vec<str>,
+    limit_ms: u64,
+}
+
+@derive(std.Json)
+struct RunAnswer {
+    stdout: str,
+    stderr: str,
+    exit_code: i32,
+    timed_out: bool,
+    elapsed_ms: u64,
+}
+
+@derive(std.Json)
+struct JudgeAnswer {
+    trouble: str,
+    compiled: bool,
+    log: str,
+    compile_ms: u64,
+    runs: Vec<RunAnswer>,
+}
+
+@derive(std.Json)
+struct TraceAnswer {
+    trouble: str,
+    log: str,
+    raw: str,
+    output: str,
+}

@@ -1,0 +1,293 @@
+/// The browser's side of `rippope.main`: JavaScript keeps the loop and calls in here for each turn of it.
+namespace web
+
+const NEEDS_DESKTOP: str = "The browser can judge C++ and Python. Pick one of them in Preferences, or use the desktop app."
+const TRACES_PYTHON: str = "In the browser the debugger follows Python only. Pick it in Preferences, or use the desktop app."
+
+/// The running app, kept between calls behind the number that `open` returns.
+struct Session {
+    app: rippope.AppState,
+    w: ui.Scene<rippope.Msg>,
+    sh: ui.Window,
+    text: ui.OutlineText,
+    events: buf<ui.engine.HostEvent>,
+    sound: sfx.Engine,
+    fires: Set<u32>,
+    judging: Option<judge.Request>,
+    tracing: Option<judge.TraceRequest>,
+    order: Vec<u32>,
+    batches: Vec<render.Batch>,
+    lights: Vec<render.Light>,
+}
+
+priv bundle Hosts = { ui.WindowHost, sfx.AudioHost, Page }
+
+priv fn load(key: str) -> Option<str> needs { Page } {
+    let room: u64 = 1 << 14
+    while true {
+        let into = std.buf.filled<u8>(room, 0u8)
+        let n = Page.load(std.bytes.of_str(key), mut std.buf.slice_mut<u8>(mut into, 0, room))
+        if n == NOTHING_KEPT {
+            return .None
+        }
+        if n <= room {
+            return try { .Some(std.text.from_utf8_slice(std.buf.slice<u8>(into, 0, n))?) } catch { std.Malformed { .. } => .None }
+        }
+        room = n
+    }
+    .None
+}
+
+/// Names a list of pictures and returns their ids, `none` for those the page does not have.
+priv fn pictures(names: Vec<str>, mut next: u32, mut fires: Set<u32>) -> Vec<ui.ImageId> needs { Page } {
+    let ids: Vec<ui.ImageId> = []
+    for name in names {
+        next += 1
+        let burns = name.starts_with("flame")
+        if Page.art(next, std.bytes.of_str(name), if burns { 1 } else { 0 }) == 0 {
+            ids.push(ui.ImageId.none())
+            continue
+        }
+        if burns {
+            let _ = fires.insert(next)
+        }
+        ids.push(ui.ImageId { raw: next })
+    }
+    ids
+}
+
+priv fn restore(mut app: rippope.AppState) needs { Page } {
+    if load("progress") is .Some(raw) {
+        app.apply_save_data(game.decode_save(raw))
+    }
+    for idx in 0..app.problems.len() {
+        for lang in rippope.LANGUAGES {
+            if load("solutions/${rippope.solution_name(app.problems[idx].cses_id, lang)}") is .Some(code) {
+                app.restore_solution(idx, lang, code)
+            }
+        }
+    }
+}
+
+/// How far `face` puts its baseline below the center of a line, per point of size.
+priv fn baseline_rise(sh: ui.Window, face: u8) -> f32 needs { ui.WindowHost } {
+    if sh.font_metrics(100.0, face) is .Some(m) { (m.ascent - m.descent) / 200.0 } else { 0.378 }
+}
+
+priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
+    Page.shaders(std.bytes.of_str(render.SCENE), std.bytes.of_str(render.ROCK), std.bytes.of_str(render.BLUR), std.bytes.of_str(render.FINISH))
+    let sh = ui.Window.open(w, h, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 0.0, min_h_pt: 0.0 })
+    let char_w = sh.measure_text("MMMMMMMMMM", rippope.CODE_FONT_SIZE, ui.FACE_USER, "") / 10.0
+    let app = rippope.AppState.new(ui.FACE_USER, char_w)
+    app.output_face = rippope.FACE_OUTPUT
+    app.math_faces = rippope.MathFaces {
+        upright: rippope.FACE_MATH, italic: rippope.FACE_MATH_ITALIC, scale: rippope.MATH_SCALE,
+        math_rise: baseline_rise(sh, rippope.FACE_MATH), prose_rise: baseline_rise(sh, ui.FACE_REGULAR),
+    }
+    let next: u32 = 0
+    let fires: Set<u32> = Set.new()
+    app.hero_art = rippope.HeroArt { images: pictures(rippope.hero_names(), mut next, mut fires) }
+    app.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
+    let names = rippope.prop_names()
+    let ids = pictures(names, mut next, mut fires)
+    for i in 0..names.len() {
+        if !ids[i].is_none() {
+            app.props.images.insert(names[i].clone(), ids[i])
+        }
+    }
+    restore(mut app)
+    app.now_ns = now_ns
+    app.dealt_ns = now_ns
+    let scene = ui.Scene.open<rippope.Msg>(512, w, h)
+    let _ = scene.step_host(app, mut sh)
+    scene.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+    Session {
+        sound: sfx.Engine.open(app.muted), app: move app, w: move scene, sh: move sh, text: ui.OutlineText { advance: char_w },
+        events: std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }),
+        fires: move fires, judging: .None, tracing: .None, order: [], batches: [], lights: [],
+    }
+}
+
+priv fn send(kind: str, lang: editor.Language, source: str, move inputs: Vec<str>, limit_ms: u64) needs { Page } {
+    let job = Job { kind: kind.clone(), lang: if lang == .Python { "python" } else { "cpp" }, source: source.clone(), shim: judge.BITS_STDCPP_SHIM, inputs: move inputs, limit_ms }
+    Page.run(std.bytes.of_str(std.json.encode(job)))
+}
+
+/// Hands out what the app asked for since the last frame. The same as in `rippope.run_interactive`.
+priv fn serve(mut s: Session) needs { Hosts } {
+    if s.app.take_pending_judge_request() is .Some(req) {
+        if req.lang == .Cpp || req.lang == .Python {
+            let inputs: Vec<str> = []
+            for c in req.cases {
+                inputs.push(c.input.clone())
+            }
+            send("judge", req.lang, req.source, move inputs, req.time_limit_ms)
+            s.judging = .Some(req)
+        } else {
+            s.app.apply_judge_report(judge.grade(req, judge.Outcome { trouble: NEEDS_DESKTOP, compiled: false, log: "", compile_ms: 0, runs: [] }))
+        }
+        s.w.invalidate()
+    }
+    if s.app.take_pending_trace_request() is .Some(req) {
+        if req.lang == .Python {
+            send("trace", req.lang, req.source, [req.input.clone()], judge.TRACE_TIMEOUT_NS / 1_000_000)
+            s.tracing = .Some(req)
+        } else {
+            s.app.apply_trace(judge.trace_from(req, TRACES_PYTHON, "", "", ""))
+        }
+        s.w.invalidate()
+    }
+    if s.sound.muted != s.app.muted {
+        s.sound.set_muted(s.app.muted)
+    }
+    for cue in s.app.pending_sounds {
+        s.sound.play(cue)
+    }
+    s.app.pending_sounds.clear()
+    if s.app.dirty_save {
+        save(mut s.app)
+        s.app.dirty_save = false
+    }
+    if s.app.pending_clipboard_write is .Some(copied) {
+        let _ = s.sh.clipboard_write(copied)
+        s.app.pending_clipboard_write = .None
+    }
+    if s.app.pending_clipboard_paste {
+        s.app.pending_clipboard_paste = false
+        Page.ask_paste()
+    }
+    if s.app.pending_url is .Some(url) {
+        Page.open_url(std.bytes.of_str(url))
+        s.app.pending_url = .None
+    }
+    s.app.pending_haptic = false
+}
+
+/// Keeps progress, and the solutions that are new. Any that do not fit stay queued for the next time.
+priv fn save(mut app: rippope.AppState) needs { Page } {
+    let _ = Page.save(std.bytes.of_str("progress"), std.bytes.of_str(game.encode_save(app.to_save_data())))
+    let failed: Vec<str> = []
+    for name in app.unsaved_solutions {
+        if Page.save(std.bytes.of_str("solutions/${name}"), std.bytes.of_str(app.solutions.lookup(name) ?? "")) == 0 {
+            failed.push(name.clone())
+        }
+    }
+    if !failed.is_empty() {
+        app.status_banner = "The browser has no room left to keep your solution"
+    }
+    app.unsaved_solutions = move failed
+}
+
+/// Sends the frame that was last encoded to the page, in the same order and light as `render.Renderer` would.
+priv fn draw(mut s: Session, w: f32) needs { Page } {
+    let text = render.frame_text(s.sh, s.w)
+    let images: Vec<ui.engine.ImageInst> = Vec.with_capacity(s.sh.core.fb.images.len())
+    for im in s.sh.core.fb.images {
+        images.push(if s.fires.contains(im.image) { ui.engine.ImageInst { flags: im.flags | 1, ..im } } else { im })
+    }
+    let n = Page.shape(s.sh.core.fb.runs.view_of(), s.sh.core.fb.icons.view_of(), text, s.sh.core.fb.clips.view_of())
+    let flags: Vec<u32> = Vec.filled(n.to_u64(), 0)
+    Page.glyph_flags(mut flags[0..n.to_u64()])
+    render.arrange(s.sh.core.fb, flags, mut s.order, mut s.batches)
+    let batches: Vec<u32> = Vec.with_capacity(s.batches.len() * 4)
+    for b in s.batches {
+        for x in [match b.kind { .Quad => 0u32, .Tri => 1, .Picture => 2, .Stroke => 3, .Glyph => 4 }, b.first.to_u32(), b.count.to_u32(), b.image] {
+            batches.push(x)
+        }
+    }
+    let t = s.app.fire_time()
+    render.find_lights(s.sh.core.fb, s.fires, w, t, mut s.lights)
+    let lights: Vec<f32> = Vec.with_capacity(s.lights.len() * 8)
+    for l in s.lights {
+        for x in [l.x, l.y, l.z, l.radius, l.r, l.g, l.b, 0.0] {
+            lights.push(x)
+        }
+    }
+    let fb = s.sh.core.fb
+    Page.draw(fb.quads.view_of(), fb.tris.view_of(), fb.strokes.view_of(), images.view_of(), fb.clips.view_of(), s.order.view_of(), batches.view_of(), lights.view_of(), t)
+}
+
+/// Starts the app in a page `w` by `h` points large. Everything else here takes the number this returns.
+@export("rippope_web_open")
+pub fn open(w: f32, h: f32, now_ns: u64) -> u64 {
+    provide { ui.WindowHost, sfx.AudioHost, Page } { std.hot.box_new(start(w, h, now_ns)) }
+}
+
+/// One turn of the loop: takes in the events that wait, moves the clocks on and draws if anything changed or
+/// `must_draw` is set. Returns how many milliseconds the next turn can wait if nothing happens.
+@export("rippope_web_frame")
+pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
+    provide { ui.WindowHost, sfx.AudioHost, Page } {
+        let s = std.hot.box_take<Session>(raw)
+        let _ = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut s.events, 0, 32)
+            s.sh.poll_inputs(0, mut into, mut s.w, mut s.app, s.text)
+        }
+        if s.app.advance(now_ns) {
+            s.w.invalidate()
+        }
+        serve(mut s)
+        let kind = s.w.step_host(s.app, mut s.sh)
+        if !(kind is ui.engine.FrameKind.Idle) || must_draw != 0 {
+            draw(mut s, w)
+        }
+        let wait = s.app.ms_until_frame(s.w.wants_frame(), now_ns)
+        std.hot.box_put(raw, move s)
+        wait.to_u32()
+    }
+}
+
+@export("rippope_web_paste")
+pub fn paste(raw: u64, text: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    let read: Option<str> = try { .Some(std.text.from_utf8_slice(text)?) } catch { std.Malformed { .. } => .None }
+    s.app.apply_os_paste(read)
+    s.w.invalidate()
+    std.hot.box_put(raw, move s)
+}
+
+/// Shows `text` where the app says what it is doing.
+@export("rippope_web_note")
+pub fn note(raw: u64, text: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    s.app.status_banner = std.text.from_utf8_lossy(text)
+    s.app.refresh_panes()
+    s.w.invalidate()
+    std.hot.box_put(raw, move s)
+}
+
+/// Takes a `JudgeAnswer`.
+@export("rippope_web_judged")
+pub fn judged(raw: u64, answer: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    if std.mem.replace(mut s.judging, .None) is .Some(req) {
+        let out = try { outcome(std.json.decode_bytes<JudgeAnswer>(answer)?) } catch {
+            std.json.Bad { .. } => judge.Outcome { trouble: "The browser's judge gave an answer that makes no sense", compiled: false, log: "", compile_ms: 0, runs: [] },
+        }
+        s.app.apply_judge_report(judge.grade(req, out))
+        s.w.invalidate()
+    }
+    std.hot.box_put(raw, move s)
+}
+
+priv fn outcome(a: JudgeAnswer) -> judge.Outcome {
+    let runs: Vec<judge.Run> = []
+    for r in a.runs {
+        runs.push(judge.Run { stdout: r.stdout.clone(), stderr: r.stderr.clone(), exit_code: r.exit_code, timed_out: r.timed_out, elapsed_ms: r.elapsed_ms })
+    }
+    judge.Outcome { trouble: a.trouble.clone(), compiled: a.compiled, log: a.log.clone(), compile_ms: a.compile_ms, runs: move runs }
+}
+
+/// Takes a `TraceAnswer`.
+@export("rippope_web_traced")
+pub fn traced(raw: u64, answer: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    if std.mem.replace(mut s.tracing, .None) is .Some(req) {
+        let a = try { std.json.decode_bytes<TraceAnswer>(answer)? } catch {
+            std.json.Bad { .. } => TraceAnswer { trouble: "The browser's debugger gave an answer that makes no sense", log: "", raw: "", output: "" },
+        }
+        s.app.apply_trace(judge.trace_from(req, a.trouble, a.log, a.raw, a.output))
+        s.w.invalidate()
+    }
+    std.hot.box_put(raw, move s)
+}

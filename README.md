@@ -105,6 +105,32 @@ most of them. The material travels in the last thousandths of the color's alpha,
 bgpu has no Metal back end yet, so it runs on Vulkan through [MoltenVK](https://github.com/KhronosGroup/MoltenVK).
 `vendor/bgpu` is a copy with two small changes, listed in its README.
 
+## In a browser
+
+```bash
+tools/build_web.py
+python3 -m http.server -d build/web 8000
+```
+
+`build/web` is a static site of about 5 MB that any web server can host, over HTTPS or on localhost. It needs `uv`
+and `wasm-ld` (`brew install lld`) to build, and a browser with WebGPU to run.
+
+It is the same app: `app/web` compiles it to WebAssembly, and `web/` gives it a page. bgpu cannot draw in a browser
+yet, so `web/renderer.js` repeats the passes of `pkg/render/renderer.blood` on the browser's WebGPU with the same
+shaders. Change one and the other has to follow; the same goes for the text rules in `web/text.js` and `host_mac.m`.
+
+Programs are built and run on the visitor's machine, and nothing is sent anywhere. The first C++ run downloads
+[Clang](https://www.npmjs.com/package/@yowasp/clang) (20 MB) and the first Python run
+[Pyodide](https://pyodide.org) (6 MB), both from jsDelivr. Progress and solutions are kept in the browser's storage.
+
+What the browser cannot do:
+
+- Judge Rust or Blood, or debug C++.
+- Catch C++ exceptions. A program that throws one ends with a runtime error.
+- Recurse deeply. C++ gets somewhere between 5,000 and 20,000 nested calls.
+- Hold 64 bits in a C++ `long`, which has 32 there, as on Windows. `long long` is the same everywhere.
+- Read the interface to a screen reader.
+
 ## Building
 
 Needs the [Blood](https://github.com/anomalyco/blood) 0.0.19 toolchain and Xcode.

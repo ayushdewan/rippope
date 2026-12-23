@@ -1,0 +1,37 @@
+namespace judge.tests
+
+priv fn request(lang: editor.Language) -> judge.Request {
+    judge.Request {
+        problem_idx: 0, cses_id: 1068, lang, source: "", time_limit_ms: 1000,
+        cases: [judge.TestCaseInput { label: "a", input: "3", expected: "3 10 5" }, judge.TestCaseInput { label: "b", input: "1", expected: "1" }],
+    }
+}
+
+priv fn run(stdout: str, exit_code: i32 = 0, timed_out: bool = false) -> judge.Run {
+    judge.Run { stdout: stdout.clone(), stderr: "", exit_code, timed_out, elapsed_ms: 7 }
+}
+
+priv fn outcome(move runs: Vec<judge.Run>) -> judge.Outcome {
+    judge.Outcome { trouble: "", compiled: true, log: "", compile_ms: 5, runs: move runs }
+}
+
+test "runs from elsewhere are graded like native ones" {
+    let good = judge.grade(request(.Cpp), outcome([run("3 10 5\n"), run("1")]))
+    assert good.overall == .Accepted && good.passed == 2 && good.max_runtime_ms == 7
+    let wrong = judge.grade(request(.Cpp), outcome([run("3 10 5"), run("2")]))
+    assert wrong.overall == .WrongAnswer && wrong.passed == 1 && !wrong.cases[1].diff_lines.is_empty()
+    let slow = judge.grade(request(.Cpp), outcome([run("", 0, true), run("1")]))
+    assert slow.overall == .TimeLimitExceeded
+    let crash = judge.grade(request(.Cpp), outcome([run("", 134), run("1")]))
+    assert crash.overall == .RuntimeError && crash.cases[0].stderr == "Exited with non-zero status 134"
+    // A run that never came back is not a pass.
+    assert judge.grade(request(.Cpp), outcome([run("3 10 5")])).overall == .JudgeError
+}
+
+test "a failed build elsewhere points at its line" {
+    let out = outcome([])
+    out.compiled = false
+    out.log = "solution.cpp:4:5: error: use of undeclared identifier 'x'\n"
+    let r = judge.grade(request(.Cpp), out)
+    assert r.overall == .CompileError && r.diagnostics.len() == 1 && r.diagnostics[0].line == 3
+}

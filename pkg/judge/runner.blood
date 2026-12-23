@@ -5,7 +5,8 @@ namespace judge
 
 const MAX_CAPTURED_PREVIEW: u64 = 4096
 
-const BITS_STDCPP_SHIM: str = "#pragma once\n#include <algorithm>\n#include <array>\n#include <bitset>\n#include <cassert>\n#include <chrono>\n#include <climits>\n#include <cmath>\n#include <complex>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <deque>\n#include <functional>\n#include <iomanip>\n#include <iostream>\n#include <limits>\n#include <list>\n#include <map>\n#include <numeric>\n#include <queue>\n#include <random>\n#include <set>\n#include <sstream>\n#include <stack>\n#include <string>\n#include <tuple>\n#include <unordered_map>\n#include <unordered_set>\n#include <utility>\n#include <vector>\n"
+/// `<bits/stdc++.h>` for compilers that come without it.
+pub const BITS_STDCPP_SHIM: str = "#pragma once\n#include <algorithm>\n#include <array>\n#include <bitset>\n#include <cassert>\n#include <chrono>\n#include <climits>\n#include <cmath>\n#include <complex>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <deque>\n#include <functional>\n#include <iomanip>\n#include <iostream>\n#include <limits>\n#include <list>\n#include <map>\n#include <numeric>\n#include <queue>\n#include <random>\n#include <set>\n#include <sstream>\n#include <stack>\n#include <string>\n#include <tuple>\n#include <unordered_map>\n#include <unordered_set>\n#include <utility>\n#include <vector>\n"
 
 priv fn truncate_preview(s: str, max_bytes: u64) -> str {
     if s.len() <= max_bytes {
@@ -306,61 +307,13 @@ priv fn run_single_case(
                 failed_case(idx, tc, .JudgeError, 0, -1, "Process I/O failure on ${err.path}")
             }
         },
-        .Ok(out) => {
-            if out.timed_out {
-                return TestCaseResult {
-                    index: idx,
-                    label: tc.label.clone(),
-                    is_hidden: tc.is_hidden,
-                    verdict: .TimeLimitExceeded,
-                    runtime_ms: if out.elapsed_ms > 0 { out.elapsed_ms } else { limit_ms },
-                    exit_code: exit_code_i32(out.status),
-                    actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
-                    stderr: "Exceeded time limit of ${limit_ms} ms",
-                    diff_lines: [],
-                }
-            }
-            if !is_zero_exit(out.status) {
-                let code = exit_code_i32(out.status)
-                let err_txt = if out.stderr.is_empty() {
-                    if code < 0 {
-                        "Terminated by signal ${-code}"
-                    } else {
-                        "Exited with non-zero status ${code}"
-                    }
-                } else {
-                    out.stderr
-                }
-                return TestCaseResult {
-                    index: idx,
-                    label: tc.label.clone(),
-                    is_hidden: tc.is_hidden,
-                    verdict: .RuntimeError,
-                    runtime_ms: out.elapsed_ms,
-                    exit_code: code,
-                    actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
-                    stderr: truncate_preview(err_txt, MAX_CAPTURED_PREVIEW),
-                    diff_lines: [],
-                }
-            }
-            // Ask the checker first: a diff against one of many valid answers is wasted work.
-            let (matched, diff_lines): (bool, Vec<DiffLine>) = if check_answer(cses_id, tc.input, tc.expected, out.stdout) {
-                (true, [])
-            } else {
-                compare_outputs(tc.expected, out.stdout)
-            }
-            TestCaseResult {
-                index: idx,
-                label: tc.label.clone(),
-                is_hidden: tc.is_hidden,
-                verdict: if matched { .Accepted } else { .WrongAnswer },
-                runtime_ms: out.elapsed_ms,
-                exit_code: 0,
-                actual: truncate_preview(out.stdout, MAX_CAPTURED_PREVIEW),
-                stderr: truncate_preview(out.stderr, MAX_CAPTURED_PREVIEW),
-                diff_lines: move diff_lines,
-            }
-        },
+        .Ok(out) => grade_run(cses_id, idx, tc, limit_ms, Run {
+            stdout: out.stdout,
+            stderr: out.stderr,
+            exit_code: exit_code_i32(out.status),
+            timed_out: out.timed_out,
+            elapsed_ms: out.elapsed_ms,
+        }),
     }
 }
 
@@ -553,49 +506,8 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
 
     // Execute every test case sequentially so timings are clean and uncontended.
     let results: Vec<TestCaseResult> = Vec.with_capacity(req.cases.len())
-    let passed: u64 = 0
-    let max_runtime_ms: u64 = 0
-    let overall = Verdict.Accepted
-
     for i in 0..req.cases.len() {
-        let tc = req.cases[i]
-        let res = run_single_case(
-            req.cses_id,
-            i,
-            tc,
-            run_program,
-            run_args,
-            work_dir,
-            req.time_limit_ms,
-        )
-        if res.runtime_ms > max_runtime_ms {
-            max_runtime_ms = res.runtime_ms
-        }
-        if res.verdict == .Accepted {
-            passed += 1
-        } else {
-            if overall == .Accepted {
-                overall = res.verdict
-            }
-            // Capture Python runtime traceback line markers into editor diagnostics.
-            if req.lang == .Python && res.verdict == .RuntimeError && diagnostics.is_empty() {
-                diagnostics = parse_compiler_diagnostics(.Python, res.stderr, src_name)
-            }
-        }
-        results.push(move res)
+        results.push(run_single_case(req.cses_id, i, req.cases[i], run_program, run_args, work_dir, req.time_limit_ms))
     }
-
-    Report {
-        problem_idx: req.problem_idx,
-        cses_id: req.cses_id,
-        lang: req.lang,
-        overall,
-        compile_ms,
-        max_runtime_ms,
-        passed,
-        total: req.cases.len(),
-        compile_stderr,
-        diagnostics: move diagnostics,
-        cases: move results,
-    }
+    total_up(req, compile_ms, compile_stderr, move diagnostics, move results, src_name)
 }
