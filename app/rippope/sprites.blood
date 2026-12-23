@@ -48,20 +48,31 @@ pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
     a.images[pose_index(mood)]
 }
 
-/// Uploads whatever sprites exist under `resources/sprites`.
-pub fn load_hero_art(mut sh: ui.Window) -> HeroArt needs { ui.WindowHost, std.sys.Fs } {
-    let art = HeroArt.none()
-    for tier in 0..4u64 {
+/// File names of the sprites, in the order of `HeroArt.images`.
+pub fn hero_names() -> Vec<str> {
+    let names: Vec<str> = []
+    for tier in 1..5u64 {
         for pose in 0..4u64 {
-            let path = "resources/sprites/tier${tier + 1}_${pose_name(pose)}.rgba"
-            let bytes = try {
-                std.sys.Fs.read(path)?
-            } catch {
-                std.sys.IoError { .. } => continue,
-            }
-            if bytes.len() == SPRITE_W * SPRITE_H * 4 {
-                art.images[tier * 4 + pose] = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
-            }
+            names.push("tier${tier}_${pose_name(pose)}")
+        }
+    }
+    names
+}
+
+/// Uploads whatever sprites exist under `resources/sprites`.
+pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    let art = HeroArt.none()
+    let names = hero_names()
+    for i in 0..names.len() {
+        let bytes = try {
+            std.sys.Fs.read("resources/sprites/${names[i]}.rgba")?
+        } catch {
+            std.sys.IoError { .. } => continue,
+        }
+        if bytes.len() == SPRITE_W * SPRITE_H * 4 {
+            let id = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
+            r.picture(id, bytes.view_of(), SPRITE_W, SPRITE_H)
+            art.images[i] = id
         }
     }
     art

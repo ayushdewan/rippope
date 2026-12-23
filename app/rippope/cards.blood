@@ -35,6 +35,10 @@ const MISS: u32 = 0xEE9C8Eu32
 const MISS_DEEP: u32 = 0xB3303Fu32
 const CARD_BACK: u32 = 0x4A2F5Au32
 
+priv fn paper(hex: u32) -> ui.Color {
+    render.made_of(rgb(hex), .Paper)
+}
+
 /// Progress of a case long after its turn.
 const SETTLED: f32 = 1000.0
 
@@ -450,8 +454,8 @@ priv fn draw_face(mut v: ui.View<Msg>, s: AppState, p: Pose, title: str, note: s
         let below = Pose { x: p.x - 2.0 - p.turn * 70.0 - p.lean_x * 2.5, y: p.y + 5.0 + (p.scale - 1.0) * 90.0, ..p }
         plate(mut m, below, 0.0, 0.0, p.w, p.h, 9.0, dark, dark)
         plate(mut m, p, 0.0, 0.0, p.w, p.h, 9.0, rgb(INK), rgb(INK))
-        plate(mut m, p, 2.0, 2.0, p.w - 2.0, p.h - 2.0, 7.5, rgb(0xFFF7E4u32), rgb(PARCHMENT_LOW))
-        plate(mut m, p, 4.5, 4.5, p.w - 4.5, p.h - 4.5, 5.5, rgb(PARCHMENT), rgb(PARCHMENT_LOW))
+        plate(mut m, p, 2.0, 2.0, p.w - 2.0, p.h - 2.0, 7.5, paper(0xFFF7E4u32), paper(PARCHMENT_LOW))
+        plate(mut m, p, 4.5, 4.5, p.w - 4.5, p.h - 4.5, 5.5, paper(PARCHMENT), paper(PARCHMENT_LOW))
         let band = if sealed { rgb(if good { HIT_DEEP } else { MISS_DEEP }) } else if s.is_judging || (t > 0.0 && t < SEAL_AT) { rgb(0xC4632Au32) } else { rgb(0x2E6B70u32) }
         plate(mut m, p, 4.5, 4.5, p.w - 4.5, 4.5 + BAND_H - 4.0, 5.0, blend(band, rgb(0xFFFFFFu32), 0.16), band)
         let y = BAND_H + 4.0
@@ -459,7 +463,7 @@ priv fn draw_face(mut v: ui.View<Msg>, s: AppState, p: Pose, title: str, note: s
             let top = y + WELL_LABEL_H
             let bottom = y + well.height() - 5.0
             if bottom <= p.h {
-                plate(mut m, p, 11.0, top, p.w - 11.0, bottom, 4.0, blend(rgb(WELL_FILL), rgb(CARD_INK), 0.12), rgb(WELL_FILL))
+                plate(mut m, p, 11.0, top, p.w - 11.0, bottom, 4.0, blend(paper(WELL_FILL), rgb(CARD_INK), 0.12), paper(WELL_FILL))
                 for w in well.laid.words {
                     let (mark, q) = lit_mark(well, w.token, t)
                     if mark == .Plain {
@@ -695,10 +699,10 @@ priv fn draw_hand_card(mut v: ui.View<Msg>, s: AppState, i: u64, j: u64, n: u64,
             let dark = ui.Color.with_alpha(rgb(0x07040Au32), 0.45)
             plate(mut m, Pose { x: p.x - 2.0 - from_mid * 1.2, y: p.y + 4.0 + lift * 6.0, ..p }, 0.0, 0.0, HAND_W, HAND_H, 7.0, dark, dark)
             plate(mut m, p, 0.0, 0.0, HAND_W, HAND_H, 7.0, rgb(INK), rgb(INK))
-            plate(mut m, p, 1.8, 1.8, HAND_W - 1.8, HAND_H - 1.8, 5.8, rgb(0xFFF7E4u32), rgb(PARCHMENT_LOW))
+            plate(mut m, p, 1.8, 1.8, HAND_W - 1.8, HAND_H - 1.8, 5.8, paper(0xFFF7E4u32), paper(PARCHMENT_LOW))
             if front {
                 let wash = rgb(if good { HIT } else { MISS })
-                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, blend(rgb(PARCHMENT), wash, 0.35), blend(rgb(PARCHMENT_LOW), wash, 0.60))
+                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, blend(paper(PARCHMENT), wash, 0.35), blend(paper(PARCHMENT_LOW), wash, 0.60))
                 if good {
                     tick(mut m, p, HAND_W * 0.5, HAND_H * 0.47, 12.0, 6.6, rgb(HIT_DEEP))
                 } else {
@@ -712,7 +716,7 @@ priv fn draw_hand_card(mut v: ui.View<Msg>, s: AppState, i: u64, j: u64, n: u64,
                 let cy = HAND_H * 0.5
                 let rings: [(f32, u32); 4] = [(1.0, 0xC99A4Au32), (0.86, 0x3A2347u32), (0.70, 0xE0B566u32), (0.60, 0x2C1A38u32)]
                 for (k, hex) in rings {
-                    let ink = rgb(hex)
+                    let ink = render.made_of(rgb(hex), if k == 1.0 || k == 0.70 { .Brass } else { .Plain })
                     m.quad(p.at(cx, cy - 29.0 * k), p.at(cx + 20.0 * k, cy), p.at(cx, cy + 29.0 * k), p.at(cx - 20.0 * k, cy), blend(ink, rgb(0xFFFFFFu32), 0.15), ink, blend(ink, rgb(INK), 0.2), ink)
                 }
             }

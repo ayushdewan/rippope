@@ -92,7 +92,7 @@ pub fn button_style(pal: Palette) -> ui.Style {
 
 /// The chosen option in a group, or a button whose view is open.
 pub fn button_on_style(pal: Palette) -> ui.Style {
-    plaque(pal, tint(pal.bg_panel, pal.accent, 0.24), pal.accent, pal.trim_lit)
+    plaque(pal, tint(pal.bg_panel_elev, pal.accent, 0.24), pal.accent, pal.trim_lit)
 }
 
 /// The one action a view most wants you to take.
@@ -100,7 +100,7 @@ pub fn button_primary_style(pal: Palette) -> ui.Style {
     ui.Style {
         hover_bg: .Some(tint(pal.accent, rgb(0xFFFFFFu32), 0.16)),
         pressed_bg: .Some(tint(pal.accent, pal.ink, 0.18)),
-        ..plaque(pal, pal.accent, tint(pal.accent, rgb(0xFFE9B8u32), 0.55), pal.ink)
+        ..plaque(pal, pal.accent, render.made_of(tint(pal.accent, rgb(0xFFE9B8u32), 0.55), .Brass), pal.ink)
     }
 }
 
@@ -115,6 +115,43 @@ pub fn gauge(mut v: ui.View<Msg>, pal: Palette, at: ui.Rect, share: f32, ink: ui
     if parts > 1 && parts <= 24 {
         for i in 1..parts {
             slab(mut v, at.x + 2.0 + (at.w - 4.0) * i.to_f32() / parts.to_f32(), at.y + 1.0, 1.5, at.h - 2.0, pal.ink, 0.0)
+        }
+    }
+}
+
+/// Width of a `rail`.
+pub const RAIL_W: f32 = 5.0
+
+/// Brass rail between two panes, its left side at `x`, with a dark line on either side of the metal.
+pub fn rail(mut v: ui.View<Msg>, pal: Palette, x: f32, y: f32, long: f32, is_upright: bool, pin_x: ui.Pin = .Start) {
+    let at = if is_upright { ui.Rect { x, y, w: RAIL_W, h: long } } else { ui.Rect { x, y, w: long, h: RAIL_W } }
+    let core = if is_upright { ui.Rect { x: if pin_x is .End { x - 1.0 } else { x + 1.0 }, y, w: RAIL_W - 2.0, h: long } } else { ui.Rect { x, y: y + 1.0, w: long, h: RAIL_W - 2.0 } }
+    let _ = v.paint_rect(ui.PaintRect { at, fill: pal.ink, pin_x })
+    let _ = v.paint_rect(ui.PaintRect { at: core, fill: pal.trim, pin_x })
+}
+
+/// Shade that a deep opening throws on what stands in it, `w` by `h` with its corner at `(x, y)`.
+pub fn recess(mut m: Mesh, x: f32, y: f32, w: f32, h: f32, deep: f32) {
+    let dark = ui.Color.with_alpha(rgb(0x05030Au32), 0.86)
+    let mid = ui.Color.with_alpha(rgb(0x05030Au32), 0.30)
+    let gone = ui.Color.with_alpha(rgb(0x05030Au32), 0.0)
+    // From the top, where the stone hangs over, then more thinly from the sides and the sill.
+    let sides: [(f32, u64); 4] = [(1.0, 0), (0.7, 1), (0.7, 2), (0.45, 3)]
+    for (share, side) in sides {
+        let steps: [(f32, f32, ui.Color, ui.Color); 2] = [(0.0, 0.35, dark, mid), (0.35, 1.0, mid, gone)]
+        for (t0, t1, near, far) in steps {
+            let a = deep * share * t0
+            let b = deep * share * t1
+            let (p, q, r, s) = if side == 0 {
+                (ui.canvas.Pt.new(x, y + a), ui.canvas.Pt.new(x + w, y + a), ui.canvas.Pt.new(x + w, y + b), ui.canvas.Pt.new(x, y + b))
+            } else if side == 1 {
+                (ui.canvas.Pt.new(x + a, y), ui.canvas.Pt.new(x + a, y + h), ui.canvas.Pt.new(x + b, y + h), ui.canvas.Pt.new(x + b, y))
+            } else if side == 2 {
+                (ui.canvas.Pt.new(x + w - a, y), ui.canvas.Pt.new(x + w - a, y + h), ui.canvas.Pt.new(x + w - b, y + h), ui.canvas.Pt.new(x + w - b, y))
+            } else {
+                (ui.canvas.Pt.new(x, y + h - a), ui.canvas.Pt.new(x + w, y + h - a), ui.canvas.Pt.new(x + w, y + h - b), ui.canvas.Pt.new(x, y + h - b))
+            }
+            m.soft_quad(p, q, r, s, near, near, far, far)
         }
     }
 }

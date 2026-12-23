@@ -1,0 +1,559 @@
+/// The WGSL that draws a frame. Quads, triangles, strokes, pictures and letters each have a pipeline, and all of
+/// them share the materials and the lights, so a button, a card and the painted hall are lit by the same torch.
+namespace render
+
+/// Draws the scene in linear light, brighter than white where something glows.
+const SCENE: str = """
+struct Light { at: vec4f, ink: vec4f }
+struct Frame { view: vec4f, info: vec4f, lights: array<Light, 32> }
+struct Quad { rect: vec4f, clip: vec4f, kind: u32, flags: u32, radii: vec2u, border: vec2u, fill: vec2u, second: vec2u, shadow: vec2u }
+struct Tri { a: vec2f, b: vec2f, c: vec2f, ia: vec2u, ib: vec2u, ic: vec2u, info: vec4u }
+struct Stroke { ctrl: vec4f, end: vec4f, arc: vec2u, ink: vec2u, info: vec4u }
+struct Picture { rect: vec4f, clip: vec4f, uv: vec4f, tint: vec2u, image: u32, flags: u32 }
+struct Glyph { rect: vec4f, clip: vec4f, atlas: u32, ink: u32, fade: f32, flags: u32 }
+struct Clip { rect: vec4f, radii: vec4f }
+
+@group(0) @binding(0) var<uniform> u: Frame;
+@group(0) @binding(1) var<storage, read> quads: array<Quad>;
+@group(0) @binding(2) var<storage, read> tris: array<Tri>;
+@group(0) @binding(3) var<storage, read> strokes: array<Stroke>;
+@group(0) @binding(4) var<storage, read> pictures: array<Picture>;
+@group(0) @binding(5) var<storage, read> glyphs: array<Glyph>;
+@group(0) @binding(6) var<storage, read> clips: array<Clip>;
+@group(0) @binding(7) var<storage, read> order: array<u32>;
+@group(0) @binding(8) var rock: texture_2d<f32>;
+@group(0) @binding(9) var tiled: sampler;
+@group(0) @binding(10) var letters: texture_2d<f32>;
+@group(0) @binding(11) var smooth_: sampler;
+@group(1) @binding(0) var art: texture_2d<f32>;
+
+const STONE = 1u;
+const SLATE = 2u;
+const BRASS = 3u;
+const PLAQUE = 4u;
+const EMBER = 5u;
+const PAPER = 6u;
+const LANTERN = 7u;
+const INK = vec3f(0.0048, 0.0036, 0.0076);
+
+struct Out { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) i: u32, @location(1) uv: vec2f }
+
+fn half4(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn corner(v: u32) -> vec2f { return vec2f(f32((v == 1u) || (v == 3u) || (v == 4u)), f32((v == 2u) || (v == 4u) || (v == 5u))); }
+fn placed(pt: vec2f) -> vec4f { return vec4f(pt.x / u.view.x * 2.0 - 1.0, 1.0 - pt.y / u.view.y * 2.0, 0.0, 1.0); }
+fn hash(p: vec2f) -> f32 {
+    var q = fract(vec3f(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+/// A material is kept in the last bits of an opaque color's alpha: see `render.Material`.
+fn material(a: f32) -> u32 {
+    if (a > 0.9995 || a < 0.9850) { return 0u; }
+    return u32(round((1.0 - a) * 512.0));
+}
+
+struct Lit { flow: vec3f, shine: vec3f }
+fn lit(p: vec2f, n: vec3f, tight: f32) -> Lit {
+    var out = Lit(vec3f(0.0), vec3f(0.0));
+    for (var i = 0u; i < u32(u.info.x); i++) {
+        let l = u.lights[i];
+        let to = l.at.xy - p;
+        let q = dot(to, to) / (l.at.w * l.at.w);
+        if (q >= 1.0) { continue; }
+        let fall = (1.0 - q) * (1.0 - q);
+        let dir = normalize(vec3f(to, l.at.z));
+        out.flow += l.ink.rgb * (fall * max(dot(n, dir), 0.0));
+        out.shine += l.ink.rgb * (fall * pow(max(dot(n, normalize(dir + vec3f(0.0, 0.0, 1.0))), 0.0), tight));
+    }
+    return out;
+}
+const DUSK = vec3f(0.66, 0.64, 0.74);
+
+/// Dressed blocks in uneven courses, one wall behind the whole window.
+fn wall(p: vec2f, base: vec3f, n0: vec3f) -> vec3f {
+    let high = 66.0;
+    let row = floor(p.y / high);
+    let wide = 148.0 + 44.0 * hash(vec2f(row, 3.0));
+    let x = p.x + wide * (0.5 * (row - 2.0 * floor(row * 0.5)) + 0.3 * hash(vec2f(row, 9.0)));
+    let col = floor(x / wide);
+    let at = vec2f(x - col * wide, p.y - row * high);
+    let size = vec2f(wide, high);
+    let grain = textureSampleLevel(rock, tiled, p / 512.0 + vec2f(hash(vec2f(col, row)), hash(vec2f(row, col))), 0.0);
+    // Edges wander a little, as if cut by hand.
+    let e0 = at + (grain.xw - 0.5) * 3.0;
+    let e1 = size - e0;
+    let edge = min(min(e0.x, e1.x), min(e0.y, e1.y));
+    var tilt = vec2f(0.0);
+    let bevel = 1.0 - smoothstep(1.0, 5.0, edge);
+    if (edge == e0.x) { tilt.x = -1.0; } else if (edge == e1.x) { tilt.x = 1.0; } else if (edge == e0.y) { tilt.y = -1.0; } else { tilt.y = 1.0; }
+    let n = normalize(n0 + vec3f(tilt * bevel * 0.80 + (grain.yz - 0.5) * 1.05, 0.0));
+    let l = lit(p, n, 24.0);
+    let tone = 0.84 + 0.32 * hash(vec2f(col * 1.7, row * 2.3)) + (grain.w - 0.5) * 0.42;
+    let joint = smoothstep(0.2, 1.7, edge);
+    // The upper edge of each block catches what light there is.
+    let lip = bevel * max(-tilt.y, 0.0) * 0.35 - bevel * max(tilt.y, 0.0) * 0.30;
+    let body = base * tone * (DUSK * (1.25 + lip) + l.flow * 1.75) + l.flow * 0.0130 + l.shine * 0.008;
+    return mix(base * 0.30, body, 0.20 + 0.80 * joint);
+}
+
+/// The outward direction of the nearest edge of a box.
+fn rim_way(p: vec2f, half_size: vec2f, r: f32) -> vec2f {
+    let q = abs(p) - (half_size - vec2f(r));
+    if (q.x > 0.0 && q.y > 0.0) { return normalize(q) * sign(p); }
+    if (q.x > q.y) { return vec2f(sign(p.x), 0.0); }
+    return vec2f(0.0, sign(p.y));
+}
+
+/// `c` made of material `m`. `inset` is how far inside its edge the pixel is, and `way` where that edge lies.
+fn dress(m: u32, c: vec3f, p: vec2f, inset: f32, way: vec2f) -> vec3f {
+    let flat_ = vec3f(0.0, 0.0, 1.0);
+    switch m {
+        case STONE: {
+            return wall(p, c, flat_);
+        }
+        case SLATE: {
+            // Polished and sunk into the wall, so its rim throws shade on it.
+            let grain = textureSampleLevel(rock, tiled, p / 512.0, 0.0);
+            let l = lit(p, normalize(vec3f((grain.yz - 0.5) * 0.22, 1.0)), 60.0);
+            let shade = mix(0.42, 1.0, smoothstep(-2.0, 22.0, inset));
+            return (c * (0.80 + 0.10 * grain.w + l.flow * 0.42) + l.shine * 0.0022) * shade;
+        }
+        case BRASS: {
+            let grain = textureSampleLevel(rock, tiled, vec2f(p.x + p.y, p.x - p.y) / vec2f(700.0, 90.0), 0.0);
+            let n = normalize(vec3f(way * 0.55 + (grain.yz - 0.5) * 0.5, 1.0));
+            let l = lit(p, n, 18.0);
+            return c * (0.50 + 0.22 * grain.w + 0.34 * max(-n.y, 0.0) + l.flow * 0.62) + c * l.shine * 0.95;
+        }
+        case PLAQUE: {
+            let grain = textureSampleLevel(rock, tiled, p / 420.0, 0.0);
+            let chamfer = 1.0 - smoothstep(1.4, 3.4, inset);
+            let n = normalize(vec3f(way * chamfer * 0.95 + (grain.yz - 0.5) * 0.55, 1.0));
+            let l = lit(p, n, 22.0);
+            return c * (0.80 + (grain.w - 0.5) * 0.30 + 0.45 * chamfer * max(-way.y, 0.0) - 0.30 * chamfer * max(way.y, 0.0) + l.flow * 0.80) + l.shine * 0.008;
+        }
+        case EMBER: {
+            // Hot through, hottest in the middle, breathing slowly.
+            let grain = textureSampleLevel(rock, tiled, p / 380.0 + vec2f(0.0, u.view.w * 0.006), 0.0);
+            let core = smoothstep(0.0, 13.0, inset);
+            let breath = 0.96 + 0.04 * sin(u.view.w * 1.7 + p.x * 0.02);
+            let hot = mix(c * vec3f(0.86, 0.66, 0.55), c * vec3f(1.22, 1.30, 1.32), core);
+            return hot * breath * (0.86 + grain.w * 0.30);
+        }
+        case PAPER: {
+            let fiber = textureSampleLevel(rock, tiled, p / vec2f(300.0, 190.0), 0.0);
+            let blot = textureSampleLevel(rock, tiled, p / 900.0 + 0.37, 0.0);
+            let l = lit(p, normalize(vec3f((fiber.yz - 0.5) * 0.45, 1.0)), 20.0);
+            let aged = mix(vec3f(1.0), vec3f(0.93, 0.84, 0.70), smoothstep(0.48, 0.75, blot.w));
+            return c * aged * (0.66 + 0.16 * fiber.w + l.flow * 0.34);
+        }
+        case LANTERN: {
+            return c * 1.9;
+        }
+        default: {
+            return c * (0.80 + lit(p, flat_, 8.0).flow * 0.34);
+        }
+    }
+}
+
+/// What shows of a pixel through a clip in the table.
+fn through(ix: u32, p: vec2f) -> f32 {
+    if (ix >= arrayLength(&clips)) { return 0.0; }
+    let c = clips[ix];
+    if (all(c.rect == vec4f(0.0))) { return 1.0; }
+    let half_size = c.rect.zw * 0.5;
+    let q = p - c.rect.xy - half_size;
+    let side = select(c.radii.xw, c.radii.yz, q.x > 0.0);
+    let r = select(side.x, side.y, q.y > 0.0);
+    if (r <= 0.01) { return f32(all(p >= c.rect.xy) && all(p < c.rect.xy + c.rect.zw)); }
+    let e = abs(q) - half_size + vec2f(r);
+    return clamp(0.5 - (length(max(e, vec2f(0.0))) + min(max(e.x, e.y), 0.0) - r) * u.view.z, 0.0, 1.0);
+}
+fn shown(flags: u32, clip: vec4f, p: vec2f) -> f32 {
+    if ((flags & 32u) != 0u) { return through(flags >> 16u, p); }
+    if (all(clip == vec4f(0.0))) { return 1.0; }
+    return f32(all(p >= clip.xy) && all(p < clip.xy + clip.zw));
+}
+
+@vertex fn quad_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {
+    let i = order[k];
+    let q = quads[i];
+    let sh = half4(q.shadow);
+    var pad = 2.0;
+    if (q.kind == 0u) {
+        let m = material(half4(q.fill).a);
+        if (m == PLAQUE || m == EMBER || sh.w > 0.001) { pad = 14.0 + sh.x * 2.4 + abs(sh.y); }
+    }
+    let pt = mix(q.rect.xy - pad, q.rect.xy + q.rect.zw + pad, corner(v));
+    return Out(placed(pt), i, pt);
+}
+
+fn box_distance(p: vec2f, half_size: vec2f, r: f32) -> f32 {
+    let e = abs(p) - half_size + vec2f(r);
+    return length(max(e, vec2f(0.0))) + min(max(e.x, e.y), 0.0) - r;
+}
+
+fn over(top: vec4f, under: vec4f) -> vec4f { return top + under * (1.0 - top.a); }
+
+@fragment fn quad_fs(in: Out) -> @location(0) vec4f {
+    let q = quads[in.i];
+    let p = in.pos.xy / u.view.z;
+    let seen = shown(q.flags, q.clip, p);
+    if (seen <= 0.0) { discard; }
+    let half_size = q.rect.zw * 0.5;
+    let at = p - q.rect.xy - half_size;
+    let radii = half4(q.radii);
+    let side = select(radii.xw, radii.yz, at.x > 0.0);
+    let r = min(max(select(side.x, side.y, at.y > 0.0), 0.0), min(half_size.x, half_size.y));
+    let d = box_distance(at, half_size, r);
+    var cover = clamp(0.5 - d * u.view.z, 0.0, 1.0);
+    if (r <= 0.01) { cover = f32(all(p >= q.rect.xy) && all(p < q.rect.xy + q.rect.zw)); }
+    let fill = half4(q.fill);
+    let second = half4(q.second);
+    let border = half4(q.border);
+    let sh = half4(q.shadow);
+    let way = rim_way(at, half_size, r);
+
+    if (q.kind == 1u) { return fill * cover * seen; }
+    if (q.kind == 4u) {
+        let e = at / max(half_size, vec2f(1e-4));
+        let t = dot(e, e);
+        if (t >= 1.0) { discard; }
+        return fill * ((1.0 - t) * (1.0 - t) * seen);
+    }
+    var body = fill;
+    if (q.kind == 5u) {
+        let t = (p - q.rect.xy) / max(q.rect.zw, vec2f(1.0));
+        body = mix(fill, second, clamp(select(t.x, t.y, sh.x > 0.5), 0.0, 1.0));
+    }
+    let m = material(body.a);
+    var out = vec4f(0.0);
+    if (q.kind == 0u && (m == PLAQUE || m == EMBER || sh.w > 0.001)) {
+        // Whatever stands out from the wall shades it below, and close by all around.
+        let drop = box_distance(at - vec2f(0.0, 3.5 + max(sh.y, 0.0)), half_size, max(r, 3.0));
+        let near = 0.62 * exp(-max(drop, 0.0) / 4.2) * smoothstep(13.0, 4.0, drop);
+        out = vec4f(0.0, 0.0, 0.0, near * max(fill.a, sh.w));
+        // The dark line around everything, as around the painted figures.
+        let line = clamp(0.5 - (d - 1.1) * u.view.z, 0.0, 1.0);
+        out = over(vec4f(INK * line, line) * max(fill.a, sh.w), out);
+        if (m == EMBER) { out += vec4f(fill.rgb * 0.16 * exp(-max(d, 0.0) / 5.0) * smoothstep(13.0, 3.0, d) * (1.0 - cover), 0.0); }
+    }
+    var ring = 0.0;
+    let bw = border.x;
+    if (q.kind == 0u && bw > 0.01 && second.a > 0.001) { ring = clamp(cover - clamp(0.5 - (d + bw) * u.view.z, 0.0, 1.0), 0.0, 1.0); }
+    var face = body.rgb;
+    if (m != 0u) {
+        face = dress(m, body.rgb / body.a, p, -d - bw, way);
+        body.a = 1.0;
+    } else if (body.a >= 0.9995) {
+        face = dress(0u, body.rgb, p, -d, way);
+    }
+    var rim = second;
+    let rm = material(second.a);
+    if (rm != 0u && ring > 0.0) {
+        // Rounded over: the outer half faces out and the inner half back in.
+        let roll = select(-1.0, 1.0, -d < bw * 0.5);
+        rim = vec4f(dress(rm, second.rgb / second.a, p, -d, way * roll), 1.0);
+    }
+    let top = rim * ring + vec4f(face, body.a) * max(cover - ring * rim.a, 0.0);
+    out = over(top, out) * seen;
+    if (out.a <= 0.0005 && max(out.r, max(out.g, out.b)) <= 0.0005) { discard; }
+    return out;
+}
+
+@vertex fn tri_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {
+    let i = order[k];
+    let t = tris[i];
+    let pt = mix(min(t.a, min(t.b, t.c)) - 1.5, max(t.a, max(t.b, t.c)) + 1.5, corner(v));
+    return Out(placed(pt), i, pt);
+}
+
+fn cross2(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
+/// How much of a pixel is inside the edge from `a` to `b`, for a triangle that turns by `s`.
+fn edge_cover(a: vec2f, b: vec2f, p: vec2f, s: f32, sharp: bool) -> f32 {
+    if (!sharp) { return clamp(0.5 + s * cross2(b - a, p - a) / max(length(b - a), 1e-5) * u.view.z, 0.0, 1.0); }
+    // Two triangles that share an edge must do the very same sum for it, or pixels on it fall to both or neither.
+    let turned = a.x > b.x || (a.x == b.x && a.y > b.y);
+    let from_ = select(a, b, turned);
+    let side = cross2(select(b, a, turned) - from_, p - from_) >= 0.0;
+    return f32(side == ((s > 0.0) != turned));
+}
+
+@fragment fn tri_fs(in: Out) -> @location(0) vec4f {
+    let t = tris[in.i];
+    let p = in.pos.xy / u.view.z;
+    var seen = 1.0;
+    if (t.info.x != 0xFFFFFFFFu) { seen = through(t.info.x, p); }
+    let e0 = t.b - t.a;
+    let e1 = t.c - t.b;
+    let area = cross2(e0, t.c - t.a);
+    if (abs(area) < 1e-5) { discard; }
+    let s = sign(area);
+    let c0 = edge_cover(t.a, t.b, p, s, (t.info.y & 8u) != 0u);
+    let c1 = edge_cover(t.b, t.c, p, s, (t.info.y & 16u) != 0u);
+    let c2 = edge_cover(t.c, t.a, p, s, (t.info.y & 32u) != 0u);
+    let cover = min(c0, min(c1, c2)) * seen;
+    if (cover <= 0.0005) { discard; }
+    let wa = cross2(e1, p - t.b) / area;
+    let wc = cross2(e0, p - t.a) / area;
+    var w = max(vec3f(wa, 1.0 - wa - wc, wc), vec3f(0.0));
+    w /= max(w.x + w.y + w.z, 1e-6);
+    let c = half4(t.ia) * w.x + half4(t.ib) * w.y + half4(t.ic) * w.z;
+    let m = material(c.a);
+    if (m == STONE) {
+        // A loose block: the same rock without the wall's own joints.
+        let grain = textureSampleLevel(rock, tiled, p / 512.0, 0.0);
+        let l = lit(p, normalize(vec3f((grain.yz - 0.5) * 1.1, 1.0)), 20.0);
+        return vec4f(c.rgb * (0.62 + 0.35 * grain.w + l.flow * 0.85) + l.shine * 0.012, 1.0) * cover;
+    }
+    if (m != 0u) { return vec4f(dress(m, c.rgb / c.a, p, 9.0, vec2f(0.0)), 1.0) * cover; }
+    if (c.a >= 0.9995) { return vec4f(dress(0u, c.rgb, p, 9.0, vec2f(0.0)), 1.0) * cover; }
+    return c * cover;
+}
+
+@vertex fn stroke_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {
+    let i = order[k];
+    let s = strokes[i];
+    let pad = s.end.z + 2.0;
+    var lo = min(s.ctrl.xy, min(s.ctrl.zw, s.end.xy)) - pad;
+    var hi = max(s.ctrl.xy, max(s.ctrl.zw, s.end.xy)) + pad;
+    if (s.info.w == 2u) {
+        lo = s.ctrl.xy - s.end.x - pad;
+        hi = s.ctrl.xy + s.end.x + pad;
+    }
+    let pt = mix(lo, hi, corner(v));
+    return Out(placed(pt), i, pt);
+}
+
+fn bend(a: vec2f, b: vec2f, c: vec2f, t: f32) -> vec2f { return mix(mix(a, b, t), mix(b, c, t), t); }
+
+@fragment fn stroke_fs(in: Out) -> @location(0) vec4f {
+    let s = strokes[in.i];
+    let p = in.pos.xy / u.view.z;
+    var seen = 1.0;
+    if (s.info.x != 0xFFFFFFFFu) { seen = through(s.info.x, p); }
+    let arc = half4(s.arc);
+    var t = 0.5;
+    var d = 0.0;
+    var ends = array<vec2f, 2>();
+    if (s.info.w == 2u) {
+        let v = p - s.ctrl.xy;
+        let sweep = s.ctrl.w - s.ctrl.z;
+        d = abs(length(v) - s.end.x);
+        var turn = atan2(v.y, v.x) - s.ctrl.z;
+        turn -= 6.2831853 * floor(turn / 6.2831853);
+        if (sweep < 0.0 && turn > 0.0) { turn -= 6.2831853; }
+        t = turn / select(sweep, 1e-5, abs(sweep) < 1e-5);
+        let a = s.ctrl.z + sweep * arc.xy;
+        ends = array(s.ctrl.xy + s.end.x * vec2f(cos(a.x), sin(a.x)), s.ctrl.xy + s.end.x * vec2f(cos(a.y), sin(a.y)));
+    } else {
+        let a = s.ctrl.xy;
+        let b = s.ctrl.zw;
+        let c = s.end.xy;
+        for (var i = 0; i < 5; i++) {
+            let slope = 2.0 * mix(b - a, c - b, t);
+            t = clamp(t - dot(bend(a, b, c, t) - p, slope) / (dot(slope, slope) + 1e-5), 0.0, 1.0);
+        }
+        d = length(p - bend(a, b, c, t));
+        ends = array(bend(a, b, c, arc.x), bend(a, b, c, arc.y));
+    }
+    let round_ = (s.info.z & 1u) != 0u;
+    if (t < arc.x || t > arc.y) {
+        if (!round_) { discard; }
+        d = min(length(p - ends[0]), length(p - ends[1]));
+        t = clamp(t, arc.x, arc.y);
+    }
+    var cover = clamp((s.end.z - d) * u.view.z + 0.5, 0.0, 1.0) * seen;
+    if (arc.z > 0.01) {
+        let f = clamp((t - arc.x) * max(s.end.w * u.view.z, 1e-3) / arc.z, 0.0, 1.0);
+        cover *= f * f;
+    }
+    if ((s.info.z & 16u) != 0u && arc.w > 0.01 && fract(t * s.end.w / arc.w) > f32(s.info.y) / 255.0) { discard; }
+    if (cover <= 0.002) { discard; }
+    // Spells and slashes give off light.
+    let ink = half4(s.ink);
+    return vec4f(ink.rgb * 1.45, ink.a) * cover;
+}
+
+@vertex fn picture_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {
+    let i = order[k];
+    let m = pictures[i];
+    let c = corner(v);
+    return Out(placed(m.rect.xy + c * m.rect.zw), i, mix(m.uv.xy, m.uv.zw, c));
+}
+
+@fragment fn picture_fs(in: Out) -> @location(0) vec4f {
+    let m = pictures[in.i];
+    let p = in.pos.xy / u.view.z;
+    let seen = shown(m.flags, m.clip, p);
+    let c = textureSampleLevel(art, smooth_, in.uv, 0.0);
+    if (seen * c.a <= 0.0005) { discard; }
+    let tint = half4(m.tint);
+    var rgb = c.rgb;
+    // `renderer.blood` marks what burns; the rest was painted lit, so it only takes on a little more.
+    if ((m.flags & 1u) != 0u) {
+        rgb *= 1.35 + 1.5 * smoothstep(0.35, 0.95, c.r);
+    } else {
+        rgb *= 0.80 + lit(p, vec3f(0.0, 0.0, 1.0), 8.0).flow * 0.26;
+    }
+    return vec4f(rgb * c.a, c.a) * tint * seen;
+}
+
+@vertex fn glyph_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {
+    let i = order[k];
+    let g = glyphs[i];
+    // A pixel or two to spare for the cut's shadow.
+    let c = corner(v) * (g.rect.zw + 4.0) - 2.0;
+    return Out(placed((g.rect.xy + c) / u.view.z), i, c);
+}
+
+fn decoded(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
+fn encoded(l: f32) -> f32 { return select(1.055 * pow(l, 1.0 / 2.4) - 0.055, l * 12.92, l <= 0.0031308); }
+
+/// Coverage that, blended in linear light, weighs as much as CoreGraphics makes it in sRGB.
+fn weighed(a: f32, ink: f32, paper: f32) -> f32 {
+    let under = decoded(vec3f(paper)).x;
+    if (abs(ink - under) < 0.02) { return a; }
+    return clamp((decoded(vec3f(mix(paper, encoded(ink), a))).x - under) / (ink - under), 0.0, 1.0);
+}
+
+fn letter(g: Glyph, at: vec2f) -> f32 {
+    if (any(at < vec2f(0.0)) || any(at >= g.rect.zw)) { return 0.0; }
+    let base = vec2f(f32(g.atlas & 0xFFFFu), f32(g.atlas >> 16u));
+    return textureSampleLevel(letters, smooth_, (base + at) / 4096.0, 0.0).r;
+}
+
+@fragment fn glyph_fs(in: Out) -> @location(0) vec4f {
+    let g = glyphs[in.i];
+    let p = in.pos.xy / u.view.z;
+    if (any(p < g.clip.xy) || any(p >= g.clip.zw)) { discard; }
+    var ink = unpack4x8unorm(g.ink);
+    var rgb = decoded(ink.rgb);
+    var seen = ink.a;
+    if (g.fade > 0.0) { seen *= clamp(min(p.y - g.clip.y, g.clip.w - p.y) / g.fade, 0.0, 1.0); }
+    let bright = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
+    let raw = letter(g, in.uv);
+    let a = mix(weighed(raw, bright, 0.94), weighed(raw, bright, 0.06), smoothstep(0.35, 0.65, encoded(bright)));
+    let warm = lit(p, vec3f(0.0, 0.0, 1.0), 8.0).flow;
+    if ((g.flags & 512u) == 0u) {
+        rgb *= 0.90 + min(warm, vec3f(1.0)) * 0.16;
+        let out = vec4f(rgb, 1.0) * a * seen;
+        if (out.a <= 0.002) { discard; }
+        return out;
+    }
+    // Carved lettering: light on its upper edges, and a shadow under light ink.
+    let above = letter(g, in.uv - vec2f(0.0, 1.0));
+    let edge = clamp(raw - above, 0.0, 1.0);
+    rgb *= 0.86 + min(warm, vec3f(1.4)) * 0.24 + edge * 0.40;
+    let drop = letter(g, in.uv - vec2f(0.5, 2.0)) * smoothstep(0.10, 0.25, bright) * 0.80;
+    let out = over(vec4f(rgb, 1.0) * a, vec4f(INK * 0.4, 1.0) * drop) * seen;
+    if (out.a <= 0.002) { discard; }
+    return out;
+}
+"""
+
+/// Fills the tile that every material takes its roughness from: `yz` the slope, `w` the tone, `x` a second noise.
+/// It repeats without a seam.
+const ROCK: str = """
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    return vec4f(p[i], 0.0, 1.0);
+}
+fn hash2(p: vec2f) -> vec2f {
+    var q = fract(vec3f(p.xyx) * vec3f(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
+}
+fn wrap(p: vec2f, n: f32) -> vec2f { return p - n * floor(p / n); }
+fn noise(p: vec2f, n: f32) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let s = f * f * (3.0 - 2.0 * f);
+    let a = hash2(wrap(i, n)).x;
+    let b = hash2(wrap(i + vec2f(1.0, 0.0), n)).x;
+    let c = hash2(wrap(i + vec2f(0.0, 1.0), n)).x;
+    let d = hash2(wrap(i + vec2f(1.0, 1.0), n)).x;
+    return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+/// Broad chisel facets: each cell of a jittered grid is one flat, tilted face.
+fn facet(p: vec2f, n: f32) -> f32 {
+    let i = floor(p);
+    var best = 9.0;
+    var face = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let c = i + vec2f(f32(x), f32(y));
+            let h = hash2(wrap(c, n));
+            let v = c + h - p;
+            let d = dot(v, v);
+            if (d < best) {
+                best = d;
+                face = h.x * 0.6 + dot(v, h - 0.5) * 0.9;
+            }
+        }
+    }
+    return face;
+}
+fn height(uv: vec2f) -> f32 {
+    return facet(uv * 12.0, 12.0) * 0.50 + facet(uv * 31.0, 31.0) * 0.22 + noise(uv * 9.0, 9.0) * 0.55 + noise(uv * 64.0, 64.0) * 0.16 + noise(uv * 190.0, 190.0) * 0.08;
+}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let uv = at.xy / 1024.0;
+    let e = 1.5 / 1024.0;
+    let h = height(uv);
+    let slope = vec2f(h - height(uv + vec2f(e, 0.0)), h - height(uv + vec2f(0.0, e))) * 5.0;
+    let tone = noise(uv * 5.0, 5.0) * 0.5 + noise(uv * 17.0, 17.0) * 0.3 + noise(uv * 120.0, 120.0) * 0.2;
+    return vec4f(noise(uv * 40.0, 40.0), clamp(slope * 0.5 + 0.5, vec2f(0.0), vec2f(1.0)), tone);
+}
+"""
+
+/// Spreads what is brighter than white. `way.xy` is the step between taps, and `way.z` keeps only the bright part.
+const BLUR: str = """
+@group(0) @binding(0) var from_: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+@group(0) @binding(2) var<uniform> way: vec4f;
+struct Out { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    return Out(vec4f(p[i], 0.0, 1.0), vec2f(p[i].x * 0.5 + 0.5, 0.5 - p[i].y * 0.5));
+}
+fn tap(uv: vec2f) -> vec3f {
+    let c = min(textureSampleLevel(from_, smooth_, uv, 0.0).rgb, vec3f(6.0));
+    if (way.z < 0.5) { return c; }
+    let top = max(c.r, max(c.g, c.b));
+    return c * smoothstep(0.95, 1.7, top);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+    var sum = tap(in.uv) * 0.1964;
+    let w = array(0.1747, 0.1210, 0.0655, 0.0278, 0.0093, 0.0024);
+    for (var i = 0; i < 6; i++) {
+        let o = way.xy * f32(i + 1);
+        sum += (tap(in.uv + o) + tap(in.uv - o)) * w[i];
+    }
+    return vec4f(sum, 1.0);
+}
+"""
+
+/// Adds the glow, rolls off what is still too bright and turns it all into sRGB.
+const FINISH: str = """
+@group(0) @binding(0) var scene: texture_2d<f32>;
+@group(0) @binding(1) var near_: texture_2d<f32>;
+@group(0) @binding(2) var far_: texture_2d<f32>;
+@group(0) @binding(3) var smooth_: sampler;
+struct Out { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    return Out(vec4f(p[i], 0.0, 1.0), vec2f(p[i].x * 0.5 + 0.5, 0.5 - p[i].y * 0.5));
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+    var c = textureLoad(scene, vec2i(in.pos.xy), 0).rgb;
+    c += textureSampleLevel(near_, smooth_, in.uv, 0.0).rgb * 0.34 + textureSampleLevel(far_, smooth_, in.uv, 0.0).rgb * 0.30;
+    let e = in.uv - 0.5;
+    c *= 1.0 - 0.30 * smoothstep(0.24, 0.52, dot(e, e));
+    c = select(0.78 + 0.22 * (1.0 - exp((0.78 - c) / 0.22)), c, c <= vec3f(0.78));
+    var s = select(1.055 * pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+    let grain = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))));
+    s += (grain - 0.5) / 255.0;
+    return vec4f(s, 1.0);
+}
+"""

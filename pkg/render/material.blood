@@ -1,0 +1,44 @@
+/// What a surface is made of. `ui` has no word for it, so it travels in the color: the last few
+/// thousandths of an opaque alpha, too little to see and exact in the half floats `ui` encodes.
+namespace render
+
+@derive(Copy, Eq, Show)
+pub enum Material {
+    /// Paint, without a texture of its own.
+    Plain,
+    /// The wall the whole window is cut from.
+    Stone,
+    /// Dark and polished, sunk into the wall. Holds code.
+    Slate,
+    Brass,
+    /// A smaller block standing out from the wall.
+    Plaque,
+    /// Hot metal. Large pieces light up what is around them.
+    Ember,
+    Paper,
+    /// Bright enough to light its surroundings however small it is.
+    Lantern,
+}
+
+fn Material.code(m: Material) -> u32 {
+    match m {
+        .Plain => 0,
+        .Stone => 1,
+        .Slate => 2,
+        .Brass => 3,
+        .Plaque => 4,
+        .Ember => 5,
+        .Paper => 6,
+        .Lantern => 7,
+    }
+}
+
+/// `color` made of `m`. Mixing other colors into it with `ui.Color.over_srgb` keeps the material.
+pub fn made_of(color: ui.Color, m: Material) -> ui.Color {
+    ui.Color.with_alpha(color, 1.0 - m.code().to_f32() / 512.0)
+}
+
+/// The code of the material in an alpha that `ui` encoded, as the shader reads it.
+fn material_code(alpha: f32) -> u32 {
+    if alpha > 0.9995 || alpha < 0.9850 { 0 } else { ((1.0 - alpha) * 512.0 + 0.5).to_u32() }
+}

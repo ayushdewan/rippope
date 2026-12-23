@@ -250,7 +250,7 @@ priv fn paint_plates(s: AppState, pal: Palette, f: Floor, w: f32, h: f32, mut v:
         slab(mut v, cx - 75.0, y + 1.0, 150.0, 24.5, pal.ink, 3.0)
         let _ = v.paint_rect(ui.PaintRect {
             at: ui.Rect { x: cx - 74.0, y, w: 148.0, h: 23.0 },
-            fill: if here { tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel },
+            fill: render.made_of(if here { tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel }, .Plaque),
             radius: 3.0, border_w: 1.0, border_color: edge,
         })
         // Studs hold the plaque at either end.
@@ -381,8 +381,8 @@ pub fn draw_map_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
                     let here = d == floor.domain
                     let dc = domain_color(d)
                     let row_st = v.style(ui.Style {
-                        bg: .Some(if here { tint(pal.bg_panel, dc, 0.14) } else { pal.bg_panel }),
-                        hover_bg: .Some(tint(pal.bg_panel, dc, 0.14)),
+                        bg: .Some(if here { render.made_of(tint(pal.bg_panel, dc, 0.14), .Plaque) } else { pal.bg_panel }),
+                        hover_bg: .Some(render.made_of(tint(pal.bg_panel, dc, 0.14), .Plaque)),
                         border: .Some(if here { tint(pal.bg_panel, dc, 0.7) } else { pal.bg_panel }), border_w: 1.0, radius: 3.0, pad: ui.Insets { left: 9.0, top: 0.0, right: 9.0, bottom: 2.0 },
                     })
                     let name_st = v.style(text_style(if open { pal.text_primary } else { pal.text_muted }, 15.0, FACE_DISPLAY))
@@ -418,6 +418,7 @@ pub fn draw_map_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
                     slab(mut v, 0.0, 0.0, canvas_w, canvas_h, ui.Color.with_alpha(hue, 0.007), 0.0)
                     let mesh = Mesh.new(k)
                     mesh.mist(canvas_w, canvas_h, hue, s.now_ns, 0)
+                    recess(mut mesh, 0.0, 0.0, canvas_w, canvas_h, 54.0)
                     v.tris(mesh.tris)
                 }
                 v.col_rev("stone", floor_key(s, floor, canvas_w, canvas_h), ui.Box { w: .Fill, h: .Fill }) { v =>

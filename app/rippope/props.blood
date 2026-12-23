@@ -26,6 +26,18 @@ const PROP_FILES: [str; 42] = [
     "slab_end_x", "slab_end_x_dark", "slab_end_y", "slab_end_y_dark", "corner_x", "corner_x_dark", "corner_y", "corner_y_dark",
 ]
 
+/// Every piece of scenery there may be, by file name.
+pub fn prop_names() -> Vec<str> {
+    let names: Vec<str> = []
+    for name in PROP_FILES {
+        names.push(name.clone())
+    }
+    for i in 0..FLAME_FRAMES {
+        names.push(flame_name(i))
+    }
+    names
+}
+
 /// Uploaded scenery by file name.
 pub struct PropArt {
     pub images: Map<str, ui.ImageId>,
@@ -35,16 +47,9 @@ pub fn PropArt.none() -> PropArt {
     PropArt { images: Map.new<str, ui.ImageId>() }
 }
 
-pub fn load_prop_art(mut sh: ui.Window) -> PropArt needs { ui.WindowHost, std.sys.Fs } {
+pub fn load_prop_art(mut sh: ui.Window, mut r: render.Renderer) -> PropArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
     let art = PropArt.none()
-    let names: Vec<str> = []
-    for name in PROP_FILES {
-        names.push(name.clone())
-    }
-    for i in 0..FLAME_FRAMES {
-        names.push(flame_name(i))
-    }
-    for name in names {
+    for name in prop_names() {
         let picture = try {
             image.decode(std.sys.Fs.read("resources/props/${name}.webp")?, image.Caps.default())?
         } catch {
@@ -52,7 +57,9 @@ pub fn load_prop_art(mut sh: ui.Window) -> PropArt needs { ui.WindowHost, std.sy
         }
         let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
         if picture.pixels.len() == w * h * 4 {
-            art.images.insert(name.clone(), sh.upload_image(picture.pixels.view_of(), w, h))
+            let id = sh.upload_image(picture.pixels.view_of(), w, h)
+            r.picture(id, picture.pixels.view_of(), w, h, name.starts_with("flame"))
+            art.images.insert(name.clone(), id)
         }
     }
     art

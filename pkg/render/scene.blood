@@ -1,0 +1,125 @@
+/// Turns the buffers `ui` encodes into draws in the right order, and finds what gives light in them.
+namespace render
+
+pub const MAX_LIGHTS: u64 = 32
+
+/// Which pipeline draws something. Within a band `ui` draws them in this order.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Quad,
+    Tri,
+    Picture,
+    Stroke,
+    Glyph,
+}
+
+/// A run of instances one call can draw. `first` counts into the order.
+@derive(Copy, Eq, Show)
+pub struct Batch {
+    pub kind: Kind,
+    pub first: u64,
+    pub count: u64,
+    /// The texture of a picture, and 0 for the rest.
+    pub image: u32,
+}
+
+/// Something bright, in points. `z` is how far it stands from the wall.
+@derive(Copy)
+pub struct Light {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub radius: f32,
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+}
+
+fn kind_of(rank: u64) -> Kind {
+    match rank {
+        0 => .Quad,
+        1 => .Tri,
+        2 => .Picture,
+        3 => .Stroke,
+        _ => .Glyph,
+    }
+}
+
+/// Sorts by layer, then band, then kind, and keeps the order `ui` gave the rest.
+fn sort_key(is_overlay: bool, band: u32, rank: u64, index: u64) -> u64 {
+    (if is_overlay { 1u64 } else { 0 }) << 48 | band.to_u64() << 40 | rank << 36 | index
+}
+
+/// The order of everything in a frame. `glyph_flags` has a band in its low byte and the overlay bit above it.
+pub fn arrange(fb: ui.engine.FrameBuffers, glyph_flags: Vec<u32>, mut order: Vec<u32>, mut batches: Vec<Batch>) {
+    let keys: Vec<u64> = Vec.with_capacity(fb.quads.len() + fb.tris.len() + fb.images.len() + fb.strokes.len() + glyph_flags.len())
+    for i in 0..fb.quads.len() {
+        let flags = fb.quads[i].flags
+        keys.push(sort_key(flags & 4 != 0, flags >> 8 & 255, 0, i))
+    }
+    for i in 0..fb.tris.len() {
+        let flags = std.simd.u32x4.to_array(fb.tris[i].meta)[1]
+        keys.push(sort_key(flags & 4 != 0, flags >> 8 & 255, 1, i))
+    }
+    for i in 0..fb.images.len() {
+        let flags = fb.images[i].flags
+        keys.push(sort_key(flags & 4 != 0, flags >> 8 & 255, 2, i))
+    }
+    for i in 0..fb.strokes.len() {
+        let flags = std.simd.u32x4.to_array(fb.strokes[i].meta)[2]
+        keys.push(sort_key(flags & 4 != 0, flags >> 8 & 255, 3, i))
+    }
+    for i in 0..glyph_flags.len() {
+        keys.push(sort_key(glyph_flags[i] & 256 != 0, glyph_flags[i] & 255, 4, i))
+    }
+    keys.sort()
+    order.clear()
+    batches.clear()
+    for key in keys {
+        let index = key & 0xF_FFFF_FFFF
+        let kind = kind_of(key >> 36 & 15)
+        let image = if kind == .Picture { fb.images[index].image } else { 0 }
+        let n = batches.len()
+        if n > 0 && batches[n - 1].kind == kind && batches[n - 1].image == image {
+            batches[n - 1].count += 1
+        } else {
+            batches.push(Batch { kind, first: order.len(), count: 1, image })
+        }
+        order.push(index.to_u32())
+    }
+}
+
+/// -1 to 1, never quite repeating.
+priv fn flicker(t: f32, seed: f32) -> f32 {
+    std.f32.sin(t * 9.1 + seed * 1.7) * 0.5 + std.f32.sin(t * 14.3 + seed * 3.1) * 0.3 + std.f32.sin(t * 23.7 + seed) * 0.2
+}
+
+/// Finds the lights of a frame `w` points wide: two lamps above the window, every flame, and what is made of
+/// ember or lantern. `fires` has the images that burn.
+pub fn find_lights(fb: ui.engine.FrameBuffers, fires: Set<u32>, w: f32, t: f32, mut out: Vec<Light>) {
+    out.clear()
+    let sway = flicker(t * 0.22, 4.0) * 0.03
+    out.push(Light { x: w * 0.13, y: -70.0, z: 210.0, radius: w * 0.62, r: 0.98 + sway, g: 0.66 + sway * 0.7, b: 0.40 })
+    out.push(Light { x: w * 0.80, y: -90.0, z: 230.0, radius: w * 0.58, r: 0.80 - sway, g: 0.56 - sway * 0.7, b: 0.38 })
+    for im in fb.images {
+        if out.len() < MAX_LIGHTS && fires.contains(im.image) {
+            let r = std.simd.f32x4.to_array(im.rect)
+            // Drawn frames of one fire differ in place by less than this.
+            let k = 1.42 + flicker(t, r[0] * 0.37 + r[1] * 0.11) * 0.13
+            out.push(Light { x: r[0] + r[2] * 0.5, y: r[1] + r[3] * 0.58, z: r[3] * 1.05, radius: r[3] * 7.5, r: 1.00 * k, g: 0.47 * k, b: 0.15 * k })
+        }
+    }
+    for q in fb.quads {
+        if out.len() >= MAX_LIGHTS {
+            break
+        }
+        let fill = std.simd.f16x4.to_array(q.fill)
+        let code = material_code(fill[3].to_f32())
+        let r = std.simd.f32x4.to_array(q.rect)
+        if code == Material.Lantern.code() {
+            out.push(Light { x: r[0] + r[2] * 0.5, y: r[1] + r[3] * 0.5, z: 26.0, radius: 150.0, r: fill[0].to_f32() * 0.55, g: fill[1].to_f32() * 0.55, b: fill[2].to_f32() * 0.55 })
+        } else if code == Material.Ember.code() && r[2] > 28.0 && r[3] > 18.0 {
+            out.push(Light { x: r[0] + r[2] * 0.5, y: r[1] + r[3] * 0.5, z: 30.0, radius: 60.0 + r[2] * 0.9, r: 0.62, g: 0.27, b: 0.09 })
+        }
+    }
+}

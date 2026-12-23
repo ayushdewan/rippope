@@ -1,0 +1,423 @@
+/// The renderer: its GPU objects, and the passes that make a frame.
+namespace render
+
+const SCENE_FORMAT: bgpu_types.TextureFormat = .Rgba16Float
+const ATLAS: u32 = 4096
+const ROCK_SIZE: u32 = 1024
+/// How much smaller each side of the two glow textures is than the frame.
+const NEAR_SHARE: u32 = 4
+const FAR_SHARE: u32 = 16
+
+/// A buffer that grows, with the bytes that go in it.
+priv struct Store {
+    buffer: bgpu.Buffer,
+    bytes: buf<u8>,
+}
+
+/// Where the frame goes.
+priv linear enum Out {
+    Window { surface: bgpu.Surface },
+    Picture,
+}
+
+/// Textures as large as the frame, and what binds them.
+priv struct Sized {
+    w: u32,
+    h: u32,
+    scene: bgpu.TextureView,
+    near_a: bgpu.TextureView,
+    near_b: bgpu.TextureView,
+    far_a: bgpu.TextureView,
+    far_b: bgpu.TextureView,
+    /// Bright part to near, then its other direction; then the same for far.
+    blurs: Vec<bgpu.BindGroup>,
+    finish: bgpu.BindGroup,
+}
+
+pub linear struct Renderer {
+    priv instance: bgpu.Instance,
+    priv adapter: bgpu.Adapter,
+    priv device: bgpu.Device,
+    priv out: Out,
+    priv format: bgpu_types.TextureFormat,
+    priv pipelines: Vec<bgpu.RenderPipeline>,
+    priv blur: bgpu.RenderPipeline,
+    priv finish: bgpu.RenderPipeline,
+    priv layout: bgpu.BindGroupLayout,
+    priv art_layout: bgpu.BindGroupLayout,
+    priv frame: bgpu.Buffer,
+    /// Quads, tris, strokes, pictures, glyphs, clips and the order, as the shader numbers them.
+    priv stores: Vec<Store>,
+    priv group: Option<bgpu.BindGroup>,
+    priv rock: bgpu.TextureView,
+    priv letters: bgpu.Texture,
+    priv letters_view: bgpu.TextureView,
+    priv tiled: bgpu.Sampler,
+    priv even: bgpu.Sampler,
+    priv sized: Option<Sized>,
+    priv art: Map<u32, bgpu.BindGroup>,
+    priv fires: Set<u32>,
+    priv order: Vec<u32>,
+    priv batches: Vec<Batch>,
+    priv lights: Vec<Light>,
+    priv atlas_rows: buf<u8>,
+    priv last: (u32, u32),
+}
+
+const STAGE_BOTH: u64 = bgpu_types.ShaderStages.VERTEX | bgpu_types.ShaderStages.FRAGMENT
+
+priv fn stored(binding: u32) -> bgpu_types.BindGroupLayoutEntry {
+    bgpu_types.BindGroupLayoutEntry { binding, visibility: STAGE_BOTH, ty: .Buffer { ty: .Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: .None } }
+}
+priv fn sampled(binding: u32) -> bgpu_types.BindGroupLayoutEntry {
+    bgpu_types.BindGroupLayoutEntry { binding, visibility: bgpu_types.ShaderStages.FRAGMENT, ty: .Texture { sample_type: .Float { filterable: true }, view_dimension: .D2, multisampled: false } }
+}
+priv fn sampling(binding: u32) -> bgpu_types.BindGroupLayoutEntry {
+    bgpu_types.BindGroupLayoutEntry { binding, visibility: bgpu_types.ShaderStages.FRAGMENT, ty: .Sampler(.Filtering) }
+}
+
+priv fn new_store(d: bgpu.Device, size: u64) -> Store needs { Draw } {
+    Store { buffer: d.create_buffer(size: size, usage: bgpu_types.BufferUsages.STORAGE | bgpu_types.BufferUsages.COPY_DST), bytes: std.buf.filled<u8>(size, 0u8) }
+}
+
+/// A renderer for the app's open window, or one that only makes pictures.
+pub fn Renderer.open(is_headless: bool) -> Renderer needs { Draw } fails { bgpu.Error } {
+    Host.hush()
+    let instance = bgpu.Instance.new()
+    errdefer instance.close()
+    let adapter = instance.request_adapter(.{ power_preference: .HighPerformance })?
+    errdefer adapter.close()
+    let device = adapter.request_device()?
+    errdefer device.close()
+    let out = window_out(instance, is_headless)?
+    build(move instance, move adapter, move device, move out)
+}
+
+priv fn window_out(instance: bgpu.Instance, is_headless: bool) -> Out needs { Draw } fails { bgpu.Error } {
+    if is_headless {
+        return .Picture
+    }
+    let layer = Host.attach()
+    if layer == 0 {
+        fail bgpu.Error { kind: .Unavailable, message: "there is no window to draw in" }
+    }
+    .Window { surface: instance.create_surface(bgpu_core.WindowHandle { display: .Some(.AppKit), window: .AppKit { ns_view: layer } })? }
+}
+
+priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move device: bgpu.Device, move out: Out) -> Renderer needs { Draw } {
+    let d = device.share()
+    // Eight bits without a transfer curve: the last pass writes sRGB itself.
+    let format: bgpu_types.TextureFormat = if out is .Window { .Bgra8Unorm } else { .Rgba8Unorm }
+    let layout = d.create_bind_group_layout(entries: [
+        .{ binding: 0, visibility: STAGE_BOTH, ty: .Buffer { ty: .Uniform, has_dynamic_offset: false, min_binding_size: .None } },
+        stored(1), stored(2), stored(3), stored(4), stored(5), stored(6), stored(7), sampled(8), sampling(9), sampled(10), sampling(11),
+    ])
+    let art_layout = d.create_bind_group_layout(entries: [sampled(0)])
+    let module = d.create_shader_module(source: .Wgsl(SCENE))
+    let plain = d.create_pipeline_layout(bind_group_layouts: [.Some(layout)])
+    let with_art = d.create_pipeline_layout(bind_group_layouts: [.Some(layout), .Some(art_layout)])
+    let pipelines: Vec<bgpu.RenderPipeline> = []
+    for name in ["quad", "tri", "picture", "stroke", "glyph"] {
+        pipelines.push(d.create_render_pipeline(
+            layout: .Some(if name == "picture" { with_art } else { plain }),
+            vertex: .{ module: module, entry_point: "${name}_vs" },
+            fragment: .Some(.{ module: module, entry_point: "${name}_fs", targets: [.Some(.{ format: SCENE_FORMAT, blend: .Some(bgpu_types.BlendState.PREMULTIPLIED_ALPHA_BLENDING) })] }),
+        ))
+    }
+    let blur_module = d.create_shader_module(source: .Wgsl(BLUR))
+    let blur = d.create_render_pipeline(vertex: .{ module: blur_module, entry_point: "vs" }, fragment: .Some(.{ module: blur_module, entry_point: "fs", targets: [.Some(.{ format: SCENE_FORMAT })] }))
+    let finish_module = d.create_shader_module(source: .Wgsl(FINISH))
+    let finish = d.create_render_pipeline(vertex: .{ module: finish_module, entry_point: "vs" }, fragment: .Some(.{ module: finish_module, entry_point: "fs", targets: [.Some(.{ format })] }))
+    let letters = d.create_texture(size: .{ width: ATLAS, height: ATLAS }, format: .R8Unorm, usage: bgpu_types.TextureUsages.TEXTURE_BINDING | bgpu_types.TextureUsages.COPY_DST)
+    let stores: Vec<Store> = []
+    for size in [80u64 * 2048, 64 * 8192, 64 * 512, 64 * 1024, 48 * 8192, 32 * 1024, 4 * 32768] {
+        stores.push(new_store(d, size))
+    }
+    let made = Renderer {
+        rock: bake_rock(d), letters_view: d.create_view(letters), letters,
+        tiled: d.create_sampler(address_mode_u: .Repeat, address_mode_v: .Repeat, mag_filter: .Linear, min_filter: .Linear),
+        even: d.create_sampler(mag_filter: .Linear, min_filter: .Linear),
+        frame: d.create_buffer(size: 32 + 32 * MAX_LIGHTS, usage: bgpu_types.BufferUsages.UNIFORM | bgpu_types.BufferUsages.COPY_DST),
+        instance: move instance, adapter: move adapter, device: move device, out: move out, format,
+        pipelines: move pipelines, blur, finish, layout, art_layout, stores: move stores, group: .None, sized: .None,
+        art: Map.new(), fires: Set.new(), order: [], batches: [], lights: [], atlas_rows: std.buf.filled<u8>(ATLAS.to_u64() * 512, 0u8), last: (0, 0),
+    }
+    d.close()
+    made
+}
+
+/// Draws the tile of rock that the materials share, once.
+priv fn bake_rock(d: bgpu.Device) -> bgpu.TextureView needs { Draw } {
+    let module = d.create_shader_module(source: .Wgsl(ROCK))
+    let pipeline = d.create_render_pipeline(vertex: .{ module: module, entry_point: "vs" }, fragment: .Some(.{ module: module, entry_point: "fs", targets: [.Some(.{ format: .Rgba8Unorm })] }))
+    let texture = d.create_texture(size: .{ width: ROCK_SIZE, height: ROCK_SIZE }, format: .Rgba8Unorm, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.TEXTURE_BINDING)
+    let out = d.create_view(texture)
+    let e = d.create_command_encoder()
+    fill(mut e, pipeline, .None, out)
+    let _ = d.submit([e.finish()])
+    out
+}
+
+/// A pass whose one triangle covers all of `to`.
+priv fn fill(mut e: bgpu.CommandEncoder, pipeline: bgpu.RenderPipeline, group: Option<bgpu.BindGroup>, to: bgpu.TextureView) needs { Draw } {
+    let pass = e.begin_render_pass(color_attachments: [.Some(.{ view: to, ops: .{ load: .Clear(bgpu_types.Color.BLACK) } })])
+    pass.set_pipeline(pipeline)
+    if group is .Some(g) {
+        pass.set_bind_group(0, g)
+    }
+    pass.draw(0..3)
+    pass.end(mut e)
+}
+
+pub fn Renderer.close(move r: Renderer) needs { Draw } {
+    let Renderer { instance, adapter, device, out, .. } = move r
+    match move out {
+        .Window { surface } => bgpu.Surface.close(move surface),
+        .Picture => {},
+    }
+    bgpu.Device.close(move device)
+    bgpu.Adapter.close(move adapter)
+    bgpu.Instance.close(move instance)
+}
+
+/// Registers a face as `ui.Window.font` does, so both see the same letters.
+pub fn font(face: u8, spec: str) -> bool needs { Host } {
+    Host.face(face.to_u32(), std.bytes.of_str(spec)) != 0
+}
+
+pub fn font_features(face: u8, features: str) needs { Host } {
+    Host.features(face.to_u32(), std.bytes.of_str(features))
+}
+
+/// Keeps the picture that `ui` knows as `id`. One that burns lights up what is around it.
+pub fn Renderer.picture(mut r: Renderer, id: ui.ImageId, rgba: [u8], w: u64, h: u64, burns: bool = false) needs { Draw } {
+    let texture = r.device.create_texture_with_data(.{
+        size: .{ width: w.to_u32(), height: h.to_u32() }, format: .Rgba8UnormSrgb, usage: bgpu_types.TextureUsages.TEXTURE_BINDING | bgpu_types.TextureUsages.COPY_DST,
+    }, rgba)
+    let view_ = r.device.create_view(texture)
+    r.art.insert(id.raw, r.device.create_bind_group(layout: r.art_layout, entries: [.{ binding: 0, resource: .TextureView(view_) }]))
+    if burns {
+        let _ = r.fires.insert(id.raw)
+    }
+}
+
+/// Room for `need` bytes in store `i`. Growing it means binding everything again.
+priv fn fit(mut r: Renderer, i: u64, need: u64) needs { Draw } {
+    if need <= r.stores[i].buffer.size {
+        return
+    }
+    r.device.drop(r.stores[i].buffer)
+    r.stores[i] = new_store(r.device, (need + need / 2 + 255) & ~255u64)
+    r.group = .None
+}
+
+/// Sends the first `n` bytes of store `i`.
+priv fn send(r: Renderer, i: u64, n: u64) needs { Draw } {
+    if n > 0 {
+        r.device.write_buffer(r.stores[i].buffer, 0, std.buf.slice<u8>(r.stores[i].bytes, 0, n))
+    }
+}
+
+priv fn layer_texture(d: bgpu.Device, w: u32, h: u32) -> bgpu.TextureView needs { Draw } {
+    let texture = d.create_texture(size: .{ width: std.num.max(w, 1), height: std.num.max(h, 1) }, format: SCENE_FORMAT, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.TEXTURE_BINDING)
+    let out = d.create_view(texture)
+    d.drop(texture)
+    out
+}
+
+priv fn blur_group(r: Renderer, from: bgpu.TextureView, x: f32, y: f32, keeps_bright: bool) -> bgpu.BindGroup needs { Draw } {
+    let way: Vec<f32> = [x, y, if keeps_bright { 1.0 } else { 0.0 }, 0.0]
+    let buffer = r.device.create_buffer_init(contents: bgpu.bytes_of(way), usage: bgpu_types.BufferUsages.UNIFORM)
+    r.device.create_bind_group(layout: r.device.get_bind_group_layout(r.blur, 0), entries: [
+        .{ binding: 0, resource: .TextureView(from) }, .{ binding: 1, resource: .Sampler(r.even) }, .{ binding: 2, resource: buffer.as_entire_binding() },
+    ])
+}
+
+/// Makes the textures for a frame of this size, unless they are there.
+priv fn resize(mut r: Renderer, w: u32, h: u32) needs { Draw } {
+    if r.sized is .Some(s) {
+        if s.w == w && s.h == h {
+            return
+        }
+        for v in [s.scene, s.near_a, s.near_b, s.far_a, s.far_b] {
+            r.device.drop(v)
+        }
+        for g in s.blurs {
+            r.device.drop(g)
+        }
+        r.device.drop(s.finish)
+    }
+    let scene = layer_texture(r.device, w, h)
+    let (nw, nh) = (w / NEAR_SHARE, h / NEAR_SHARE)
+    let (fw, fh) = (w / FAR_SHARE, h / FAR_SHARE)
+    let (near_a, near_b) = (layer_texture(r.device, nw, nh), layer_texture(r.device, nw, nh))
+    let (far_a, far_b) = (layer_texture(r.device, fw, fh), layer_texture(r.device, fw, fh))
+    let (nx, ny) = (1.0 / nw.to_f32(), 1.0 / nh.to_f32())
+    let (fx, fy) = (1.0 / fw.to_f32(), 1.0 / fh.to_f32())
+    let blurs: Vec<bgpu.BindGroup> = [blur_group(r, scene, nx, 0.0, true), blur_group(r, near_a, 0.0, ny, false), blur_group(r, near_b, fx, 0.0, false), blur_group(r, far_a, 0.0, fy, false)]
+    let finish = r.device.create_bind_group(layout: r.device.get_bind_group_layout(r.finish, 0), entries: [
+        .{ binding: 0, resource: .TextureView(scene) }, .{ binding: 1, resource: .TextureView(near_b) }, .{ binding: 2, resource: .TextureView(far_b) }, .{ binding: 3, resource: .Sampler(r.even) },
+    ])
+    r.sized = .Some(Sized { w, h, scene, near_a, near_b, far_a, far_b, blurs: move blurs, finish })
+}
+
+/// Sends a frame's buffers and works out its draws.
+priv fn load(mut r: Renderer, fb: ui.engine.FrameBuffers, text: [u8], w: f32, h: f32, scale: f32, t: f32) needs { Draw } {
+    let pictures: Vec<ui.engine.ImageInst> = Vec.with_capacity(fb.images.len())
+    for im in fb.images {
+        pictures.push(if r.fires.contains(im.image) { ui.engine.ImageInst { flags: im.flags | 1, ..im } } else { im })
+    }
+    let needs_: [u64; 6] = [fb.quads.len() * 80, fb.tris.len() * 64, fb.strokes.len() * 64, pictures.len() * 64, (text.len() + fb.icons.len() + 64) * 48, fb.clips.len() * 32]
+    for i in 0..6u64 {
+        fit(mut r, i, needs_[i])
+    }
+    Host.copy_quads(fb.quads.view_of(), mut std.buf.slice_mut<u8>(mut r.stores[0].bytes, 0, needs_[0]))
+    Host.copy_tris(fb.tris.view_of(), mut std.buf.slice_mut<u8>(mut r.stores[1].bytes, 0, needs_[1]))
+    Host.copy_strokes(fb.strokes.view_of(), mut std.buf.slice_mut<u8>(mut r.stores[2].bytes, 0, needs_[2]))
+    Host.copy_images(pictures.view_of(), mut std.buf.slice_mut<u8>(mut r.stores[3].bytes, 0, needs_[3]))
+    Host.copy_clips(fb.clips.view_of(), mut std.buf.slice_mut<u8>(mut r.stores[5].bytes, 0, needs_[5]))
+    let glyphs = Host.shape(fb.runs.view_of(), fb.icons.view_of(), text, fb.clips.view_of(), scale, mut std.buf.slice_mut<u8>(mut r.stores[4].bytes, 0, needs_[4]))
+    while true {
+        let rows = Host.atlas(mut std.buf.slice_mut<u8>(mut r.atlas_rows, 0, ATLAS.to_u64() * 512))
+        let n = (rows >> 32).to_u32()
+        if n == 0 {
+            break
+        }
+        r.device.write_texture(
+            .{ texture: r.letters, origin: .{ y: (rows & 0xFFFF_FFFF).to_u32() } }, std.buf.slice<u8>(r.atlas_rows, 0, ATLAS.to_u64() * n.to_u64()),
+            .{ bytes_per_row: .Some(ATLAS), rows_per_image: .Some(n) }, .{ width: ATLAS, height: n },
+        )
+    }
+    let flags: Vec<u32> = Vec.with_capacity(glyphs)
+    for i in 0..glyphs {
+        let at = i * 48 + 44
+        flags.push(r.stores[4].bytes[at].to_u32() | r.stores[4].bytes[at + 1].to_u32() << 8)
+    }
+    arrange(fb, flags, mut r.order, mut r.batches)
+    fit(mut r, 6, r.order.len() * 4)
+    for i in 0..4u64 {
+        send(r, i, needs_[i])
+    }
+    send(r, 4, glyphs * 48)
+    send(r, 5, needs_[5])
+    if !r.order.is_empty() {
+        r.device.write_buffer(r.stores[6].buffer, 0, bgpu.bytes_of(r.order))
+    }
+
+    find_lights(fb, r.fires, w, t, mut r.lights)
+    let frame: Vec<f32> = [w, h, scale, t, r.lights.len().to_f32(), 0.0, 0.0, 0.0]
+    for l in r.lights {
+        for x in [l.x, l.y, l.z, l.radius, l.r, l.g, l.b, 0.0] {
+            frame.push(x)
+        }
+    }
+    r.device.write_buffer(r.frame, 0, bgpu.bytes_of(frame))
+    if r.group is .None {
+        r.group = .Some(r.device.create_bind_group(layout: r.layout, entries: [
+            .{ binding: 0, resource: r.frame.as_entire_binding() },
+            .{ binding: 1, resource: r.stores[0].buffer.as_entire_binding() },
+            .{ binding: 2, resource: r.stores[1].buffer.as_entire_binding() },
+            .{ binding: 3, resource: r.stores[2].buffer.as_entire_binding() },
+            .{ binding: 4, resource: r.stores[3].buffer.as_entire_binding() },
+            .{ binding: 5, resource: r.stores[4].buffer.as_entire_binding() },
+            .{ binding: 6, resource: r.stores[5].buffer.as_entire_binding() },
+            .{ binding: 7, resource: r.stores[6].buffer.as_entire_binding() },
+            .{ binding: 8, resource: .TextureView(r.rock) },
+            .{ binding: 9, resource: .Sampler(r.tiled) },
+            .{ binding: 10, resource: .TextureView(r.letters_view) },
+            .{ binding: 11, resource: .Sampler(r.even) },
+        ]))
+    }
+}
+
+/// Records every pass of the loaded frame, the last one into `to`.
+priv fn record(r: Renderer, mut e: bgpu.CommandEncoder, to: bgpu.TextureView) needs { Draw } {
+    let .Some(s) = r.sized else { return }
+    let .Some(group) = r.group else { return }
+    let pass = e.begin_render_pass(color_attachments: [.Some(.{ view: s.scene, ops: .{ load: .Clear(bgpu_types.Color.BLACK) } })])
+    let bound: Option<Kind> = .None
+    pass.set_bind_group(0, group)
+    for b in r.batches {
+        if b.kind == .Picture {
+            let .Some(art) = r.art.lookup(b.image) else { continue }
+            pass.set_bind_group(1, art)
+        }
+        if bound != .Some(b.kind) {
+            pass.set_pipeline(r.pipelines[match b.kind { .Quad => 0u64, .Tri => 1, .Picture => 2, .Stroke => 3, .Glyph => 4 }])
+            bound = .Some(b.kind)
+        }
+        pass.draw(0..6, b.first..b.first + b.count)
+    }
+    pass.end(mut e)
+    fill(mut e, r.blur, .Some(s.blurs[0]), s.near_a)
+    fill(mut e, r.blur, .Some(s.blurs[1]), s.near_b)
+    fill(mut e, r.blur, .Some(s.blurs[2]), s.far_a)
+    fill(mut e, r.blur, .Some(s.blurs[3]), s.far_b)
+    fill(mut e, r.finish, .Some(s.finish), to)
+}
+
+/// The text of the frame `sh` last encoded for `w`.
+pub fn frame_text<Msg>(sh: ui.Window, w: ui.Scene<Msg>) -> [u8] from { sh, w } {
+    if sh.core.fb.text.len() > 0 { sh.core.fb.text.view_of() } else { w.slab.v.decl.bytes.view_of() }
+}
+
+/// Draws what `sh` last encoded for `w` in the window. `t` is the time in seconds that fire burns by. Returns
+/// whether it was shown: it is not while the window is hidden or changing size, and the next try may do.
+pub fn Renderer.present<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, t: f32) -> bool needs { Draw } {
+    let size: [f32; 6] = [0.0; 6]
+    Host.measure(mut size[0..6])
+    let pw = (size[0] * size[2]).to_u32()
+    let ph = (size[1] * size[2]).to_u32()
+    if pw < 16 || ph < 16 {
+        return false
+    }
+    let is_new = r.last != (pw, ph)
+    if is_new {
+        r.last = (pw, ph)
+        resize(mut r, pw, ph)
+    }
+    load(mut r, sh.core.fb, frame_text(sh, w), size[0], size[1], size[2], t)
+    let Out.Window { surface } = r.out else { return false }
+    if is_new {
+        surface.configure(r.device, .{ format: r.format, width: pw, height: ph, present_mode: .Fifo })
+    }
+    let shown = try { surface.get_current_texture(r.device)? } catch {
+        _ => {
+            r.last = (0, 0)
+            return false
+        },
+    }
+    let to = r.device.create_view(shown.texture())
+    let e = r.device.create_command_encoder()
+    record(r, mut e, to)
+    let _ = r.device.submit([e.finish()])
+    shown.present(surface, r.device)
+    true
+}
+
+/// Writes what `sh` last encoded for `w` to a PNG, `width` by `height` points with `scale` pixels each.
+pub fn Renderer.save<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, width: f32, height: f32, scale: f32, t: f32, path: str) -> bool needs { Draw } fails { bgpu.Error } {
+    let pw = (width * scale).to_u32()
+    let ph = (height * scale).to_u32()
+    resize(mut r, pw, ph)
+    load(mut r, sh.core.fb, frame_text(sh, w), width, height, scale, t)
+    let d = r.device.share()
+    defer d.close()
+    let target = d.create_texture(size: .{ width: pw, height: ph }, format: r.format, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.COPY_SRC)
+    // Rows of a copy start at multiples of 256 bytes.
+    let row = (pw * 4 + 255) & ~255u32
+    let copied = d.create_buffer(size: row.to_u64() * ph.to_u64(), usage: bgpu_types.BufferUsages.COPY_DST | bgpu_types.BufferUsages.COPY_SRC)
+    let e = d.create_command_encoder()
+    record(r, mut e, d.create_view(target))
+    e.copy_texture_to_buffer(target.as_image_copy(), .{ buffer: copied, layout: .{ bytes_per_row: .Some(row), rows_per_image: .Some(ph) } }, .{ width: pw, height: ph })
+    let _ = d.submit([e.finish()])
+    let bytes = d.download_buffer(copied)?
+    let pixels: Vec<u8> = Vec.with_capacity(pw.to_u64() * ph.to_u64() * 4)
+    for y in 0..ph.to_u64() {
+        let from = y * row.to_u64()
+        for x in bytes.view_of()[from..from + pw.to_u64() * 4] {
+            pixels.push(x)
+        }
+    }
+    Host.png(std.bytes.of_str(path), pixels.view_of(), pw, ph) != 0
+}

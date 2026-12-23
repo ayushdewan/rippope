@@ -1,0 +1,21 @@
+/// The part of macOS that bgpu needs: see `host_mac.m`.
+namespace render
+
+pub extern service Host {
+    fn hush() = "rippope_render_hush"
+    fn attach() -> u64 = "rippope_render_attach"
+    fn measure(mut out: [f32]) = "rippope_render_measure"
+    fn face(face: u32, spec: [u8]) -> u32 = "rippope_render_face"
+    fn features(face: u32, spec: [u8]) = "rippope_render_features"
+    fn shape(runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], text: [u8], clips: [ui.engine.ClipRect], scale: f32, mut out: [u8]) -> u64 = "rippope_render_shape"
+    fn atlas(mut out: [u8]) -> u64 = "rippope_render_atlas"
+    fn copy_quads(from: [ui.engine.QuadInst], mut to: [u8]) = "rippope_render_copy_quads"
+    fn copy_tris(from: [ui.engine.TriInst], mut to: [u8]) = "rippope_render_copy_tris"
+    fn copy_strokes(from: [ui.engine.StrokeInst], mut to: [u8]) = "rippope_render_copy_strokes"
+    fn copy_images(from: [ui.engine.ImageInst], mut to: [u8]) = "rippope_render_copy_images"
+    fn copy_clips(from: [ui.engine.ClipRect], mut to: [u8]) = "rippope_render_copy_clips"
+    fn png(path: [u8], pixels: [u8], w: u32, h: u32) -> u32 = "rippope_render_png"
+}
+
+/// What drawing takes. The root of the program gives it.
+pub bundle Draw = { bgpu.Gpu, std.Log, Host }

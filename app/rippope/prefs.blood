@@ -45,7 +45,7 @@ pub fn draw_prefs(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
     let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.with_alpha(rgb(0x05070Cu32), 0.66)) })
     let backdrop = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
     let panel = v.style(ui.Style {
-        overlay: true, blocks_input: true, ..frame_style(pal, ui.Insets.all(24.0))
+        overlay: true, blocks_input: true, ..box_style(render.made_of(pal.bg_panel, .Plaque), pal.trim, ui.Insets.all(24.0))
     })
     let title = v.style(title_style(pal))
     let head = v.style(heading_style(pal))

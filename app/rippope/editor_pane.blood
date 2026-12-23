@@ -35,7 +35,7 @@ pub fn draw_editor_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
             }
         }
         v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip }) { v =>
-            slab(mut v, 0.0, 0.0, 4000.0, 1.0, pal.trim, 0.0)
+            rail(mut v, pal, 0.0, 0.0 - RAIL_W * 0.5, 4000.0, false)
             v.text("banner", s.status_banner, muted)
             v.row("metrics", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
                 if s.fx.current_wpm > 0 {

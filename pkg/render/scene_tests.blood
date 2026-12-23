@@ -1,0 +1,74 @@
+namespace render.tests
+
+priv const CLEAR: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+priv fn quad(x: f32, w: f32, h: f32, fill: ui.Color, flags: u32) -> ui.engine.QuadInst {
+    ui.engine.quad(ui.Rect { x, y: 0.0, w, h }, CLEAR, ui.engine.QUAD_RECT, flags, 0.0, 0.0, fill, ui.Color.clear(), 0.0, 0.0, 0.0, 1.0)
+}
+
+priv fn picture(raw: u32, flags: u32) -> ui.engine.ImageInst {
+    ui.engine.image_inst(ui.Rect { x: 100.0, y: 50.0, w: 36.0, h: 48.0 }, CLEAR, ui.ImageId { raw }, flags, 1.0)
+}
+
+test "a material survives the half floats ui encodes and being tinted" {
+    let all: [render.Material; 7] = [.Stone, .Slate, .Brass, .Plaque, .Ember, .Paper, .Lantern]
+    for m in all {
+        let color = render.made_of(ui.Color.from_rgb(0x1D1823u32, 1.0), m)
+        let tinted = ui.Color.over_srgb(color, ui.Color.from_rgb(0xF08A45u32, 1.0), 0.3)
+        for c in [color, tinted] {
+            let fill = std.simd.f16x4.to_array(quad(0.0, 10.0, 10.0, c, 0).fill)
+            assert render.material_code(fill[3].to_f32()) == m.code()
+        }
+    }
+    assert render.material_code(1.0) == 0
+    assert render.material_code(0.5) == 0
+}
+
+test "a frame is drawn by layer, then band, then kind" {
+    let fb = ui.engine.FrameBuffers.empty()
+    let ink = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    fb.quads.push(quad(0.0, 10.0, 10.0, ink, 4))
+    fb.quads.push(quad(0.0, 10.0, 10.0, ink, 1 << 8))
+    fb.quads.push(quad(0.0, 10.0, 10.0, ink, 0))
+    fb.images.push(picture(7, 0))
+    fb.images.push(picture(7, 0))
+    fb.images.push(picture(9, 0))
+    let order: Vec<u32> = []
+    let batches: Vec<render.Batch> = []
+    // Letters in band 0, band 1 and over everything.
+    render.arrange(fb, [0, 1, 256], mut order, mut batches)
+    let want: Vec<render.Batch> = [
+        render.Batch { kind: .Quad, first: 0, count: 1, image: 0 },
+        render.Batch { kind: .Picture, first: 1, count: 2, image: 7 },
+        render.Batch { kind: .Picture, first: 3, count: 1, image: 9 },
+        render.Batch { kind: .Glyph, first: 4, count: 1, image: 0 },
+        render.Batch { kind: .Quad, first: 5, count: 1, image: 0 },
+        render.Batch { kind: .Glyph, first: 6, count: 1, image: 0 },
+        render.Batch { kind: .Quad, first: 7, count: 1, image: 0 },
+        render.Batch { kind: .Glyph, first: 8, count: 1, image: 0 },
+    ]
+    assert batches == want
+    assert order == [2, 0, 1, 2, 0, 1, 1, 0, 2]
+}
+
+test "flames, large embers and lanterns give light, within the shader's limit" {
+    let fb = ui.engine.FrameBuffers.empty()
+    let ember = render.made_of(ui.Color.from_rgb(0xF08A45u32, 1.0), .Ember)
+    let fires: Set<u32> = Set.new()
+    let _ = fires.insert(3)
+    fb.images.push(picture(3, 0))
+    fb.images.push(picture(4, 0))
+    fb.quads.push(quad(0.0, 80.0, 32.0, ember, 0))
+    fb.quads.push(quad(0.0, 3.0, 20.0, ember, 0))
+    fb.quads.push(quad(0.0, 3.0, 20.0, render.made_of(ember, .Lantern), 0))
+    let lights: Vec<render.Light> = []
+    render.find_lights(fb, fires, 1320.0, 0.5, mut lights)
+    // The two lamps above the window, then one of each.
+    assert lights.len() == 5
+    assert lights[2].x == 118.0
+    for _ in 0..60u64 {
+        fb.images.push(picture(3, 0))
+    }
+    render.find_lights(fb, fires, 1320.0, 0.5, mut lights)
+    assert lights.len() == render.MAX_LIGHTS
+}

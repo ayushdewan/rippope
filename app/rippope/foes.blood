@@ -105,16 +105,28 @@ pub fn FoeArt.none() -> FoeArt {
     FoeArt { images: move images }
 }
 
-pub fn load_foe_art(mut sh: ui.Window) -> FoeArt needs { ui.WindowHost, std.sys.Fs } {
-    let art = FoeArt.none()
+/// File names of the creatures, in the order of `FoeArt.images`.
+pub fn foe_names() -> Vec<str> {
+    let names: Vec<str> = []
     for kind in FOE_KINDS {
+        names.push("foe_${kind.file()}")
+    }
+    names
+}
+
+pub fn load_foe_art(mut sh: ui.Window, mut r: render.Renderer) -> FoeArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    let art = FoeArt.none()
+    let names = foe_names()
+    for i in 0..names.len() {
         let bytes = try {
-            std.sys.Fs.read("resources/sprites/foe_${kind.file()}.rgba")?
+            std.sys.Fs.read("resources/sprites/${names[i]}.rgba")?
         } catch {
             std.sys.IoError { .. } => continue,
         }
         if bytes.len() == FOE_PX * FOE_PX * 4 {
-            art.images[kind.index()] = sh.upload_image(bytes.view_of(), FOE_PX, FOE_PX)
+            let id = sh.upload_image(bytes.view_of(), FOE_PX, FOE_PX)
+            r.picture(id, bytes.view_of(), FOE_PX, FOE_PX)
+            art.images[i] = id
         }
     }
     art

@@ -296,9 +296,6 @@ pub fn draw_code_viewport(
             at: ui.Rect { x: GUTTER_WIDTH - 1.0, y: 0.0, w: 1.0, h: 4000.0 },
             fill: pal.border_subtle,
         })
-        // Brass seams where the editor meets the panes beside it
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: 4000.0 }, fill: pal.trim })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: 4000.0 }, fill: pal.trim, pin_x: .End })
 
         // 2. Active line subtle band across the viewport
         let active_y = CODE_PAD_TOP + s.snap.cursor_line.to_f32() * CODE_LINE_H - s.scroll_y + sy
@@ -309,7 +306,7 @@ pub fn draw_code_viewport(
             })
             // Crisp left accent pip on the active line
             let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect { x: 0.0, y: active_y + 2.0, w: 3.0, h: CODE_LINE_H - 4.0 },
+                at: ui.Rect { x: RAIL_W + 1.0, y: active_y + 2.0, w: 3.0, h: CODE_LINE_H - 4.0 },
                 fill: pal.accent,
                 radius: 1.5,
             })
@@ -327,13 +324,13 @@ pub fn draw_code_viewport(
                     fill: ui.Color.with_alpha(pal.danger, 0.12),
                 })
                 let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect { x: 7.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    at: ui.Rect { x: 9.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
                     fill: pal.danger,
                     radius: 3.5,
                 })
             } else if vl.has_warning {
                 let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect { x: 7.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    at: ui.Rect { x: 9.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
                     fill: pal.warning,
                     radius: 3.5,
                 })
@@ -447,6 +444,10 @@ pub fn draw_code_viewport(
                 radius: 1.25,
             })
         }
+
+        // Brass rails where the editor meets the panes beside it
+        rail(mut v, pal, 0.0, 0.0, 4000.0, true)
+        rail(mut v, pal, 0.0, 0.0, 4000.0, true, .End)
 
         // 6. GPU-instanced keystroke sparks, AC celebration confetti, and luminous shockwave rings
         for pt in s.fx.particles {

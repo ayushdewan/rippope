@@ -92,11 +92,25 @@ Progress is stored in `~/.config/rippope/progress.txt`. Code that passes is kept
 `~/.config/rippope/solutions` as plain files such as `1068.cpp`, one per problem and language, and can
 be loaded back from the right-hand panel. Marking a room cleared by hand keeps its code too.
 
+## Drawing
+
+Blood's `ui` lays out the interface, handles input and serves accessibility, but it draws nothing: `pkg/render`
+takes the frame it encodes and draws it with [bgpu](https://github.com/Joseluk/bgpu), Blood's port of wgpu.
+Everything goes through one pass in linear light, so the panels, cards, letters and painted art share the same
+lights: two lamps above the window, every flame on screen, the glowing buttons and the caret.
+
+A surface says what it is made of with `render.made_of(color, .Stone)`; the palette in `theme.blood` does it for
+most of them. The material travels in the last thousandths of the color's alpha, because `ui` has no field for it.
+
+bgpu has no Metal back end yet, so it runs on Vulkan through [MoltenVK](https://github.com/KhronosGroup/MoltenVK).
+`vendor/bgpu` is a copy with two small changes, listed in its README.
+
 ## Building
 
 Needs the [Blood](https://github.com/anomalyco/blood) 0.0.19 toolchain and Xcode.
 
 ```bash
+tools/fetch_moltenvk.sh
 blood build app/rippope -o build/rippope
 ./build/rippope
 blood test

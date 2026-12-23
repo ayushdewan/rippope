@@ -1,4 +1,4 @@
-/// Native Metal GPU entry point for rippope with non-blocking background local judge worker,
+/// Entry point for rippope with non-blocking background local judge worker,
 /// procedural `audio.sfx` + macOS AudioToolbox output sink, GPU particle juice, and local save persistence.
 /// Supports normal interactive launch plus headless Retina capture flags:
 /// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
@@ -47,20 +47,27 @@ priv fn save_progress(app: AppState) -> bool needs { std.sys.Fs, std.sys.Env } {
     }
 }
 
+/// Registers a face where text is measured and where it is drawn.
+priv fn use_font(mut sh: ui.Window, face: u8, spec: str) -> bool needs { ui.WindowHost, render.Host } {
+    sh.font(face, spec, 0u8) && render.font(face, spec)
+}
+
 /// Registers the bundled faces and measures the code font.
-priv fn setup_fonts(mut sh: ui.Window) -> (u8, u8, f32) needs { ui.WindowHost } {
+priv fn setup_fonts(mut sh: ui.Window) -> (u8, u8, f32) needs { ui.WindowHost, render.Host } {
     // Headings fall back to the system face if this is missing.
-    let _ = sh.font(FACE_DISPLAY, "resources/fonts/Grenze-SemiBold.ttf", 0u8)
+    let _ = use_font(mut sh, FACE_DISPLAY, "resources/fonts/Grenze-SemiBold.ttf")
     // Its default figures are old-style, which turns "C++20" into "C++2o".
     let _ = sh.font_features(FACE_DISPLAY, "lnum=1")
+    render.font_features(FACE_DISPLAY, "lnum=1")
     let face = ui.FACE_MONO
-    if sh.font(ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf", 0u8) {
+    if use_font(mut sh, ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf") {
         face = ui.FACE_USER
     }
     // Program output uses the same face with its ligatures off.
-    let plain = face == ui.FACE_USER && sh.font(FACE_OUTPUT, "resources/fonts/FiraCode-Regular.ttf", 0u8)
+    let plain = face == ui.FACE_USER && use_font(mut sh, FACE_OUTPUT, "resources/fonts/FiraCode-Regular.ttf")
     if plain {
         let _ = sh.font_features(FACE_OUTPUT, "-calt,-liga")
+        render.font_features(FACE_OUTPUT, "-calt,-liga")
     }
     let sample_w = sh.measure_text("MMMMMMMMMM", CODE_FONT_SIZE, face, "")
     let char_w = if sample_w > 20.0 { sample_w / 10.0 } else { 9.0 }
@@ -115,12 +122,17 @@ priv fn baseline_rise(sh: ui.Window, face: u8) -> f32 needs { ui.WindowHost } {
 }
 
 /// Registers the STIX Two faces that ship with macOS. Without them, math stays in the interface font.
-priv fn setup_math_faces(mut sh: ui.Window) -> MathFaces needs { ui.WindowHost } {
+priv fn setup_math_faces(mut sh: ui.Window) -> MathFaces needs { ui.WindowHost, render.Host } {
     let prose_rise = baseline_rise(sh, ui.FACE_REGULAR)
-    if !sh.font(FACE_MATH, "STIXTwoMath-Regular", 0u8) || !sh.font(FACE_MATH_ITALIC, "STIXTwoText-Italic", 0u8) {
+    if !use_font(mut sh, FACE_MATH, "STIXTwoMath-Regular") || !use_font(mut sh, FACE_MATH_ITALIC, "STIXTwoText-Italic") {
         return MathFaces { prose_rise, math_rise: prose_rise }
     }
     MathFaces { upright: FACE_MATH, italic: FACE_MATH_ITALIC, scale: MATH_SCALE, math_rise: baseline_rise(sh, FACE_MATH), prose_rise }
+}
+
+priv fn no_renderer(e: bgpu.Error) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("rippope cannot draw: ${e.message}. If vendor/moltenvk/libMoltenVK.dylib is missing, run tools/fetch_moltenvk.sh")
+    5u8
 }
 
 priv fn find_arg_value(args: Vec<str>, flag: str) -> Option<str> {
@@ -145,7 +157,7 @@ priv enum ScreenshotMode {
     Debug,
 }
 
-priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u64 = 1068) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let width: f32 = (std.num.parse_u64(find_arg_value(std.os.args(), "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
     let sh = ui.Window.open(
         width,
@@ -157,13 +169,14 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
     if !sh.is_open() {
         return 2u8
     }
+    let r = try { render.Renderer.open(true)? } catch { e => return no_renderer(e) }
     let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
     app.output_face = output_face
     app.math_faces = setup_math_faces(mut sh)
-    app.hero_art = load_hero_art(mut sh)
-    app.foe_art = load_foe_art(mut sh)
-    app.props = load_prop_art(mut sh)
+    app.hero_art = load_hero_art(mut sh, mut r)
+    app.foe_art = load_foe_art(mut sh, mut r)
+    app.props = load_prop_art(mut sh, mut r)
     // A nonzero clock lets verdict poses show in captures.
     app.now_ns = 1_000_000_000u64
 
@@ -182,7 +195,13 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
                 if path.ends_with(".py") {
                     app.change_language(.Python)
                 }
-                app.ed.set_text(try { std.sys.Fs.read_text(path)? } catch { _ => return 4u8 })
+                app.ed.set_text(try { std.sys.Fs.read_text(path)? } catch {
+                    _ => {
+                        r.close()
+                        sh.close()
+                        return 4u8
+                    },
+                })
             }
             app.view_mode = .Debug
             app.start_debug()
@@ -259,40 +278,36 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
 
     let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
 
-    let k0 = w.step_host(app, mut sh)
-    if !(k0 is ui.engine.FrameKind.Idle) {
-        let _ = sh.present_offscreen(mut w, k0, w.wants_frame())
-    }
+    let _ = w.step_host(app, mut sh)
     if mode != .Map && mode != .Debug {
         w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
     }
     for frame in 1..20u64 {
         w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
-        let k = w.step_host(app, mut sh)
-        if !(k is ui.engine.FrameKind.Idle) {
-            let _ = sh.present_offscreen(mut w, k, w.wants_frame())
-        }
+        let _ = w.step_host(app, mut sh)
     }
-    let ok = sh.screenshot(out_path)
+    let ok = try { r.save(sh, w, width, WINDOW_H, 2.0, app.fire_time(), out_path)? } catch { _ => false }
+    r.close()
     sh.close()
     if ok { 0u8 } else { 3u8 }
 }
 
-priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost } {
+priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio } {
     let sh = ui.Window.open(WINDOW_W, 420.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
     if !sh.is_open() {
         return 2u8
     }
     let sheet = HeroSheet { now_ns: 700_000_000u64 }
     let w = ui.Scene.open<Msg>(512, WINDOW_W, 420.0)
-    let k = w.step_host(sheet, mut sh)
-    let _ = sh.present_offscreen(mut w, k, w.wants_frame())
-    let ok = sh.screenshot(out_path)
+    let _ = w.step_host(sheet, mut sh)
+    let r = try { render.Renderer.open(true)? } catch { e => return no_renderer(e) }
+    let ok = try { r.save(sh, w, WINDOW_W, 420.0, 2.0, 0.7, out_path)? } catch { _ => false }
+    r.close()
     sh.close()
     if ok { 0u8 } else { 3u8 }
 }
 
-pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let sh = ui.Window.open(
         WINDOW_W,
         WINDOW_H,
@@ -304,13 +319,14 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
         return 2u8
     }
 
+    let r = try { render.Renderer.open(false)? } catch { e => return no_renderer(e) }
     let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
     app.output_face = output_face
     app.math_faces = setup_math_faces(mut sh)
-    app.hero_art = load_hero_art(mut sh)
-    app.foe_art = load_foe_art(mut sh)
-    app.props = load_prop_art(mut sh)
+    app.hero_art = load_hero_art(mut sh, mut r)
+    app.foe_art = load_foe_art(mut sh, mut r)
+    app.props = load_prop_art(mut sh, mut r)
     load_progress(mut app)
     load_solutions(mut app)
     app.now_ns = std.sys.Clock.now()
@@ -328,10 +344,8 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
     )
     let text = ui.OutlineText { advance: char_w }
 
-    let init_kind = w.step_host(app, mut sh)
-    if !(init_kind is ui.engine.FrameKind.Idle) {
-        let _ = sh.present(mut w, init_kind, w.wants_frame())
-    }
+    let _ = w.step_host(app, mut sh)
+    let shown = r.present(sh, w, app.fire_time())
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
 
     // Run a dedicated background judge worker so compilation & execution never stall the GPU UI loop.
@@ -370,17 +384,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
         let open = true
         while open {
             let now_before = std.sys.Clock.now()
-            let debugging = app.step_debug()
-            let wait_ms: u64 = if w.wants_frame() || app.battle_animating() || app.dealing() || app.fx.is_animating() || debugging {
-                4u64
-            } else if app.view_mode == .Map || !app.still_cards {
-                // Torches, creatures and test cards drift at about 30 fps.
-                32u64
-            } else if app.editor_focused {
-                app.ms_until_next_blink(now_before)
-            } else {
-                250u64
-            }
+            let wait_ms = app.ms_until_frame(w.wants_frame(), now_before)
             open = {
                 let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
                 sh.poll_inputs(wait_ms, mut into, mut w, mut app, text)
@@ -389,18 +393,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
                 break
             }
 
-            let now_after = std.sys.Clock.now()
-            // Advance GPU particles, screen micro-shake, and WPM cadence clock.
-            if app.step_juice(now_after) || app.view_mode == .Map || !app.still_cards {
-                w.invalidate()
-            }
-
-            if app.step_debug() {
-                w.invalidate()
-            }
-
-            // Advance cursor blink clock (resets solid-ON on any keystroke/click/focus).
-            if app.update_cursor_blink(now_after) {
+            if app.advance(std.sys.Clock.now()) {
                 w.invalidate()
             }
 
@@ -485,8 +478,9 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
             }
 
             let kind = w.step_host(app, mut sh)
-            if !(kind is ui.engine.FrameKind.Idle) {
-                let _ = sh.present(mut w, kind, w.wants_frame())
+            if !(kind is ui.engine.FrameKind.Idle) || !shown {
+                let _ = sh.flush_a11y()
+                shown = r.present(sh, w, app.fire_time())
             }
         }
 
@@ -504,12 +498,13 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
     std.sync.Channel.release(move res_ch)
     std.sync.Channel.release(move trace_ch)
     std.sync.Channel.release(move traced_ch)
+    r.close()
     sh.close()
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost, bgpu.Gpu, std.Log.Null, render.Host } {
         let args = std.os.args()
         if find_arg_value(args, "--screenshot-hero") is .Some(out_path) {
             return run_hero_sheet(out_path)
@@ -543,5 +538,5 @@ pub fn main() -> u8 {
             return run_headless_screenshot(out_path, .Editor)
         }
         run_interactive()
-    }
+    } }
 }

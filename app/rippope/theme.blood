@@ -81,7 +81,7 @@ priv fn lantern() -> Palette {
         bg_panel: ui.Color.from_rgb(0x1D1823u32, 1.0),
         bg_panel_elev: ui.Color.from_rgb(0x2B2431u32, 1.0),
         bg_editor: ui.Color.from_rgb(0x15111Au32, 1.0),
-        bg_gutter: ui.Color.from_rgb(0x110D16u32, 1.0),
+        bg_gutter: ui.Color.from_rgb(0x07050Au32, 0.45),
         bg_active_line: ui.Color.from_rgb(0x3A2F40u32, 0.65),
         bg_selection: ui.Color.from_rgb(0xF0A050u32, 0.65),
         bg_bracket: ui.Color.from_rgb(0xF6C453u32, 0.25),
@@ -112,13 +112,29 @@ priv fn lantern() -> Palette {
     }
 }
 
-/// Builds the `Palette` for `id`.
+/// Builds the `Palette` for `id`, with each surface made of its material.
 pub fn palette_for(id: ThemeId) -> Palette {
+    let p = colors_for(id)
+    Palette {
+        trim: render.made_of(p.trim, .Brass),
+        trim_lit: render.made_of(p.trim_lit, .Brass),
+        bg_well: render.made_of(p.bg_well, .Slate),
+        bg_app: render.made_of(p.bg_app, .Stone),
+        bg_panel: render.made_of(p.bg_panel, .Stone),
+        bg_panel_elev: render.made_of(p.bg_panel_elev, .Plaque),
+        bg_editor: render.made_of(p.bg_editor, .Slate),
+        accent: render.made_of(p.accent, .Ember),
+        cursor: render.made_of(p.cursor, .Lantern),
+        ..p
+    }
+}
+
+priv fn colors_for(id: ThemeId) -> Palette {
     match id {
         .LanternVault => lantern(),
         .ObsidianNeon => Palette {
             bg_editor: ui.Color.from_rgb(0x0D1119u32, 1.0),
-            bg_gutter: ui.Color.from_rgb(0x0A0D14u32, 1.0),
+            bg_gutter: ui.Color.from_rgb(0x05070Bu32, 0.45),
             bg_active_line: ui.Color.from_rgb(0x1C2538u32, 0.55),
             bg_selection: ui.Color.from_rgb(0x38BDF8u32, 0.24),
             bg_bracket: ui.Color.from_rgb(0xF59E0Bu32, 0.24),
@@ -142,7 +158,7 @@ pub fn palette_for(id: ThemeId) -> Palette {
         },
         .TokyoNight => Palette {
             bg_editor: ui.Color.from_rgb(0x1A1B26u32, 1.0),
-            bg_gutter: ui.Color.from_rgb(0x16161Eu32, 1.0),
+            bg_gutter: ui.Color.from_rgb(0x0B0B10u32, 0.45),
             bg_active_line: ui.Color.from_rgb(0x292E42u32, 0.65),
             bg_selection: ui.Color.from_rgb(0x33467Cu32, 0.65),
             bg_bracket: ui.Color.from_rgb(0xFF9E64u32, 0.25),
@@ -166,7 +182,7 @@ pub fn palette_for(id: ThemeId) -> Palette {
         },
         .CatppuccinMocha => Palette {
             bg_editor: ui.Color.from_rgb(0x1E1E2Eu32, 1.0),
-            bg_gutter: ui.Color.from_rgb(0x181825u32, 1.0),
+            bg_gutter: ui.Color.from_rgb(0x0D0D15u32, 0.45),
             bg_active_line: ui.Color.from_rgb(0x313244u32, 0.55),
             bg_selection: ui.Color.from_rgb(0xCBA6F7u32, 0.24),
             bg_bracket: ui.Color.from_rgb(0xF9E2AFu32, 0.24),
@@ -190,7 +206,7 @@ pub fn palette_for(id: ThemeId) -> Palette {
         },
         .ArcadeCrt => Palette {
             bg_editor: ui.Color.from_rgb(0x080E0Bu32, 1.0),
-            bg_gutter: ui.Color.from_rgb(0x060A08u32, 1.0),
+            bg_gutter: ui.Color.from_rgb(0x030504u32, 0.45),
             bg_active_line: ui.Color.from_rgb(0x163326u32, 0.55),
             bg_selection: ui.Color.from_rgb(0x22C55Eu32, 0.28),
             bg_bracket: ui.Color.from_rgb(0xFACC15u32, 0.28),

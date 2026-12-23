@@ -69,7 +69,7 @@ priv fn draw_scoreboard(mut v: ui.View<Msg>, s: AppState, pal: Palette) {
             v.text("meta", meta, v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_REGULAR)))
         }
         v.row("boxes", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
-            draw_score_box(mut v, pal, "hits", "PASSED", if s.is_judging { "·" } else { "${passed}" }, pal.success, pop)
+            draw_score_box(mut v, pal, "hits", "PASSED", if s.is_judging { "·" } else { "${passed}" }, render.made_of(pal.success, .Plaque), pop)
             draw_score_box(mut v, pal, "all", "TESTS", "${total}", pal.accent, 0.0)
         }
     }

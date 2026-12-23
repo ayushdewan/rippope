@@ -628,7 +628,7 @@ priv fn draw_casing(mut v: ui.View<Msg>, pal: Palette, m: Machine, a: Act, at: u
         boxed(mut v, grown(at, 5.0), ui.Color.with_alpha(hue, 0.16 * heat), 10.0, ui.Color.with_alpha(hue, 0.55 * heat), 1.5)
     }
     slab(mut v, at.x - 1.0, at.y + 3.0, at.w + 2.0, at.h + 3.0, rgb(INK), 7.0)
-    boxed(mut v, at, rgb(0x322A3Cu32), 6.0, if a.watched { rgb(GOLD) } else if a.hovered { pal.trim_lit } else { blend(pal.trim, hue, 0.25) }, if a.watched { 2.0 } else { 1.5 })
+    boxed(mut v, at, render.made_of(rgb(0x322A3Cu32), .Plaque), 6.0, if a.watched { rgb(GOLD) } else if a.hovered { pal.trim_lit } else { blend(pal.trim, hue, 0.25) }, if a.watched { 2.0 } else { 1.5 })
     slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, HEAD_H - 4.0, blend(hue, rgb(INK), 0.66), 4.0)
     slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, 2.0, blend(hue, rgb(INK), 0.35), 1.0)
     for i in 0..2u64 {
@@ -658,7 +658,7 @@ priv fn draw_fittings(mut v: ui.View<Msg>, m: Machine, a: Act, at: ui.Rect) {
     let (cw, pitch) = cell_size(m.shape)
     let inner = ui.Rect { x: at.x + 7.0, y: at.y + HEAD_H + 3.0, w: at.w - 14.0, h: at.h - HEAD_H - 9.0 }
     if value.is_scalar() {
-        boxed(mut v, inner, rgb(0x0E0B13u32), 4.0, blend(hue, rgb(INK), 0.6))
+        boxed(mut v, inner, render.made_of(rgb(0x0E0B13u32), .Slate), 4.0, blend(hue, rgb(INK), 0.6))
         slab(mut v, inner.x + 2.0, inner.y + 2.0, inner.w - 4.0, inner.h * 0.38, ui.Color.with_alpha(rgb(0xFFFFFFu32), 0.045), 3.0)
         return
     }
@@ -999,11 +999,11 @@ priv fn draw_dock(mut v: ui.View<Msg>, s: AppState, pal: Palette, m: Machine, bu
         boxed(mut v, grown(at, 5.0), ui.Color.with_alpha(hue, 0.14), 10.0, ui.Color.with_alpha(hue, 0.5), 1.5)
     }
     slab(mut v, at.x - 1.0, at.y + 3.0, at.w + 2.0, at.h + 3.0, rgb(INK), 7.0)
-    boxed(mut v, at, rgb(0x322A3Cu32), 6.0, blend(pal.trim, hue, 0.45), 1.5)
+    boxed(mut v, at, render.made_of(rgb(0x322A3Cu32), .Plaque), 6.0, blend(pal.trim, hue, 0.45), 1.5)
     slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, HEAD_H - 4.0, blend(hue, rgb(INK), 0.45), 4.0)
     words_at(mut v, m.name, ui.Rect { x: at.x + 12.0, y: at.y + 2.0, w: 120.0, h: HEAD_H - 3.0 }, 15.5, FACE_DISPLAY, rgb(PARCHMENT), .Left)
     let paper = ui.Rect { x: at.x + 9.0, y: at.y + HEAD_H + 3.0, w: at.w - 18.0, h: at.h - HEAD_H - 9.0 }
-    boxed(mut v, paper, rgb(PARCHMENT), 2.0, rgb(INK))
+    boxed(mut v, paper, render.made_of(rgb(PARCHMENT), .Paper), 2.0, rgb(INK))
     let end = t.steps[s.dbg.pos].printed
     let from = if s.dbg.pos == s.dbg.from + 1 { t.steps[s.dbg.from].printed } else { end }
     // New output is printed letter by letter.
@@ -1197,7 +1197,7 @@ pub fn draw_factory(mut v: ui.View<Msg>, s: AppState, pal: Palette, w: f32, h: f
                     if acts[i].now.is_some() {
                         // Two whole teeth per change, so a resting cog always looks the same.
                         let turn = if acts[i].changed { ease(acts[i].land) * 1.5707963 } else { 0.0 }
-                        gear(mut mesh, spots[i].x + spots[i].w - 1.0, spots[i].y + spots[i].h - 15.0, 14.0, turn, blend(rgb(0xB08A4Au32), kind_ink(f.machines[i].shape.kind), 0.35))
+                        gear(mut mesh, spots[i].x + spots[i].w - 1.0, spots[i].y + spots[i].h - 15.0, 14.0, turn, blend(render.made_of(rgb(0xB08A4Au32), .Brass), kind_ink(f.machines[i].shape.kind), 0.35))
                     }
                 }
                 v.tris(mesh.tris)

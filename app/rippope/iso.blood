@@ -40,8 +40,10 @@ pub fn mix_key(key: u64, v: u64) -> u64 {
     std.hash.mix64(key ^ v.wrapping_add(0x9E3779B97F4A7C15u64))
 }
 
+/// Two opaque colors make one of the first one's material.
 fn blend(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
-    ui.Color.mix_srgb(a, b, if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t })
+    let c = ui.Color.mix_srgb(a, b, if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t })
+    if a.a > 0.985 && b.a > 0.985 { ui.Color.with_alpha(c, a.a) } else { c }
 }
 
 /// `sharp` names edges shared with a neighbor, which would show as hairlines if they were smoothed.
@@ -73,13 +75,14 @@ fn toward(p: ui.canvas.Pt, c: ui.canvas.Pt, t: f32) -> ui.canvas.Pt {
 
 /// One upright brick with a hairline joint, lit along its top edge. Takes canvas points.
 pub fn Mesh.brick(mut m: Mesh, x: f32, y: f32, w: f32, h: f32, tone: ui.Color) {
-    let lite = blend(tone, rgb(0xDDE3EAu32), 0.10)
-    let dark = blend(tone, rgb(ABYSS), 0.34)
+    let lite = render.made_of(blend(tone, rgb(0xDDE3EAu32), 0.10), .Stone)
+    let dark = render.made_of(blend(tone, rgb(ABYSS), 0.34), .Stone)
+    let mid = render.made_of(tone, .Stone)
     let x0 = x + 0.8
     let x1 = x + w - 0.8
     let y0 = y + 0.8
     let y1 = y + h - 0.8
-    m.quad(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), lite, tone, dark, dark)
+    m.quad(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), lite, mid, dark, dark)
 }
 
 /// Translucent fog banks that slide sideways.

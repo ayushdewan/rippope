@@ -1,4 +1,4 @@
-/// rippope native Metal GPU competitive programming editor & game shell.
+/// rippope, a competitive programming editor and dungeon crawler drawn with bgpu.
 Package {
     name: "rippope"
     entry: "rippope.main"
@@ -11,8 +11,11 @@ Package {
         Dep { name: "syntax", source: .Blood },
         Dep { name: "image", source: .Blood },
         Dep { name: "motion", source: .Blood },
+        Dep { name: "render", allow_ffi: true, caps: [.Env] },
+        Dep { name: "bgpu", allow_ffi: true, caps: [.Env] },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
     ]
+    ffi: Ffi {}
     batches: [
         Batch { name: "rippope", include: ["app/rippope/*.blood"], exclude: ["app/rippope/*_tests.blood"] }
         Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/rippope/*_tests.blood"] }

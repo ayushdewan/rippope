@@ -364,6 +364,11 @@ pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
             paint_behind(s, pal, b, mut c)
         }
+        v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = Mesh.new(1.0)
+            recess(mut m, 0.0, STAGE_TOP, ARENA_W, STAGE_H, 26.0)
+            v.tris(m.tris)
+        }
         draw_flame(mut v, 0, s.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
         draw_flame(mut v, 1, s.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
         if !foe.alive && b.phase == .Rest {
@@ -385,11 +390,11 @@ pub fn draw_arena(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
                 let _ = v.paint_text("HP ${(hp * 100.0).to_u64()}%", ui.PaintText { at: ui.Rect { x: ARENA_W - 92.0, y: 9.0, w: 80.0, h: 16.0 }, color: pal.text_secondary, font: right })
                 gauge(mut v, pal, ui.Rect { x: 12.0, y: 27.0, w: ARENA_W - 24.0, h: 11.0 }, hp, if hp > 0.5 { pal.danger } else { pal.accent }, b.total)
             }
-            slab(mut v, 0.0, STAGE_TOP - 1.0, ARENA_W, 1.0, pal.trim, 0.0)
+            rail(mut v, pal, 0.0, STAGE_TOP - RAIL_W + 1.0, ARENA_W, false)
 
             let foot = STAGE_TOP + STAGE_H
             slab(mut v, 0.0, foot, ARENA_W, ARENA_H - foot, pal.bg_panel, 0.0)
-            slab(mut v, 0.0, foot, ARENA_W, 1.0, pal.trim, 0.0)
+            rail(mut v, pal, 0.0, foot - 1.0, ARENA_W, false)
             let name = if s.tier_up_age().is_some() { "${tier.title()} unlocked!" } else { "${tier.title()}, tier ${tier.index() + 1} of 4" }
             let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x: 12.0, y: foot + 4.0, w: 180.0, h: 21.0 }, color: ink, font: left })
             let goal = match tier.next() {

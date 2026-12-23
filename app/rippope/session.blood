@@ -1,0 +1,33 @@
+/// What every host of the app does around its events: move the clocks, and say when the next frame is due.
+/// `main.blood` is the desktop's loop, and `app/web` the browser's.
+namespace rippope
+
+/// Milliseconds the app can sleep at `now_ns` if nothing happens. `wants_frame` is what the scene says.
+pub fn AppState.ms_until_frame(mut s: AppState, wants_frame: bool, now_ns: u64) -> u64 {
+    let debugging = s.step_debug()
+    if wants_frame || s.battle_animating() || s.dealing() || s.fx.is_animating() || debugging {
+        4u64
+    } else if s.view_mode == .Map || !s.still_cards {
+        // Torches, creatures and test cards drift at about 30 fps.
+        32u64
+    } else if s.editor_focused {
+        s.ms_until_next_blink(now_ns)
+    } else {
+        250u64
+    }
+}
+
+/// Moves everything that runs by the clock on to `now_ns`. Returns whether it has to be drawn again.
+pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
+    // Particles, the small shake of the screen, and the typing pace.
+    let moved = s.step_juice(now_ns) || s.view_mode == .Map || !s.still_cards
+    let debugging = s.step_debug()
+    // The caret shows again at once after any key, click or focus.
+    let blinked = s.update_cursor_blink(now_ns)
+    moved || debugging || blinked
+}
+
+/// The time that torches flicker by, in seconds. It stands still when motion is turned off.
+pub fn AppState.fire_time(s: AppState) -> f32 {
+    if s.still_cards && s.view_mode != .Map { 0.7 } else { (s.now_ns / 1_000_000u64 % 3_600_000u64).to_f32() / 1000.0 }
+}

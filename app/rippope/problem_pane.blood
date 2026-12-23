@@ -37,7 +37,6 @@ pub fn draw_problem_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
     let pane_style = v.style(ui.Style { bg: .Some(pal.bg_panel) })
     let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 16.0 } })
     let scroll_pad = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 24.0 } })
-    let divider_st = v.style(ui.Style { bg: .Some(pal.trim) })
     let domain_st = v.style(small_text(domain_color(p.domain)))
     let muted_st = v.style(small_text(pal.text_muted))
     let good_st = v.style(small_text(pal.success))
@@ -78,7 +77,7 @@ pub fn draw_problem_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
             }
         }
 
-        v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: divider_st })
+        v.col("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: RAIL_W } }) { v => rail(mut v, pal, 0.0, 0.0, PANEL_W, false) }
 
         v.scroll("prob_scroll", ui.Box { w: .Fill, h: .Fill, gap: 20.0, style: scroll_pad }) { v =>
             let own_brief = p.statement_paras.is_empty()
