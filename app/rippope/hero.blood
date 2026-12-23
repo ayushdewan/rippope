@@ -1,0 +1,275 @@
+/// Cel-shaded vector art for Tavi Emberquill, the wandering runeblade who walks the dungeon.
+/// Figures are authored in a 200 x 240 design space and drawn back to front in stacked canvases,
+/// because one canvas paints all of its fills beneath all of its ink lines.
+namespace rippope
+
+pub const HERO_W: f32 = 200.0
+pub const HERO_H: f32 = 240.0
+
+/// Pose driven by what the player is doing.
+@derive(Copy, Eq, Show)
+pub enum HeroMood {
+    Idle,
+    Casting,
+    Victory,
+    Hurt,
+}
+
+/// Maps design-space coordinates into a canvas.
+@derive(Copy)
+pub struct Brush {
+    pub ox: f32,
+    pub oy: f32,
+    pub k: f32,
+}
+
+pub fn Brush.at(b: Brush, x: f32, y: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(b.ox + x * b.k, b.oy + y * b.k)
+}
+
+pub fn rgb(hex: u32) -> ui.Color {
+    ui.Color.from_rgb(hex, 1.0)
+}
+
+pub const INK: u32 = 0x1B1330u32
+const SKIN: u32 = 0xFFE0C7u32
+const SKIN_SHADE: u32 = 0xF0AE95u32
+const HAIR: u32 = 0x2C6E7Fu32
+const HAIR_SHADE: u32 = 0x1B4559u32
+const HAIR_LIGHT: u32 = 0x6FD0CBu32
+const COAT: u32 = 0xF4EBDDu32
+const COAT_SHADE: u32 = 0xB9A9C9u32
+const TUNIC: u32 = 0x3A2C63u32
+const TUNIC_SHADE: u32 = 0x271C47u32
+const SCARF: u32 = 0xF2643Du32
+const SCARF_SHADE: u32 = 0xB93A3Eu32
+pub const GOLD: u32 = 0xF6C453u32
+const STEEL: u32 = 0xDDE9F5u32
+const STEEL_SHADE: u32 = 0x8FA3C4u32
+
+/// Fills a convex (or star-shaped around its first point) polygon given as x, y pairs.
+pub fn fill_poly(mut c: ui.canvas.Ctx, b: Brush, xy: Vec<f32>, ink: ui.Color) {
+    let n = xy.len() / 2
+    if n < 3 {
+        return
+    }
+    let p0 = b.at(xy[0], xy[1])
+    // Painted twice: antialiased neighbours otherwise leave a hairline seam along each shared edge.
+    for _ in 0..2u64 {
+        for i in 1..n - 1 {
+            c.tri_solid(p0, b.at(xy[i * 2], xy[i * 2 + 1]), b.at(xy[i * 2 + 2], xy[i * 2 + 3]), ink, 0u32)
+        }
+    }
+}
+
+/// Draws a closed ink contour through x, y pairs.
+pub fn ink_poly(mut c: ui.canvas.Ctx, b: Brush, xy: Vec<f32>, width: f32, ink: ui.Color) {
+    let n = xy.len() / 2
+    let st = ui.canvas.StrokeStyle { width: width * b.k, ink, caps: ui.CAP_ROUND }
+    for i in 0..n {
+        let j = (i + 1) % n
+        c.line(b.at(xy[i * 2], xy[i * 2 + 1]), b.at(xy[j * 2], xy[j * 2 + 1]), st)
+    }
+}
+
+/// Fill plus contour, the basic cel-shaded shape.
+pub fn cel(mut c: ui.canvas.Ctx, b: Brush, xy: Vec<f32>, fill: ui.Color) {
+    fill_poly(mut c, b, xy, fill)
+    ink_poly(mut c, b, xy, 2.4, rgb(INK))
+}
+
+/// A filled dot: a round-capped stroke of almost no length.
+pub fn dot(mut c: ui.canvas.Ctx, b: Brush, x: f32, y: f32, r: f32, ink: ui.Color) {
+    c.line(b.at(x - 0.05, y), b.at(x + 0.05, y), ui.canvas.StrokeStyle {
+        width: r * 2.0 * b.k, ink, caps: ui.CAP_ROUND,
+    })
+}
+
+priv fn curve(mut c: ui.canvas.Ctx, b: Brush, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, ink: ui.Color) {
+    c.quad_bezier(b.at(x0, y0), b.at(x1, y1), b.at(x2, y2), ui.canvas.StrokeStyle {
+        width: width * b.k, ink, caps: ui.CAP_ROUND,
+    })
+}
+
+/// Smooth -1..1 wave with the given period.
+pub fn wave(now_ns: u64, period_ms: u64, phase: f32) -> f32 {
+    let period_ns = period_ms * 1_000_000u64
+    let u = (now_ns % period_ns).to_f32() / period_ns.to_f32() + phase
+    let w = u - u.to_u64().to_f32()
+    // Parabolic sine approximation.
+    if w < 0.5 { 16.0 * w * (0.5 - w) } else { -16.0 * (w - 0.5) * (1.0 - w) }
+}
+
+/// The nib-shaped greatsword, scarf tails and back hair.
+priv fn paint_hero_back(mut c: ui.canvas.Ctx, b: Brush, now_ns: u64, mood: HeroMood) {
+    let sway = wave(now_ns, 2400, 0.0) * 5.0
+    let sway2 = wave(now_ns, 2400, 0.22) * 8.0
+
+    let lift: f32 = if mood == .Victory { 14.0 } else { 0.0 }
+    let blade: Vec<f32> = [186.0, 6.0 - lift, 192.0, 44.0 - lift, 172.0, 84.0 - lift, 152.0, 74.0 - lift, 158.0, 34.0 - lift]
+    cel(mut c, b, blade, rgb(STEEL))
+    fill_poly(mut c, b, [186.0, 6.0 - lift, 192.0, 44.0 - lift, 172.0, 84.0 - lift, 170.0, 54.0 - lift], rgb(STEEL_SHADE))
+    c.line(b.at(186.0, 8.0 - lift), b.at(170.0, 54.0 - lift), ui.canvas.StrokeStyle { width: 1.8 * b.k, ink: rgb(INK), caps: ui.CAP_ROUND })
+    dot(mut c, b, 169.0, 57.0 - lift, 4.0, rgb(INK))
+    let glow = if mood == .Casting { 1.0 } else { 0.55 }
+    c.line(b.at(178.0, 34.0 - lift), b.at(170.0, 54.0 - lift), ui.canvas.StrokeStyle {
+        width: 3.4 * b.k, ink: ui.Color.with_alpha(rgb(SCARF), glow), caps: ui.CAP_ROUND,
+        drift: ui.canvas.Drift.Breathe { period_ns: 1_400_000_000u64, low: 0.35 },
+    })
+    c.line(b.at(162.0, 80.0 - lift), b.at(142.0, 128.0), ui.canvas.StrokeStyle { width: 9.0 * b.k, ink: rgb(INK), caps: ui.CAP_ROUND })
+    c.line(b.at(162.0, 80.0 - lift), b.at(142.0, 128.0), ui.canvas.StrokeStyle { width: 5.0 * b.k, ink: rgb(GOLD), caps: ui.CAP_ROUND })
+
+    cel(mut c, b, [88.0, 112.0, 58.0, 118.0 + sway, 22.0, 104.0 + sway2, 6.0, 118.0 + sway2, 26.0, 124.0 + sway2, 58.0, 138.0 + sway, 92.0, 128.0], rgb(SCARF))
+    cel(mut c, b, [88.0, 120.0, 62.0, 138.0 + sway, 34.0, 142.0 + sway2, 20.0, 160.0 + sway2, 44.0, 158.0 + sway2, 70.0, 150.0 + sway, 94.0, 132.0], rgb(SCARF_SHADE))
+
+    cel(mut c, b, [100.0, 22.0, 62.0, 36.0, 48.0, 74.0, 52.0, 110.0, 70.0, 122.0, 100.0, 116.0, 132.0, 120.0, 148.0, 104.0, 150.0, 70.0, 136.0, 36.0], rgb(HAIR_SHADE))
+}
+
+/// Boots, tunic, open coat and belt.
+priv fn paint_hero_body(mut c: ui.canvas.Ctx, b: Brush) {
+    cel(mut c, b, [80.0, 192.0, 99.0, 192.0, 98.0, 206.0, 78.0, 206.0], rgb(TUNIC_SHADE))
+    cel(mut c, b, [103.0, 192.0, 122.0, 192.0, 126.0, 206.0, 106.0, 206.0], rgb(TUNIC_SHADE))
+    cel(mut c, b, [77.0, 206.0, 98.0, 206.0, 98.0, 232.0, 70.0, 232.0, 70.0, 226.0], rgb(SCARF_SHADE))
+    cel(mut c, b, [106.0, 206.0, 127.0, 206.0, 134.0, 226.0, 134.0, 232.0, 106.0, 232.0], rgb(SCARF_SHADE))
+
+    cel(mut c, b, [84.0, 122.0, 118.0, 122.0, 124.0, 192.0, 78.0, 192.0], rgb(TUNIC))
+    cel(mut c, b, [84.0, 120.0, 94.0, 126.0, 90.0, 168.0, 78.0, 208.0, 58.0, 202.0, 70.0, 158.0], rgb(COAT))
+    cel(mut c, b, [118.0, 120.0, 108.0, 126.0, 112.0, 168.0, 124.0, 208.0, 144.0, 202.0, 132.0, 158.0], rgb(COAT))
+    fill_poly(mut c, b, [70.0, 160.0, 78.0, 162.0, 68.0, 204.0, 59.0, 201.0], rgb(COAT_SHADE))
+    fill_poly(mut c, b, [132.0, 160.0, 124.0, 162.0, 134.0, 204.0, 143.0, 201.0], rgb(COAT_SHADE))
+    cel(mut c, b, [91.0, 158.0, 111.0, 158.0, 112.0, 167.0, 90.0, 167.0], rgb(GOLD))
+    dot(mut c, b, 101.0, 162.5, 5.5, rgb(INK))
+    dot(mut c, b, 101.0, 162.5, 3.4, rgb(SCARF))
+}
+
+/// Sleeves, hands and scarf collar, layered over the coat.
+priv fn paint_hero_arms(mut c: ui.canvas.Ctx, b: Brush, mood: HeroMood) {
+    match mood {
+        .Victory => cel(mut c, b, [120.0, 124.0, 130.0, 132.0, 152.0, 112.0, 144.0, 102.0], rgb(COAT)),
+        _ => cel(mut c, b, [118.0, 124.0, 130.0, 124.0, 148.0, 134.0, 142.0, 146.0, 122.0, 140.0], rgb(COAT)),
+    }
+    match mood {
+        .Casting => {
+            cel(mut c, b, [84.0, 124.0, 78.0, 140.0, 48.0, 142.0, 48.0, 130.0], rgb(COAT))
+            dot(mut c, b, 45.0, 136.0, 8.0, rgb(INK))
+            dot(mut c, b, 45.0, 136.0, 6.0, rgb(SKIN))
+        },
+        _ => {
+            cel(mut c, b, [84.0, 124.0, 88.0, 140.0, 72.0, 168.0, 60.0, 162.0, 72.0, 130.0], rgb(COAT))
+            dot(mut c, b, 65.0, 169.0, 8.0, rgb(INK))
+            dot(mut c, b, 65.0, 169.0, 6.0, rgb(SKIN))
+        },
+    }
+    let hand_y: f32 = if mood == .Victory { 105.0 } else { 137.0 }
+    dot(mut c, b, 149.0, hand_y, 8.0, rgb(INK))
+    dot(mut c, b, 149.0, hand_y, 6.0, rgb(SKIN))
+
+    cel(mut c, b, [101.0, 136.0, 74.0, 124.0, 80.0, 110.0, 122.0, 110.0, 128.0, 124.0], rgb(SCARF))
+}
+
+priv fn paint_eye(mut c: ui.canvas.Ctx, b: Brush, x: f32, y: f32, dir: f32, blink: bool, mood: HeroMood) {
+    let ink = rgb(INK)
+    if mood == .Victory {
+        curve(mut c, b, x - 8.0, y + 3.0, x, y - 9.0, x + 8.0, y + 3.0, 3.2, ink)
+        return
+    }
+    if blink || mood == .Hurt {
+        curve(mut c, b, x - 8.0, y, x, y + 6.0, x + 8.0, y, 3.0, ink)
+        return
+    }
+    c.line(b.at(x, y - 4.0), b.at(x, y + 5.0), ui.canvas.StrokeStyle { width: 13.0 * b.k, ink, caps: ui.CAP_ROUND })
+    c.line(b.at(x, y), b.at(x, y + 5.5), ui.canvas.StrokeStyle { width: 9.5 * b.k, ink: rgb(SCARF), caps: ui.CAP_ROUND })
+    dot(mut c, b, x, y + 7.0, 3.2, rgb(GOLD))
+    dot(mut c, b, x, y + 1.0, 2.6, ink)
+    dot(mut c, b, x - 2.4, y - 4.5, 2.7, rgb(0xFFFFFFu32))
+    dot(mut c, b, x + 2.6, y + 6.0, 1.3, rgb(0xFFFFFFu32))
+    curve(mut c, b, x - 9.0, y - 6.0, x, y - 14.0, x + 9.0, y - 6.0, 3.4, ink)
+    c.line(b.at(x + dir * 8.5, y - 7.0), b.at(x + dir * 12.0, y - 10.0), ui.canvas.StrokeStyle { width: 2.4 * b.k, ink, caps: ui.CAP_ROUND })
+}
+
+/// Face, bangs, brace-shaped hairpin and expression.
+priv fn paint_hero_head(mut c: ui.canvas.Ctx, b: Brush, now_ns: u64, mood: HeroMood) {
+    let ink = rgb(INK)
+    fill_poly(mut c, b, [101.0, 34.0, 68.0, 46.0, 62.0, 76.0, 68.0, 96.0, 84.0, 110.0, 101.0, 117.0, 118.0, 110.0, 134.0, 96.0, 140.0, 76.0, 134.0, 46.0], rgb(SKIN))
+    let jaw: [f32; 14] = [62.0, 76.0, 68.0, 96.0, 84.0, 110.0, 101.0, 117.0, 118.0, 110.0, 134.0, 96.0, 140.0, 76.0]
+    for i in 0..6u64 {
+        c.line(b.at(jaw[i * 2], jaw[i * 2 + 1]), b.at(jaw[i * 2 + 2], jaw[i * 2 + 3]), ui.canvas.StrokeStyle {
+            width: 2.4 * b.k, ink, caps: ui.CAP_ROUND,
+        })
+    }
+    fill_poly(mut c, b, [66.0, 60.0, 101.0, 66.0, 136.0, 60.0, 134.0, 46.0, 101.0, 36.0, 68.0, 46.0], rgb(SKIN_SHADE))
+
+    // Bangs: one silhouette, with short strand lines rising from the gaps between locks.
+    cel(mut c, b, [
+        101.0, 18.0, 66.0, 30.0, 54.0, 60.0, 54.0, 98.0, 67.0, 78.0, 70.0, 60.0, 75.0, 74.0, 85.0, 58.0,
+        92.0, 77.0, 105.0, 56.0, 122.0, 71.0, 130.0, 56.0, 136.0, 78.0, 148.0, 98.0, 148.0, 60.0, 136.0, 30.0,
+    ], rgb(HAIR))
+    fill_poly(mut c, b, [68.0, 42.0, 86.0, 32.0, 85.0, 39.0, 68.0, 49.0], rgb(HAIR_LIGHT))
+    fill_poly(mut c, b, [91.0, 31.0, 118.0, 33.0, 116.0, 40.0, 91.0, 38.0], rgb(HAIR_LIGHT))
+    let strand = rgb(HAIR_SHADE)
+    curve(mut c, b, 70.0, 60.0, 70.0, 52.0, 76.0, 45.0, 2.0, strand)
+    curve(mut c, b, 85.0, 58.0, 86.0, 50.0, 92.0, 43.0, 2.0, strand)
+    curve(mut c, b, 105.0, 56.0, 106.0, 50.0, 103.0, 43.0, 2.0, strand)
+    curve(mut c, b, 130.0, 56.0, 130.0, 50.0, 124.0, 42.0, 2.0, strand)
+    curve(mut c, b, 101.0, 19.0, 104.0, 4.0, 122.0, 8.0, 4.0, ink)
+
+    let blink = now_ns % 3_600_000_000u64 < 130_000_000u64
+    paint_eye(mut c, b, 83.0, 82.0, -1.0, blink, mood)
+    paint_eye(mut c, b, 119.0, 82.0, 1.0, blink, mood)
+    c.line(b.at(71.0, 97.0), b.at(77.0, 97.0), ui.canvas.StrokeStyle { width: 4.0 * b.k, ink: ui.Color.with_alpha(rgb(SCARF), 0.45), caps: ui.CAP_ROUND })
+    c.line(b.at(125.0, 97.0), b.at(131.0, 97.0), ui.canvas.StrokeStyle { width: 4.0 * b.k, ink: ui.Color.with_alpha(rgb(SCARF), 0.45), caps: ui.CAP_ROUND })
+    match mood {
+        .Idle => curve(mut c, b, 96.0, 102.0, 102.0, 106.0, 107.0, 101.0, 2.2, ink),
+        .Casting => c.line(b.at(96.0, 103.0), b.at(106.0, 103.0), ui.canvas.StrokeStyle { width: 2.4 * b.k, ink, caps: ui.CAP_ROUND }),
+        .Victory => {
+            curve(mut c, b, 94.0, 100.0, 101.0, 112.0, 108.0, 100.0, 3.0, ink)
+            c.line(b.at(94.0, 100.0), b.at(108.0, 100.0), ui.canvas.StrokeStyle { width: 2.4 * b.k, ink, caps: ui.CAP_ROUND })
+        },
+        .Hurt => curve(mut c, b, 96.0, 105.0, 101.0, 99.0, 107.0, 105.0, 2.4, ink),
+    }
+
+    // A gold brace pins her hair.
+    curve(mut c, b, 142.0, 42.0, 134.0, 42.0, 137.0, 50.0, 3.4, rgb(GOLD))
+    curve(mut c, b, 137.0, 50.0, 138.0, 54.0, 132.0, 55.0, 3.4, rgb(GOLD))
+    curve(mut c, b, 132.0, 55.0, 138.0, 56.0, 137.0, 61.0, 3.4, rgb(GOLD))
+    curve(mut c, b, 137.0, 61.0, 135.0, 69.0, 143.0, 68.0, 3.4, rgb(GOLD))
+}
+
+/// Draws the hero in a box `height` points tall, breathing gently with `now_ns`.
+pub fn draw_hero(mut v: ui.View<Msg>, key: str, height: f32, now_ns: u64, mood: HeroMood) {
+    let k = height / HERO_H
+    let size = ui.Size { w: HERO_W * k, h: height }
+    let breath = wave(now_ns, 2800, 0.0) * 1.6 * k
+    let head = Brush { ox: 0.0, oy: breath, k }
+    let body = Brush { ox: 0.0, oy: breath * 0.4, k }
+    v.stack(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { v =>
+        v.canvas("back", size) { mut c, _ => paint_hero_back(mut c, body, now_ns, mood) }
+        v.canvas("body", size) { mut c, _ => paint_hero_body(mut c, body) }
+        v.canvas("arms", size) { mut c, _ => paint_hero_arms(mut c, body, mood) }
+        v.canvas("head", size) { mut c, _ => paint_hero_head(mut c, head, now_ns, mood) }
+    }
+}
+
+/// Contact sheet of every pose, used by `--screenshot-hero` to review the artwork.
+pub struct HeroSheet {
+    pub now_ns: u64,
+}
+
+impl ui.App<Msg> for HeroSheet {
+    fn draw(s: HeroSheet, mut v: ui.View<Msg>) {
+        let bg = v.style(ui.Style { bg: .Some(rgb(0x2A2148u32)), pad: ui.Insets.all(24.0) })
+        v.row("sheet", ui.Box { w: .Fill, h: .Fill, gap: 16.0, align: .Center, style: bg }) { v =>
+            draw_hero(mut v, "idle", 360.0, s.now_ns, .Idle)
+            draw_hero(mut v, "cast", 360.0, s.now_ns, .Casting)
+            draw_hero(mut v, "win", 360.0, s.now_ns, .Victory)
+            draw_hero(mut v, "hurt", 240.0, s.now_ns, .Hurt)
+            draw_hero(mut v, "small", 72.0, s.now_ns, .Idle)
+        }
+    }
+
+    fn on(mut s: HeroSheet, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if msg is .Quit {
+            cmds.quit()
+        }
+    }
+}

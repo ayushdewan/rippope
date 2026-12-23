@@ -74,7 +74,8 @@ priv fn with_trailing_nl(s: str) -> str {
 pub fn compare_outputs(expected: str, actual: str, max_diff_lines: u64 = 14) -> (bool, Vec<DiffLine>) {
     let norm_exp = normalize_output(expected)
     let norm_act = normalize_output(actual)
-    if norm_exp == norm_act {
+    // Like the official judge, ignore how the answer is split into lines.
+    if norm_exp == norm_act || tokens(norm_exp) == tokens(norm_act) {
         return (true, [])
     }
 

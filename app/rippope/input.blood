@@ -1,0 +1,157 @@
+/// Keyboard and pointer editing for the code viewport.
+namespace rippope
+
+fn select_word_at(mut ed: editor.Editor, pos: u64) {
+    let n = ed.buf.len()
+    if n == 0 {
+        return
+    }
+    let lo = if pos >= n { ed.buf.prev_char_boundary(n) } else { ed.buf.floor_char_boundary(pos) }
+    let hi = lo
+    while lo > 0 && editor.is_ident_byte(ed.buf.byte_at(lo - 1) ?? 0u8) {
+        lo -= 1
+    }
+    while hi < n && editor.is_ident_byte(ed.buf.byte_at(hi) ?? 0u8) {
+        hi += 1
+    }
+    ed.buf.cursor = piece_table.Cursor { anchor: lo, head: hi, preferred_col: .None }
+}
+
+fn select_line_at(mut ed: editor.Editor, pos: u64) {
+    let lc = ed.buf.byte_to_line_col(pos)
+    let (start, end) = ed.buf.line_range(lc.line)
+    ed.buf.cursor = piece_table.Cursor { anchor: start, head: end, preferred_col: .None }
+}
+
+/// Refreshes the view after an edit, then plays its sparks and sound.
+fn AppState.after_edit(mut s: AppState, ev: editor.EditEvent) {
+    s.sync_snapshot(true)
+    s.on_edit_event(ev)
+}
+
+pub fn AppState.format_code(mut s: AppState) {
+    let ev = s.ed.format_document()
+    s.status_banner = "Formatted document"
+    s.pending_haptic = true
+    s.after_edit(ev)
+}
+
+/// Moves the cursor a screenful up or down.
+priv fn page(mut s: AppState, down: bool, extend: bool) {
+    let jump = (s.viewport_h / CODE_LINE_H).to_u64()
+    let lc = s.ed.buf.cursor_line_col()
+    let last = s.ed.buf.line_count() - 1
+    let line = if down {
+        if lc.line + jump > last { last } else { lc.line + jump }
+    } else {
+        if lc.line > jump { lc.line - jump } else { 0 }
+    }
+    s.ed.buf.set_cursor(s.ed.buf.line_col_to_byte(line, lc.col), extend)
+}
+
+priv fn handle_command_key(mut s: AppState, key: ui.KeyIn, shift: bool, mut cmds: ui.Cmds<Msg>) {
+    match key {
+        .Enter => s.start_judge(),
+        .Left => {
+            s.ed.buf.move_line_start(shift)
+            s.sync_snapshot(true)
+        },
+        .Right => {
+            s.ed.buf.move_line_end(shift)
+            s.sync_snapshot(true)
+        },
+        .Up => {
+            s.ed.buf.set_cursor(0, shift)
+            s.sync_snapshot(true)
+        },
+        .Down => {
+            s.ed.buf.set_cursor(s.ed.buf.len(), shift)
+            s.sync_snapshot(true)
+        },
+        .Char { ch } => {
+            // Shift and Caps Lock report capitals.
+            let c = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
+            if c == 'm' {
+                s.toggle_map(mut cmds)
+            } else if c == ',' {
+                s.show_prefs(true, mut cmds)
+            } else if c == 'q' {
+                cmds.quit()
+            } else if c == 'a' {
+                s.ed.buf.select_all()
+                s.sync_snapshot(false)
+            } else if c == 'z' {
+                let ev = if shift { s.ed.redo() } else { s.ed.undo() }
+                s.status_banner = if shift { "Redo" } else { "Undo" }
+                s.after_edit(ev)
+            } else if c == 'f' && shift {
+                s.format_code()
+            } else if c == '/' {
+                let _ = s.ed.toggle_line_comment()
+                s.sync_snapshot(true)
+            } else if c == 'd' {
+                let _ = s.ed.duplicate_line()
+                s.sync_snapshot(true)
+            } else if c == 'k' && shift {
+                let _ = s.ed.delete_line()
+                s.sync_snapshot(true)
+            } else if c == 'c' {
+                s.pending_clipboard_write = .Some(s.ed.copy_text())
+                s.status_banner = "Copied to clipboard"
+            } else if c == 'x' {
+                let _ = s.ed.cut_text()
+                s.pending_clipboard_write = .Some(s.ed.clipboard.clone())
+                s.status_banner = "Cut to clipboard"
+                s.sync_snapshot(true)
+            } else if c == 'v' {
+                // The host loop reads the system clipboard and calls `apply_os_paste`.
+                s.pending_clipboard_paste = true
+            }
+        },
+        _ => {},
+    }
+}
+
+pub fn AppState.handle_editor_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<Msg>) {
+    if mods.cmd {
+        handle_command_key(mut s, key, mods.shift, mut cmds)
+        return
+    }
+    match key {
+        .Enter => s.after_edit(s.ed.insert_newline()),
+        .Backspace => s.after_edit(s.ed.backspace()),
+        .Delete => s.after_edit(s.ed.delete_forward()),
+        .Tab => s.after_edit(if mods.shift { s.ed.outdent_lines() } else { s.ed.tab() }),
+        .Space => s.after_edit(s.ed.type_char(32u32)),
+        .Char { ch } if !mods.ctrl => s.after_edit(s.ed.type_char(ch)),
+        .Left => {
+            if mods.opt { s.ed.buf.move_word_left(mods.shift) } else { s.ed.buf.move_left(mods.shift) }
+            s.sync_snapshot(true)
+        },
+        .Right => {
+            if mods.opt { s.ed.buf.move_word_right(mods.shift) } else { s.ed.buf.move_right(mods.shift) }
+            s.sync_snapshot(true)
+        },
+        .Up => {
+            if mods.opt { let _ = s.ed.move_line_up() } else { s.ed.buf.move_up(mods.shift) }
+            s.sync_snapshot(true)
+        },
+        .Down => {
+            if mods.opt { let _ = s.ed.move_line_down() } else { s.ed.buf.move_down(mods.shift) }
+            s.sync_snapshot(true)
+        },
+        .Home => {
+            s.ed.buf.move_line_start(mods.shift)
+            s.sync_snapshot(true)
+        },
+        .End => {
+            s.ed.buf.move_line_end(mods.shift)
+            s.sync_snapshot(true)
+        },
+        .PageUp | .PageDown => {
+            page(mut s, key == ui.KeyIn.PageDown, mods.shift)
+            s.sync_snapshot(true)
+        },
+        _ => {},
+    }
+}

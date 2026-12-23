@@ -1,0 +1,92 @@
+/// Painted Tavi sprites, one per gear tier and pose, baked to raw RGBA by `tools/build_sprites.py`.
+/// Without them the vector hero in `hero.blood` stands in.
+namespace rippope
+
+/// Canvas shared by every sprite, in texels. The feet rest `SPRITE_FOOT` above the bottom edge and
+/// are centered horizontally, so swapping poses never moves her.
+pub const SPRITE_W: u64 = 346
+pub const SPRITE_H: u64 = 320
+pub const SPRITE_FOOT: u64 = 4
+
+/// Uploaded images indexed by tier then pose. Poses that have no art yet stay empty.
+pub struct HeroArt {
+    pub images: Vec<ui.ImageId>,
+}
+
+pub fn HeroArt.none() -> HeroArt {
+    let images: Vec<ui.ImageId> = []
+    for _ in 0..16u64 {
+        images.push(ui.ImageId.none())
+    }
+    HeroArt { images: move images }
+}
+
+priv fn pose_index(mood: HeroMood) -> u64 {
+    match mood {
+        .Idle => 0,
+        .Casting => 1,
+        .Victory => 2,
+        .Hurt => 3,
+    }
+}
+
+priv fn pose_name(pose: u64) -> str {
+    if pose == 0 { "idle" } else if pose == 1 { "cast" } else if pose == 2 { "victory" } else { "hurt" }
+}
+
+/// The closest art for `tier` and `mood`: that pose, else the tier's idle so its gear still shows,
+/// else the first tier's pose.
+pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
+    let exact = a.images[tier.index() * 4 + pose_index(mood)]
+    if !exact.is_none() {
+        return exact
+    }
+    let idle = a.images[tier.index() * 4]
+    if !idle.is_none() {
+        return idle
+    }
+    a.images[pose_index(mood)]
+}
+
+/// Uploads whatever sprites exist under `resources/sprites`.
+pub fn load_hero_art(mut sh: ui.Window) -> HeroArt needs { ui.WindowHost, std.sys.Fs } {
+    let art = HeroArt.none()
+    for tier in 0..4u64 {
+        for pose in 0..4u64 {
+            let path = "resources/sprites/tier${tier + 1}_${pose_name(pose)}.rgba"
+            let bytes = try {
+                std.sys.Fs.read(path)?
+            } catch {
+                std.sys.IoError { .. } => continue,
+            }
+            if bytes.len() == SPRITE_W * SPRITE_H * 4 {
+                art.images[tier * 4 + pose] = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
+            }
+        }
+    }
+    art
+}
+
+/// Width of a sprite drawn `height` points tall.
+pub fn sprite_width(height: f32) -> f32 {
+    height * SPRITE_W.to_f32() / SPRITE_H.to_f32()
+}
+
+/// Draws Tavi with her feet at `(x, foot)` inside a full-size overlay, `height` points tall.
+pub fn draw_tavi(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearTier, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+    let image = art.pick(tier, mood)
+    if image.is_none() {
+        let k = height / HERO_H
+        v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HERO_W * 0.5 * k, top: foot - height + 8.0 * k, right: 0.0, bottom: 0.0 } }) { v =>
+            draw_hero(mut v, "hero", height, now_ns, mood)
+        }
+        return
+    }
+    let w = sprite_width(height)
+    // She rises and settles by a couple of points as she breathes.
+    let breath = wave(now_ns, 2800, 0.0) * height * 0.008
+    let top = foot - height * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32()) + breath
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
+        v.image("sprite", ui.Size { w, h: height }, image)
+    }
+}

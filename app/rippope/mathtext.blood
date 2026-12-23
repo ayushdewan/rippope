@@ -1,0 +1,438 @@
+/// Prose with inline mathematics: finds the math in a plain sentence, sets variables in italics with
+/// real superscripts and subscripts, and wraps the result on one shared baseline.
+namespace rippope
+
+/// Registered after the code font's slot.
+pub const FACE_MATH: u8 = 17u8
+pub const FACE_MATH_ITALIC: u8 = 18u8
+
+/// Math letters are drawn slightly larger so they match the height of the interface font.
+pub const MATH_SCALE: f32 = 1.09
+const SCRIPT_SCALE: f32 = 0.72
+const LINE_RATIO: f32 = 1.5
+
+/// Faces for mathematics. `*_rise` is how far a baseline sits below a line's center, per point.
+@derive(Copy)
+pub struct MathFaces {
+    pub upright: u8 = ui.FACE_REGULAR,
+    pub italic: u8 = ui.FACE_REGULAR,
+    pub scale: f32 = 1.0,
+    pub math_rise: f32 = 0.378,
+    pub prose_rise: f32 = 0.378,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Ink {
+    Prose,
+    Upright,
+    Italic,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Level {
+    Base,
+    Super,
+    Sub,
+}
+
+/// A stretch of text in one face. `lead` is space before it, in ems.
+@derive(Eq, Show)
+pub struct MathRun {
+    pub text: str,
+    pub ink: Ink,
+    pub level: Level = .Base,
+    pub lead: f32 = 0.0,
+}
+
+/// Runs that never separate. A `glued` word also stays on the line of the word before it.
+pub struct MathWord {
+    pub runs: Vec<MathRun>,
+    pub glued: bool,
+}
+
+priv struct Sym {
+    c: u32,
+    at: u64,
+    len: u64,
+}
+
+priv fn symbols(s: str) -> Vec<Sym> {
+    let out: Vec<Sym> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let len: u64 = if d.len == 0 { 1 } else { d.len }
+        out.push(Sym { c: d.c, at: i, len })
+        i += len
+    }
+    out
+}
+
+priv fn is_digit(c: u32) -> bool { c >= 48u32 && c <= 57u32 }
+priv fn is_lower(c: u32) -> bool { c >= 97u32 && c <= 122u32 }
+priv fn is_upper(c: u32) -> bool { c >= 65u32 && c <= 90u32 }
+priv fn is_letter(c: u32) -> bool { is_lower(c) || is_upper(c) }
+priv fn is_open(c: u32) -> bool { c == 40u32 || c == 91u32 || c == 123u32 }
+priv fn is_close(c: u32) -> bool { c == 41u32 || c == 93u32 || c == 125u32 }
+
+/// Operators that take space on both sides.
+priv fn is_operator(s: str) -> bool {
+    let ops: Vec<str> = ["+", "−", "-", "·", "×", "=", "<", ">", "≤", "≥", "≠", "∈"]
+    ops.contains(s)
+}
+
+/// The ordinary character behind a Unicode superscript or subscript, and where it belongs.
+priv fn script_of(c: str) -> Option<(str, Level)> {
+    let ups: Vec<str> = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹", "ᵇ", "ⁿ"]
+    let downs: Vec<str> = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉", "ᵢ", "ₙ"]
+    let up_text: Vec<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "b", "n"]
+    let down_text: Vec<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "i", "n"]
+    for i in 0..ups.len() {
+        if ups[i] == c {
+            return .Some((up_text[i].clone(), .Super))
+        }
+        if downs[i] == c {
+            return .Some((down_text[i].clone(), .Sub))
+        }
+    }
+    .None
+}
+
+/// `s` without closing punctuation, which always belongs to the sentence.
+priv fn without_stop(s: str) -> str {
+    let end = s.len()
+    while end > 0 {
+        let b = s.byte(end - 1)
+        let stop = b == 44u8 || b == 46u8 || b == 58u8 || b == 59u8 || b == 63u8 || b == 33u8
+        if !stop {
+            break
+        }
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+/// `s` without closing punctuation or surrounding brackets.
+priv fn bare(s: str) -> str {
+    let core = without_stop(s)
+    let from: u64 = 0
+    let to = core.len()
+    while from < to && is_open(core.byte(from).to_u32()) {
+        from += 1
+    }
+    while to > from && is_close(core.byte(to - 1).to_u32()) {
+        to -= 1
+    }
+    core[from..to].clone()
+}
+
+priv fn is_number(s: str) -> bool {
+    for x in symbols(s) {
+        if !is_digit(x.c) {
+            return false
+        }
+    }
+    !s.is_empty()
+}
+
+/// Whether every part of `core` reads as mathematics. Ordinary words, capitals that name
+/// characters, and forms such as "64-bit" do not.
+priv fn reads_as_math(core: str) -> bool {
+    let xs = symbols(core)
+    let n = xs.len()
+    let value = false
+    let i: u64 = 0
+    while i < n {
+        let c = xs[i].c
+        let ch = core[xs[i].at..xs[i].at + xs[i].len]
+        if is_letter(c) {
+            let j = i
+            while j < n && is_letter(xs[j].c) {
+                j += 1
+            }
+            let word = core[xs[i].at..xs[j - 1].at + 1]
+            let subscripted = j < n && script_of(core[xs[j].at..xs[j].at + xs[j].len]) is .Some(_)
+            let call = j < n && xs[j].c == 40u32
+            let ok = if j == i + 1 { is_lower(c) || call || subscripted } else { word == "log" || word == "MOD" || subscripted }
+            if !ok {
+                return false
+            }
+            value = true
+            i = j
+            continue
+        }
+        if c == 46u32 {
+            let decimal = i > 0 && i + 1 < n && is_digit(xs[i - 1].c) && is_digit(xs[i + 1].c)
+            let range = (i + 1 < n && xs[i + 1].c == 46u32) || (i > 0 && xs[i - 1].c == 46u32)
+            if !decimal && !range {
+                return false
+            }
+        } else if is_digit(c) || script_of(ch) is .Some(_) {
+            value = true
+        } else if !is_open(c) && !is_close(c) && c != 44u32 && c != 47u32 && !is_operator(ch) {
+            return false
+        }
+        i += 1
+    }
+    value
+}
+
+/// Tells the variable a from the article: "a and b" and "a ≤ b" against "a string" and "a 7 x 7 grid".
+priv fn is_variable_a(token: str, next: str) -> bool {
+    if token.ends_with(",") || token.ends_with(")") || token.ends_with(".") {
+        return true
+    }
+    let words: Vec<str> = ["and", "or", "to", "is", "comes", "raised", "asks", "*"]
+    let n = bare(next)
+    words.contains(n) || is_operator(n) || (!is_number(n) && reads_as_math(n))
+}
+
+/// Appends the runs of one math token. `depth` counts brackets opened by mathematics, so a closing
+/// bracket matches the face of its partner.
+priv fn push_math(mut runs: Vec<MathRun>, core: str, mut depth: u64) {
+    let xs = symbols(core)
+    let n = xs.len()
+    let i: u64 = 0
+    let operand = false
+    let pad: f32 = 0.0
+    while i < n {
+        let c = xs[i].c
+        let ch = core[xs[i].at..xs[i].at + xs[i].len]
+        if script_of(ch) is .Some((plain, level)) {
+            let text = plain.clone()
+            let letter = is_letter(plain.byte(0).to_u32())
+            i += 1
+            while i < n {
+                let more = script_of(core[xs[i].at..xs[i].at + xs[i].len])
+                let .Some((p, l)) = more else { break }
+                if l != level {
+                    break
+                }
+                text.push(p)
+                i += 1
+            }
+            runs.push(MathRun { text: move text, ink: if letter { .Italic } else { .Upright }, level, lead: 0.05 })
+            operand = true
+            continue
+        }
+        if is_letter(c) || is_digit(c) {
+            let letters = is_letter(c)
+            let j = i
+            while j < n && (if letters { is_letter(xs[j].c) } else { is_digit(xs[j].c) || (xs[j].c == 46u32 && j + 1 < n && is_digit(xs[j + 1].c)) }) {
+                j += 1
+            }
+            let text = core[xs[i].at..xs[j - 1].at + 1].clone()
+            // "y1" names the first y.
+            let index = !letters && i > 0 && is_letter(xs[i - 1].c)
+            let named = text == "log" || text == "MOD"
+            runs.push(MathRun {
+                text: move text,
+                ink: if letters && !named { .Italic } else { .Upright },
+                level: if index { .Sub } else { .Base },
+                lead: if index { 0.03 } else { pad },
+            })
+            pad = 0.0
+            operand = true
+            i = j
+            continue
+        }
+        if c == 46u32 {
+            runs.push(MathRun { text: "…", ink: .Upright, lead: 0.12 })
+            pad = 0.12
+            i += 2
+            continue
+        }
+        if is_operator(ch) {
+            let binary = operand && i + 1 < n
+            runs.push(MathRun { text: if ch == "-" { "−" } else { ch.clone() }, ink: .Upright, lead: if binary { 0.17 } else { 0.0 } })
+            pad = if binary { 0.17 } else { 0.0 }
+            operand = false
+            i += 1
+            continue
+        }
+        let ink: Ink = if is_close(c) && depth == 0 { .Prose } else { .Upright }
+        if is_open(c) {
+            depth += 1
+            operand = false
+        } else if is_close(c) {
+            operand = true
+            if depth > 0 {
+                depth -= 1
+            }
+        }
+        runs.push(MathRun { text: ch.clone(), ink, lead: pad })
+        pad = 0.0
+        i += 1
+    }
+}
+
+/// Splits a sentence into words, with its mathematics separated into runs.
+pub fn math_words(text: str) -> Vec<MathWord> {
+    let tokens: Vec<str> = []
+    for t in text.split(" ") {
+        if !t.is_empty() {
+            tokens.push(t.clone())
+        }
+    }
+    let out: Vec<MathWord> = []
+    let depth: u64 = 0
+    let after_operator = false
+    let before_math = false
+    for i in 0..tokens.len() {
+        let token = tokens[i]
+        let next = if i + 1 < tokens.len() { tokens[i + 1].clone() } else { "" }
+        let core = without_stop(token)
+        let name = bare(token)
+        let runs: Vec<MathRun> = []
+
+        let times = token == "x" && before_math && without_stop(tokens[i - 1]) == tokens[i - 1] && reads_as_math(bare(next))
+        let operator = times || (is_operator(token) && (token != "-" || before_math))
+        if operator {
+            runs.push(MathRun { text: if times { "×" } else if token == "-" { "−" } else { token.clone() }, ink: .Upright })
+            out.push(MathWord { runs: move runs, glued: true })
+            after_operator = true
+            before_math = false
+            continue
+        }
+
+        // "k-th" and "n-bit": a variable with an ordinary ending.
+        let suffixed = name.len() > 3 && is_lower(name.byte(0).to_u32()) && name.byte(1) == 45u8 && is_letter(name.byte(2).to_u32())
+        let math = if suffixed { false } else if name == "a" { is_variable_a(token, next) } else { reads_as_math(core) }
+        if suffixed && token.byte(0) == name.byte(0) {
+            runs.push(MathRun { text: token[0..1].clone(), ink: .Italic })
+            runs.push(MathRun { text: token[1..token.len()].clone(), ink: .Prose })
+        } else if math {
+            push_math(mut runs, core, mut depth)
+            if token.len() > core.len() {
+                runs.push(MathRun { text: token[core.len()..token.len()].clone(), ink: .Prose })
+            }
+        } else {
+            runs.push(MathRun { text: token.clone(), ink: .Prose })
+        }
+        out.push(MathWord { runs: move runs, glued: after_operator })
+        after_operator = false
+        before_math = math
+    }
+    out
+}
+
+/// The same text as one string with math marked: `_x_` italic, `^x` raised, `~x` lowered.
+pub fn math_outline(text: str) -> str {
+    let out = ""
+    let words = math_words(text)
+    for i in 0..words.len() {
+        if i > 0 {
+            out.push(" ")
+        }
+        for r in words[i].runs {
+            if r.level == .Super {
+                out.push("^")
+            } else if r.level == .Sub {
+                out.push("~")
+            }
+            if r.ink == .Italic && r.level == .Base {
+                out.push("_${r.text}_")
+            } else {
+                out.push(r.text)
+            }
+        }
+    }
+    out
+}
+
+priv struct PlacedRun {
+    text: str,
+    ink: Ink,
+    level: Level,
+    x: f32,
+    w: f32,
+    line: u64,
+}
+
+priv fn run_font(faces: MathFaces, ink: Ink, level: Level, size: f32) -> ui.Font {
+    let face = match ink {
+        .Prose => ui.FACE_REGULAR,
+        .Upright => faces.upright,
+        .Italic => faces.italic,
+    }
+    let pt = if ink == .Prose { size } else { size * faces.scale }
+    ui.Font { size_pt: if level == .Base { pt } else { pt * SCRIPT_SCALE }, face, explicit_face: true }
+}
+
+/// Draws `text` wrapped to `width`, at `size` points with a fixed line height.
+pub fn draw_math_text(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, color: ui.Color, faces: MathFaces) {
+    let words = math_words(text)
+    let space = v.measure_text(" ", run_font(faces, .Prose, .Base, size))
+    let widths: Vec<f32> = []
+    for word in words {
+        let w: f32 = 0.0
+        for r in word.runs {
+            w += r.lead * size + v.measure_text(r.text, run_font(faces, r.ink, r.level, size))
+        }
+        widths.push(w)
+    }
+
+    let placed: Vec<PlacedRun> = []
+    let x: f32 = 0.0
+    let line: u64 = 0
+    for i in 0..words.len() {
+        // A glued phrase moves to the next line together, unless it is wider than the column.
+        let need = widths[i]
+        let j = i + 1
+        while !words[i].glued && j < words.len() && words[j].glued {
+            need += space + widths[j]
+            j += 1
+        }
+        if need > width {
+            need = widths[i]
+        }
+        if x > 0.0 {
+            if x + space + need > width {
+                x = 0.0
+                line += 1
+            } else {
+                x += space
+            }
+        }
+        for r in words[i].runs {
+            x += r.lead * size
+            let w = v.measure_text(r.text, run_font(faces, r.ink, r.level, size))
+            // Neighboring prose words share one run, so the system font spaces them itself.
+            let joined = false
+            if r.ink == .Prose && !placed.is_empty() {
+                let last = placed.len() - 1
+                let gap = x - placed[last].x - placed[last].w
+                if placed[last].ink == .Prose && placed[last].line == line && gap > space * 0.5 {
+                    placed[last].text = "${placed[last].text} ${r.text}"
+                    placed[last].w = x + w - placed[last].x
+                    joined = true
+                }
+            }
+            if !joined {
+                placed.push(PlacedRun { text: r.text.clone(), ink: r.ink, level: r.level, x, w, line })
+            }
+            x += w
+        }
+    }
+
+    let line_h = std.f32.round(size * LINE_RATIO)
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: line_h * (line + 1).to_f32() } }) { v =>
+        for p in placed {
+            let font = run_font(faces, p.ink, p.level, size)
+            let rise = if p.ink == .Prose { faces.prose_rise } else { faces.math_rise }
+            let shift = match p.level {
+                .Base => 0.0,
+                .Super => size * -0.36,
+                .Sub => size * 0.17,
+            }
+            let baseline = line_h * (p.line.to_f32() + 0.5) + faces.prose_rise * size + shift
+            let h = font.size_pt * 1.6
+            let _ = v.paint_text(p.text, ui.PaintText {
+                at: ui.Rect { x: p.x, y: baseline - rise * font.size_pt - h * 0.5, w: p.w + size * 2.0, h },
+                color,
+                font,
+            })
+        }
+    }
+    v.describe(0u8, text)
+}

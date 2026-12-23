@@ -49,6 +49,8 @@ pub struct Editor {
     pub highlight: HighlightCache,
     pub diagnostics: Vec<Diagnostic>,
     pub clipboard: str,
+    /// Whole-buffer replacements so far; each one restarts the buffer's own revision.
+    priv loads: u64,
 }
 
 /// Creates a new editor initialized with `source` and `lang`.
@@ -61,14 +63,21 @@ pub fn Editor.new(source: str, lang: Language) -> Editor {
         highlight: HighlightCache.new(lang),
         diagnostics: [],
         clipboard: "",
+        loads: 0,
     }
 }
 
 /// Replaces the entire buffer contents and resets diagnostics & syntax cache.
 pub fn Editor.set_text(mut ed: Editor, source: str) {
     ed.buf = piece_table.PieceTable.from_str(source)
+    ed.loads += 1
     ed.highlight.invalidate_all(ed.lang)
     ed.diagnostics.clear()
+}
+
+/// Changes whenever the text does, and never repeats for different text.
+pub fn Editor.version(ed: Editor) -> (u64, u64) {
+    (ed.loads, ed.buf.revision())
 }
 
 /// Switches the active language and invalidates the syntax cache.

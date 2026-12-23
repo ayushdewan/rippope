@@ -1,0 +1,145 @@
+/// The painted creatures that guard uncleared rooms, baked by `tools/build_sprites.py`.
+/// Without the art a vector ink blot stands in.
+namespace rippope
+
+/// Side of a creature's square canvas in texels; its feet rest `FOE_FOOT` above the bottom edge.
+const FOE_PX: u64 = 288
+const FOE_FOOT: f32 = 4.0
+
+@derive(Copy, Eq, Show)
+pub enum FoeKind {
+    Inkling,
+    Beetle,
+    Serpent,
+    Spider,
+    Golem,
+    Mimic,
+    // Bosses, one of which holds the last room of each floor.
+    Tyrant,
+    Knight,
+    Drake,
+}
+
+const FOE_KINDS: [FoeKind; 9] = [.Inkling, .Beetle, .Serpent, .Spider, .Golem, .Mimic, .Tyrant, .Knight, .Drake]
+
+priv fn FoeKind.index(k: FoeKind) -> u64 {
+    match k {
+        .Inkling => 0,
+        .Beetle => 1,
+        .Serpent => 2,
+        .Spider => 3,
+        .Golem => 4,
+        .Mimic => 5,
+        .Tyrant => 6,
+        .Knight => 7,
+        .Drake => 8,
+    }
+}
+
+pub fn FoeKind.is_boss(k: FoeKind) -> bool {
+    k.index() >= 6
+}
+
+/// In-world name, used after "The".
+pub fn FoeKind.title(k: FoeKind) -> str {
+    match k {
+        .Inkling => "Inkling",
+        .Beetle => "Brace Beetle",
+        .Serpent => "Loop Serpent",
+        .Spider => "Threadweaver",
+        .Golem => "Padlock Golem",
+        .Mimic => "Tome Mimic",
+        .Tyrant => "Ink Tyrant",
+        .Knight => "Hollow Keybearer",
+        .Drake => "Vault Drake",
+    }
+}
+
+priv fn FoeKind.file(k: FoeKind) -> str {
+    match k {
+        .Inkling => "inkling",
+        .Beetle => "beetle",
+        .Serpent => "serpent",
+        .Spider => "spider",
+        .Golem => "golem",
+        .Mimic => "mimic",
+        .Tyrant => "tyrant",
+        .Knight => "knight",
+        .Drake => "drake",
+    }
+}
+
+/// The two creatures that share a realm, the commoner one first.
+priv fn natives(d: CsesDomain) -> (FoeKind, FoeKind) {
+    match d {
+        .Introductory | .Counting | .AdditionalOne => (.Inkling, .Beetle),
+        .SortingSearching | .BitwiseOperations => (.Beetle, .Serpent),
+        .SlidingWindow | .AdditionalTwo => (.Serpent, .Inkling),
+        .DynamicProgramming | .StringAlgorithms | .AdvancedTechniques => (.Mimic, .Inkling),
+        .GraphAlgorithms | .TreeAlgorithms | .AdvancedGraphs => (.Spider, .Serpent),
+        .RangeQueries | .Geometry | .Construction => (.Golem, .Beetle),
+        .Mathematics | .Interactive => (.Mimic, .Golem),
+    }
+}
+
+/// Who guards problem `idx`, a room on floor `f`.
+pub fn foe_for(f: Floor, idx: u64) -> FoeKind {
+    let room = idx - f.first
+    if room + 1 == f.count {
+        return FOE_KINDS[6 + (f.first / ROOMS_PER_FLOOR + f.depth) % 3]
+    }
+    let (common, other) = natives(f.domain)
+    if room % 3 == 1 { other } else { common }
+}
+
+/// Uploaded creatures, indexed by kind. Missing ones stay empty.
+pub struct FoeArt {
+    pub images: Vec<ui.ImageId>,
+}
+
+pub fn FoeArt.none() -> FoeArt {
+    let images: Vec<ui.ImageId> = []
+    for _ in 0..FOE_KINDS.len() {
+        images.push(ui.ImageId.none())
+    }
+    FoeArt { images: move images }
+}
+
+pub fn load_foe_art(mut sh: ui.Window) -> FoeArt needs { ui.WindowHost, std.sys.Fs } {
+    let art = FoeArt.none()
+    for kind in FOE_KINDS {
+        let bytes = try {
+            std.sys.Fs.read("resources/sprites/foe_${kind.file()}.rgba")?
+        } catch {
+            std.sys.IoError { .. } => continue,
+        }
+        if bytes.len() == FOE_PX * FOE_PX * 4 {
+            art.images[kind.index()] = sh.upload_image(bytes.view_of(), FOE_PX, FOE_PX)
+        }
+    }
+    art
+}
+
+/// Draws a creature standing at `(x, foot)` inside a full-size overlay, in a `side` point square.
+pub fn draw_foe(mut v: ui.View<Msg>, key: str, art: FoeArt, kind: FoeKind, x: f32, foot: f32, side: f32, opacity: f32, now_ns: u64, phase: f32) {
+    let image = art.images[kind.index()]
+    let breath = wave(now_ns, 2600, phase) * side * 0.010
+    let top = foot - side * (1.0 - FOE_FOOT / FOE_PX.to_f32()) + breath
+    let faded = v.style(ui.Style { opacity })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - side * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
+        let size = ui.Size { w: side, h: side }
+        if image.is_none() {
+            v.canvas("blot", size) { mut c, _ => paint_blot(mut c, side) }
+        } else {
+            v.image_styled("sprite", size, image, faded)
+        }
+    }
+}
+
+/// Plain ink blot with two ember eyes.
+priv fn paint_blot(mut c: ui.canvas.Ctx, side: f32) {
+    let b = Brush { ox: side * 0.5, oy: side * 0.72, k: side / 80.0 }
+    dot(mut c, b, 0.0, 0.0, 22.0, rgb(INK))
+    dot(mut c, b, -8.0, -2.0, 4.0, rgb(LAMP))
+    dot(mut c, b, 6.0, -2.0, 4.0, rgb(LAMP))
+}

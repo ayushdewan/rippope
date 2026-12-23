@@ -1,0 +1,229 @@
+/// Composes the panes and routes every message.
+namespace rippope
+
+impl ui.App<Msg> for AppState {
+    fn draw(s: AppState, mut v: ui.View<Msg>) {
+        let pal = palette_for(s.theme)
+        let root_style = v.style(ui.Style { bg: .Some(pal.bg_app) })
+        v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { v =>
+            if !s.prefs_open {
+                v.key(ui.KeyIn.Char { ch: 109u32 }, ui.Mods { cmd: true }, .ToggleMap)
+                v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .RunJudge)
+            }
+            v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .ShowPrefs { open: !s.prefs_open })
+            v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
+                draw_top_bar(s, pal, mut v)
+                stone_course(mut v, pal, "lintel", v.vp().w, 41)
+                match s.view_mode {
+                    .Editor => {
+                        v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { v =>
+                            draw_problem_pane(s, pal, mut v)
+                            draw_editor_pane(s, pal, mut v)
+                            draw_judge_pane(s, pal, mut v)
+                        }
+                    },
+                    .Map => {
+                        draw_map_view(s, pal, mut v)
+                    },
+                }
+            }
+            draw_prefs(s, pal, mut v)
+        }
+    }
+
+    fn on(mut s: AppState, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        match msg {
+            .PointerDown { x, y, clicks, shift, vh } => {
+                s.fit_viewport(vh)
+                let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
+                s.editor_focused = true
+                if clicks >= 3u32 {
+                    select_line_at(mut s.ed, pos)
+                    s.pointer_dragging = false
+                } else if clicks == 2u32 {
+                    select_word_at(mut s.ed, pos)
+                    s.pointer_dragging = false
+                } else {
+                    s.ed.buf.set_cursor(pos, shift)
+                    s.pointer_dragging = true
+                }
+                s.sync_snapshot(false)
+            },
+            .PointerMove { x, y, vh } => {
+                s.fit_viewport(vh)
+                if s.pointer_dragging {
+                    let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
+                    s.ed.buf.set_cursor(pos, true)
+                    s.sync_snapshot(false)
+                }
+            },
+            .PointerUp => {
+                s.pointer_dragging = false
+            },
+            .Scroll { dy, vh } => {
+                s.fit_viewport(vh)
+                let cap = max_scroll_y(s.ed.buf.line_count(), s.viewport_h)
+                let next = s.scroll_y + dy
+                s.scroll_y = if next < 0.0 { 0.0 } else if next > cap { cap } else { next }
+                s.sync_snapshot(false)
+            },
+            .EditorKey { key, mods, vh } => {
+                s.fit_viewport(vh)
+                if s.prefs_open {
+                    let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
+                    if key == ui.KeyIn.Escape || shortcut {
+                        s.show_prefs(false, mut cmds)
+                    }
+                    return
+                }
+                s.handle_editor_key(key, mods, mut cmds)
+            },
+            .EditorText { text, vh } => {
+                s.fit_viewport(vh)
+                if !text.is_empty() && !s.prefs_open {
+                    let dec = std.text.decode_char(text, 0)
+                    s.after_edit(if dec.len == text.len() { s.ed.type_char(dec.c) } else { s.ed.paste_text(.Some(text.clone())) })
+                }
+            },
+            .EditorFocusChanged { focused } => {
+                s.editor_focused = focused
+                if focused {
+                    s.cursor_blink_on = true
+                    s.cursor_blink_reset = true
+                }
+            },
+            .SetLanguage { lang } => {
+                s.change_language(lang)
+                s.status_banner = "Language: ${lang.label()}"
+                s.queue_sound(.UiClick, 0.60, 1.0)
+                s.dirty_save = true
+            },
+            .SetTheme { id } => {
+                s.theme = id
+                s.status_banner = "Code colors: ${id.label()}"
+                s.queue_sound(.UiClick, 0.60, 1.06)
+                s.dirty_save = true
+                s.refresh_panes()
+                s.pending_haptic = true
+            },
+            .ShowPrefs { open } => {
+                s.show_prefs(open, mut cmds)
+            },
+            .ToggleRelativeLines => {
+                s.ed.config.relative_line_numbers = !s.ed.config.relative_line_numbers
+                s.queue_sound(.UiClick, 0.55, 1.0)
+                s.dirty_save = true
+                s.top_bar_rev += 1
+                s.status_banner = if s.ed.config.relative_line_numbers {
+                    "Relative line numbers on"
+                } else {
+                    "Relative line numbers off"
+                }
+                if s.view_mode == .Editor && !s.prefs_open {
+                    cmds.focus(editor_viewport_id())
+                }
+            },
+            .ToggleMute => {
+                s.muted = !s.muted
+                if !s.muted {
+                    s.queue_sound(.UiClick, 0.65, 1.08)
+                }
+                s.dirty_save = true
+                s.top_bar_rev += 1
+                s.status_banner = if s.muted { "Sound effects off" } else { "Sound effects on" }
+                if s.view_mode == .Editor && !s.prefs_open {
+                    cmds.focus(editor_viewport_id())
+                }
+            },
+            .FormatCode => {
+                s.format_code()
+                if s.view_mode == .Editor {
+                    cmds.focus(editor_viewport_id())
+                }
+            },
+            .RunJudge => {
+                s.start_judge()
+                if s.view_mode == .Editor {
+                    cmds.focus(editor_viewport_id())
+                }
+            },
+            .ToggleMap => s.toggle_map(mut cmds),
+            .MapHover { x, y, w, h } => {
+                s.hovered_node = hit_test_map_room(s.floors[s.view_floor], x, y, w, h)
+            },
+            .MapLeave => {
+                s.hovered_node = .None
+            },
+            .MapClick { x, y, w, h } => {
+                if hit_test_map_room(s.floors[s.view_floor], x, y, w, h) is .Some(idx) {
+                    // The first click walks the hero over; clicking her room again enters it.
+                    let entering = idx == s.selected_map_node && node_status(s.floors, s.solved, idx) != .Locked
+                    s.selected_map_node = idx
+                    s.queue_sound(.UiClick, 0.55, 1.0)
+                    if entering {
+                        s.switch_to_problem(idx)
+                        cmds.focus(editor_viewport_id())
+                    }
+                }
+            },
+            .ViewFloor { idx } => {
+                if idx < s.floors.len() {
+                    s.view_floor = idx
+                    s.hovered_node = .None
+                    let f = s.floors[idx]
+                    s.selected_map_node = for i in f.first..f.first + f.count {
+                        if node_status(s.floors, s.solved, i) == .Available {
+                            break i
+                        }
+                    } else {
+                        f.first
+                    }
+                    s.queue_sound(.UiClick, 0.60, 1.0)
+                }
+            },
+            .StepRoom { forward } => {
+                let f = s.floors[s.view_floor]
+                if forward && s.selected_map_node + 1 < f.first + f.count {
+                    s.selected_map_node += 1
+                } else if !forward && s.selected_map_node > f.first {
+                    s.selected_map_node -= 1
+                }
+                s.queue_sound(.UiClick, 0.45, 1.0)
+            },
+            .OpenStatement { idx } => {
+                if idx < s.problems.len() {
+                    s.pending_url = .Some(s.problems[idx].url())
+                }
+            },
+            .SelectProblem { idx } => {
+                let st = node_status(s.floors, s.solved, idx)
+                if st != .Locked {
+                    s.switch_to_problem(idx)
+                    cmds.focus(editor_viewport_id())
+                }
+            },
+            .LoadSolution { lang } => {
+                s.load_solution(lang)
+                cmds.focus(editor_viewport_id())
+            },
+            .ToggleProblemSolved { idx } => {
+                if idx < s.solved.len() {
+                    if s.solved[idx] {
+                        s.solved[idx] = false
+                    } else {
+                        s.keep_claimed_solution(idx)
+                        let _ = s.clear_room(idx)
+                        s.fx.spawn_ac_celebration(340.0, 260.0)
+                    }
+                    s.dirty_save = true
+                    s.queue_sound(if s.solved[idx] { .MapUnlock } else { .UiClick }, 0.70, 1.0)
+                    s.refresh_panes()
+                    s.pending_haptic = true
+                }
+            },
+            .Quit => {
+                cmds.quit()
+            },
+        }
+    }
+}

@@ -1,0 +1,420 @@
+/// Tavi's gear tier follows the structure of the code in the editor: loops and how deeply they nest,
+/// branches, functions, recursion, containers and library algorithms. Comments, strings, blank lines
+/// and sheer length earn nothing.
+namespace rippope
+
+@derive(Copy, Eq, Show)
+pub enum GearTier {
+    Scribe,
+    Runeblade,
+    Warden,
+    Archmage,
+}
+
+/// A tier is kept until the score falls more than this far below its threshold.
+pub const GEAR_SLACK: u64 = 3
+
+pub fn GearTier.index(t: GearTier) -> u64 {
+    match t {
+        .Scribe => 0,
+        .Runeblade => 1,
+        .Warden => 2,
+        .Archmage => 3,
+    }
+}
+
+pub fn GearTier.title(t: GearTier) -> str {
+    match t {
+        .Scribe => "Scribe",
+        .Runeblade => "Runeblade",
+        .Warden => "Warden",
+        .Archmage => "Archmage",
+    }
+}
+
+/// Lowest score that earns `t`.
+pub fn GearTier.threshold(t: GearTier) -> u64 {
+    match t {
+        .Scribe => 0,
+        .Runeblade => 10,
+        .Warden => 24,
+        .Archmage => 42,
+    }
+}
+
+pub fn GearTier.next(t: GearTier) -> Option<GearTier> {
+    match t {
+        .Scribe => .Some(.Runeblade),
+        .Runeblade => .Some(.Warden),
+        .Warden => .Some(.Archmage),
+        .Archmage => .None,
+    }
+}
+
+/// The tier `score` earns on its own.
+pub fn tier_for(score: u64) -> GearTier {
+    if score >= GearTier.Archmage.threshold() {
+        .Archmage
+    } else if score >= GearTier.Warden.threshold() {
+        .Warden
+    } else if score >= GearTier.Runeblade.threshold() {
+        .Runeblade
+    } else {
+        .Scribe
+    }
+}
+
+/// Like `tier_for`, but holds `current` while the score only dips slightly.
+pub fn tier_after(current: GearTier, score: u64) -> GearTier {
+    let fresh = tier_for(score)
+    if fresh.index() < current.index() && score + GEAR_SLACK >= current.threshold() {
+        current
+    } else {
+        fresh
+    }
+}
+
+/// Words and punctuation of a source file, with the line and indent each one sits on.
+priv struct Tok {
+    pub text: str,
+    pub line: u64,
+    pub indent: u64,
+}
+
+priv fn lex(source: str, python: bool) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let n = source.len()
+    let i: u64 = 0
+    let line: u64 = 0
+    let indent: u64 = 0
+    let at_start = true
+    while i < n {
+        let c = source.byte(i)
+        if c == '\n' {
+            line += 1
+            indent = 0
+            at_start = true
+            i += 1
+        } else if c == ' ' || c == '\t' || c == '\r' {
+            if at_start {
+                indent += 1
+            }
+            i += 1
+        } else if (python && c == '#') || (!python && c == '/' && i + 1 < n && source.byte(i + 1) == '/') {
+            while i < n && source.byte(i) != '\n' {
+                i += 1
+            }
+        } else if !python && c == '/' && i + 1 < n && source.byte(i + 1) == '*' {
+            i += 2
+            while i < n && !(source.byte(i) == '*' && i + 1 < n && source.byte(i + 1) == '/') {
+                if source.byte(i) == '\n' {
+                    line += 1
+                }
+                i += 1
+            }
+            i += 2
+        } else if c == '"' || c == '\'' {
+            let triple = python && i + 2 < n && source.byte(i + 1) == c && source.byte(i + 2) == c
+            i += if triple { 3 } else { 1 }
+            while i < n {
+                let d = source.byte(i)
+                if d == '\\' {
+                    i += 2
+                    continue
+                }
+                if d == '\n' {
+                    if !triple {
+                        break
+                    }
+                    line += 1
+                }
+                if d == c && (!triple || (i + 2 < n && source.byte(i + 1) == c && source.byte(i + 2) == c)) {
+                    i += if triple { 3 } else { 1 }
+                    break
+                }
+                i += 1
+            }
+            at_start = false
+        } else {
+            let start = i
+            if editor.is_ident_byte(c) {
+                while i < n && editor.is_ident_byte(source.byte(i)) {
+                    i += 1
+                }
+            } else {
+                // One whole character, so slicing never lands inside a multibyte one.
+                i += 1
+                while i < n && (source.byte(i) & 0xC0u8) == 0x80u8 {
+                    i += 1
+                }
+            }
+            out.push(Tok { text: source[start..i].clone(), line, indent })
+            at_start = false
+        }
+    }
+    out
+}
+
+priv fn is_loop_word(w: str) -> bool {
+    w == "for" || w == "while" || w == "loop"
+}
+
+priv fn is_branch_word(w: str) -> bool {
+    w == "if" || w == "elif" || w == "switch" || w == "match"
+}
+
+priv fn is_container(w: str) -> bool {
+    let names: [str; 20] = [
+        "vector", "map", "set", "unordered_map", "unordered_set", "multiset", "queue", "priority_queue",
+        "deque", "stack", "bitset", "dict", "defaultdict", "Counter", "heapq", "Vec", "HashMap", "BTreeMap",
+        "BTreeSet", "BinaryHeap",
+    ]
+    for name in names {
+        if w == name {
+            return true
+        }
+    }
+    w == "VecDeque" || w == "HashSet" || w == "Map" || w == "Set"
+}
+
+priv fn is_algorithm(w: str) -> bool {
+    let names: [str; 12] = [
+        "sort", "stable_sort", "sorted", "lower_bound", "upper_bound", "binary_search", "bisect", "bisect_left",
+        "bisect_right", "next_permutation", "accumulate", "gcd",
+    ]
+    for name in names {
+        if w == name {
+            return true
+        }
+    }
+    false
+}
+
+/// Index of the token closing the bracket at `open`, or the token count.
+priv fn closer(toks: Vec<Tok>, open: u64, l: str, r: str) -> u64 {
+    let depth: u64 = 0
+    for i in open..toks.len() {
+        if toks[i].text == l {
+            depth += 1
+        } else if toks[i].text == r {
+            if depth <= 1 {
+                return i
+            }
+            depth -= 1
+        }
+    }
+    toks.len()
+}
+
+/// Deepest loop-inside-loop nesting in a brace language, counting braceless bodies.
+priv fn brace_loop_depth(toks: Vec<Tok>) -> u64 {
+    // Brace depth each open loop started at, and whether its body has braces.
+    let depths: Vec<u64> = []
+    let braced: Vec<bool> = []
+    let depth: u64 = 0
+    let parens: u64 = 0
+    let best: u64 = 0
+    // Index of the first token of the body the latest loop header is waiting for.
+    let body_at: u64 = 0
+    let waiting = false
+    for i in 0..toks.len() {
+        let w = toks[i].text
+        if waiting && i == body_at {
+            waiting = false
+            if w == "{" {
+                braced[braced.len() - 1] = true
+            }
+        }
+        if w == "(" {
+            parens += 1
+        } else if w == ")" {
+            if parens > 0 {
+                parens -= 1
+            }
+        } else if w == "{" {
+            depth += 1
+        } else if w == "}" {
+            if depth > 0 {
+                depth -= 1
+            }
+            while !depths.is_empty() && (depths[depths.len() - 1] > depth || (depths[depths.len() - 1] == depth && braced[braced.len() - 1])) {
+                let _ = depths.pop() ?? 0
+                let _ = braced.pop() ?? false
+            }
+        } else if w == ";" && parens == 0 {
+            while !depths.is_empty() && !braced[braced.len() - 1] && depths[depths.len() - 1] == depth {
+                let _ = depths.pop() ?? 0
+                let _ = braced.pop() ?? false
+            }
+        }
+        if is_loop_word(w) {
+            depths.push(depth)
+            braced.push(false)
+            if depths.len() > best {
+                best = depths.len()
+            }
+            waiting = true
+            body_at = i + 1
+            if i + 1 < toks.len() && toks[i + 1].text == "(" {
+                body_at = closer(toks, i + 1, "(", ")") + 1
+            } else {
+                // Rust and Blood headers have no parentheses: the body is the next brace.
+                for j in i + 1..toks.len() {
+                    if toks[j].text == "{" {
+                        body_at = j
+                        break
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+priv fn indent_loop_depth(toks: Vec<Tok>) -> u64 {
+    let indents: Vec<u64> = []
+    let best: u64 = 0
+    let line: u64 = std.u64.MAX
+    for t in toks {
+        if t.line == line {
+            continue
+        }
+        line = t.line
+        while !indents.is_empty() && t.indent <= indents[indents.len() - 1] {
+            let _ = indents.pop() ?? 0
+        }
+        if is_loop_word(t.text) {
+            indents.push(t.indent)
+            if indents.len() > best {
+                best = indents.len()
+            }
+        }
+    }
+    best
+}
+
+/// A function definition: its name and the token range of its body.
+priv struct Def {
+    pub name: str,
+    /// Lambdas may also recurse through a `self` parameter.
+    pub lambda: bool,
+    pub from: u64,
+    pub to: u64,
+}
+
+priv fn is_word(w: str) -> bool {
+    !w.is_empty() && editor.is_ident_byte(w.byte(0))
+}
+
+priv fn python_defs(toks: Vec<Tok>) -> Vec<Def> {
+    let defs: Vec<Def> = []
+    for i in 0..toks.len() {
+        if toks[i].text == "def" && i + 1 < toks.len() {
+            let end = toks.len()
+            for j in i + 2..toks.len() {
+                if toks[j].line != toks[i].line && toks[j].indent <= toks[i].indent && toks[j].line != toks[j - 1].line {
+                    end = j
+                    break
+                }
+            }
+            defs.push(Def { name: toks[i + 1].text.clone(), lambda: false, from: i + 2, to: end })
+        }
+    }
+    defs
+}
+
+priv fn brace_defs(toks: Vec<Tok>, cpp: bool) -> Vec<Def> {
+    let defs: Vec<Def> = []
+    for i in 0..toks.len() {
+        if !cpp {
+            if toks[i].text == "fn" && i + 1 < toks.len() {
+                for j in i + 2..toks.len() {
+                    if toks[j].text == "{" {
+                        defs.push(Def { name: toks[i + 1].text.clone(), lambda: false, from: j, to: closer(toks, j, "{", "}") })
+                        break
+                    }
+                }
+            }
+            continue
+        }
+        if toks[i].text != "(" || i == 0 {
+            continue
+        }
+        let before = toks[i - 1].text
+        let lambda = before == "]"
+        if !lambda && (!is_word(before) || is_loop_word(before) || is_branch_word(before) || before == "catch") {
+            continue
+        }
+        let close = closer(toks, i, "(", ")")
+        // The body follows the parameters, past `const` or a trailing return type.
+        let open = close + 1
+        while open < toks.len() && open < close + 6 && toks[open].text != "{" && toks[open].text != ";" {
+            open += 1
+        }
+        if open >= toks.len() || toks[open].text != "{" {
+            continue
+        }
+        let name = before.clone()
+        if lambda {
+            // `auto dfs = [&](...)` is named by the word before the `=`.
+            name = "lambda"
+            let j = i - 1
+            while j > 1 && toks[j].text != "[" {
+                j -= 1
+            }
+            if j > 1 && toks[j - 1].text == "=" {
+                name = toks[j - 2].text.clone()
+            }
+        }
+        defs.push(Def { name: move name, lambda, from: open, to: closer(toks, open, "{", "}") })
+    }
+    defs
+}
+
+/// Structural score of `source`.
+pub fn complexity(source: str, lang: editor.Language) -> u64 {
+    if lang == .Plain {
+        return 0
+    }
+    let python = lang == .Python
+    let toks = lex(source, python)
+    let loops: u64 = 0
+    let branches: u64 = 0
+    let tables: u64 = 0
+    let containers: Vec<str> = []
+    let algorithms: Vec<str> = []
+    for i in 0..toks.len() {
+        let w = toks[i].text
+        if is_loop_word(w) {
+            loops += 1
+        } else if is_branch_word(w) {
+            branches += 1
+        } else if is_container(w) && !containers.contains(w.clone()) {
+            containers.push(w.clone())
+        } else if is_algorithm(w) && !algorithms.contains(w.clone()) {
+            algorithms.push(w.clone())
+        } else if w == "]" && i + 1 < toks.len() && toks[i + 1].text == "[" {
+            tables = 1
+        }
+    }
+
+    let defs = if python { python_defs(toks) } else { brace_defs(toks, lang == .Cpp) }
+    let functions: u64 = 0
+    let recursive: u64 = 0
+    for d in defs {
+        // Every starter has these two, so they earn nothing by themselves.
+        if d.name != "main" && d.name != "solve" {
+            functions += 1
+        }
+        for i in d.from..d.to {
+            if i + 1 < toks.len() && (toks[i].text == d.name || (d.lambda && toks[i].text == "self")) && toks[i + 1].text == "(" {
+                recursive += 1
+                break
+            }
+        }
+    }
+
+    let depth = if python { indent_loop_depth(toks) } else { brace_loop_depth(toks) }
+    let nesting = if depth > 1 { depth - 1 } else { 0 }
+    loops * 3 + nesting * 4 + branches + functions * 3 + recursive * 5 + containers.len() * 3 + algorithms.len() * 2 + tables * 3
+}

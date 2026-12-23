@@ -1,4 +1,4 @@
-/// Application state, clean 3-pane CSES editor layout, live local judge UI, and non-linear Spire map mode.
+/// Application state and the operations every view shares.
 namespace rippope
 
 /// Active top-level screen mode.
@@ -19,20 +19,27 @@ pub enum Msg {
     EditorText { text: str, vh: f32 },
     EditorFocusChanged { focused: bool },
     SetLanguage { lang: editor.Language },
-    CycleTheme,
+    SetTheme { id: ThemeId },
+    ShowPrefs { open: bool },
     ToggleRelativeLines,
     ToggleMute,
     FormatCode,
     RunJudge,
     ToggleMap,
-    ToggleFreeRoam,
     MapHover { x: f32, y: f32, w: f32, h: f32 },
     MapLeave,
     MapClick { x: f32, y: f32, w: f32, h: f32 },
     SelectProblem { idx: u64 },
+    ViewFloor { idx: u64 },
+    StepRoom { forward: bool },
+    OpenStatement { idx: u64 },
     ToggleProblemSolved { idx: u64 },
+    LoadSolution { lang: editor.Language },
     Quit,
 }
+
+/// Languages the judge can run, in menu order.
+pub const LANGUAGES: [editor.Language; 4] = [.Cpp, .Python, .Blood, .Rust]
 
 /// Half-period of the idle cursor blink cycle (530 ms ON, 530 ms OFF).
 pub const CURSOR_BLINK_HALF_NS: u64 = 530_000_000u64
@@ -43,10 +50,21 @@ pub struct AppState {
     pub theme: ThemeId,
     pub view_mode: ViewMode,
     pub problems: Vec<CsesProblem>,
+    pub floors: Vec<Floor>,
+    /// Floor shown on the map, independent of the active problem.
+    pub view_floor: u64,
     pub active_problem: u64,
     pub solved: Vec<bool>,
     pub best_times: Vec<Option<u64>>,
     pub drafts: Vec<str>,
+    /// Edited code in languages other than the current one, keyed by language and problem index.
+    pub other_drafts: Map<str, str>,
+    /// Passing code by file name, see `solution_name`.
+    pub solutions: Map<str, str>,
+    pub unsaved_solutions: Vec<str>,
+    /// Exactly what was sent to the judge, since the editor can change before the verdict lands.
+    pub judged_source: str,
+    pub prefs_open: bool,
     pub reports: Vec<Option<judge.Report>>,
     pub fx: game.JuiceState,
     pub muted: bool,
@@ -54,8 +72,24 @@ pub struct AppState {
     pub dirty_save: bool,
     pub now_ns: u64,
     pub is_judging: bool,
+    /// When the last verdict landed, and whether it was a win.
+    pub verdict_ns: u64,
+    pub verdict_won: bool,
+    /// Room the last verdict belongs to, so its replay never plays somewhere else.
+    pub battle_idx: u64,
+    /// How many exchanges of the replay have already made their sound.
+    pub strikes_heard: u64,
+    /// Structural score of the code in the editor and the gear it has earned Tavi.
+    pub gear_score: u64,
+    pub gear_tier: GearTier,
+    /// Room and language the gear was last scored for, and the version of the code it saw.
+    pub gear_key: str,
+    pub gear_version: (u64, u64),
+    /// When she last reached a new tier.
+    pub tier_up_ns: u64,
+    pub hero_art: HeroArt,
+    pub foe_art: FoeArt,
     pub pending_judge_req: Option<judge.Request>,
-    pub free_roam: bool,
     pub hovered_node: Option<u64>,
     pub selected_map_node: u64,
     pub snap: RenderSnapshot,
@@ -63,6 +97,7 @@ pub struct AppState {
     pub viewport_h: f32,
     pub char_w: f32,
     pub code_face: u8,
+    pub math_faces: MathFaces,
     pub editor_focused: bool,
     pub cursor_blink_on: bool,
     pub cursor_blink_epoch_ns: u64,
@@ -72,21 +107,21 @@ pub struct AppState {
     pub right_pane_rev: u64,
     pub pointer_dragging: bool,
     pub status_banner: str,
-    pub last_event: editor.EditEvent,
-    pub keystroke_count: u64,
     pub pending_clipboard_write: Option<str>,
     pub pending_clipboard_paste: bool,
     pub pending_haptic: bool,
+    pub pending_url: Option<str>,
 }
 
 /// Stable `ui.Id` of the focusable code viewport node.
 pub fn editor_viewport_id() -> ui.Id {
-    ui.key("root").child("workspace").child("center_pane").child("code_viewport")
+    ui.key("root").child("page").child("workspace").child("center_pane").child("code_viewport")
 }
 
-/// Initializes a fresh `AppState` loaded with the 16-node CSES Problem Set catalog.
+/// Initializes a fresh `AppState` loaded with the full CSES catalog.
 pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
     let problems = build_cses_catalog()
+    let floors = build_floors(problems)
     let n = problems.len()
     let solved: Vec<bool> = Vec.with_capacity(n)
     let best_times: Vec<Option<u64>> = Vec.with_capacity(n)
@@ -108,13 +143,20 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
 
     AppState {
         ed: move ed,
-        theme: .ObsidianNeon,
+        theme: .LanternVault,
         view_mode: .Editor,
         problems: move problems,
+        floors: move floors,
+        view_floor: 0,
         active_problem: 0,
         solved: move solved,
         best_times: move best_times,
         drafts: move drafts,
+        other_drafts: Map.new<str, str>(),
+        solutions: Map.new<str, str>(),
+        unsaved_solutions: [],
+        judged_source: "",
+        prefs_open: false,
         reports: move reports,
         fx: game.JuiceState.new(),
         muted: false,
@@ -122,8 +164,18 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         dirty_save: false,
         now_ns: 0,
         is_judging: false,
+        verdict_ns: 0,
+        verdict_won: false,
+        battle_idx: 0,
+        strikes_heard: 0,
+        gear_score: 0,
+        gear_tier: .Scribe,
+        gear_key: "",
+        gear_version: (0, 0),
+        tier_up_ns: 0,
+        hero_art: HeroArt.none(),
+        foe_art: FoeArt.none(),
         pending_judge_req: .None,
-        free_roam: false,
         hovered_node: .None,
         selected_map_node: 0,
         snap: move snap,
@@ -131,6 +183,7 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         viewport_h: view_h,
         char_w,
         code_face,
+        math_faces: MathFaces {},
         editor_focused: true,
         cursor_blink_on: true,
         cursor_blink_epoch_ns: 0,
@@ -139,13 +192,44 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
         left_pane_rev: 1,
         right_pane_rev: 1,
         pointer_dragging: false,
-        status_banner: "⌘↵: Run Local Judge  •  ⌘M: CSES Map  •  ⌘⇧F: Format",
-        last_event: .None,
-        keystroke_count: 0,
+        status_banner: "⌘↵: Run Local Judge  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format",
         pending_clipboard_write: .None,
         pending_clipboard_paste: false,
         pending_haptic: false,
+        pending_url: .None,
     }
+}
+
+/// Redraws every cached pane. Anything they show has to end up here or bump one pane's `rev`.
+pub fn AppState.refresh_panes(mut s: AppState) {
+    s.top_bar_rev += 1
+    s.left_pane_rev += 1
+    s.right_pane_rev += 1
+}
+
+/// Remembers the viewport height reported with an input event, ignoring collapsed layouts.
+pub fn AppState.fit_viewport(mut s: AppState, h: f32) {
+    if h > 40.0 {
+        s.viewport_h = h
+    }
+}
+
+/// Opens the map on the active room, or returns to the editor.
+pub fn AppState.toggle_map(mut s: AppState, mut cmds: ui.Cmds<Msg>) {
+    s.hovered_node = .None
+    if s.view_mode == .Map {
+        s.view_mode = .Editor
+        s.cursor_blink_reset = true
+        cmds.focus(editor_viewport_id())
+    } else {
+        s.drafts[s.active_problem] = s.ed.buf.text()
+        s.selected_map_node = s.active_problem
+        s.view_floor = floor_of(s.floors, s.active_problem)
+        s.view_mode = .Map
+    }
+    s.queue_sound(.UiClick, 0.65, 1.0)
+    s.top_bar_rev += 1
+    s.pending_haptic = true
 }
 
 /// Updates the cursor blink phase for `now_ns`. Returns `true` if caret visibility flipped.
@@ -197,14 +281,18 @@ pub fn AppState.queue_sound(mut s: AppState, id: sfx.SoundId, gain: f32 = 0.72, 
 /// Processes a semantic `EditEvent` emitted by `editor.Editor`: updates typing cadence/WPM,
 /// spawns subtle GPU caret sparks/rings, and queues matching procedural audio cues.
 pub fn AppState.on_edit_event(mut s: AppState, ev: editor.EditEvent) {
-    s.last_event = ev
     let (cx, cy) = caret_screen_xy(s)
     match ev {
         .None => {},
         .TypedChar { ch, .. } => {
             s.fx.record_keystroke(s.now_ns)
             let pitch = game.pitch_for_streak(s.fx.flow_streak)
-            s.fx.spawn_keystroke_sparks(cx, cy, 3, .Accent)
+            // Sparks thicken and turn gold as the typing streak builds.
+            let heat = if s.fx.flow_streak > 60 { 3u64 } else { s.fx.flow_streak / 20 }
+            s.fx.spawn_keystroke_sparks(cx, cy, 3 + heat, if heat >= 2 { .Warning } else { .Accent })
+            if s.fx.flow_streak % 25 == 0 {
+                s.fx.spawn_stars(cx, cy, 5)
+            }
             if ch == 32u32 {
                 s.queue_sound(.SpaceReturn, 0.58, pitch)
             } else {
@@ -257,89 +345,16 @@ pub fn AppState.step_juice(mut s: AppState, now_ns: u64) -> bool {
         0.016
     }
     s.now_ns = now_ns
-    let was_anim = s.fx.is_animating()
+    let was_anim = s.fx.is_animating() || s.battle_animating()
     s.fx.step(dt_s, now_ns)
+    let b = s.beat()
+    if b.phase is .Strike { case_no, passed } {
+        if case_no >= s.strikes_heard && b.t >= 0.5 {
+            s.strikes_heard = case_no + 1
+            s.queue_sound(if passed { .BracketSnap } else { .Backspace }, 0.45, 1.0 + case_no.to_f32() * 0.06)
+        }
+    }
     was_anim || s.fx.is_animating()
-}
-
-priv fn theme_to_u64(t: ThemeId) -> u64 {
-    match t {
-        .ObsidianNeon => 0,
-        .TokyoNight => 1,
-        .CatppuccinMocha => 2,
-        .ArcadeCrt => 3,
-    }
-}
-
-priv fn theme_from_u64(v: u64) -> ThemeId {
-    match v {
-        1 => .TokyoNight,
-        2 => .CatppuccinMocha,
-        3 => .ArcadeCrt,
-        _ => .ObsidianNeon,
-    }
-}
-
-/// Extracts persistent CSES progression, best runtimes, and user preferences for local saving.
-pub fn AppState.to_save_data(s: AppState) -> game.SaveData {
-    let solved_ids: Vec<u64> = []
-    let best_times: Vec<game.BestTime> = []
-    for i in 0..s.solved.len() {
-        if s.solved[i] {
-            solved_ids.push(i)
-        }
-        if i < s.best_times.len() {
-            if s.best_times[i] is .Some(ms) {
-                best_times.push(game.BestTime { problem_idx: i, ms })
-            }
-        }
-    }
-    game.SaveData {
-        theme_idx: theme_to_u64(s.theme),
-        muted: s.muted,
-        relative_lines: s.ed.config.relative_line_numbers,
-        free_roam: s.free_roam,
-        active_problem: s.active_problem,
-        total_keystrokes: s.fx.total_keystrokes,
-        best_wpm: s.fx.best_wpm,
-        best_streak: s.fx.best_streak,
-        solved_ids: move solved_ids,
-        best_times: move best_times,
-    }
-}
-
-/// Restores saved CSES progression, best runtimes, and preferences into `AppState`.
-pub fn AppState.apply_save_data(mut s: AppState, data: game.SaveData) {
-    s.theme = theme_from_u64(data.theme_idx)
-    s.muted = data.muted
-    s.ed.config.relative_line_numbers = data.relative_lines
-    s.free_roam = data.free_roam
-    s.fx.total_keystrokes = data.total_keystrokes
-    s.fx.best_wpm = data.best_wpm
-    s.fx.best_streak = data.best_streak
-    for id in data.solved_ids {
-        if id < s.solved.len() {
-            s.solved[id] = true
-        }
-    }
-    for bt in data.best_times {
-        if bt.problem_idx < s.best_times.len() {
-            s.best_times[bt.problem_idx] = .Some(bt.ms)
-        }
-    }
-    if data.active_problem < s.problems.len() && data.active_problem != s.active_problem {
-        let st = node_status(s.problems, s.solved, data.active_problem, s.free_roam)
-        if st != .Locked {
-            s.active_problem = data.active_problem
-            s.selected_map_node = data.active_problem
-            s.ed.set_text(s.drafts[data.active_problem])
-            s.scroll_y = 0.0
-            s.sync_snapshot(false)
-        }
-    }
-    s.top_bar_rev += 1
-    s.left_pane_rev += 1
-    s.right_pane_rev += 1
 }
 
 /// Refreshes the virtualized `RenderSnapshot` and keeps the caret scrolled into view when requested.
@@ -352,6 +367,30 @@ pub fn AppState.sync_snapshot(mut s: AppState, keep_caret_visible: bool) {
         s.scroll_y = scroll_to_keep_cursor_visible(s.scroll_y, lc.line, total, s.viewport_h)
     }
     s.snap = build_render_snapshot(mut s.ed, s.scroll_y, s.viewport_h)
+    s.refresh_gear()
+}
+
+/// Rescores the code if it changed since last time. Only edits can trigger the tier-up flourish: opening another room or
+/// language puts on that code's gear quietly.
+pub fn AppState.refresh_gear(mut s: AppState) {
+    let key = "${s.active_problem}:${s.ed.lang.label()}"
+    let version = s.ed.version()
+    let edited = key == s.gear_key
+    if edited && version == s.gear_version {
+        return
+    }
+    let score = complexity(s.ed.buf.text(), s.ed.lang)
+    let tier = if edited { tier_after(s.gear_tier, score) } else { tier_for(score) }
+    if edited && tier.index() > s.gear_tier.index() {
+        s.tier_up_ns = s.now_ns
+        s.queue_sound(.MapUnlock, 0.6, 1.12)
+    } else if !edited {
+        s.tier_up_ns = 0
+    }
+    s.gear_key = move key
+    s.gear_version = version
+    s.gear_score = score
+    s.gear_tier = tier
 }
 
 /// Queues a non-blocking local judge run for the currently active problem and buffer.
@@ -365,11 +404,17 @@ pub fn AppState.start_judge(mut s: AppState) {
         return
     }
     let p = s.problems[idx]
+    if !p.has_trials() {
+        s.status_banner = "No local trials here yet: submit on cses.fi, then mark the room cleared"
+        s.queue_sound(.UiClick, 0.60, 0.92)
+        return
+    }
     let src = s.ed.buf.text()
     if idx < s.drafts.len() {
         s.drafts[idx] = src.clone()
     }
     let cases = build_judge_cases(p)
+    s.judged_source = src.clone()
     s.is_judging = true
     s.ed.clear_diagnostics()
     s.pending_judge_req = .Some(judge.Request {
@@ -402,8 +447,29 @@ pub fn AppState.take_pending_judge_request(mut s: AppState) -> Option<judge.Requ
     }
 }
 
+/// Marks room `idx` cleared and returns how many sealed rooms that opened.
+pub fn AppState.clear_room(mut s: AppState, idx: u64) -> u64 {
+    if s.solved[idx] {
+        return 0
+    }
+    let sealed: Vec<u64> = []
+    for i in 0..s.problems.len() {
+        if node_status(s.floors, s.solved, i) == .Locked {
+            sealed.push(i)
+        }
+    }
+    s.solved[idx] = true
+    let opened: u64 = 0
+    for i in sealed {
+        if node_status(s.floors, s.solved, i) == .Available {
+            opened += 1
+        }
+    }
+    opened
+}
+
 /// Applies a completed `JudgeReport` from the background worker, updates inline diagnostics,
-/// and automatically marks solved CSES nodes on the Expedition Map.
+/// and automatically clears the room on the dungeon map.
 pub fn AppState.apply_judge_report(mut s: AppState, move report: judge.Report) {
     s.is_judging = false
     let idx = report.problem_idx
@@ -412,10 +478,16 @@ pub fn AppState.apply_judge_report(mut s: AppState, move report: judge.Report) {
     }
 
     let overall = report.overall
+    let lang = report.lang
+    let source = s.judged_source.clone()
+    s.judged_source = ""
+    s.verdict_ns = s.now_ns
+    s.verdict_won = overall == .Accepted
+    s.battle_idx = idx
+    s.strikes_heard = 0
     let passed = report.passed
     let total = report.total
     let max_ms = report.max_runtime_ms
-    let compile_ms = report.compile_ms
     let diag_copy = report.diagnostics.clone()
 
     if idx < s.reports.len() {
@@ -439,62 +511,32 @@ pub fn AppState.apply_judge_report(mut s: AppState, move report: judge.Report) {
                     s.best_times[idx] = .Some(max_ms)
                 }
             }
-            let newly_unlocked: u64 = 0
-            let was_solved = idx < s.solved.len() && s.solved[idx]
-            if !was_solved && idx < s.solved.len() {
-                let locked_before: Vec<bool> = Vec.with_capacity(p.next_nodes.len())
-                for nxt in p.next_nodes {
-                    locked_before.push(node_status(s.problems, s.solved, nxt, false) == .Locked)
-                }
-                s.solved[idx] = true
-                for k in 0..p.next_nodes.len() {
-                    if locked_before[k] && node_status(s.problems, s.solved, p.next_nodes[k], false) == .Available {
-                        newly_unlocked += 1
-                    }
-                }
-            }
+            s.keep_solution(idx, lang, source)
+            let opened = s.clear_room(idx)
             s.fx.spawn_ac_celebration(340.0, 260.0)
             s.queue_sound(.VerdictAc, 0.85, 1.0)
-            if newly_unlocked > 0 {
+            if opened > 0 {
                 s.queue_sound(.MapUnlock, 0.70, 1.0)
-                s.status_banner = "✓ ACCEPTED (${passed}/${total}, max ${max_ms} ms) — ${p.title} cleared! +${newly_unlocked} CSES map paths unlocked"
-            } else {
-                s.status_banner = "✓ ACCEPTED (${passed}/${total}, max ${max_ms} ms) — ${p.title}"
             }
+            s.status_banner = "✓ Victory! ${p.title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
             s.dirty_save = true
-        },
-        .WrongAnswer => {
-            let (cx, cy) = caret_screen_xy(s)
-            s.fx.spawn_error_feedback(cx, cy)
-            s.queue_sound(.VerdictFail, 0.78, 1.0)
-            s.status_banner = "✗ WRONG ANSWER (${passed}/${total} passed, max ${max_ms} ms)"
-        },
-        .TimeLimitExceeded => {
-            let (cx, cy) = caret_screen_xy(s)
-            s.fx.spawn_error_feedback(cx, cy)
-            s.queue_sound(.VerdictFail, 0.78, 0.90)
-            s.status_banner = "⏱ TIME LIMIT EXCEEDED (${passed}/${total} passed, limit ${p.time_limit_ms} ms)"
-        },
-        .RuntimeError => {
-            let (cx, cy) = caret_screen_xy(s)
-            s.fx.spawn_error_feedback(cx, cy)
-            s.queue_sound(.VerdictFail, 0.78, 0.95)
-            s.status_banner = "! RUNTIME ERROR (${passed}/${total} passed)"
-        },
-        .CompileError => {
-            let (cx, cy) = caret_screen_xy(s)
-            s.fx.spawn_error_feedback(cx, cy)
-            s.queue_sound(.VerdictFail, 0.74, 0.92)
-            s.status_banner = "✗ COMPILE ERROR (${compile_ms} ms) — see inline diagnostics & judge output"
         },
         .JudgeError => {
             s.queue_sound(.VerdictFail, 0.65, 1.0)
-            s.status_banner = "Judge error — see right panel for details"
+            s.status_banner = "The judge could not run. Details are in the right panel."
+        },
+        _ => {
+            let (cx, cy) = caret_screen_xy(s)
+            s.fx.spawn_error_feedback(cx, cy)
+            s.queue_sound(.VerdictFail, 0.78, if overall == .WrongAnswer { 1.0 } else { 0.92 })
+            s.status_banner = if overall == .CompileError {
+                "✗ ${overall.label()}. Details are in the right panel."
+            } else {
+                "✗ ${overall.label()}: ${passed} of ${total} tests passed"
+            }
         },
     }
-    s.top_bar_rev += 1
-    s.left_pane_rev += 1
-    s.right_pane_rev += 1
+    s.refresh_panes()
     s.pending_haptic = true
 }
 
@@ -508,6 +550,7 @@ pub fn AppState.switch_to_problem(mut s: AppState, idx: u64) {
     }
     s.active_problem = idx
     s.selected_map_node = idx
+    s.view_floor = floor_of(s.floors, idx)
     s.ed.set_text(s.drafts[idx])
     if idx < s.reports.len() {
         if s.reports[idx] is .Some(rep) {
@@ -519,9 +562,7 @@ pub fn AppState.switch_to_problem(mut s: AppState, idx: u64) {
     s.status_banner = "Opened CSES #${s.problems[idx].cses_id} — ${s.problems[idx].title}"
     s.dirty_save = true
     s.queue_sound(.UiClick, 0.62, 1.04)
-    s.top_bar_rev += 1
-    s.left_pane_rev += 1
-    s.right_pane_rev += 1
+    s.refresh_panes()
     s.pending_haptic = true
     s.sync_snapshot(false)
 }
@@ -529,1106 +570,7 @@ pub fn AppState.switch_to_problem(mut s: AppState, idx: u64) {
 /// Applies text read from the OS clipboard into the editor and refreshes the render snapshot.
 pub fn AppState.apply_os_paste(mut s: AppState, text: Option<str>) {
     s.pending_clipboard_paste = false
-    let ev = s.ed.paste_text(text)
-    s.last_event = ev
+    let _ = s.ed.paste_text(text)
     s.status_banner = "Pasted from clipboard"
     s.sync_snapshot(true)
-}
-
-priv fn select_word_at(mut ed: editor.Editor, pos: u64) {
-    let n = ed.buf.len()
-    if n == 0 {
-        return
-    }
-    let p = if pos >= n { ed.buf.prev_char_boundary(n) } else { ed.buf.floor_char_boundary(pos) }
-    let lo = p
-    while lo > 0 {
-        if ed.buf.byte_at(lo - 1) is .Some(b) {
-            if !editor.is_ident_byte(b) {
-                break
-            }
-        } else {
-            break
-        }
-        lo -= 1
-    }
-    let hi = p
-    while hi < n {
-        if ed.buf.byte_at(hi) is .Some(b) {
-            if !editor.is_ident_byte(b) {
-                break
-            }
-        } else {
-            break
-        }
-        hi += 1
-    }
-    ed.buf.cursor = piece_table.Cursor { anchor: lo, head: hi, preferred_col: .None }
-}
-
-priv fn select_line_at(mut ed: editor.Editor, pos: u64) {
-    let lc = ed.buf.byte_to_line_col(pos)
-    let (start, end) = ed.buf.line_range(lc.line)
-    ed.buf.cursor = piece_table.Cursor { anchor: start, head: end, preferred_col: .None }
-}
-
-priv fn handle_editor_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<Msg>) {
-    if mods.cmd {
-        match key {
-            .Char { ch } if ch == 109u32 || ch == 77u32 => {
-                s.view_mode = if s.view_mode == .Map { .Editor } else { .Map }
-                s.selected_map_node = s.active_problem
-                s.top_bar_rev += 1
-                s.pending_haptic = true
-                return
-            },
-            .Enter => {
-                s.start_judge()
-                return
-            },
-            .Char { ch } if ch == 113u32 || ch == 81u32 => {
-                cmds.quit()
-                return
-            },
-            .Char { ch } if ch == 97u32 || ch == 65u32 => {
-                s.ed.buf.select_all()
-                s.sync_snapshot(false)
-                return
-            },
-            .Char { ch } if ch == 122u32 || ch == 90u32 => {
-                let ev = if mods.shift { s.ed.redo() } else { s.ed.undo() }
-                s.status_banner = if mods.shift { "Redo" } else { "Undo" }
-                s.sync_snapshot(true)
-                s.on_edit_event(ev)
-                return
-            },
-            .Char { ch } if (ch == 102u32 || ch == 70u32) && mods.shift => {
-                let ev = s.ed.format_document()
-                s.status_banner = "Formatted document"
-                s.pending_haptic = true
-                s.sync_snapshot(true)
-                s.on_edit_event(ev)
-                return
-            },
-            .Char { ch } if ch == 47u32 => {
-                s.last_event = s.ed.toggle_line_comment()
-                s.sync_snapshot(true)
-                return
-            },
-            .Char { ch } if ch == 100u32 || ch == 68u32 => {
-                s.last_event = s.ed.duplicate_line()
-                s.sync_snapshot(true)
-                return
-            },
-            .Char { ch } if (ch == 107u32 || ch == 75u32) && mods.shift => {
-                s.last_event = s.ed.delete_line()
-                s.sync_snapshot(true)
-                return
-            },
-            .Char { ch } if ch == 99u32 || ch == 67u32 => {
-                let copied = s.ed.copy_text()
-                s.pending_clipboard_write = .Some(move copied)
-                s.status_banner = "Copied to clipboard"
-                return
-            },
-            .Char { ch } if ch == 120u32 || ch == 88u32 => {
-                s.last_event = s.ed.cut_text()
-                s.pending_clipboard_write = .Some(s.ed.clipboard.clone())
-                s.status_banner = "Cut to clipboard"
-                s.sync_snapshot(true)
-                return
-            },
-            .Char { ch } if ch == 118u32 || ch == 86u32 => {
-                s.pending_clipboard_paste = true
-                if !s.ed.clipboard.is_empty() {
-                    s.last_event = s.ed.paste_text(.None)
-                    s.sync_snapshot(true)
-                }
-                return
-            },
-            .Left => {
-                s.ed.buf.move_line_start(mods.shift)
-                s.sync_snapshot(true)
-                return
-            },
-            .Right => {
-                s.ed.buf.move_line_end(mods.shift)
-                s.sync_snapshot(true)
-                return
-            },
-            .Up => {
-                s.ed.buf.set_cursor(0, mods.shift)
-                s.sync_snapshot(true)
-                return
-            },
-            .Down => {
-                s.ed.buf.set_cursor(s.ed.buf.len(), mods.shift)
-                s.sync_snapshot(true)
-                return
-            },
-            _ => return,
-        }
-    }
-
-    match key {
-        .Enter => {
-            let ev = s.ed.insert_newline()
-            s.keystroke_count += 1
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Backspace => {
-            let ev = s.ed.backspace()
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Delete => {
-            let ev = s.ed.delete_forward()
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Tab => {
-            let ev = if mods.shift { s.ed.outdent_lines() } else { s.ed.tab() }
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Space => {
-            let ev = s.ed.type_char(32u32)
-            s.keystroke_count += 1
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Char { ch } if !mods.ctrl => {
-            let ev = s.ed.type_char(ch)
-            s.keystroke_count += 1
-            s.sync_snapshot(true)
-            s.on_edit_event(ev)
-        },
-        .Left => {
-            if mods.opt { s.ed.buf.move_word_left(mods.shift) } else { s.ed.buf.move_left(mods.shift) }
-            s.sync_snapshot(true)
-        },
-        .Right => {
-            if mods.opt { s.ed.buf.move_word_right(mods.shift) } else { s.ed.buf.move_right(mods.shift) }
-            s.sync_snapshot(true)
-        },
-        .Up => {
-            if mods.opt {
-                s.last_event = s.ed.move_line_up()
-            } else {
-                s.ed.buf.move_up(mods.shift)
-            }
-            s.sync_snapshot(true)
-        },
-        .Down => {
-            if mods.opt {
-                s.last_event = s.ed.move_line_down()
-            } else {
-                s.ed.buf.move_down(mods.shift)
-            }
-            s.sync_snapshot(true)
-        },
-        .Home => {
-            s.ed.buf.move_line_start(mods.shift)
-            s.sync_snapshot(true)
-        },
-        .End => {
-            s.ed.buf.move_line_end(mods.shift)
-            s.sync_snapshot(true)
-        },
-        .PageUp => {
-            let jump = (s.viewport_h / CODE_LINE_H).to_u64()
-            let lc = s.ed.buf.cursor_line_col()
-            let target_line = if lc.line > jump { lc.line - jump } else { 0 }
-            let target = s.ed.buf.line_col_to_byte(target_line, lc.col)
-            s.ed.buf.set_cursor(target, mods.shift)
-            s.sync_snapshot(true)
-        },
-        .PageDown => {
-            let jump = (s.viewport_h / CODE_LINE_H).to_u64()
-            let lc = s.ed.buf.cursor_line_col()
-            let last = s.ed.buf.line_count() - 1
-            let target_line = if lc.line + jump > last { last } else { lc.line + jump }
-            let target = s.ed.buf.line_col_to_byte(target_line, lc.col)
-            s.ed.buf.set_cursor(target, mods.shift)
-            s.sync_snapshot(true)
-        },
-        _ => {},
-    }
-}
-
-priv fn draw_top_bar(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
-    let p = s.problems[s.active_problem]
-    let done = solved_count(s.solved)
-    let total = s.problems.len()
-
-    let bar_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        pad: ui.Insets.xy(14.0, 8.0),
-    })
-    let brand_style = v.style(ui.Style {
-        bg: .Some(pal.accent_soft),
-        border: .Some(pal.accent),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(10.0, 4.0),
-        color: .Some(pal.accent),
-        font: ui.Font { size_pt: 12.5, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let map_btn_idle = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        hover_bg: .Some(pal.accent_soft),
-        pressed_bg: .Some(ui.Color.with_alpha(pal.accent, 0.24)),
-        border: .Some(pal.border_strong),
-        border_w: 1.0,
-        radius: 7.0,
-        pad: ui.Insets.xy(10.0, 4.0),
-    })
-    let map_btn_active = v.style(ui.Style {
-        bg: .Some(pal.accent_soft),
-        border: .Some(pal.accent),
-        border_w: 1.2,
-        radius: 7.0,
-        pad: ui.Insets.xy(10.0, 4.0),
-    })
-    let map_lbl_st = v.style(ui.Style {
-        color: .Some(if s.view_mode == .Map { pal.accent } else { pal.text_primary }),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let title_style = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 13.5, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let id_style = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
-    })
-    let pill_idle = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        hover_bg: .Some(ui.Color.over_srgb(pal.bg_panel_elev, pal.text_primary, 0.08)),
-        pressed_bg: .Some(ui.Color.over_srgb(pal.bg_panel_elev, pal.text_primary, 0.14)),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(9.0, 5.0),
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM, explicit_face: true },
-    })
-    let pill_active = v.style(ui.Style {
-        bg: .Some(pal.accent_soft),
-        border: .Some(pal.accent),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(9.0, 5.0),
-        color: .Some(pal.accent),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let run_btn = v.style(ui.Style {
-        bg: .Some(if s.is_judging { pal.warning } else { pal.success }),
-        hover_bg: .Some(ui.Color.over_srgb(pal.success, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.12)),
-        pressed_bg: .Some(ui.Color.over_srgb(pal.success, ui.Color.from_rgb(0x000000u32, 1.0), 0.12)),
-        radius: 7.0,
-        pad: ui.Insets.xy(14.0, 6.0),
-        color: .Some(pal.bg_app),
-        font: ui.Font { size_pt: 12.5, face: ui.FACE_BOLD, explicit_face: true },
-    })
-
-    v.row_rev("top_bar", s.top_bar_rev, ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar_style }) { v =>
-        v.row("left_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
-            v.text("brand", "RIPPOPE", brand_style)
-
-            // Interactive Map Icon Button (native SF Symbol `map.fill` + progress counter)
-            let map_st = if s.view_mode == .Map { map_btn_active } else { map_btn_idle }
-            let sym_color = if s.view_mode == .Map { pal.accent } else { pal.text_primary }
-            v.row("map_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: map_st }) { v =>
-                v.on_click(.ToggleMap)
-                v.system_symbol("map_sym", "map.fill", 18.0, 13.0, 2u8, ui.IconTint.Color { color: sym_color })
-                v.text("map_lbl", "Map  ${done}/${total}", map_lbl_st)
-            }
-
-            v.text("prob_id", "#${p.cses_id}", id_style)
-            v.text("prob_title", p.title, title_style)
-        }
-
-        v.row("lang_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { v =>
-            let langs: Vec<editor.Language> = [.Cpp, .Python, .Blood, .Rust]
-            for i in 0..langs.len() {
-                let lang = langs[i]
-                let st = if s.ed.lang == lang { pill_active } else { pill_idle }
-                v.button_styled("lang_${i}", lang.label(), st, .SetLanguage { lang })
-            }
-        }
-
-        v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0 }) { v =>
-            let sfx_st = if s.muted { pill_idle } else { pill_active }
-            let sfx_sym = if s.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }
-            let sfx_col = if s.muted { pal.text_muted } else { pal.accent }
-            v.row("sfx_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0, style: sfx_st }) { v =>
-                v.on_click(.ToggleMute)
-                v.system_symbol("sfx_sym", sfx_sym, 16.0, 12.0, 2u8, ui.IconTint.Color { color: sfx_col })
-            }
-            let rel_style = if s.ed.config.relative_line_numbers { pill_active } else { pill_idle }
-            v.button_styled("rel_lines", "Rel#", rel_style, .ToggleRelativeLines)
-            v.button_styled("theme_btn", s.theme.label(), pill_idle, .CycleTheme)
-            v.button_styled("fmt_btn", "Format ⌘⇧F", pill_idle, .FormatCode)
-            let run_lbl = if s.is_judging { "Judging…" } else { "Run ⌘↵" }
-            v.button_styled("run_btn", run_lbl, run_btn, .RunJudge)
-        }
-    }
-}
-
-/// Editorial problem statement & structured mathematical constraints pane.
-priv fn draw_left_problem_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
-    let p = s.problems[s.active_problem]
-    let dcol = domain_color(pal, p.domain)
-    let is_solved = s.active_problem < s.solved.len() && s.solved[s.active_problem]
-
-    let pane_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-    })
-    let header_style = v.style(ui.Style {
-        pad: ui.Insets { left: 18.0, top: 16.0, right: 18.0, bottom: 14.0 },
-    })
-    let scroll_pad = v.style(ui.Style {
-        pad: ui.Insets { left: 18.0, top: 14.0, right: 18.0, bottom: 20.0 },
-    })
-    let divider_st = v.style(ui.Style {
-        bg: .Some(pal.border_subtle),
-    })
-    let dom_pill = v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(dcol, 0.14)),
-        border: .Some(ui.Color.with_alpha(dcol, 0.55)),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(8.0, 2.5),
-        color: .Some(dcol),
-        font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let solved_pill = v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(pal.success, 0.16)),
-        border: .Some(pal.success),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(7.0, 2.5),
-        color: .Some(pal.success),
-        font: ui.Font { size_pt: 10.5, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let cses_tag = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 11.5, face: s.code_face, explicit_face: true },
-    })
-    let title_st = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 18.0, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let spec_chip = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(8.0, 3.0),
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 11.0, face: s.code_face, explicit_face: true },
-    })
-    let sec_hdr = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 10.5, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let prose_st = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR, explicit_face: true },
-    })
-    let prose_sub = v.style(ui.Style {
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 12.5, face: ui.FACE_REGULAR, explicit_face: true },
-    })
-    let con_card = v.style(ui.Style {
-        bg: .Some(pal.bg_editor),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 10.0,
-        pad: ui.Insets.all(12.0),
-    })
-    let con_row_st = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        radius: 7.0,
-        pad: ui.Insets.xy(10.0, 8.0),
-    })
-    let con_rail = v.style(ui.Style {
-        bg: .Some(dcol),
-        radius: 2.0,
-    })
-    let math_expr = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 13.0, face: s.code_face, explicit_face: true },
-    })
-    let math_note = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 11.5, face: ui.FACE_REGULAR, explicit_face: true },
-    })
-    let note_card = v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(dcol, 0.08)),
-        border: .Some(ui.Color.with_alpha(dcol, 0.30)),
-        border_w: 1.0,
-        radius: 9.0,
-        pad: ui.Insets.xy(12.0, 10.0),
-    })
-    let note_txt = v.style(ui.Style {
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
-    })
-
-    v.col_rev("left_pane", s.left_pane_rev, ui.Box { w: .Fixed { pt: 340.0 }, h: .Fill, style: pane_style }) { v =>
-        v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 9.0, style: header_style }) { v =>
-            v.row("tags_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                v.row("tag_l", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
-                    v.text("dom", p.domain.label(), dom_pill)
-                    v.text("cid", "CSES #${p.cses_id}", cses_tag)
-                }
-                if is_solved {
-                    v.text("solved", "✓ SOLVED", solved_pill)
-                }
-            }
-            v.text("p_title", p.title, title_st)
-            v.row("spec_row", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
-                v.text("tl", "${p.time_limit_ms} ms", spec_chip)
-                v.text("ml", "${p.memory_limit_mb} MB", spec_chip)
-                if s.active_problem < s.best_times.len() {
-                    if s.best_times[s.active_problem] is .Some(ms) {
-                        v.text("best_ms", "Best ${ms} ms", solved_pill)
-                    }
-                }
-            }
-        }
-
-        v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: divider_st })
-
-        v.scroll("prob_scroll", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: scroll_pad }) { v =>
-            v.col("stmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { v =>
-                for i in 0..p.statement_paras.len() {
-                    v.text("para_${i}", p.statement_paras[i], prose_st)
-                }
-            }
-
-            v.col("in_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
-                v.text("in_h", "INPUT", sec_hdr)
-                v.text("in_b", p.input_desc, prose_sub)
-            }
-
-            v.col("out_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
-                v.text("out_h", "OUTPUT", sec_hdr)
-                v.text("out_b", p.output_desc, prose_sub)
-            }
-
-            v.col("con_sec", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: con_card }) { v =>
-                v.text("con_h", "CONSTRAINTS", sec_hdr)
-                for i in 0..p.constraints.len() {
-                    let ci = p.constraints[i]
-                    v.row_ix(i, ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, style: con_row_st }) { v =>
-                        v.rect("rail", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 30.0 }, style: con_rail })
-                        v.col("vals", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { v =>
-                            v.text("expr", ci.expr, math_expr)
-                            v.text("note", ci.note, math_note)
-                        }
-                    }
-                }
-            }
-
-            if !p.note.is_empty() {
-                v.col("note_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: note_card }) { v =>
-                    v.text("note_h", "NOTE", sec_hdr)
-                    v.text("note_b", p.note, note_txt)
-                }
-            }
-        }
-    }
-}
-
-priv fn active_diagnostic(diags: Vec<editor.Diagnostic>, cursor_line: u64) -> Option<editor.Diagnostic> {
-    if diags.is_empty() {
-        return .None
-    }
-    for d in diags {
-        if d.line == cursor_line {
-            return .Some(d.clone())
-        }
-    }
-    .Some(diags[0].clone())
-}
-
-/// Distraction-free center code arena with optional inline compiler diagnostic strip.
-priv fn draw_center_editor_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
-    let strip_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        pad: ui.Insets.xy(12.0, 6.0),
-    })
-    let label_muted = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM, explicit_face: true },
-    })
-    let status_text = v.style(ui.Style {
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 11.5, face: s.code_face, explicit_face: true },
-    })
-    let status_accent = v.style(ui.Style {
-        color: .Some(pal.accent),
-        font: ui.Font { size_pt: 11.5, face: s.code_face, explicit_face: true },
-    })
-
-    v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { v =>
-        draw_code_viewport(s, pal, mut v)
-
-        // Inline diagnostic banner whenever compiler/runtime diagnostics exist
-        if active_diagnostic(s.ed.diagnostics, s.snap.cursor_line) is .Some(diag) {
-            let dcol = match diag.severity {
-                .Error => pal.danger,
-                .Warning => pal.warning,
-                .Info => pal.accent,
-            }
-            let diag_bar = v.style(ui.Style {
-                bg: .Some(ui.Color.over_srgb(pal.bg_editor, dcol, 0.14)),
-                border: .Some(ui.Color.with_alpha(dcol, 0.55)),
-                border_w: 1.0,
-                pad: ui.Insets.xy(12.0, 5.0),
-            })
-            let diag_txt = v.style(ui.Style {
-                color: .Some(dcol),
-                font: ui.Font { size_pt: 11.5, face: s.code_face, explicit_face: true },
-            })
-            let count_note = if s.ed.diagnostics.len() > 1 {
-                " (+${s.ed.diagnostics.len() - 1} more)"
-            } else {
-                ""
-            }
-            v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, style: diag_bar }) { v =>
-                v.text("diag_msg", "● Ln ${diag.line + 1}:${diag.col + 1}  ${diag.message}${count_note}", diag_txt)
-            }
-        }
-
-        // Minimal bottom status bar
-        v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip_style }) { v =>
-            v.text("banner", s.status_banner, label_muted)
-            v.row("metrics", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
-                if s.fx.current_wpm > 0 {
-                    v.text("wpm", "${s.fx.current_wpm} WPM", status_accent)
-                }
-                let sel_note = if s.snap.has_selection { " (${s.snap.selected_bytes}B sel)" } else { "" }
-                v.text("pos", "Ln ${s.snap.cursor_line + 1}, Col ${s.snap.cursor_col + 1}${sel_note}", status_accent)
-                v.text("stats", "${s.snap.total_lines} lines  •  ${s.ed.buf.piece_count()} pieces", status_text)
-            }
-        }
-    }
-}
-
-priv fn verdict_color(pal: Palette, verdict: judge.Verdict) -> ui.Color {
-    match verdict {
-        .Accepted => pal.success,
-        .WrongAnswer => pal.danger,
-        .TimeLimitExceeded => pal.warning,
-        .RuntimeError => pal.danger,
-        .CompileError => pal.danger,
-        .JudgeError => pal.warning,
-    }
-}
-
-priv fn verdict_badge_style(pal: Palette, mut v: ui.View<Msg>, col: ui.Color) -> ui.StyleId {
-    v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(col, 0.16)),
-        border: .Some(ui.Color.with_alpha(col, 0.65)),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(7.0, 2.0),
-        color: .Some(col),
-        font: ui.Font { size_pt: 10.5, face: ui.FACE_BOLD, explicit_face: true },
-    })
-}
-
-priv fn draw_diff_box(
-    diff_lines: Vec<judge.DiffLine>,
-    pal: Palette,
-    code_face: u8,
-    mut v: ui.View<Msg>,
-) {
-    let box_st = v.style(ui.Style {
-        bg: .Some(pal.bg_editor),
-        border: .Some(ui.Color.with_alpha(pal.danger, 0.45)),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(8.0, 6.0),
-    })
-    let exp_st = v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(pal.success, 0.12)),
-        radius: 3.0,
-        pad: ui.Insets.xy(5.0, 1.5),
-        color: .Some(pal.success),
-        font: ui.Font { size_pt: 11.5, face: code_face, explicit_face: true },
-    })
-    let act_st = v.style(ui.Style {
-        bg: .Some(ui.Color.with_alpha(pal.danger, 0.14)),
-        radius: 3.0,
-        pad: ui.Insets.xy(5.0, 1.5),
-        color: .Some(pal.danger),
-        font: ui.Font { size_pt: 11.5, face: code_face, explicit_face: true },
-    })
-    let same_st = v.style(ui.Style {
-        pad: ui.Insets.xy(5.0, 1.0),
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 11.5, face: code_face, explicit_face: true },
-    })
-
-    v.col("diff_box", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: box_st }) { v =>
-        for k in 0..diff_lines.len() {
-            let dl = diff_lines[k]
-            match dl.kind {
-                .Expected => v.text("d_${k}", "EXP  ${dl.text}", exp_st),
-                .Actual => v.text("d_${k}", "GOT  ${dl.text}", act_st),
-                .Same => v.text("d_${k}", "     ${dl.text}", same_st),
-            }
-        }
-    }
-}
-
-priv fn draw_right_judge_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
-    let p = s.problems[s.active_problem]
-    let total_cases = p.samples.len() + p.hidden_cases.len()
-    let active_report: Option<judge.Report> = if s.active_problem < s.reports.len() {
-        s.reports[s.active_problem].clone()
-    } else {
-        .None
-    }
-
-    let pane_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        pad: ui.Insets.all(14.0),
-    })
-    let heading_style = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 11.0, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let sub_muted = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 10.5, face: s.code_face, explicit_face: true },
-    })
-    let card_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 9.0,
-        pad: ui.Insets.all(10.0),
-    })
-    let io_box = v.style(ui.Style {
-        bg: .Some(pal.bg_editor),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(9.0, 6.0),
-    })
-    let err_box = v.style(ui.Style {
-        bg: .Some(ui.Color.over_srgb(pal.bg_editor, pal.danger, 0.08)),
-        border: .Some(ui.Color.with_alpha(pal.danger, 0.45)),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(9.0, 7.0),
-    })
-    let label_small = v.style(ui.Style {
-        color: .Some(pal.text_muted),
-        font: ui.Font { size_pt: 10.5, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let mono_io = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
-    })
-    let mono_err = v.style(ui.Style {
-        color: .Some(pal.danger),
-        font: ui.Font { size_pt: 11.0, face: s.code_face, explicit_face: true },
-    })
-    let badge_ready = verdict_badge_style(pal, mut v, pal.accent)
-    let badge_run = verdict_badge_style(pal, mut v, pal.warning)
-    let badge_hidden = verdict_badge_style(pal, mut v, pal.text_muted)
-
-    v.col_rev("right_pane", s.right_pane_rev, ui.Box { w: .Fixed { pt: 304.0 }, h: .Fill, gap: 10.0, style: pane_style }) { v =>
-        v.row("judge_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-            v.text("judge_hdr", "LOCAL JUDGE", heading_style)
-            v.text("judge_cnt", "${p.samples.len()} sample · ${p.hidden_cases.len()} hidden", sub_muted)
-        }
-
-        // Overall Verdict / Live Running Card
-        if s.is_judging {
-            let run_card = v.style(ui.Style {
-                bg: .Some(ui.Color.with_alpha(pal.warning, 0.10)),
-                border: .Some(ui.Color.with_alpha(pal.warning, 0.55)),
-                border_w: 1.0,
-                radius: 9.0,
-                pad: ui.Insets.xy(11.0, 9.0),
-            })
-            let run_title = v.style(ui.Style {
-                color: .Some(pal.warning),
-                font: ui.Font { size_pt: 12.5, face: ui.FACE_BOLD, explicit_face: true },
-            })
-            v.col("judging_card", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: run_card }) { v =>
-                v.text("j_t", "⏳ COMPILING & RUNNING…", run_title)
-                v.text("j_s", "${s.ed.lang.label()} · ${total_cases} test cases", sub_muted)
-            }
-        } else if active_report is .Some(rep) {
-            let vcol = verdict_color(pal, rep.overall)
-            let banner_card = v.style(ui.Style {
-                bg: .Some(ui.Color.with_alpha(vcol, 0.12)),
-                border: .Some(ui.Color.with_alpha(vcol, 0.65)),
-                border_w: 1.2,
-                radius: 9.0,
-                pad: ui.Insets.xy(11.0, 9.0),
-            })
-            let banner_title = v.style(ui.Style {
-                color: .Some(vcol),
-                font: ui.Font { size_pt: 13.0, face: ui.FACE_BOLD, explicit_face: true },
-            })
-            let banner_score = v.style(ui.Style {
-                color: .Some(vcol),
-                font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
-            })
-            let prefix = match rep.overall {
-                .Accepted => "✓ ",
-                .TimeLimitExceeded => "⏱ ",
-                _ => "✗ ",
-            }
-            v.col("verdict_card", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: banner_card }) { v =>
-                v.row("v_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                    v.text("v_lbl", "${prefix}${rep.overall.label()}", banner_title)
-                    v.text("v_cnt", "${rep.passed}/${rep.total}", banner_score)
-                }
-                v.text("v_meta", "Compile ${rep.compile_ms} ms  •  Max ${rep.max_runtime_ms} ms / ${p.time_limit_ms} ms", sub_muted)
-            }
-        }
-
-        v.scroll("tc_scroll", ui.Box { w: .Fill, h: .Fill, gap: 9.0 }) { v =>
-            // Compiler / Judge Error Output Box
-            if !s.is_judging {
-                if active_report is .Some(rep) {
-                    if (rep.overall == .CompileError || rep.overall == .JudgeError) && !rep.compile_stderr.is_empty() {
-                        v.col("ce_card", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: err_box }) { v =>
-                            v.text("ce_h", if rep.overall == .CompileError { "COMPILER OUTPUT" } else { "JUDGE MESSAGE" }, label_small)
-                            v.text("ce_b", rep.compile_stderr, mono_err)
-                        }
-                    }
-                }
-            }
-
-            // Visible Sample Cases
-            for i in 0..p.samples.len() {
-                let tc = p.samples[i]
-                let case_res: Option<judge.TestCaseResult> = if !s.is_judging {
-                    if active_report is .Some(rep) {
-                        if i < rep.cases.len() { .Some(rep.cases[i].clone()) } else { .None }
-                    } else {
-                        .None
-                    }
-                } else {
-                    .None
-                }
-
-                v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_style }) { v =>
-                    v.row("hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                        v.text("lbl", tc.label, label_small)
-                        if s.is_judging {
-                            v.text("verdict", "RUN…", badge_run)
-                        } else if case_res is .Some(cr) {
-                            let st = verdict_badge_style(pal, mut v, verdict_color(pal, cr.verdict))
-                            v.text("verdict", "${cr.verdict.short_code()}  ${cr.runtime_ms} ms", st)
-                        } else {
-                            v.text("verdict", "READY", badge_ready)
-                        }
-                    }
-                    v.text("in_lbl", "INPUT", label_small)
-                    v.col("in_box", ui.Box { w: .Fill, h: .Hug, style: io_box }) { v =>
-                        v.text("in_val", tc.input, mono_io)
-                    }
-                    v.text("out_lbl", "EXPECTED", label_small)
-                    v.col("out_box", ui.Box { w: .Fill, h: .Hug, style: io_box }) { v =>
-                        v.text("out_val", tc.expected, mono_io)
-                    }
-
-                    if case_res is .Some(cr) {
-                        if cr.verdict == .WrongAnswer && !cr.diff_lines.is_empty() {
-                            v.text("diff_lbl", "DIFF (EXP vs GOT)", label_small)
-                            draw_diff_box(cr.diff_lines, pal, s.code_face, mut v)
-                        } else if (cr.verdict == .RuntimeError || cr.verdict == .TimeLimitExceeded) && !cr.stderr.is_empty() {
-                            v.text("err_lbl", "DIAGNOSTIC", label_small)
-                            v.col("err_b", ui.Box { w: .Fill, h: .Hug, style: err_box }) { v =>
-                                v.text("err_t", cr.stderr, mono_err)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Hidden Edge Cases
-            for j in 0..p.hidden_cases.len() {
-                let hc = p.hidden_cases[j]
-                let case_idx = p.samples.len() + j
-                let case_res: Option<judge.TestCaseResult> = if !s.is_judging {
-                    if active_report is .Some(rep) {
-                        if case_idx < rep.cases.len() { .Some(rep.cases[case_idx].clone()) } else { .None }
-                    } else {
-                        .None
-                    }
-                } else {
-                    .None
-                }
-
-                v.col_ix(case_idx, ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_style }) { v =>
-                    v.row("hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                        v.text("lbl", hc.label, label_small)
-                        if s.is_judging {
-                            v.text("verdict", "RUN…", badge_run)
-                        } else if case_res is .Some(cr) {
-                            let st = verdict_badge_style(pal, mut v, verdict_color(pal, cr.verdict))
-                            v.text("verdict", "${cr.verdict.short_code()}  ${cr.runtime_ms} ms", st)
-                        } else {
-                            v.text("verdict", "HIDDEN", badge_hidden)
-                        }
-                    }
-
-                    if case_res is .Some(cr) {
-                        if cr.verdict == .WrongAnswer && !cr.diff_lines.is_empty() {
-                            v.text("diff_lbl", "DIFF (EXP vs GOT)", label_small)
-                            draw_diff_box(cr.diff_lines, pal, s.code_face, mut v)
-                        } else if (cr.verdict == .RuntimeError || cr.verdict == .TimeLimitExceeded) && !cr.stderr.is_empty() {
-                            v.col("err_b", ui.Box { w: .Fill, h: .Hug, style: err_box }) { v =>
-                                v.text("err_t", cr.stderr, mono_err)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-impl ui.App<Msg> for AppState {
-    fn draw(s: AppState, mut v: ui.View<Msg>) {
-        let pal = palette_for(s.theme)
-        let root_style = v.style(ui.Style { bg: .Some(pal.bg_app) })
-        v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { v =>
-            // Global shortcuts: ⌘M -> Map, ⌘↵ -> Run Local Judge
-            v.key(ui.KeyIn.Char { ch: 109u32 }, ui.Mods { cmd: true }, .ToggleMap)
-            v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .RunJudge)
-            draw_top_bar(s, pal, mut v)
-            match s.view_mode {
-                .Editor => {
-                    v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { v =>
-                        draw_left_problem_pane(s, pal, mut v)
-                        draw_center_editor_pane(s, pal, mut v)
-                        draw_right_judge_pane(s, pal, mut v)
-                    }
-                },
-                .Map => {
-                    draw_map_view(s, pal, mut v)
-                },
-            }
-        }
-    }
-
-    fn on(mut s: AppState, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        match msg {
-            .PointerDown { x, y, clicks, shift, vh } => {
-                if vh > 40.0 { s.viewport_h = vh }
-                let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
-                s.editor_focused = true
-                if clicks >= 3u32 {
-                    select_line_at(mut s.ed, pos)
-                    s.pointer_dragging = false
-                } else if clicks == 2u32 {
-                    select_word_at(mut s.ed, pos)
-                    s.pointer_dragging = false
-                } else {
-                    s.ed.buf.set_cursor(pos, shift)
-                    s.pointer_dragging = true
-                }
-                s.sync_snapshot(false)
-            },
-            .PointerMove { x, y, vh } => {
-                if vh > 40.0 { s.viewport_h = vh }
-                if s.pointer_dragging {
-                    let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
-                    s.ed.buf.set_cursor(pos, true)
-                    s.sync_snapshot(false)
-                }
-            },
-            .PointerUp => {
-                s.pointer_dragging = false
-            },
-            .Scroll { dy, vh } => {
-                if vh > 40.0 { s.viewport_h = vh }
-                let cap = max_scroll_y(s.ed.buf.line_count(), s.viewport_h)
-                let next = s.scroll_y + dy
-                s.scroll_y = if next < 0.0 { 0.0 } else if next > cap { cap } else { next }
-                s.sync_snapshot(false)
-            },
-            .EditorKey { key, mods, vh } => {
-                if vh > 40.0 { s.viewport_h = vh }
-                handle_editor_key(mut s, key, mods, mut cmds)
-            },
-            .EditorText { text, vh } => {
-                if vh > 40.0 { s.viewport_h = vh }
-                if !text.is_empty() {
-                    let dec = std.text.decode_char(text, 0)
-                    let ev = if dec.len == text.len() {
-                        s.keystroke_count += 1
-                        s.ed.type_char(dec.c)
-                    } else {
-                        s.keystroke_count += 1
-                        s.ed.paste_text(.Some(text.clone()))
-                    }
-                    s.sync_snapshot(true)
-                    s.on_edit_event(ev)
-                }
-            },
-            .EditorFocusChanged { focused } => {
-                s.editor_focused = focused
-                if focused {
-                    s.cursor_blink_on = true
-                    s.cursor_blink_reset = true
-                }
-            },
-            .SetLanguage { lang } => {
-                s.ed.set_language(lang)
-                let p = s.problems[s.active_problem]
-                let code = starter_code_for_problem(p, lang)
-                s.drafts[s.active_problem] = code.clone()
-                s.ed.set_text(code)
-                s.scroll_y = 0.0
-                s.status_banner = "Switched language to ${lang.label()}"
-                s.queue_sound(.UiClick, 0.60, 1.0)
-                s.top_bar_rev += 1
-                s.right_pane_rev += 1
-                s.sync_snapshot(false)
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .CycleTheme => {
-                s.theme = s.theme.next()
-                s.status_banner = "Theme: ${s.theme.label()}"
-                s.queue_sound(.UiClick, 0.60, 1.06)
-                s.dirty_save = true
-                s.top_bar_rev += 1
-                s.left_pane_rev += 1
-                s.right_pane_rev += 1
-                s.pending_haptic = true
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .ToggleRelativeLines => {
-                s.ed.config.relative_line_numbers = !s.ed.config.relative_line_numbers
-                s.queue_sound(.UiClick, 0.55, 1.0)
-                s.dirty_save = true
-                s.top_bar_rev += 1
-                s.status_banner = if s.ed.config.relative_line_numbers {
-                    "Relative line numbers ON"
-                } else {
-                    "Absolute line numbers ON"
-                }
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .ToggleMute => {
-                s.muted = !s.muted
-                if !s.muted {
-                    s.queue_sound(.UiClick, 0.65, 1.08)
-                }
-                s.dirty_save = true
-                s.top_bar_rev += 1
-                s.status_banner = if s.muted { "Procedural SFX muted" } else { "Procedural SFX enabled" }
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .FormatCode => {
-                let ev = s.ed.format_document()
-                s.status_banner = "Formatted document"
-                s.pending_haptic = true
-                s.sync_snapshot(true)
-                s.on_edit_event(ev)
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .RunJudge => {
-                s.start_judge()
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .ToggleMap => {
-                if s.view_mode == .Map {
-                    s.view_mode = .Editor
-                    s.hovered_node = .None
-                    s.cursor_blink_on = true
-                    s.cursor_blink_reset = true
-                    cmds.focus(editor_viewport_id())
-                } else {
-                    if s.active_problem < s.drafts.len() {
-                        s.drafts[s.active_problem] = s.ed.buf.text()
-                    }
-                    s.selected_map_node = s.active_problem
-                    s.view_mode = .Map
-                }
-                s.queue_sound(.UiClick, 0.65, 1.0)
-                s.top_bar_rev += 1
-                s.pending_haptic = true
-            },
-            .ToggleFreeRoam => {
-                s.free_roam = !s.free_roam
-                s.dirty_save = true
-                s.queue_sound(.UiClick, 0.60, 1.0)
-                s.pending_haptic = true
-            },
-            .MapHover { x, y, w, h } => {
-                s.hovered_node = hit_test_map_node(s.problems, x, y, w, h)
-            },
-            .MapLeave => {
-                s.hovered_node = .None
-            },
-            .MapClick { x, y, w, h } => {
-                if hit_test_map_node(s.problems, x, y, w, h) is .Some(idx) {
-                    s.selected_map_node = idx
-                    let st = node_status(s.problems, s.solved, idx, s.free_roam)
-                    if st != .Locked {
-                        s.switch_to_problem(idx)
-                        cmds.focus(editor_viewport_id())
-                    }
-                }
-            },
-            .SelectProblem { idx } => {
-                let st = node_status(s.problems, s.solved, idx, s.free_roam)
-                if st != .Locked {
-                    s.switch_to_problem(idx)
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .ToggleProblemSolved { idx } => {
-                if idx < s.solved.len() {
-                    s.solved[idx] = !s.solved[idx]
-                    s.dirty_save = true
-                    s.queue_sound(if s.solved[idx] { .MapUnlock } else { .UiClick }, 0.70, 1.0)
-                    s.top_bar_rev += 1
-                    s.left_pane_rev += 1
-                    s.pending_haptic = true
-                }
-            },
-            .Quit => {
-                cmds.quit()
-            },
-        }
-    }
 }

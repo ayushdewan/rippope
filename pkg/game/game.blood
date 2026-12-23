@@ -8,6 +8,7 @@ pub enum ParticleKind {
     Spark,
     Confetti,
     Ring,
+    Star,
 }
 
 /// Color role resolved against the active editor `Palette` when painting.
@@ -197,9 +198,32 @@ pub fn JuiceState.spawn_ring(mut st: JuiceState, x: f32, y: f32, tint: ParticleT
     })
 }
 
+/// Scatters slow four-point sparkles around `(x, y)`.
+pub fn JuiceState.spawn_stars(mut st: JuiceState, x: f32, y: f32, count: u64) {
+    for i in 0..count {
+        let vx = rand_signed(mut st) * 130.0
+        let vy = rand_signed(mut st) * 90.0 - 30.0
+        let size = 7.0 + rand_unit(mut st) * 9.0
+        let life = 0.45 + rand_unit(mut st) * 0.45
+        push_particle(mut st, Particle {
+            kind: .Star,
+            tint: if i % 2 == 0 { .Warning } else { .Accent },
+            x,
+            y,
+            vx,
+            vy,
+            size,
+            age: 0.0,
+            life,
+        })
+    }
+}
+
 /// Triggers an AC celebration confetti shower and luminous expanding ring inside the viewport.
 pub fn JuiceState.spawn_ac_celebration(mut st: JuiceState, cx: f32, cy: f32) {
     st.spawn_ring(cx, cy, .Success, 16.0, 0.55)
+    st.spawn_ring(cx, cy, .Warning, 4.0, 0.75)
+    st.spawn_stars(cx, cy, 12)
     st.trigger_shake(2.2)
 
     let tints: Vec<ParticleTint> = [.Success, .Accent, .Warning, .Keyword]
@@ -291,6 +315,17 @@ pub fn JuiceState.step(mut st: JuiceState, dt_s: f32, now_ns: u64) {
                         size: p.size,
                         age: next_age,
                         life: p.life,
+                    })
+                },
+                .Star => {
+                    let drag = 1.0 - dt * 3.2
+                    alive.push(Particle {
+                        x: p.x + p.vx * dt,
+                        y: p.y + p.vy * dt,
+                        vx: p.vx * drag,
+                        vy: p.vy * drag,
+                        age: next_age,
+                        ..p
                     })
                 },
                 .Ring => {

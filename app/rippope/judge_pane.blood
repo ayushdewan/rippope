@@ -1,0 +1,179 @@
+/// Right pane: the verdict, one card per test case, and the arena below them.
+namespace rippope
+
+const JUDGE_W: f32 = 304.0
+
+priv fn verdict_color(pal: Palette, verdict: judge.Verdict) -> ui.Color {
+    match verdict {
+        .Accepted => pal.success,
+        .WrongAnswer | .RuntimeError | .CompileError => pal.danger,
+        .TimeLimitExceeded | .JudgeError => pal.warning,
+    }
+}
+
+/// A monospaced block of program text.
+priv fn draw_output_box(mut v: ui.View<Msg>, s: AppState, pal: Palette, key: str, text: str, error: bool) {
+    let fill = if error { tint(pal.bg_well, pal.danger, 0.08) } else { pal.bg_well }
+    let border = if error { tint(pal.bg_well, pal.danger, 0.45) } else { pal.border_subtle }
+    let shell = v.style(box_style(fill, border, ui.Insets.xy(9.0, 6.0)))
+    let mono = v.style(text_style(if error { pal.danger } else { pal.text_primary }, TYPE_SMALL, s.code_face))
+    v.col(key, ui.Box { w: .Fill, h: .Hug, style: shell }) { v =>
+        v.text("t", text, mono)
+    }
+}
+
+priv fn draw_diff(mut v: ui.View<Msg>, s: AppState, pal: Palette, lines: Vec<judge.DiffLine>) {
+    let shell = v.style(box_style(pal.bg_well, tint(pal.bg_well, pal.danger, 0.45), ui.Insets.xy(9.0, 6.0)))
+    let expected = v.style(text_style(pal.success, TYPE_SMALL, s.code_face))
+    let actual = v.style(text_style(pal.danger, TYPE_SMALL, s.code_face))
+    let same = v.style(text_style(pal.text_muted, TYPE_SMALL, s.code_face))
+    v.col("diff", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: shell }) { v =>
+        for i in 0..lines.len() {
+            match lines[i].kind {
+                .Expected => v.text("d_${i}", "want ${lines[i].text}", expected),
+                .Actual => v.text("d_${i}", "got  ${lines[i].text}", actual),
+                .Same => v.text("d_${i}", "     ${lines[i].text}", same),
+            }
+        }
+    }
+}
+
+/// Header shared by sample and hidden cases: the name, then its verdict or `idle` before a run.
+priv fn draw_case_header(mut v: ui.View<Msg>, s: AppState, pal: Palette, label: str, idle: str, result: Option<judge.TestCaseResult>) {
+    let name = v.style(heading_style(pal))
+    v.row("hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("lbl", label, name)
+        if s.is_judging {
+            v.text("verdict", "Running…", v.style(small_text(pal.warning)))
+        } else if result is .Some(r) {
+            v.text("verdict", "${r.verdict.short_code()}  ${r.runtime_ms} ms", v.style(small_text(verdict_color(pal, r.verdict))))
+        } else {
+            v.text("verdict", idle, v.style(small_text(pal.text_muted)))
+        }
+    }
+}
+
+/// What went wrong in a case, if anything did.
+priv fn draw_case_problem(mut v: ui.View<Msg>, s: AppState, pal: Palette, result: Option<judge.TestCaseResult>) {
+    if s.is_judging {
+        return
+    }
+    let .Some(r) = result else { return }
+    if r.verdict == .WrongAnswer && !r.diff_lines.is_empty() {
+        v.text("diff_lbl", "Difference", v.style(small_text(pal.text_muted)))
+        draw_diff(mut v, s, pal, r.diff_lines)
+    } else if r.verdict != .Accepted && !r.stderr.is_empty() {
+        draw_output_box(mut v, s, pal, "err", r.stderr, true)
+    }
+}
+
+priv fn draw_verdict_card(mut v: ui.View<Msg>, s: AppState, pal: Palette, report: judge.Report) {
+    let ink = verdict_color(pal, report.overall)
+    let shell = v.style(box_style(tint(pal.bg_panel, ink, 0.12), tint(pal.bg_panel, ink, 0.55), ui.Insets.xy(12.0, 10.0)))
+    let title = v.style(text_style(ink, 19.0, FACE_DISPLAY))
+    let meta = v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_REGULAR))
+    v.col("verdict_card", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: shell }) { v =>
+        v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+            v.text("label", report.overall.label(), title)
+            v.text("count", "${report.passed}/${report.total}", title)
+        }
+        v.text("meta", if report.cases.is_empty() {
+            "No tests ran"
+        } else {
+            "Slowest test ${report.max_runtime_ms} ms, compiled in ${report.compile_ms} ms"
+        }, meta)
+    }
+}
+
+priv fn draw_running_card(mut v: ui.View<Msg>, s: AppState, pal: Palette, total: u64) {
+    let shell = v.style(box_style(tint(pal.bg_panel, pal.warning, 0.10), tint(pal.bg_panel, pal.warning, 0.50), ui.Insets.xy(12.0, 10.0)))
+    v.col("judging_card", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: shell }) { v =>
+        v.text("label", "Compiling and running…", v.style(text_style(pal.warning, 19.0, FACE_DISPLAY)))
+        v.text("meta", "${s.ed.lang.label()}, ${total} tests", v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_REGULAR)))
+    }
+}
+
+/// Offered where there are no local trials: submit on the site, then claim the room by hand.
+priv fn draw_claim_card(mut v: ui.View<Msg>, s: AppState, pal: Palette, card: ui.StyleId) {
+    let idx = s.active_problem
+    let button = v.style(button_style(pal))
+    v.col("no_trials", ui.Box { w: .Fill, h: .Hug, gap: 9.0, style: card }) { v =>
+        v.text("h", "No local trials yet", v.style(heading_style(pal)))
+        v.text("b", "Submit your code on cses.fi. Once it is accepted there, claim the room here.", v.style(text_style(pal.text_secondary, TYPE_SMALL, ui.FACE_REGULAR)))
+        v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+            v.button_styled("open", "Open cses.fi", button, .OpenStatement { idx })
+            v.button_styled("mark", if s.solved[idx] { "Unmark" } else { "Mark cleared" }, button, .ToggleProblemSolved { idx })
+        }
+    }
+}
+
+pub fn draw_judge_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
+    let pane = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.all(14.0) })
+    v.col("right_col", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill }) { v =>
+        v.col_rev("right_pane", s.right_pane_rev, ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill, gap: 11.0, style: pane }) { v =>
+            let p = s.problems[s.active_problem]
+            let card = v.style(card_style(pal, ui.Insets.all(11.0)))
+            let label = v.style(small_text(pal.text_muted))
+            v.row("judge_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                v.text("hdr", "Trial grounds", v.style(text_style(pal.text_primary, 21.0, FACE_DISPLAY)))
+                if p.has_trials() {
+                    v.text("cnt", "${p.samples.len()} sample, ${p.hidden_cases.len()} hidden", label)
+                }
+            }
+            if s.is_judging {
+                draw_running_card(mut v, s, pal, p.samples.len() + p.hidden_cases.len())
+            } else if s.reports[s.active_problem] is .Some(report) {
+                draw_verdict_card(mut v, s, pal, report)
+            }
+
+            v.scroll("tc_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { v =>
+                if !s.is_judging {
+                    if s.reports[s.active_problem] is .Some(report) {
+                        if report.cases.is_empty() && !report.compile_stderr.is_empty() {
+                            v.col("message", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>
+                                v.text("h", if report.overall == .CompileError { "Compiler output" } else { "Judge message" }, label)
+                                draw_output_box(mut v, s, pal, "body", report.compile_stderr, true)
+                            }
+                        }
+                    }
+                }
+                if !p.has_trials() {
+                    draw_claim_card(mut v, s, pal, card)
+                }
+                draw_solution_card(s, pal, mut v)
+
+                for i in 0..p.samples.len() {
+                    let result = s.case_result(i)
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 7.0, style: card }) { v =>
+                        draw_case_header(mut v, s, pal, p.samples[i].label, "Ready", result)
+                        v.text("in_lbl", "Input", label)
+                        draw_output_box(mut v, s, pal, "in", p.samples[i].input, false)
+                        v.text("out_lbl", if judge.has_checker(p.cses_id) { "Expected (any valid answer passes)" } else { "Expected" }, label)
+                        draw_output_box(mut v, s, pal, "out", p.samples[i].expected, false)
+                        draw_case_problem(mut v, s, pal, result)
+                    }
+                }
+                for j in 0..p.hidden_cases.len() {
+                    let i = p.samples.len() + j
+                    let result = s.case_result(i)
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 7.0, style: card }) { v =>
+                        draw_case_header(mut v, s, pal, p.hidden_cases[j].label, "Hidden", result)
+                        draw_case_problem(mut v, s, pal, result)
+                    }
+                }
+            }
+        }
+        stone_course(mut v, pal, "ledge", JUDGE_W, 97)
+        draw_arena(s, pal, mut v)
+    }
+}
+
+/// Result of test `i` in the open problem's last report.
+priv fn AppState.case_result(s: AppState, i: u64) -> Option<judge.TestCaseResult> {
+    if s.reports[s.active_problem] is .Some(report) {
+        if i < report.cases.len() {
+            return .Some(report.cases[i].clone())
+        }
+    }
+    .None
+}

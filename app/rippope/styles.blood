@@ -1,0 +1,137 @@
+/// The game's shared look: carved lettering, ink-edged plaques and brass-cornered frames.
+/// Every pane builds from these, so the interface matches the painted characters and stonework.
+namespace rippope
+
+/// Grenze, whose cut strokes echo the faceted art. Used for names, headings and buttons; anything
+/// read at length stays in the system face.
+pub const FACE_DISPLAY: u8 = 19u8
+
+pub const TYPE_TITLE: f32 = 27.0
+pub const TYPE_HEAD: f32 = 16.5
+pub const TYPE_BUTTON: f32 = 15.0
+pub const TYPE_BODY: f32 = 14.0
+pub const TYPE_SMALL: f32 = 11.5
+
+pub fn font(size: f32, face: u8) -> ui.Font {
+    ui.Font { size_pt: size, face, explicit_face: true }
+}
+
+pub fn text_style(color: ui.Color, size: f32, face: u8) -> ui.Style {
+    ui.Style { color: .Some(color), font: font(size, face) }
+}
+
+pub fn title_style(pal: Palette) -> ui.Style {
+    text_style(pal.text_primary, TYPE_TITLE, FACE_DISPLAY)
+}
+
+/// Section heading in brass.
+pub fn heading_style(pal: Palette) -> ui.Style {
+    text_style(pal.trim_lit, TYPE_HEAD, FACE_DISPLAY)
+}
+
+/// Small semibold text for tags and labels.
+pub fn small_text(color: ui.Color) -> ui.Style {
+    text_style(color, TYPE_SMALL, ui.FACE_SEMIBOLD)
+}
+
+/// `base` washed with `ink`. Unlike a translucent fill this looks the same on every surface.
+pub fn tint(base: ui.Color, ink: ui.Color, amount: f32) -> ui.Color {
+    ui.Color.over_srgb(base, ink, amount)
+}
+
+/// Squared box with a one point border.
+pub fn box_style(fill: ui.Color, border: ui.Color, pad: ui.Insets) -> ui.Style {
+    ui.Style { bg: .Some(fill), border: .Some(border), border_w: 1.0, radius: 3.0, pad }
+}
+
+/// Raised card inside a pane.
+pub fn card_style(pal: Palette, pad: ui.Insets) -> ui.Style {
+    box_style(pal.bg_panel_elev, pal.border_subtle, pad)
+}
+
+/// Free-standing frame. Pair it with `trim_corners`.
+pub fn frame_style(pal: Palette, pad: ui.Insets) -> ui.Style {
+    box_style(pal.bg_panel, pal.trim, pad)
+}
+
+/// Brass brackets on the corners of the open container. Call before declaring its children.
+pub fn trim_corners(mut v: ui.View<Msg>, pal: Palette) {
+    let pins: [ui.Pin; 2] = [.Start, .End]
+    for pin_x in pins {
+        for pin_y in pins {
+            let arms: [(f32, f32); 3] = [(15.0, 3.0), (3.0, 15.0), (6.0, 6.0)]
+            for (w, h) in arms {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w, h }, fill: pal.trim_lit, pin_x, pin_y })
+            }
+            let dx: f32 = if pin_x is .Start { 2.0 } else { -2.0 }
+            let dy: f32 = if pin_y is .Start { 2.0 } else { -2.0 }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: dx, y: dy, w: 2.0, h: 2.0 }, fill: pal.ink, pin_x, pin_y })
+        }
+    }
+}
+
+/// A plaque standing on a hard ink edge, like the outlines around the characters.
+priv fn plaque(pal: Palette, fill: ui.Color, border: ui.Color, text: ui.Color) -> ui.Style {
+    ui.Style {
+        color: .Some(text), font: font(TYPE_BUTTON, FACE_DISPLAY),
+        shadow_blur: 0.4, shadow_dy: 2.5, shadow_alpha: 1.0,
+        ..box_style(fill, border, ui.Insets.xy(12.0, 5.0))
+    }
+}
+
+pub fn button_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(tint(pal.bg_panel_elev, pal.trim_lit, 0.16)),
+        pressed_bg: .Some(tint(pal.bg_panel_elev, pal.ink, 0.35)),
+        hover_border: .Some(pal.trim_lit),
+        ..plaque(pal, pal.bg_panel_elev, pal.trim, pal.text_primary)
+    }
+}
+
+/// The chosen option in a group, or a button whose view is open.
+pub fn button_on_style(pal: Palette) -> ui.Style {
+    plaque(pal, tint(pal.bg_panel, pal.accent, 0.24), pal.accent, pal.trim_lit)
+}
+
+/// The one action a view most wants you to take.
+pub fn button_primary_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(tint(pal.accent, rgb(0xFFFFFFu32), 0.16)),
+        pressed_bg: .Some(tint(pal.accent, pal.ink, 0.18)),
+        ..plaque(pal, pal.accent, tint(pal.accent, rgb(0xFFE9B8u32), 0.55), pal.ink)
+    }
+}
+
+/// Brass-rimmed bar filled to `share`, notched into `parts` when there are few enough to tell apart.
+pub fn gauge(mut v: ui.View<Msg>, pal: Palette, at: ui.Rect, share: f32, ink: ui.Color, parts: u64) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: pal.ink, radius: 2.0, border_w: 1.0, border_color: pal.trim })
+    let w = (at.w - 4.0) * share
+    if w > 0.0 {
+        slab(mut v, at.x + 2.0, at.y + 2.0, w, at.h - 4.0, ink, 0.0)
+        slab(mut v, at.x + 2.0, at.y + 2.0, w, (at.h - 4.0) * 0.4, tint(ink, rgb(0xFFF1D0u32), 0.35), 0.0)
+    }
+    if parts > 1 && parts <= 24 {
+        for i in 1..parts {
+            slab(mut v, at.x + 2.0 + (at.w - 4.0) * i.to_f32() / parts.to_f32(), at.y + 1.0, 1.5, at.h - 2.0, pal.ink, 0.0)
+        }
+    }
+}
+
+/// Height of a `stone_course`.
+pub const COURSE_H: f32 = 14.0
+
+/// Two rows of the dungeon's own brickwork, `w` points long, set between panes.
+pub fn stone_course(mut v: ui.View<Msg>, pal: Palette, key: str, w: f32, seed: u64) {
+    let joint = v.style(ui.Style { bg: .Some(pal.ink), clip_children: true })
+    v.col_rev(key, mix_key(seed, (w * 8.0).to_u64()), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: COURSE_H }, style: joint }) { v =>
+        let m = Mesh.new(1.0)
+        for r in 0..2u64 {
+            for i in 0..(w / 38.0).to_u64() + 2 {
+                let x = i.to_f32() * 38.0 - (if r == 0 { 0.0 } else { 19.0 })
+                let stone = blend(rgb(0x4A465Au32), rgb(ABYSS), 0.10 + grain(i + r * 9, seed) * 0.34)
+                m.brick(x, r.to_f32() * 7.0, 38.0, 7.0, blend(stone, rgb(LAMP), 0.10))
+            }
+        }
+        v.tris(m.tris)
+    }
+}

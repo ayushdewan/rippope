@@ -2,20 +2,23 @@
 /// theme/audio preferences, and typing stats.
 namespace game
 
-/// Best recorded AC runtime for one problem index.
+/// Best recorded AC runtime for one problem, keyed by its CSES task ID.
 @derive(Copy, Eq, Show)
 pub struct BestTime {
-    pub problem_idx: u64,
+    pub cses_id: u64,
     pub ms: u64,
 }
 
 /// Persistent player profile stored locally in `~/.config/rippope/progress.txt`.
 @derive(Eq)
 pub struct SaveData {
+    /// Version 1 stored list positions in the problem fields; version 2 stores CSES task IDs.
+    pub version: u64 = 2,
     pub theme_idx: u64 = 0,
     pub muted: bool = false,
+    /// Display label of the preferred language; empty keeps the default.
+    pub language: str = "",
     pub relative_lines: bool = false,
-    pub free_roam: bool = false,
     pub active_problem: u64 = 0,
     pub total_keystrokes: u64 = 0,
     pub best_wpm: u64 = 0,
@@ -70,11 +73,11 @@ priv fn split_byte(s: str, sep: u8) -> Vec<str> {
 /// Serializes `data` into a compact, human-readable key-value text document.
 pub fn encode_save(data: SaveData) -> str {
     let out = std.bytes.Bytes.with_capacity(256)
-    out.push_str("version=1\n")
+    out.push_str("version=2\n")
     out.push_str("theme=${data.theme_idx}\n")
     out.push_str("muted=${if data.muted { 1u64 } else { 0u64 }}\n")
+    out.push_str("language=${data.language}\n")
     out.push_str("relative_lines=${if data.relative_lines { 1u64 } else { 0u64 }}\n")
-    out.push_str("free_roam=${if data.free_roam { 1u64 } else { 0u64 }}\n")
     out.push_str("active_problem=${data.active_problem}\n")
     out.push_str("total_keystrokes=${data.total_keystrokes}\n")
     out.push_str("best_wpm=${data.best_wpm}\n")
@@ -90,7 +93,7 @@ pub fn encode_save(data: SaveData) -> str {
     out.push_str("best_ms=")
     for i in 0..data.best_times.len() {
         if i > 0 { out.push_byte(44u8) }
-        out.push_u64(data.best_times[i].problem_idx)
+        out.push_u64(data.best_times[i].cses_id)
         out.push_byte(58u8)
         out.push_u64(data.best_times[i].ms)
     }
@@ -100,7 +103,7 @@ pub fn encode_save(data: SaveData) -> str {
 
 /// Parses a previously encoded save file; malformed lines are ignored gracefully.
 pub fn decode_save(raw: str) -> SaveData {
-    let data = SaveData {}
+    let data = SaveData { version: 1 }
     let lines = split_byte(raw, 10u8)
     for line in lines {
         let eq: Option<u64> = for i in 0..line.len() {
@@ -113,14 +116,16 @@ pub fn decode_save(raw: str) -> SaveData {
         let .Some(eq_pos) = eq else { continue }
         let key = line[0..eq_pos]
         let val = line[eq_pos + 1..line.len()]
-        if key == "theme" {
+        if key == "version" {
+            if parse_u64_clean(val) is .Some(n) { data.version = n }
+        } else if key == "theme" {
             if parse_u64_clean(val) is .Some(n) { data.theme_idx = n }
         } else if key == "muted" {
             if parse_u64_clean(val) is .Some(n) { data.muted = n != 0 }
+        } else if key == "language" {
+            data.language = val.trim()
         } else if key == "relative_lines" {
             if parse_u64_clean(val) is .Some(n) { data.relative_lines = n != 0 }
-        } else if key == "free_roam" {
-            if parse_u64_clean(val) is .Some(n) { data.free_roam = n != 0 }
         } else if key == "active_problem" {
             if parse_u64_clean(val) is .Some(n) { data.active_problem = n }
         } else if key == "total_keystrokes" {
@@ -143,7 +148,7 @@ pub fn decode_save(raw: str) -> SaveData {
                 if pair.len() == 2 {
                     if parse_u64_clean(pair[0]) is .Some(pid) {
                         if parse_u64_clean(pair[1]) is .Some(ms) {
-                            data.best_times.push(BestTime { problem_idx: pid, ms })
+                            data.best_times.push(BestTime { cses_id: pid, ms })
                         }
                     }
                 }

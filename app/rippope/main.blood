@@ -2,7 +2,8 @@
 /// procedural `audio.sfx` + macOS AudioToolbox output sink, GPU particle juice, and local save persistence.
 /// Supports normal interactive launch plus headless Retina capture flags:
 /// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
-/// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, and `--screenshot-juice <path>`.
+/// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, `--screenshot-juice <path>`,
+/// `--screenshot-prefs <path>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
 namespace rippope
 
 pub const WINDOW_W: f32 = 1320.0
@@ -44,7 +45,12 @@ priv fn save_progress(app: AppState) -> bool needs { std.sys.Fs, std.sys.Env } {
     }
 }
 
-priv fn setup_code_font(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } {
+/// Registers the bundled faces and measures the code font.
+priv fn setup_fonts(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } {
+    // Headings fall back to the system face if this is missing.
+    let _ = sh.font(FACE_DISPLAY, "resources/fonts/Grenze-SemiBold.ttf", 0u8)
+    // Its default figures are old-style, which turns "C++20" into "C++2o".
+    let _ = sh.font_features(FACE_DISPLAY, "lnum=1")
     let face = ui.FACE_MONO
     if sh.font(ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf", 0u8) {
         face = ui.FACE_USER
@@ -52,6 +58,62 @@ priv fn setup_code_font(mut sh: ui.Window) -> (u8, f32) needs { ui.WindowHost } 
     let sample_w = sh.measure_text("MMMMMMMMMM", CODE_FONT_SIZE, face, "")
     let char_w = if sample_w > 20.0 { sample_w / 10.0 } else { 9.0 }
     (face, char_w)
+}
+
+/// Reads the kept solutions back in. Every problem is tried, since a room can be unmarked and still
+/// have its passing code on disk.
+priv fn load_solutions(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
+    let .Some((dir, _)) = save_dir_and_file() else { return }
+    for idx in 0..app.problems.len() {
+        for lang in LANGUAGES {
+            let path = "${dir}/solutions/${solution_name(app.problems[idx].cses_id, lang)}"
+            let code: Option<str> = try {
+                .Some(std.sys.Fs.read_text(path)?)
+            } catch {
+                std.sys.IoError { .. } => .None,
+                std.Malformed { .. } => .None,
+            }
+            if code is .Some(text) {
+                app.restore_solution(idx, lang, text)
+            }
+        }
+    }
+}
+
+/// Writes queued solutions as plain source files. Any that fail stay queued for the next save.
+priv fn save_solutions(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
+    if app.unsaved_solutions.is_empty() {
+        return
+    }
+    let .Some((dir, _)) = save_dir_and_file() else { return }
+    let failed: Vec<str> = []
+    for name in app.unsaved_solutions {
+        let bytes: [u8] = app.solutions.lookup(name) ?? ""
+        try {
+            std.sys.Fs.make_dir_all("${dir}/solutions")?
+            std.sys.Fs.write_atomic("${dir}/solutions/${name}", bytes)?
+        } catch {
+            std.sys.IoError { .. } => failed.push(name.clone()),
+        }
+    }
+    if !failed.is_empty() {
+        app.status_banner = "Could not save your solution to ${dir}/solutions"
+    }
+    app.unsaved_solutions = move failed
+}
+
+/// How far `face` puts its baseline below the center of a line, per point of size.
+priv fn baseline_rise(sh: ui.Window, face: u8) -> f32 needs { ui.WindowHost } {
+    if sh.font_metrics(100.0, face) is .Some(m) { (m.ascent - m.descent) / 200.0 } else { 0.378 }
+}
+
+/// Registers the STIX Two faces that ship with macOS. Without them, math stays in the interface font.
+priv fn setup_math_faces(mut sh: ui.Window) -> MathFaces needs { ui.WindowHost } {
+    let prose_rise = baseline_rise(sh, ui.FACE_REGULAR)
+    if !sh.font(FACE_MATH, "STIXTwoMath-Regular", 0u8) || !sh.font(FACE_MATH_ITALIC, "STIXTwoText-Italic", 0u8) {
+        return MathFaces { prose_rise, math_rise: prose_rise }
+    }
+    MathFaces { upright: FACE_MATH, italic: FACE_MATH_ITALIC, scale: MATH_SCALE, math_rise: baseline_rise(sh, FACE_MATH), prose_rise }
 }
 
 priv fn find_arg_value(args: Vec<str>, flag: str) -> Option<str> {
@@ -72,9 +134,10 @@ priv enum ScreenshotMode {
     JudgeWa,
     JudgeCe,
     Juice,
+    Prefs,
 }
 
-priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u64 = 1068) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let sh = ui.Window.open(
         WINDOW_W,
         WINDOW_H,
@@ -85,15 +148,27 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     if !sh.is_open() {
         return 2u8
     }
-    let (face, char_w) = setup_code_font(mut sh)
+    let (face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
+    app.math_faces = setup_math_faces(mut sh)
+    app.hero_art = load_hero_art(mut sh)
+    app.foe_art = load_foe_art(mut sh)
+    // A nonzero clock lets verdict poses show in captures.
+    app.now_ns = 1_000_000_000u64
 
     match mode {
-        .Editor => {},
+        .Editor => {
+            for i in 0..app.problems.len() {
+                if app.problems[i].cses_id == cses_id {
+                    app.switch_to_problem(i)
+                }
+            }
+        },
+        .Prefs => app.prefs_open = true,
         .Map => {
-            app.solved[0] = true
-            app.solved[1] = true
-            app.solved[2] = true
+            for i in 0..4u64 {
+                app.solved[i] = true
+            }
             app.active_problem = 4
             app.selected_map_node = 4
             app.view_mode = .Map
@@ -146,9 +221,8 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     }
 
     let w = ui.Scene.open<Msg>(512, WINDOW_W, WINDOW_H)
-    let text = ui.OutlineText { advance: char_w }
 
-    let k0 = w.step(app, mut sh, text)
+    let k0 = w.step_host(app, mut sh)
     if !(k0 is ui.engine.FrameKind.Idle) {
         let _ = sh.present_offscreen(mut w, k0, w.wants_frame())
     }
@@ -157,11 +231,25 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     }
     for frame in 1..20u64 {
         w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
-        let k = w.step(app, mut sh, text)
+        let k = w.step_host(app, mut sh)
         if !(k is ui.engine.FrameKind.Idle) {
             let _ = sh.present_offscreen(mut w, k, w.wants_frame())
         }
     }
+    let ok = sh.screenshot(out_path)
+    sh.close()
+    if ok { 0u8 } else { 3u8 }
+}
+
+priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(WINDOW_W, 420.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+    if !sh.is_open() {
+        return 2u8
+    }
+    let sheet = HeroSheet { now_ns: 700_000_000u64 }
+    let w = ui.Scene.open<Msg>(512, WINDOW_W, 420.0)
+    let k = w.step_host(sheet, mut sh)
+    let _ = sh.present_offscreen(mut w, k, w.wants_frame())
     let ok = sh.screenshot(out_path)
     sh.close()
     if ok { 0u8 } else { 3u8 }
@@ -179,9 +267,13 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
         return 2u8
     }
 
-    let (face, char_w) = setup_code_font(mut sh)
+    let (face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
+    app.math_faces = setup_math_faces(mut sh)
+    app.hero_art = load_hero_art(mut sh)
+    app.foe_art = load_foe_art(mut sh)
     load_progress(mut app)
+    load_solutions(mut app)
     app.now_ns = std.sys.Clock.now()
 
     let audio_eng = sfx.Engine.open(app.muted)
@@ -196,7 +288,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
     )
     let text = ui.OutlineText { advance: char_w }
 
-    let init_kind = w.step(app, mut sh, text)
+    let init_kind = w.step_host(app, mut sh)
     if !(init_kind is ui.engine.FrameKind.Idle) {
         let _ = sh.present(mut w, init_kind, w.wants_frame())
     }
@@ -223,12 +315,15 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
         let open = true
         while open {
             let now_before = std.sys.Clock.now()
-            let wait_ms: u64 = if w.wants_frame() || app.is_judging || app.fx.is_animating() {
+            let wait_ms: u64 = if w.wants_frame() || app.battle_animating() || app.fx.is_animating() {
                 4u64
             } else if app.editor_focused && app.view_mode == .Editor {
                 app.ms_until_next_blink(now_before)
-            } else {
+            } else if app.view_mode == .Map {
+                // Torches, embers and creatures animate at about 30 fps.
                 32u64
+            } else {
+                250u64
             }
             open = {
                 let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
@@ -240,7 +335,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
 
             let now_after = std.sys.Clock.now()
             // Advance GPU particles, screen micro-shake, and WPM cadence clock.
-            if app.step_juice(now_after) {
+            if app.step_juice(now_after) || app.view_mode == .Map {
                 w.invalidate()
             }
 
@@ -280,6 +375,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
             // Persist local CSES progression & preferences whenever modified.
             if app.dirty_save {
                 let _ = save_progress(app)
+                save_solutions(mut app)
                 app.dirty_save = false
             }
 
@@ -292,6 +388,21 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
                 app.apply_os_paste(clip)
                 w.invalidate()
             }
+            if app.pending_url is .Some(url) {
+                let _ = try {
+                    let _ = std.sys.Process.run_status(std.sys.Command {
+                        program: "/usr/bin/open",
+                        args: [url.clone()],
+                        cwd: "/",
+                        stdout: .Capture,
+                        stderr: .Capture,
+                        timeout_ns: 3_000_000_000u64,
+                    })?
+                } catch {
+                    std.sys.IoError { .. } => app.status_banner = "Could not open ${url}",
+                }
+                app.pending_url = .None
+            }
             if app.pending_haptic {
                 if sh.has_cap(ui.CAP_HAPTICS) {
                     let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
@@ -299,7 +410,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
                 app.pending_haptic = false
             }
 
-            let kind = w.step(app, mut sh, text)
+            let kind = w.step_host(app, mut sh)
             if !(kind is ui.engine.FrameKind.Idle) {
                 let _ = sh.present(mut w, kind, w.wants_frame())
             }
@@ -311,6 +422,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
     }
 
     let _ = save_progress(app)
+    save_solutions(mut app)
     std.sync.Channel.release(move req_ch)
     std.sync.Channel.release(move res_ch)
     sh.close()
@@ -320,6 +432,12 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, sfx.AudioHost, std.tasks.T
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost } {
         let args = std.os.args()
+        if find_arg_value(args, "--screenshot-hero") is .Some(out_path) {
+            return run_hero_sheet(out_path)
+        }
+        if find_arg_value(args, "--screenshot-prefs") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Prefs)
+        }
         if find_arg_value(args, "--screenshot-map") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Map)
         }
@@ -334,6 +452,10 @@ pub fn main() -> u8 {
         }
         if find_arg_value(args, "--screenshot-juice") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Juice)
+        }
+        if find_arg_value(args, "--screenshot-problem") is .Some(out_path) {
+            let id = std.num.parse_u64(find_arg_value(args, "--problem") ?? "") ?? 1068
+            return run_headless_screenshot(out_path, .Editor, id)
         }
         if find_arg_value(args, "--screenshot") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Editor)

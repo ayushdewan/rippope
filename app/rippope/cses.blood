@@ -1,5 +1,5 @@
-/// Real CSES Problem Set catalog (https://cses.fi/problemset/list/) organized as a
-/// non-linear Slay-the-Spire-style branching DAG where every node can be visited and solved.
+/// CSES Problem Set catalog (https://cses.fi/problemset/list/, CC BY-NC-SA 4.0): the full task
+/// index from `catalog_data.blood`, enriched with local trials for the problems that have them.
 namespace rippope
 
 /// CSES problemset category / domain.
@@ -12,6 +12,17 @@ pub enum CsesDomain {
     RangeQueries,
     TreeAlgorithms,
     Mathematics,
+    SlidingWindow,
+    BitwiseOperations,
+    StringAlgorithms,
+    Geometry,
+    Construction,
+    Interactive,
+    AdvancedTechniques,
+    AdvancedGraphs,
+    Counting,
+    AdditionalOne,
+    AdditionalTwo,
 }
 
 /// Full display name of a CSES category.
@@ -24,10 +35,21 @@ pub fn CsesDomain.label(d: CsesDomain) -> str {
         .RangeQueries => "Range Queries",
         .TreeAlgorithms => "Tree Algorithms",
         .Mathematics => "Mathematics",
+        .SlidingWindow => "Sliding Window",
+        .BitwiseOperations => "Bitwise Operations",
+        .StringAlgorithms => "String Algorithms",
+        .Geometry => "Geometry",
+        .Construction => "Construction",
+        .Interactive => "Interactive",
+        .AdvancedTechniques => "Advanced Techniques",
+        .AdvancedGraphs => "Advanced Graphs",
+        .Counting => "Counting",
+        .AdditionalOne => "Additional Problems I",
+        .AdditionalTwo => "Additional Problems II",
     }
 }
 
-/// Short 2-letter node medallion code drawn on the Spire map.
+/// Short 2-letter node code shown beside a realm.
 pub fn CsesDomain.code(d: CsesDomain) -> str {
     match d {
         .Introductory => "IN",
@@ -37,23 +59,36 @@ pub fn CsesDomain.code(d: CsesDomain) -> str {
         .RangeQueries => "RQ",
         .TreeAlgorithms => "TR",
         .Mathematics => "MA",
+        .SlidingWindow => "SW",
+        .BitwiseOperations => "BW",
+        .StringAlgorithms => "ST",
+        .Geometry => "GE",
+        .Construction => "CO",
+        .Interactive => "IX",
+        .AdvancedTechniques => "AT",
+        .AdvancedGraphs => "AG",
+        .Counting => "CT",
+        .AdditionalOne => "A1",
+        .AdditionalTwo => "A2",
     }
 }
 
 /// Accent color for a CSES domain derived from the active palette.
-pub fn domain_color(pal: Palette, d: CsesDomain) -> ui.Color {
-    match d {
-        .Introductory => pal.accent,
-        .SortingSearching => pal.syn_keyword,
-        .DynamicProgramming => pal.warning,
-        .GraphAlgorithms => pal.success,
-        .RangeQueries => pal.danger,
-        .TreeAlgorithms => pal.syn_property,
-        .Mathematics => pal.syn_function,
-    }
+pub fn domain_color(d: CsesDomain) -> ui.Color {
+    rgb(match d {
+        .Introductory | .BitwiseOperations | .AdditionalOne => 0xF08A45u32,
+        .SortingSearching | .Interactive => 0x62BDB4u32,
+        .SlidingWindow | .Mathematics => 0x8FB4DEu32,
+        .DynamicProgramming | .Construction | .Counting => 0xF6C453u32,
+        .GraphAlgorithms | .AdvancedGraphs => 0xA3C46Fu32,
+        .RangeQueries | .AdditionalTwo => 0xE8707Au32,
+        .TreeAlgorithms => 0x7CC7A0u32,
+        .StringAlgorithms | .AdvancedTechniques => 0xBDA2E4u32,
+        .Geometry => 0xE093AEu32,
+    })
 }
 
-/// Progression state of a node on the non-linear CSES map.
+/// Progression state of a dungeon room.
 @derive(Copy, Eq, Show)
 pub enum NodeStatus {
     Solved,
@@ -74,18 +109,11 @@ pub struct SampleCase {
     pub expected: str,
 }
 
-/// Complete CSES problem definition and map-node placement.
+/// One CSES problem. `samples` and `hidden_cases` are empty when no local trials exist yet.
 pub struct CsesProblem {
-    pub id: u64,
     pub cses_id: u64,
     pub title: str,
     pub domain: CsesDomain,
-    pub tier: u64,
-    /// Normalized map coordinates in `[0.0, 1.0]`.
-    pub map_x: f32,
-    pub map_y: f32,
-    pub prereqs: Vec<u64>,
-    pub next_nodes: Vec<u64>,
     pub time_limit_ms: u64,
     pub memory_limit_mb: u64,
     pub summary: str,
@@ -93,7 +121,6 @@ pub struct CsesProblem {
     pub input_desc: str,
     pub output_desc: str,
     pub constraints: Vec<ConstraintItem>,
-    pub note: str,
     pub samples: Vec<SampleCase>,
     pub hidden_cases: Vec<judge.TestCaseInput>,
 }
@@ -120,36 +147,6 @@ pub fn build_judge_cases(p: CsesProblem) -> Vec<judge.TestCaseInput> {
     cases
 }
 
-/// Computes whether node `idx` is `.Solved`, `.Available`, or `.Locked`.
-/// Root nodes (no prereqs) are always available; any node becomes available as soon as
-/// at least one prerequisite is solved, keeping all branches open so every node is visitable.
-pub fn node_status(
-    problems: Vec<CsesProblem>,
-    solved: Vec<bool>,
-    idx: u64,
-    free_roam: bool,
-) -> NodeStatus {
-    if idx >= problems.len() {
-        return .Locked
-    }
-    if idx < solved.len() && solved[idx] {
-        return .Solved
-    }
-    if free_roam {
-        return .Available
-    }
-    let p = problems[idx]
-    if p.prereqs.is_empty() {
-        return .Available
-    }
-    for pre in p.prereqs {
-        if pre < solved.len() && solved[pre] {
-            return .Available
-        }
-    }
-    .Locked
-}
-
 /// Counts how many problems in `solved` are marked solved.
 pub fn solved_count(solved: Vec<bool>) -> u64 {
     let n: u64 = 0
@@ -161,20 +158,86 @@ pub fn solved_count(solved: Vec<bool>) -> u64 {
     n
 }
 
-/// Builds the 16-node non-linear CSES Problem Set map across 6 tiers with verified sample & hidden cases.
+pub fn CsesProblem.has_trials(p: CsesProblem) -> bool {
+    !p.samples.is_empty() || !p.hidden_cases.is_empty()
+}
+
+pub fn CsesProblem.url(p: CsesProblem) -> str {
+    "https://cses.fi/problemset/task/${p.cses_id}"
+}
+
+/// Local trials by CSES task ID: input format, output format, then alternating inputs and answers.
+priv fn load_trials() -> Map<u64, Vec<str>> {
+    let out = Map.new<u64, Vec<str>>()
+    for record in TRIALS_DATA.split("~") {
+        let f = record.split("^")
+        if f.len() >= 5 {
+            out.insert(std.num.parse_u64(f[0]) ?? 0, f.slice(1, f.len()))
+        }
+    }
+    out
+}
+
+/// Builds all rooms in campaign order.
 pub fn build_cses_catalog() -> Vec<CsesProblem> {
+    let domains = all_domains()
+    let detailed = detailed_problems()
+    let trials = load_trials()
+    let out: Vec<CsesProblem> = Vec.with_capacity(400)
+    for line in CATALOG_DATA.split("\n") {
+        let f = line.split("|")
+        if f.len() != 6 {
+            continue
+        }
+        let cses_id = std.num.parse_u64(f[1]) ?? 0
+        let local: Option<u64> = for k in 0..detailed.len() {
+            if detailed[k].cses_id == cses_id {
+                break .Some(k)
+            }
+        } else {
+            .None
+        }
+        if local is .Some(k) {
+            out.push(detailed[k].clone())
+            continue
+        }
+        let t: Vec<str> = trials.lookup(cses_id) ?? []
+        let samples: Vec<SampleCase> = []
+        let hidden_cases: Vec<judge.TestCaseInput> = []
+        for i in 1..t.len() / 2 {
+            let input = t[i * 2].clone()
+            let expected = t[i * 2 + 1].clone()
+            if i == 1 {
+                samples.push(SampleCase { label: "Sample #1", input: move input, expected: move expected })
+            } else {
+                hidden_cases.push(judge.TestCaseInput { label: "Hidden #${i}", input: move input, expected: move expected, is_hidden: true })
+            }
+        }
+        out.push(CsesProblem {
+            cses_id,
+            title: f[4].clone(),
+            domain: domains[std.num.parse_u64(f[0]) ?? 0],
+            time_limit_ms: std.num.parse_u64(f[2]) ?? 1000,
+            memory_limit_mb: std.num.parse_u64(f[3]) ?? 512,
+            summary: f[5].clone(),
+            statement_paras: [],
+            input_desc: if t.is_empty() { "" } else { t[0].clone() },
+            output_desc: if t.is_empty() { "" } else { t[1].clone() },
+            constraints: [],
+            samples: move samples,
+            hidden_cases: move hidden_cases,
+        })
+    }
+    out
+}
+
+/// Problems with a statement, constraints and verified local trials.
+priv fn detailed_problems() -> Vec<CsesProblem> {
     [
-        // 0: Tier 0 — Origin
         CsesProblem {
-            id: 0,
             cses_id: 1068,
             title: "Weird Algorithm",
             domain: .Introductory,
-            tier: 0,
-            map_x: 0.08,
-            map_y: 0.50,
-            prereqs: [],
-            next_nodes: [1, 2, 3],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Simulate the Collatz sequence from n down to 1.",
@@ -187,7 +250,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
             constraints: [
                 ConstraintItem { expr: "1 ≤ n ≤ 10⁶", note: "use 64-bit integers; intermediate values exceed 32-bit" },
             ],
-            note: "Example trace: 3 → 10 → 5 → 16 → 8 → 4 → 2 → 1",
             samples: [
                 SampleCase { label: "Sample #1", input: "3", expected: "3 10 5 16 8 4 2 1" },
                 SampleCase { label: "Sample #2", input: "1", expected: "1" },
@@ -207,17 +269,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 },
             ],
         },
-        // 1: Tier 1 Top
         CsesProblem {
-            id: 1,
             cses_id: 1083,
             title: "Missing Number",
             domain: .Introductory,
-            tier: 1,
-            map_x: 0.24,
-            map_y: 0.22,
-            prereqs: [0],
-            next_nodes: [4, 5],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Find the single absent integer from 1..n in O(n) time.",
@@ -230,7 +285,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "2 ≤ n ≤ 2·10⁵", note: "n(n+1)/2 requires 64-bit arithmetic" },
                 ConstraintItem { expr: "1 ≤ aᵢ ≤ n", note: "all n − 1 values are distinct" },
             ],
-            note: "Both arithmetic sum n(n+1)/2 and XOR folding solve this in O(1) extra memory.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5\n2 3 1 5", expected: "4" },
             ],
@@ -239,17 +293,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "10\n1 2 3 4 5 6 7 8 9", expected: "10", is_hidden: true },
             ],
         },
-        // 2: Tier 1 Mid
         CsesProblem {
-            id: 2,
             cses_id: 1069,
             title: "Repetitions",
             domain: .Introductory,
-            tier: 1,
-            map_x: 0.24,
-            map_y: 0.50,
-            prereqs: [0],
-            next_nodes: [4, 6],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Find the longest contiguous run of identical DNA characters.",
@@ -263,7 +310,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 10⁶", note: "linear single pass required" },
                 ConstraintItem { expr: "sᵢ ∈ {A, C, G, T}", note: "uppercase DNA alphabet" },
             ],
-            note: "In ATTCGGGA, the longest run is GGG with length 3.",
             samples: [
                 SampleCase { label: "Sample #1", input: "ATTCGGGA", expected: "3" },
             ],
@@ -272,17 +318,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "AAAACCCCCGG", expected: "5", is_hidden: true },
             ],
         },
-        // 3: Tier 1 Bottom
         CsesProblem {
-            id: 3,
             cses_id: 1094,
             title: "Increasing Array",
             domain: .Introductory,
-            tier: 1,
-            map_x: 0.24,
-            map_y: 0.78,
-            prereqs: [0],
-            next_nodes: [5, 6],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Minimum single-element increments to make an array non-decreasing.",
@@ -296,7 +335,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "array length" },
                 ConstraintItem { expr: "1 ≤ xᵢ ≤ 10⁹", note: "total moves can exceed 2³¹ − 1" },
             ],
-            note: "Greedily lift each xᵢ up to the running prefix maximum.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5\n3 2 5 1 7", expected: "5" },
             ],
@@ -305,17 +343,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3 (64-bit)", input: "4\n1000000000 1 1 1", expected: "2999999997", is_hidden: true },
             ],
         },
-        // 4: Tier 2 Top — Sorting & Searching
         CsesProblem {
-            id: 4,
             cses_id: 1621,
             title: "Distinct Numbers",
             domain: .SortingSearching,
-            tier: 2,
-            map_x: 0.41,
-            map_y: 0.22,
-            prereqs: [1, 2],
-            next_nodes: [7, 9],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Count how many distinct values appear in a list of n integers.",
@@ -328,7 +359,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "prefer O(n log n) sort over unseeded hash sets" },
                 ConstraintItem { expr: "1 ≤ xᵢ ≤ 10⁹", note: "value range" },
             ],
-            note: "Sorting and counting adjacent transitions avoids adversarial hash collisions.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5\n2 3 2 2 3", expected: "2" },
             ],
@@ -337,17 +367,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "6\n5 1 5 2 3 1", expected: "4", is_hidden: true },
             ],
         },
-        // 5: Tier 2 Mid — Sorting & Searching
         CsesProblem {
-            id: 5,
             cses_id: 1640,
             title: "Sum of Two Values",
             domain: .SortingSearching,
-            tier: 2,
-            map_x: 0.41,
-            map_y: 0.50,
-            prereqs: [1, 3],
-            next_nodes: [7, 8],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Find two distinct 1-based positions whose values sum to x.",
@@ -360,7 +383,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "O(n log n) two pointers or map" },
                 ConstraintItem { expr: "1 ≤ x, aᵢ ≤ 10⁹", note: "positive integer inputs" },
             ],
-            note: "Remember CSES uses 1-based indices for output positions.",
             samples: [
                 SampleCase { label: "Sample #1", input: "4 8\n2 7 5 1", expected: "2 4" },
             ],
@@ -369,17 +391,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "2 6\n3 3", expected: "1 2", is_hidden: true },
             ],
         },
-        // 6: Tier 2 Bottom — Math / Intro
         CsesProblem {
-            id: 6,
             cses_id: 1617,
             title: "Bit Strings",
             domain: .Introductory,
-            tier: 2,
-            map_x: 0.41,
-            map_y: 0.78,
-            prereqs: [2, 3],
-            next_nodes: [8, 10],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Calculate 2ⁿ modulo 10⁹ + 7.",
@@ -393,7 +408,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 10⁶", note: "bit string length" },
                 ConstraintItem { expr: "MOD = 10⁹ + 7", note: "prime modulus 1000000007" },
             ],
-            note: "Gateway to modular exponentiation and combinatorics.",
             samples: [
                 SampleCase { label: "Sample #1", input: "3", expected: "8" },
             ],
@@ -402,17 +416,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3 (MOD)", input: "100", expected: "976371285", is_hidden: true },
             ],
         },
-        // 7: Tier 3 Row 0 — Sorting & Searching
         CsesProblem {
-            id: 7,
             cses_id: 1643,
             title: "Maximum Subarray Sum",
             domain: .SortingSearching,
-            tier: 3,
-            map_x: 0.58,
-            map_y: 0.16,
-            prereqs: [4, 5],
-            next_nodes: [11, 12],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Classic Kadane's algorithm for maximum non-empty contiguous sum.",
@@ -425,7 +432,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "non-empty subarray required" },
                 ConstraintItem { expr: "−10⁹ ≤ xᵢ ≤ 10⁹", note: "all elements may be negative" },
             ],
-            note: "Watch out for all-negative arrays: initialize best = x₁, not 0.",
             samples: [
                 SampleCase { label: "Sample #1", input: "8\n-1 3 -2 5 3 -5 2 2", expected: "9" },
             ],
@@ -434,17 +440,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3 (64-bit)", input: "3\n1000000000 1000000000 1000000000", expected: "3000000000", is_hidden: true },
             ],
         },
-        // 8: Tier 3 Row 1 — Dynamic Programming
         CsesProblem {
-            id: 8,
             cses_id: 1633,
             title: "Dice Combinations",
             domain: .DynamicProgramming,
-            tier: 3,
-            map_x: 0.58,
-            map_y: 0.39,
-            prereqs: [5, 6],
-            next_nodes: [11],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Count ordered ways to construct sum n by rolling a 6-sided die.",
@@ -458,7 +457,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 10⁶", note: "1D DP state dp[0..n]" },
                 ConstraintItem { expr: "MOD = 10⁹ + 7", note: "reduce after each transition" },
             ],
-            note: "Recurrence: dp[s] = Σ dp[s − d] for d ∈ {1..6}, with dp[0] = 1.",
             samples: [
                 SampleCase { label: "Sample #1", input: "3", expected: "4" },
             ],
@@ -467,17 +465,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3 (MOD)", input: "50", expected: "660641036", is_hidden: true },
             ],
         },
-        // 9: Tier 3 Row 2 — Graph Algorithms
         CsesProblem {
-            id: 9,
             cses_id: 1192,
             title: "Counting Rooms",
             domain: .GraphAlgorithms,
-            tier: 3,
-            map_x: 0.58,
-            map_y: 0.62,
-            prereqs: [4],
-            next_nodes: [13, 14],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Count connected floor components on an n × m building grid.",
@@ -491,7 +482,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n, m ≤ 1000", note: "up to 10⁶ grid cells; prefer iterative BFS/DFS" },
                 ConstraintItem { expr: "cell ∈ { '.', '#' }", note: "4-directional connectivity" },
             ],
-            note: "Iterative flood-fill prevents stack overflow on 1000×1000 snake corridors.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5 8\n########\n#..#...#\n####.#.#\n#..#...#\n########", expected: "3" },
             ],
@@ -500,17 +490,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "3 3\n.#.\n#.#\n.#.", expected: "4", is_hidden: true },
             ],
         },
-        // 10: Tier 3 Row 3 — Mathematics
         CsesProblem {
-            id: 10,
             cses_id: 1095,
             title: "Exponentiation",
             domain: .Mathematics,
-            tier: 3,
-            map_x: 0.58,
-            map_y: 0.85,
-            prereqs: [6],
-            next_nodes: [14],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Compute aᵇ mod (10⁹ + 7) via binary exponentiation for n queries.",
@@ -524,7 +507,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "O(log b) per query" },
                 ConstraintItem { expr: "0 ≤ a, b ≤ 10⁹", note: "remember 0⁰ = 1" },
             ],
-            note: "Binary exponentiation squares the base while shifting bits of b right.",
             samples: [
                 SampleCase { label: "Sample #1", input: "3\n3 4\n2 8\n123 123", expected: "81\n256\n921450052" },
             ],
@@ -532,17 +514,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #2 (0^0)", input: "3\n0 0\n0 5\n7 0", expected: "1\n0\n1", is_hidden: true },
             ],
         },
-        // 11: Tier 4 Row 0 — Dynamic Programming
         CsesProblem {
-            id: 11,
             cses_id: 1634,
             title: "Minimizing Coins",
             domain: .DynamicProgramming,
-            tier: 4,
-            map_x: 0.76,
-            map_y: 0.16,
-            prereqs: [7, 8],
-            next_nodes: [15],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Find the minimum number of coins required to make exact sum x.",
@@ -557,7 +532,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ x ≤ 10⁶", note: "target sum; O(n·x) DP fits comfortably" },
                 ConstraintItem { expr: "1 ≤ cᵢ ≤ 10⁶", note: "each coin may be used arbitrarily many times" },
             ],
-            note: "Initialize dp[0] = 0 and dp[1..x] = INF.",
             samples: [
                 SampleCase { label: "Sample #1", input: "3 11\n1 5 7", expected: "3" },
             ],
@@ -566,17 +540,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "3 12\n1 4 6", expected: "2", is_hidden: true },
             ],
         },
-        // 12: Tier 4 Row 1 — Range Queries
         CsesProblem {
-            id: 12,
             cses_id: 1646,
             title: "Static Range Sum",
             domain: .RangeQueries,
-            tier: 4,
-            map_x: 0.76,
-            map_y: 0.39,
-            prereqs: [7],
-            next_nodes: [15],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Answer q range sum queries [a, b] in O(1) using prefix sums.",
@@ -590,7 +557,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ xᵢ ≤ 10⁹", note: "prefix sums need 64-bit integers" },
                 ConstraintItem { expr: "1 ≤ a ≤ b ≤ n", note: "1-based inclusive query bounds" },
             ],
-            note: "Foundation for Fenwick trees and segment trees.",
             samples: [
                 SampleCase { label: "Sample #1", input: "8 4\n3 2 4 5 1 1 5 3\n2 4\n5 6\n1 8\n3 3", expected: "11\n2\n24\n4" },
             ],
@@ -603,17 +569,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 },
             ],
         },
-        // 13: Tier 4 Row 2 — Graph Algorithms
         CsesProblem {
-            id: 13,
             cses_id: 1193,
             title: "Labyrinth",
             domain: .GraphAlgorithms,
-            tier: 4,
-            map_x: 0.76,
-            map_y: 0.62,
-            prereqs: [9],
-            next_nodes: [15],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Reconstruct the shortest L/R/U/D path from A to B in a maze.",
@@ -626,7 +585,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n, m ≤ 1000", note: "BFS guarantees shortest unweighted path" },
                 ConstraintItem { expr: "exactly one A and B", note: "store parent direction per cell" },
             ],
-            note: "Backtrack parent pointers from B to A and reverse the direction string.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5 8\n########\n#.A#...#\n#.##.#B#\n#......#\n########", expected: "YES\n9\nLDDRRRRRU" },
             ],
@@ -635,17 +593,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3", input: "1 4\nA..B", expected: "YES\n3\nRRR", is_hidden: true },
             ],
         },
-        // 14: Tier 4 Row 3 — Tree Algorithms
         CsesProblem {
-            id: 14,
             cses_id: 1674,
             title: "Subordinates",
             domain: .TreeAlgorithms,
-            tier: 4,
-            map_x: 0.76,
-            map_y: 0.85,
-            prereqs: [9, 10],
-            next_nodes: [15],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Compute the subtree size minus 1 for every node in a rooted tree.",
@@ -658,7 +609,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ n ≤ 2·10⁵", note: "use iterative post-order on deep chains" },
                 ConstraintItem { expr: "1 ≤ bossᵢ ≤ n", note: "forms a rooted tree at node 1" },
             ],
-            note: "sub[u] = Σ (1 + sub[v]) over all direct children v of u.",
             samples: [
                 SampleCase { label: "Sample #1", input: "5\n1 1 2 3", expected: "4 1 1 0 0" },
             ],
@@ -667,17 +617,10 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 judge.TestCaseInput { label: "Hidden #3 (star)", input: "4\n1 1 1", expected: "3 0 0 0", is_hidden: true },
             ],
         },
-        // 15: Tier 5 — Summit Capstone
         CsesProblem {
-            id: 15,
             cses_id: 1671,
             title: "Shortest Routes I",
             domain: .GraphAlgorithms,
-            tier: 5,
-            map_x: 0.92,
-            map_y: 0.50,
-            prereqs: [11, 12, 13, 14],
-            next_nodes: [],
             time_limit_ms: 1000,
             memory_limit_mb: 512,
             summary: "Single-source shortest flight distances from city 1 via Dijkstra.",
@@ -691,7 +634,6 @@ pub fn build_cses_catalog() -> Vec<CsesProblem> {
                 ConstraintItem { expr: "1 ≤ m ≤ 2·10⁵", note: "O((n + m) log n) min-heap Dijkstra" },
                 ConstraintItem { expr: "1 ≤ c ≤ 10⁹", note: "distances up to 10¹⁴; use 64-bit ints" },
             ],
-            note: "Skip stale heap entries with `if (d != dist[u]) continue;` to avoid TLE.",
             samples: [
                 SampleCase { label: "Sample #1", input: "3 4\n1 2 6\n1 3 2\n3 2 3\n1 3 4", expected: "0 5 2" },
             ],

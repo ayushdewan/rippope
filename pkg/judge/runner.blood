@@ -226,7 +226,23 @@ priv fn error_report(req: Request, verdict: Verdict, msg: str, compile_ms: u64 =
     }
 }
 
+/// A case that ended without output worth comparing.
+priv fn failed_case(idx: u64, tc: TestCaseInput, verdict: Verdict, runtime_ms: u64, exit_code: i32, stderr: str) -> TestCaseResult {
+    TestCaseResult {
+        index: idx,
+        label: tc.label.clone(),
+        is_hidden: tc.is_hidden,
+        verdict,
+        runtime_ms,
+        exit_code,
+        actual: "",
+        stderr: stderr.clone(),
+        diff_lines: [],
+    }
+}
+
 priv fn run_single_case(
+    cses_id: u64,
     idx: u64,
     tc: TestCaseInput,
     program: str,
@@ -253,17 +269,7 @@ priv fn run_single_case(
     let child = match move spawn_res {
         .Ok(c) => move c,
         .Err(err) => {
-            return TestCaseResult {
-                index: idx,
-                label: tc.label.clone(),
-                is_hidden: tc.is_hidden,
-                verdict: .JudgeError,
-                runtime_ms: 0,
-                exit_code: -1,
-                actual: "",
-                stderr: "Failed to launch process: ${err.path}",
-                diff_lines: [],
-            }
+            return failed_case(idx, tc, .JudgeError, 0, -1, "Failed to launch process: ${err.path}")
         },
     }
 
@@ -283,17 +289,7 @@ priv fn run_single_case(
 
     if write_timed_out {
         std.sys.PipeChild.abort(move child)
-        return TestCaseResult {
-            index: idx,
-            label: tc.label.clone(),
-            is_hidden: tc.is_hidden,
-            verdict: .TimeLimitExceeded,
-            runtime_ms: limit_ms,
-            exit_code: -9,
-            actual: "",
-            stderr: "Exceeded time limit of ${limit_ms} ms",
-            diff_lines: [],
-        }
+        return failed_case(idx, tc, .TimeLimitExceeded, limit_ms, -9, "Exceeded time limit of ${limit_ms} ms")
     }
 
     let close_res: Result<std.sys.Output, std.sys.IoError> = try {
@@ -305,29 +301,9 @@ priv fn run_single_case(
     match move close_res {
         .Err(err) => {
             if err.kind is .TimedOut {
-                TestCaseResult {
-                    index: idx,
-                    label: tc.label.clone(),
-                    is_hidden: tc.is_hidden,
-                    verdict: .TimeLimitExceeded,
-                    runtime_ms: limit_ms,
-                    exit_code: -9,
-                    actual: "",
-                    stderr: "Exceeded time limit of ${limit_ms} ms",
-                    diff_lines: [],
-                }
+                failed_case(idx, tc, .TimeLimitExceeded, limit_ms, -9, "Exceeded time limit of ${limit_ms} ms")
             } else {
-                TestCaseResult {
-                    index: idx,
-                    label: tc.label.clone(),
-                    is_hidden: tc.is_hidden,
-                    verdict: .JudgeError,
-                    runtime_ms: 0,
-                    exit_code: -1,
-                    actual: "",
-                    stderr: "Process I/O failure on ${err.path}",
-                    diff_lines: [],
-                }
+                failed_case(idx, tc, .JudgeError, 0, -1, "Process I/O failure on ${err.path}")
             }
         },
         .Ok(out) => {
@@ -367,7 +343,12 @@ priv fn run_single_case(
                     diff_lines: [],
                 }
             }
-            let (matched, diff_lines) = compare_outputs(tc.expected, out.stdout)
+            // Ask the checker first: a diff against one of many valid answers is wasted work.
+            let (matched, diff_lines): (bool, Vec<DiffLine>) = if check_answer(cses_id, tc.input, tc.expected, out.stdout) {
+                (true, [])
+            } else {
+                compare_outputs(tc.expected, out.stdout)
+            }
             TestCaseResult {
                 index: idx,
                 label: tc.label.clone(),
@@ -472,19 +453,9 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
                     let combined = combine_err_text(out.stdout, out.stderr, work_dir)
                     diagnostics = parse_compiler_diagnostics(.Cpp, combined, src_name)
                     if !is_zero_exit(out.status) {
-                        return Report {
-                            problem_idx: req.problem_idx,
-                            cses_id: req.cses_id,
-                            lang: req.lang,
-                            overall: .CompileError,
-                            compile_ms,
-                            max_runtime_ms: 0,
-                            passed: 0,
-                            total: req.cases.len(),
-                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
-                            diagnostics: move diagnostics,
-                            cases: [],
-                        }
+                        let failed = error_report(req, .CompileError, combined, compile_ms)
+                        failed.diagnostics = move diagnostics
+                        return failed
                     }
                     compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
                 },
@@ -511,19 +482,9 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
                     let combined = combine_err_text(out.stdout, out.stderr, work_dir)
                     if !is_zero_exit(out.status) {
                         diagnostics = parse_compiler_diagnostics(.Python, combined, src_name)
-                        return Report {
-                            problem_idx: req.problem_idx,
-                            cses_id: req.cses_id,
-                            lang: req.lang,
-                            overall: .CompileError,
-                            compile_ms,
-                            max_runtime_ms: 0,
-                            passed: 0,
-                            total: req.cases.len(),
-                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
-                            diagnostics: move diagnostics,
-                            cases: [],
-                        }
+                        let failed = error_report(req, .CompileError, combined, compile_ms)
+                        failed.diagnostics = move diagnostics
+                        return failed
                     }
                 },
             }
@@ -547,19 +508,9 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
                     let combined = combine_err_text(out.stdout, out.stderr, work_dir)
                     diagnostics = parse_compiler_diagnostics(.Rust, combined, src_name)
                     if !is_zero_exit(out.status) {
-                        return Report {
-                            problem_idx: req.problem_idx,
-                            cses_id: req.cses_id,
-                            lang: req.lang,
-                            overall: .CompileError,
-                            compile_ms,
-                            max_runtime_ms: 0,
-                            passed: 0,
-                            total: req.cases.len(),
-                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
-                            diagnostics: move diagnostics,
-                            cases: [],
-                        }
+                        let failed = error_report(req, .CompileError, combined, compile_ms)
+                        failed.diagnostics = move diagnostics
+                        return failed
                     }
                     compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
                 },
@@ -589,19 +540,9 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
                     let combined = combine_err_text(out.stdout, out.stderr, work_dir)
                     diagnostics = parse_compiler_diagnostics(.Blood, combined, src_name)
                     if !is_zero_exit(out.status) {
-                        return Report {
-                            problem_idx: req.problem_idx,
-                            cses_id: req.cses_id,
-                            lang: req.lang,
-                            overall: .CompileError,
-                            compile_ms,
-                            max_runtime_ms: 0,
-                            passed: 0,
-                            total: req.cases.len(),
-                            compile_stderr: truncate_preview(combined, MAX_CAPTURED_PREVIEW),
-                            diagnostics: move diagnostics,
-                            cases: [],
-                        }
+                        let failed = error_report(req, .CompileError, combined, compile_ms)
+                        failed.diagnostics = move diagnostics
+                        return failed
                     }
                     compile_stderr = truncate_preview(combined, MAX_CAPTURED_PREVIEW)
                 },
@@ -619,6 +560,7 @@ pub fn run_judge_with_env(req: Request, env: Env) -> Report needs { std.sys.Fs, 
     for i in 0..req.cases.len() {
         let tc = req.cases[i]
         let res = run_single_case(
+            req.cses_id,
             i,
             tc,
             run_program,

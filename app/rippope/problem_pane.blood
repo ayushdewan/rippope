@@ -1,0 +1,118 @@
+/// Left pane: the problem, its limits and statement.
+namespace rippope
+
+/// Time limit in seconds, with a decimal only when it needs one.
+pub fn format_time_limit(ms: u64) -> str {
+    if ms % 1000 == 0 {
+        "${ms / 1000} s"
+    } else {
+        "${ms / 1000}.${(ms % 1000) / 100} s"
+    }
+}
+
+const PANEL_W: f32 = 340.0
+const PANEL_PAD: f32 = 20.0
+
+/// One headed block of the problem panel. Paragraphs share the body size and color.
+priv fn draw_section(s: AppState, pal: Palette, mut v: ui.View<Msg>, key: str, heading: str, paras: Vec<str>) {
+    let head = v.style(heading_style(pal))
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { v =>
+        if !heading.is_empty() {
+            v.text("h", heading, head)
+        }
+        v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 11.0 }) { v =>
+            for i in 0..paras.len() {
+                draw_math_text(mut v, "p_${i}", paras[i], PANEL_W - PANEL_PAD * 2.0, TYPE_BODY, pal.text_primary, s.math_faces)
+            }
+        }
+    }
+}
+
+/// Problem statement pane.
+pub fn draw_problem_pane(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
+    let p = s.problems[s.active_problem]
+    let is_solved = s.solved[s.active_problem]
+    let text_w = PANEL_W - PANEL_PAD * 2.0
+
+    let pane_style = v.style(ui.Style { bg: .Some(pal.bg_panel) })
+    let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 16.0 } })
+    let scroll_pad = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 24.0 } })
+    let divider_st = v.style(ui.Style { bg: .Some(pal.trim) })
+    let domain_st = v.style(small_text(domain_color(p.domain)))
+    let muted_st = v.style(small_text(pal.text_muted))
+    let good_st = v.style(small_text(pal.success))
+    let title_st = v.style(title_style(pal))
+    let value_st = v.style(text_style(pal.text_primary, TYPE_BODY, ui.FACE_SEMIBOLD))
+    let head_st = v.style(heading_style(pal))
+    let link_st = v.style(button_style(pal))
+
+    v.col_rev("left_pane", s.left_pane_rev, ui.Box { w: .Fixed { pt: PANEL_W }, h: .Fill, style: pane_style }) { v =>
+        v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: header_style }) { v =>
+            v.col("name", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
+                v.row("tags_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                    v.row("tag_l", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
+                        v.text("dom", p.domain.label(), domain_st)
+                        v.text("cid", "CSES ${p.cses_id}", muted_st)
+                    }
+                    if is_solved {
+                        v.text("solved", "✓ Solved", good_st)
+                    }
+                }
+                v.text("p_title", p.title, title_st)
+            }
+            v.row("spec_row", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { v =>
+                v.col("tl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                    v.text("k", "Time limit", muted_st)
+                    v.text("v", format_time_limit(p.time_limit_ms), value_st)
+                }
+                v.col("ml", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                    v.text("k", "Memory limit", muted_st)
+                    v.text("v", "${p.memory_limit_mb} MB", value_st)
+                }
+                if s.best_times[s.active_problem] is .Some(ms) {
+                    v.col("best", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                        v.text("k", "Your best", good_st)
+                        v.text("v", "${ms} ms", value_st)
+                    }
+                }
+            }
+        }
+
+        v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: divider_st })
+
+        v.scroll("prob_scroll", ui.Box { w: .Fill, h: .Fill, gap: 20.0, style: scroll_pad }) { v =>
+            let own_brief = p.statement_paras.is_empty()
+            if !own_brief {
+                draw_section(s, pal, mut v, "stmt_sec", "", p.statement_paras)
+            } else if !p.summary.is_empty() {
+                draw_section(s, pal, mut v, "stmt_sec", "Quest brief", [p.summary.clone()])
+            }
+            if !p.input_desc.is_empty() {
+                draw_section(s, pal, mut v, "in_sec", "Input", [p.input_desc.clone()])
+                draw_section(s, pal, mut v, "out_sec", "Output", [p.output_desc.clone()])
+            }
+            if !p.constraints.is_empty() {
+                v.col("con_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>
+                    v.text("h", "Constraints", head_st)
+                    v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 9.0 }) { v =>
+                        for i in 0..p.constraints.len() {
+                            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { v =>
+                                draw_math_text(mut v, "expr", p.constraints[i].expr, text_w, TYPE_BODY, pal.text_primary, s.math_faces)
+                                draw_math_text(mut v, "note", p.constraints[i].note, text_w, TYPE_SMALL, pal.text_secondary, s.math_faces)
+                            }
+                        }
+                    }
+                }
+            }
+            if own_brief {
+                let rest = if p.input_desc.is_empty() {
+                    "The input format, constraints and examples are in the official statement."
+                } else {
+                    "Full constraints are in the official statement."
+                }
+                draw_math_text(mut v, "official", rest, text_w, TYPE_SMALL, pal.text_secondary, s.math_faces)
+            }
+            v.button_styled("open_stmt", "Open on cses.fi", link_st, .OpenStatement { idx: s.active_problem })
+        }
+    }
+}

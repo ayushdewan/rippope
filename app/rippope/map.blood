@@ -1,421 +1,527 @@
-/// Slay-the-Spire-style non-linear CSES progression map with animated curved bezier trails,
-/// interactive node hit-testing, and an inspector footer.
+/// Walkable dungeon map: a realm list, one isometric floor of firelit rooms, and a quest footer.
 namespace rippope
 
-pub const MAP_NODE_RADIUS: f32 = 24.0
-pub const MAP_HIT_RADIUS: f32 = 34.0
+pub const MAP_SIDEBAR_W: f32 = 252.0
+/// Half the side of a room and of the entrance and stair platforms, in grid units.
+pub const ROOM_HALF: f32 = 1.42
+const LANDING_HALF: f32 = 1.05
 
-/// Converts a problem's normalized `(map_x, map_y)` into canvas-local pixel coordinates.
-pub fn map_node_xy(p: CsesProblem, canvas_w: f32, canvas_h: f32) -> (f32, f32) {
-    let pad_x: f32 = 44.0
-    let pad_top: f32 = 54.0
-    let pad_bot: f32 = 58.0
-    let usable_w = if canvas_w > pad_x * 2.0 { canvas_w - pad_x * 2.0 } else { 100.0 }
-    let usable_h = if canvas_h > pad_top + pad_bot { canvas_h - pad_top - pad_bot } else { 100.0 }
-    (pad_x + p.map_x * usable_w, pad_top + p.map_y * usable_h)
+/// Rooms on the upper route; the rest line the lower one on the way back to the stairs.
+priv fn upper_count(f: Floor) -> u64 {
+    (f.count + 1) / 2
 }
 
-/// Returns the node index under pointer `(x, y)` inside the map canvas, if any.
-pub fn hit_test_map_node(
-    problems: Vec<CsesProblem>,
-    x: f32,
-    y: f32,
-    canvas_w: f32,
-    canvas_h: f32,
-) -> Option<u64> {
-    let best: Option<u64> = .None
-    let best_d2: f32 = MAP_HIT_RADIUS * MAP_HIT_RADIUS
-    for i in 0..problems.len() {
-        let (nx, ny) = map_node_xy(problems[i], canvas_w, canvas_h)
-        let dx = x - nx
-        let dy = y - ny
-        let d2 = dx * dx + dy * dy
-        if d2 <= best_d2 {
-            best_d2 = d2
-            best = .Some(i)
-        }
-    }
-    best
+/// Drawing scale for a canvas, designed at 1010 x 604.
+priv fn map_scale(w: f32, h: f32) -> f32 {
+    let kw = w / 1010.0
+    let kh = h / 604.0
+    if kw < kh { kw } else { kh }
 }
 
-priv fn prereq_names_str(problems: Vec<CsesProblem>, prereqs: Vec<u64>) -> str {
-    if prereqs.is_empty() {
-        return "Starting node"
-    }
-    let out = std.bytes.Bytes.new()
-    for i in 0..prereqs.len() {
-        if i > 0 {
-            out.push_str(" or ")
-        }
-        let pid = prereqs[i]
-        if pid < problems.len() {
-            out.push_str(problems[pid].title)
-        }
-    }
-    out.to_str() ?? ""
+/// Center of slot `col` (0 is the entrance or stairs) on the upper or lower route.
+/// Odd slots sit half a step higher, so neighbors always line up along an isometric axis.
+priv fn slot_xy(f: Floor, col: u64, lower: bool, w: f32, h: f32) -> (f32, f32) {
+    let cols = upper_count(f).to_f32() + 1.0
+    let widest = h * 0.345
+    let step = if w * 0.96 / cols < widest { w * 0.96 / cols } else { widest }
+    let x = w * 0.5 + (col.to_f32() - (cols - 1.0) * 0.5) * step - step * 0.12
+    let y = h * (if lower { 0.605 } else { 0.215 }) + (if col % 2 == 1 { 0.0 } else { step * 0.5 })
+    (x, y)
 }
 
-priv fn paint_map_edges_and_rings(
-    s: AppState,
-    pal: Palette,
-    cw: f32,
-    ch: f32,
-    mut c: ui.canvas.Ctx,
-) {
-    let n = s.problems.len()
+/// Center of room `room` on floor `f` in canvas-local points.
+pub fn map_room_xy(f: Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
+    let up = upper_count(f)
+    if room < up {
+        slot_xy(f, room + 1, false, w, h)
+    } else {
+        slot_xy(f, up - (room - up), true, w, h)
+    }
+}
 
-    // 1. Draw curved cubic-bezier edges between connected nodes.
-    for i in 0..n {
-        let src = s.problems[i]
-        let (x0, y0) = map_node_xy(src, cw, ch)
-        let src_st = node_status(s.problems, s.solved, i, s.free_roam)
+/// Problem index of the room whose platform or name plate is under `(x, y)`, if any.
+pub fn hit_test_map_room(f: Floor, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    let k = map_scale(w, h)
+    let half_w = ROOM_HALF * 2.0 * ISO_HALF_W * k
+    for room in 0..f.count {
+        let (cx, cy) = map_room_xy(f, room, w, h)
+        let dx = if x > cx { x - cx } else { cx - x }
+        // The figure standing on the platform counts too, so test from slightly above center.
+        let up_y = cy - 8.0 * k
+        let dy = if y > up_y { y - up_y } else { up_y - y }
+        let on_floor = dx / half_w + dy / (half_w * 0.62) <= 1.0
+        let on_plate = dx <= 74.0 && y >= cy + PLATE_DY * k && y <= cy + PLATE_DY * k + 22.0
+        if on_floor || on_plate {
+            return .Some(f.first + room)
+        }
+    }
+    .None
+}
 
-        for dst_idx in src.next_nodes {
-            if dst_idx >= n {
+/// Distance from a room's center down to its name plate.
+const PLATE_DY: f32 = 57.0
+
+fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h }, fill, radius })
+}
+
+/// Bridges the gap between two points on one isometric axis, given the higher one first.
+priv fn span_bridge(mut m: Mesh, x0: f32, y0: f32, x1: f32, y1: f32, trim0: f32, trim1: f32, lit: f32, seed: u64) {
+    let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
+    m.move_to(x0, y0)
+    m.bridge(x1 > x0, trim0, dx / (ISO_HALF_W * m.k) - trim1, lit, seed)
+}
+
+/// Slot size at `col`: landings at column 0, a bare junction where the lower route has no room.
+priv fn slot_half(f: Floor, col: u64, lower: bool) -> f32 {
+    let up = upper_count(f)
+    if col == 0 {
+        LANDING_HALF
+    } else if lower && up - col >= f.count - up {
+        0.42
+    } else {
+        ROOM_HALF
+    }
+}
+
+/// Everything the cached stonework depends on.
+priv fn floor_key(s: AppState, f: Floor, w: f32, h: f32) -> u64 {
+    let key = mix_key(mix_key(s.view_floor, (w * 8.0).to_u64()), (h * 8.0).to_u64())
+    key = mix_key(mix_key(key, s.selected_map_node), s.hovered_node ?? std.u64.MAX)
+    for i in f.first..f.first + f.count {
+        key = mix_key(key, match node_status(s.floors, s.solved, i) {
+            .Solved => 0u64,
+            .Available => 1u64,
+            .Locked => 2u64,
+        })
+    }
+    key
+}
+
+/// Builds the floor's stonework back to front. It holds nothing that moves, see `floor_key`.
+priv fn build_floor_mesh(s: AppState, pal: Palette, f: Floor, w: f32, h: f32) -> Mesh {
+    let k = map_scale(w, h)
+    let hue = domain_color(f.domain)
+    let up = upper_count(f)
+    let open = f.passed(s.solved)
+    let amber = rgb(LAMP)
+    let m = Mesh.new(k)
+
+    for row in 0..2u64 {
+        let lower = row == 1
+        // Odd columns are higher on screen, so paint them, then every bridge, then the even ones.
+        for pass in 0..3u64 {
+            if pass == 1 {
+                for col in 0..up {
+                    let (ax, ay) = slot_xy(f, col, lower, w, h)
+                    let (bx, by) = slot_xy(f, col + 1, lower, w, h)
+                    let ta = slot_half(f, col, lower)
+                    let tb = slot_half(f, col + 1, lower)
+                    let seed = f.first * 3 + col * 53 + row * 401
+                    let lit: f32 = if lower { if open { 0.9 } else { 0.35 } } else { 0.7 }
+                    if ay < by {
+                        span_bridge(mut m, ax, ay, bx, by, ta, tb, lit, seed)
+                    } else {
+                        span_bridge(mut m, bx, by, ax, ay, tb, ta, lit, seed)
+                    }
+                }
                 continue
             }
-            let dst = s.problems[dst_idx]
-            let (x1, y1) = map_node_xy(dst, cw, ch)
-            let dst_st = node_status(s.problems, s.solved, dst_idx, s.free_roam)
-            let mid_x = (x0 + x1) * 0.5
-            let p0 = ui.canvas.Pt.new(x0 + MAP_NODE_RADIUS, y0)
-            let p1 = ui.canvas.Pt.new(x1 - MAP_NODE_RADIUS, y1)
-            let c1 = ui.canvas.Pt.new(mid_x, y0)
-            let c2 = ui.canvas.Pt.new(mid_x, y1)
-
-            let hovered_edge = if s.hovered_node is .Some(h) {
-                h == i || h == dst_idx
-            } else {
-                false
+            for col in 0..up + 1 {
+                if (col % 2 == 1) != (pass == 0) {
+                    continue
+                }
+                let (cx, cy) = slot_xy(f, col, lower, w, h)
+                let half = slot_half(f, col, lower)
+                m.move_to(cx, cy)
+                if half < 0.5 {
+                    m.box(0.0 - half, 0.0 - half, half, half, -6.0, 0.0, rgb(FLOOR_STONE), f.first + col)
+                    continue
+                }
+                let valley = col % 2 == 0
+                let seed = f.first * 7 + col * 131 + row * 977
+                let base = Chamber {
+                    half,
+                    door_left: valley && col > 0,
+                    door_right: (valley && col < up) || (lower && col == up),
+                    light: amber,
+                    glow: 0.75,
+                    seed,
+                }
+                if col == 0 {
+                    m.chamber(Chamber { glow: if !lower || open { 0.85 } else { 0.25 }, ..base })
+                    if lower {
+                        m.stairwell(open, amber)
+                    }
+                    continue
+                }
+                let idx = if lower { f.first + up + (up - col) } else { f.first + col - 1 }
+                let st = node_status(s.floors, s.solved, idx)
+                let light = match st {
+                    .Solved => blend(amber, pal.success, 0.45),
+                    .Available => blend(amber, hue, 0.35),
+                    .Locked => rgb(0x6C7A92u32),
+                }
+                m.chamber(Chamber { light, glow: if st == .Locked { 0.10 } else { 0.85 }, ..base })
+                if idx == s.selected_map_node {
+                    m.rim(half, pal.warning)
+                    m.shadow(-0.05, 0.75, 0.42)
+                    if st != .Solved {
+                        m.shadow(0.50, -0.30, 0.46)
+                    }
+                } else {
+                    if s.hovered_node is .Some(o) {
+                        if o == idx {
+                            m.rim(half, ui.Color.with_alpha(pal.text_primary, 0.7))
+                        }
+                    }
+                    if st == .Available {
+                        m.shadow(0.12, 0.12, 0.5)
+                    }
+                }
             }
-
-            if src_st == .Solved && dst_st == .Solved {
-                // Both solved: luminous completed path
-                let ink = if hovered_edge { pal.success } else { ui.Color.with_alpha(pal.success, 0.65) }
-                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
-                    width: if hovered_edge { 3.0 } else { 2.2 },
-                    ink,
-                    caps: ui.CAP_ROUND,
-                })
-            } else if src_st == .Solved && dst_st == .Available {
-                // Active frontier path: crisp accent trail + animated flowing light pulse!
-                let base_ink = ui.Color.with_alpha(pal.accent, if hovered_edge { 0.72 } else { 0.36 })
-                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
-                    width: if hovered_edge { 2.8 } else { 2.0 },
-                    ink: base_ink,
-                    caps: ui.CAP_ROUND,
-                })
-                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
-                    width: 3.0,
-                    ink: pal.accent,
-                    s0: 0.0,
-                    s1: 0.28,
-                    tail_feather_px: 28.0,
-                    caps: ui.CAP_ROUND,
-                    drift: ui.canvas.Drift.Slide { period_ns: 1_900_000_000u64 },
-                })
-            } else if s.free_roam || (src_st == .Available && dst_st == .Available) {
-                // Open route in free roam
-                let ink = ui.Color.with_alpha(pal.border_strong, if hovered_edge { 0.95 } else { 0.55 })
-                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
-                    width: 1.8,
-                    ink,
-                    dash_period: 10.0,
-                    dash_duty: 0.55,
-                    caps: ui.CAP_ROUND,
-                })
-            } else {
-                // Unexplored Spire dashed trail
-                let ink = ui.Color.with_alpha(pal.border_strong, if hovered_edge { 0.80 } else { 0.38 })
-                c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle {
-                    width: 1.6,
-                    ink,
-                    dash_period: 9.0,
-                    dash_duty: 0.42,
-                    caps: ui.CAP_ROUND,
-                })
+        }
+        if row == 0 {
+            // Switchbacks down to the lower route: right-down, then left-down, three times over.
+            let (x0, y0) = slot_xy(f, up, false, w, h)
+            let (_, y1) = slot_xy(f, up, true, w, h)
+            let leg = (y1 - y0) / 6.0
+            for i in 0..3u64 {
+                let top = y0 + leg * 2.0 * i.to_f32()
+                let trim: f32 = if i == 0 { ROOM_HALF } else { -0.42 }
+                span_bridge(mut m, x0, top, x0 + leg * 2.0, top + leg, trim, -0.42, 0.55, f.first + 700 + i * 19)
+                span_bridge(mut m, x0 + leg * 2.0, top + leg, x0, top + leg * 2.0, 0.42, if i == 2 { ROOM_HALF } else { -0.42 }, 0.55, f.first + 800 + i * 23)
             }
         }
     }
+    m
+}
 
-    // 2. Draw crisp circular/breathing aura rings around nodes.
-    let tau: f32 = 6.2831853
-    for i in 0..n {
-        let p = s.problems[i]
-        let (nx, ny) = map_node_xy(p, cw, ch)
-        let center = ui.canvas.Pt.new(nx, ny)
-        let st = node_status(s.problems, s.solved, i, s.free_roam)
-        let dcol = domain_color(pal, p.domain)
-        let is_current = i == s.active_problem
-        let is_hovered = if s.hovered_node is .Some(h) { h == i } else { false }
-
-        if is_current {
-            // Breathing outer beacon ring on active problem
-            c.arc(center, MAP_NODE_RADIUS + 7.0, 0.0, tau, ui.canvas.StrokeStyle {
-                width: 2.2,
-                ink: pal.accent,
-                caps: ui.CAP_ROUND,
-                drift: ui.canvas.Drift.Breathe { period_ns: 1_800_000_000u64, low: 0.25 },
-            })
-        } else if st == .Available && !s.free_roam {
-            // Soft breathing ring inviting the player to choose this branch
-            c.arc(center, MAP_NODE_RADIUS + 5.0, 0.0, tau, ui.canvas.StrokeStyle {
-                width: 1.8,
-                ink: ui.Color.with_alpha(dcol, 0.75),
-                caps: ui.CAP_ROUND,
-                drift: ui.canvas.Drift.Breathe { period_ns: 2_200_000_000u64, low: 0.18 },
-            })
+/// Firelight, a pool of the realm's color under each waiting creature, glittering chests in the
+/// cleared rooms, then the nearest fog.
+priv fn build_lit_mesh(s: AppState, hue: ui.Color, f: Floor, w: f32, h: f32) -> Mesh {
+    let k = map_scale(w, h)
+    let m = Mesh.new(k)
+    for i in 0..f.count + 2 {
+        let (p, q, lit) = room_fires(s, f, i, w, h)
+        if lit {
+            let flick = wave(s.now_ns, 620, i.to_f32() * 0.23) * 3.0
+            m.glow(p.x, p.y - 8.0 * k, (42.0 + flick) * k, rgb(LAMP), 0.42)
+            m.glow(q.x, q.y - 8.0 * k, (42.0 - flick) * k, rgb(LAMP), 0.42)
         }
-
-        if is_hovered {
-            c.arc(center, MAP_NODE_RADIUS + 10.0, 0.0, tau, ui.canvas.StrokeStyle {
-                width: 1.5,
-                ink: ui.Color.with_alpha(pal.text_primary, 0.55),
-                caps: ui.CAP_ROUND,
-            })
+        if i < f.count && node_status(s.floors, s.solved, f.first + i) == .Available {
+            let (x, y) = foe_spot(s, f, i, w, h)
+            m.glow(x, y - 22.0 * k, 52.0 * k, hue, 0.30)
         }
+    }
+    for room in 0..f.count {
+        let idx = f.first + room
+        if s.solved[idx] {
+            let (x, y) = map_room_xy(f, room, w, h)
+            m.move_to(x, y)
+            // The hero stands on the left of the chosen room.
+            let (gx, gy): (f32, f32) = if idx == s.selected_map_node { (0.46, -0.36) } else { (0.0, 0.0) }
+            m.treasure(gx, gy, room + 1 == f.count, s.now_ns)
+        }
+    }
+    m.mist(w, h, hue, s.now_ns, 5)
+    m
+}
+
+/// Name plates over the finished stonework.
+priv fn paint_plates(s: AppState, pal: Palette, f: Floor, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let k = map_scale(w, h)
+    let font = ui.Font { align: .Center, ..font(14.5, FACE_DISPLAY) }
+    let (ex, ey) = slot_xy(f, 0, false, w, h)
+    let (sx, sy) = slot_xy(f, 0, true, w, h)
+    let open = f.passed(s.solved)
+    let _ = v.paint_text("Entrance", ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
+    let _ = v.paint_text(if open { "Stairs open" } else { "Sealed ${f.cleared(s.solved)}/${f.quota()}" }, ui.PaintText {
+        at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: if open { pal.warning } else { pal.text_secondary }, font,
+    })
+    for room in 0..f.count {
+        let idx = f.first + room
+        let (cx, cy) = map_room_xy(f, room, w, h)
+        let st = node_status(s.floors, s.solved, idx)
+        let here = idx == s.selected_map_node
+        let y = cy + PLATE_DY * k
+        let edge = match st {
+            .Solved => pal.success,
+            .Available => if here { pal.trim_lit } else { pal.trim },
+            .Locked => pal.border_subtle,
+        }
+        slab(mut v, cx - 75.0, y + 1.0, 150.0, 24.5, pal.ink, 3.0)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: cx - 74.0, y, w: 148.0, h: 23.0 },
+            fill: if here { tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel },
+            radius: 3.0, border_w: 1.0, border_color: edge,
+        })
+        // Studs hold the plaque at either end.
+        for sx in [cx - 70.0, cx + 66.0] {
+            slab(mut v, sx, y + 9.5, 4.0, 4.0, edge, 1.0)
+        }
+        let _ = v.paint_text(s.problems[idx].title, ui.PaintText {
+            at: ui.Rect { x: cx - 65.0, y: y + 2.0, w: 130.0, h: 19.0 },
+            color: if st == .Locked { pal.text_muted } else { pal.text_primary },
+            font,
+        })
     }
 }
 
-/// Renders the full non-linear CSES progression map view.
+/// Where the creature in `room` stands; it steps aside when the hero shares its room.
+priv fn foe_spot(s: AppState, f: Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
+    let k = map_scale(w, h)
+    let (x, y) = map_room_xy(f, room, w, h)
+    if f.first + room == s.selected_map_node { (x + 40.0 * k, y + 8.0 * k) } else { (x, y + 18.0 * k) }
+}
+
+/// Iron padlock over a sealed room.
+priv fn paint_sealed(mut c: ui.canvas.Ctx, x: f32, y: f32, k: f32) {
+    let b = Brush { ox: x, oy: y, k }
+    let bow: [(f32, u32); 2] = [(8.5, INK), (4.5, 0x8A8896u32)]
+    for (width, ink) in bow {
+        let st = ui.canvas.StrokeStyle { width: width * k, ink: rgb(ink), caps: ui.CAP_ROUND }
+        c.arc(b.at(0.0, -12.0), 8.5 * k, 3.1415927, 6.2831853, st)
+        c.line(b.at(-8.5, -12.0), b.at(-8.5, -7.0), st)
+        c.line(b.at(8.5, -12.0), b.at(8.5, -7.0), st)
+    }
+    cel(mut c, b, [-12.0, -5.0, 12.0, -5.0, 15.0, 0.0, 12.0, 14.0, 0.0, 18.0, -12.0, 14.0, -15.0, 0.0], rgb(0x5C5A6Bu32))
+    fill_poly(mut c, b, [-12.0, -5.0, 12.0, -5.0, 9.0, 1.0, -9.0, 1.0], rgb(0x8A8896u32))
+    fill_poly(mut c, b, [12.0, -5.0, 15.0, 0.0, 12.0, 14.0, 0.0, 18.0, 4.0, 1.0], rgb(0x403D4Fu32))
+    dot(mut c, b, 0.0, 5.0, 3.2, rgb(INK))
+    c.line(b.at(0.0, 5.0), b.at(0.0, 11.0), ui.canvas.StrokeStyle { width: 2.6 * k, ink: rgb(INK), caps: ui.CAP_ROUND })
+}
+
+/// Brass-rimmed iron bowl with a faceted flame; unlit bowls hold only coals. `Mesh.glow` casts its light.
+pub fn paint_brazier(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, k: f32, phase: f32, now_ns: u64, lit: bool) {
+    let b = Brush { ox: at.x, oy: at.y, k }
+    if lit {
+        let lean = wave(now_ns, 620, phase) * 2.2
+        let rise = wave(now_ns, 410, phase + 0.3) * 2.0
+        fill_poly(mut c, b, [0.0, -2.0, -8.0, -5.0, -8.5, -11.0, -4.5, -15.0 - rise, -4.0, -11.0, lean, -26.0 - rise, 5.0, -14.0, 7.5, -17.0 + rise, 8.5, -8.0, 7.0, -3.0], rgb(0xD9502Eu32))
+        fill_poly(mut c, b, [0.0, -2.0, -5.5, -5.0, -5.0, -10.0, lean * 0.7, -20.0 - rise, 5.0, -10.0, 5.5, -4.0], rgb(0xF59A3Eu32))
+        fill_poly(mut c, b, [0.0, -2.0, -3.0, -4.0, -2.6, -8.0, lean * 0.4, -13.0, 2.8, -7.0, 3.0, -4.0], rgb(0xFFE7A0u32))
+    } else {
+        fill_poly(mut c, b, [-7.0, -2.0, -4.0, -5.0, 0.0, -3.5, 4.0, -5.5, 7.0, -2.0], rgb(0x4A4656u32))
+    }
+    cel(mut c, b, [-10.0, -2.0, 10.0, -2.0, 6.0, 5.0, -6.0, 5.0], rgb(0x35303Fu32))
+    c.line(b.at(-9.5, -2.0), b.at(9.5, -2.0), ui.canvas.StrokeStyle { width: 2.4 * k, ink: rgb(if lit { 0xE0B566u32 } else { 0x6B5A44u32 }), caps: ui.CAP_ROUND })
+}
+
+/// Both bowls of place `i` and whether they burn: rooms first, then the entrance and the stairs.
+priv fn room_fires(s: AppState, f: Floor, i: u64, w: f32, h: f32) -> (ui.canvas.Pt, ui.canvas.Pt, bool) {
+    let room = i < f.count
+    let (x, y) = if room { map_room_xy(f, i, w, h) } else { slot_xy(f, 0, i == f.count + 1, w, h) }
+    let lit = if room {
+        node_status(s.floors, s.solved, f.first + i) != .Locked
+    } else {
+        i == f.count || f.passed(s.solved)
+    }
+    let (p, q) = brazier_points(x, y, map_scale(w, h), if room { ROOM_HALF } else { LANDING_HALF })
+    (p, q, lit)
+}
+
+/// Fires, lock or treasure sparkle of place `i`. Each gets its own canvas, which caps filled shapes.
+priv fn paint_fixtures(s: AppState, f: Floor, i: u64, w: f32, h: f32, mut c: ui.canvas.Ctx) {
+    let k = map_scale(w, h)
+    let (p, q, lit) = room_fires(s, f, i, w, h)
+    paint_brazier(mut c, p, k, i.to_f32() * 0.23, s.now_ns, lit)
+    paint_brazier(mut c, q, k, i.to_f32() * 0.23 + 0.4, s.now_ns, lit)
+    if i >= f.count {
+        return
+    }
+    let (x, y) = map_room_xy(f, i, w, h)
+    let ox: f32 = if f.first + i == s.selected_map_node { 29.0 * k } else { 0.0 }
+    match node_status(s.floors, s.solved, f.first + i) {
+        .Solved => paint_glints(mut c, x + ox, y, k, s.now_ns, i.to_f32() * 0.21),
+        .Locked => paint_sealed(mut c, x + ox, y, k),
+        .Available => {},
+    }
+}
+
+/// Embers drifting up through the floor, derived from the clock so they need no stored state.
+priv fn paint_embers(s: AppState, pal: Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    for i in 0..36u64 {
+        let seed = (i * 7919 + 131) % 1000
+        let period_ns = (5200 + seed * 5) * 1_000_000u64
+        let u = ((s.now_ns + seed * 9_000_000u64) % period_ns).to_f32() / period_ns.to_f32()
+        let x = ((i * 353 + 71) % 1000).to_f32() / 1000.0 * w + wave(s.now_ns, 3400, seed.to_f32() / 1000.0) * 16.0
+        let size = 2.0 + (seed % 4).to_f32()
+        let fade = if u < 0.2 { u * 5.0 } else { (1.0 - u) * 1.25 }
+        slab(mut v, x, h * (1.0 - u), size, size, ui.Color.with_alpha(if i % 3 == 0 { pal.warning } else { pal.accent }, fade * 0.6), size * 0.5)
+    }
+}
+
+/// Renders the dungeon map.
 pub fn draw_map_view(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
     let vp = v.vp()
-    let canvas_w = if vp.w > 80.0 { vp.w - 48.0 } else { 1240.0 }
-    let canvas_h = if vp.h > 260.0 { vp.h - 216.0 } else { 580.0 }
-    let done = solved_count(s.solved)
-    let total = s.problems.len()
-    let pct = if total > 0 { done.to_f32() / total.to_f32() } else { 0.0 }
+    let canvas_w = if vp.w > 700.0 { vp.w - MAP_SIDEBAR_W - 60.0 } else { 700.0 }
+    let canvas_h = if vp.h > 420.0 { vp.h - 256.0 - COURSE_H } else { 420.0 }
+    let floor = s.floors[s.view_floor]
+    let hue = domain_color(floor.domain)
+    let k = map_scale(canvas_w, canvas_h)
 
-    let wrap_style = v.style(ui.Style {
-        bg: .Some(pal.bg_app),
-        pad: ui.Insets.xy(24.0, 14.0),
-    })
-    let hdr_style = v.style(ui.Style {
-        bg: .Some(pal.bg_panel),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 10.0,
-        pad: ui.Insets.xy(16.0, 10.0),
-    })
-    let canvas_card = v.style(ui.Style {
-        bg: .Some(pal.bg_editor),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 12.0,
-        clip_children: true,
-    })
-    let title_st = v.style(ui.Style {
-        color: .Some(pal.text_primary),
-        font: ui.Font { size_pt: 15.0, face: ui.FACE_BOLD, explicit_face: true },
-    })
-    let sub_st = v.style(ui.Style {
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_REGULAR, explicit_face: true },
-    })
-    let mono_st = v.style(ui.Style {
-        color: .Some(pal.accent),
-        font: ui.Font { size_pt: 12.0, face: s.code_face, explicit_face: true },
-    })
-    let pill_idle = v.style(ui.Style {
-        bg: .Some(pal.bg_panel_elev),
-        hover_bg: .Some(ui.Color.over_srgb(pal.bg_panel_elev, pal.text_primary, 0.08)),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(10.0, 5.0),
-        color: .Some(pal.text_secondary),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM, explicit_face: true },
-    })
-    let pill_on = v.style(ui.Style {
-        bg: .Some(pal.accent_soft),
-        border: .Some(pal.accent),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(10.0, 5.0),
-        color: .Some(pal.accent),
-        font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true },
-    })
-    let prog_track = v.style(ui.Style {
-        bg: .Some(pal.bg_app),
-        border: .Some(pal.border_subtle),
-        border_w: 1.0,
-        radius: 4.0,
-        clip_children: true,
-    })
-    let prog_fill = v.style(ui.Style {
-        bg: .Some(pal.success),
-        radius: 3.0,
-    })
+    let wrap = v.style(ui.Style { bg: .Some(pal.bg_app), pad: ui.Insets.xy(20.0, 14.0) })
+    let card = v.style(frame_style(pal, ui.Insets.xy(18.0, 8.0)))
+    let side_card = v.style(frame_style(pal, ui.Insets.all(10.0)))
+    let stage = v.style(ui.Style { clip_children: true, ..box_style(pal.bg_app, pal.trim, ui.Insets.zero()) })
+    let title_st = v.style(title_style(pal))
+    let room_st = v.style(text_style(pal.text_primary, 21.0, FACE_DISPLAY))
+    let hue_st = v.style(small_text(hue))
+    let button = v.style(button_style(pal))
+    let button_on = v.style(button_on_style(pal))
+    let enter = v.style(button_primary_style(pal))
 
-    v.col("map_view", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: wrap_style }) { v =>
-        // 1. Map Header Bar
-        v.row("map_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0, style: hdr_style }) { v =>
-            v.row("map_hdr_left", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
-                v.text("map_title", "CSES EXPEDITION MAP", title_st)
-                v.text("map_sub", "Choose any unlocked branch — backtrack anytime to clear all 16 nodes", sub_st)
-            }
-            v.row("map_hdr_right", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
-                v.text("prog_lbl", "${done} / ${total} cleared", mono_st)
-                v.row("prog_bar", ui.Box { w: .Fixed { pt: 110.0 }, h: .Fixed { pt: 8.0 }, style: prog_track }) { v =>
-                    v.rect("prog_in", ui.Box { w: .Fixed { pt: 108.0 * pct }, h: .Fill, style: prog_fill })
-                }
-                let roam_st = if s.free_roam { pill_on } else { pill_idle }
-                v.button_styled("free_roam_btn", if s.free_roam { "Free Roam: ON" } else { "Free Roam" }, roam_st, .ToggleFreeRoam)
-                v.button_styled("back_btn", "Editor (Esc)", pill_idle, .ToggleMap)
-            }
-        }
+    if !s.prefs_open {
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .ToggleMap)
+        v.key(ui.KeyIn.Right, ui.Mods {}, .StepRoom { forward: true })
+        v.key(ui.KeyIn.Left, ui.Mods {}, .StepRoom { forward: false })
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .SelectProblem { idx: s.selected_map_node })
+    }
 
-        // 2. Interactive Non-Linear DAG Canvas
-        v.stack("map_canvas_host", ui.Box { w: .Fill, h: .Fill, style: canvas_card }) { v =>
-            let tier_names: Vec<str> = ["I · ORIGIN", "II · BASICS", "III · CORE", "IV · DOMAINS", "V · DEPTH", "VI · SUMMIT"]
-            let tier_xs: Vec<f32> = [0.08, 0.24, 0.41, 0.58, 0.76, 0.92]
-            let tier_font = ui.Font { size_pt: 10.5, face: ui.FACE_BOLD, align: .Center, explicit_face: true }
-            let code_font = ui.Font { size_pt: 12.5, face: s.code_face, align: .Center, explicit_face: true }
-            let name_font = ui.Font { size_pt: 11.5, face: ui.FACE_SEMIBOLD, align: .Center, explicit_face: true }
-            let id_font = ui.Font { size_pt: 10.0, face: s.code_face, align: .Center, explicit_face: true }
-
-            // Layer 1: Tier vertical guide bands & headers
-            v.col("map_tiers_layer", ui.Box { w: .Fill, h: .Fill }) { v =>
-                for t in 0..tier_names.len() {
-                    let tx = 44.0 + tier_xs[t] * (canvas_w - 88.0)
-                    let _ = v.paint_rect(ui.PaintRect {
-                        at: ui.Rect { x: tx - 0.5, y: 34.0, w: 1.0, h: canvas_h - 46.0 },
-                        fill: ui.Color.with_alpha(pal.border_subtle, 0.45),
-                    })
-                    let _ = v.paint_text(tier_names[t], ui.PaintText {
-                        at: ui.Rect { x: tx - 64.0, y: 12.0, w: 128.0, h: 18.0 },
-                        color: pal.text_muted,
-                        font: tier_font,
-                    })
-                }
-            }
-
-            // Layer 2: Bezier curves + breathing halo rings on GPU canvas
-            v.canvas("map_paths", ui.Size { w: canvas_w, h: canvas_h }) { mut c, _ =>
-                paint_map_edges_and_rings(s, pal, canvas_w, canvas_h, mut c)
-            }
-
-            // Layer 3: Node medallions + crisp labels painted cleanly on top of curves
-            v.col("map_nodes_layer", ui.Box { w: .Fill, h: .Fill }) { v =>
-                for i in 0..s.problems.len() {
-                    let p = s.problems[i]
-                    let (nx, ny) = map_node_xy(p, canvas_w, canvas_h)
-                    let st = node_status(s.problems, s.solved, i, s.free_roam)
-                    let dcol = domain_color(pal, p.domain)
-                    let is_current = i == s.active_problem
-                    let is_hovered = if s.hovered_node is .Some(h) { h == i } else { false }
-
-                    let fill = match st {
-                        .Solved => ui.Color.over_srgb(pal.bg_panel, pal.success, 0.24),
-                        .Available => ui.Color.over_srgb(pal.bg_panel, dcol, if is_hovered { 0.28 } else { 0.16 }),
-                        .Locked => pal.bg_panel,
+    v.row("map_view", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: wrap }) { v =>
+        v.col("realms", ui.Box { w: .Fixed { pt: MAP_SIDEBAR_W }, h: .Fill, style: side_card }) { v =>
+            trim_corners(mut v, pal)
+            v.scroll("realm_scroll", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { v =>
+                let domains = all_domains()
+                for di in 0..domains.len() {
+                    let d = domains[di]
+                    let first_floor: u64 = for fi in 0..s.floors.len() {
+                        if s.floors[fi].domain == d {
+                            break fi
+                        }
+                    } else {
+                        0
                     }
-                    let rim = match st {
-                        .Solved => pal.success,
-                        .Available => if is_current { pal.accent } else { dcol },
-                        .Locked => if is_hovered { pal.border_strong } else { pal.border_subtle },
+                    let done: u64 = 0
+                    let total: u64 = 0
+                    for fl in s.floors {
+                        if fl.domain == d {
+                            done += fl.cleared(s.solved)
+                            total += fl.count
+                        }
                     }
-                    let ink = match st {
-                        .Solved => pal.success,
-                        .Available => dcol,
-                        .Locked => pal.text_muted,
+                    let open = floor_open(s.floors, s.solved, first_floor)
+                    let here = d == floor.domain
+                    let dc = domain_color(d)
+                    let row_st = v.style(ui.Style {
+                        bg: .Some(if here { tint(pal.bg_panel, dc, 0.14) } else { pal.bg_panel }),
+                        hover_bg: .Some(tint(pal.bg_panel, dc, 0.14)),
+                        border: .Some(if here { tint(pal.bg_panel, dc, 0.7) } else { pal.bg_panel }), border_w: 1.0, radius: 3.0, pad: ui.Insets { left: 9.0, top: 0.0, right: 9.0, bottom: 2.0 },
+                    })
+                    let name_st = v.style(text_style(if open { pal.text_primary } else { pal.text_muted }, 15.0, FACE_DISPLAY))
+                    let tag_st = v.style(text_style(if open { dc } else { pal.text_muted }, 10.5, ui.FACE_MEDIUM))
+                    v.col_at("realm", di, ui.Box { w: .Fill, h: .Hug, style: row_st }) { v =>
+                        v.on_click(.ViewFloor { idx: first_floor })
+                        v.text("name", d.realm(), name_st)
+                        v.text("tag", if open { "${d.label()}  ${done}/${total}" } else { "${d.label()}  sealed" }, tag_st)
                     }
-                    let title_ink = match st {
-                        .Solved => pal.text_primary,
-                        .Available => pal.text_primary,
-                        .Locked => pal.text_muted,
-                    }
-
-                    let r = MAP_NODE_RADIUS
-                    let _ = v.paint_rect(ui.PaintRect {
-                        at: ui.Rect { x: nx - r, y: ny - r, w: r * 2.0, h: r * 2.0 },
-                        fill,
-                        radius: r,
-                        border_w: if is_current || is_hovered { 2.5 } else { 1.8 },
-                        border_color: rim,
-                    })
-
-                    let glyph = if st == .Solved { "✓" } else { p.domain.code() }
-                    let _ = v.paint_text(glyph, ui.PaintText {
-                        at: ui.Rect { x: nx - r, y: ny - 8.5, w: r * 2.0, h: 18.0 },
-                        color: ink,
-                        font: code_font,
-                    })
-
-                    // Subtle label pill below the medallion
-                    let _ = v.paint_rect(ui.PaintRect {
-                        at: ui.Rect { x: nx - 72.0, y: ny + r + 5.0, w: 144.0, h: 32.0 },
-                        fill: ui.Color.with_alpha(pal.bg_app, 0.88),
-                        radius: 6.0,
-                        border_w: if is_current { 1.0 } else { 0.0 },
-                        border_color: ui.Color.with_alpha(pal.accent, 0.5),
-                    })
-                    let _ = v.paint_text(p.title, ui.PaintText {
-                        at: ui.Rect { x: nx - 70.0, y: ny + r + 7.0, w: 140.0, h: 15.0 },
-                        color: title_ink,
-                        font: name_font,
-                    })
-                    let _ = v.paint_text("#${p.cses_id} · ${p.domain.code()}", ui.PaintText {
-                        at: ui.Rect { x: nx - 70.0, y: ny + r + 22.0, w: 140.0, h: 13.0 },
-                        color: if st == .Locked { pal.gutter_num } else { pal.text_muted },
-                        font: id_font,
-                    })
                 }
             }
         }
-        v.on_input { move ev =>
-            match move ev.kind {
-                .Move => .Send(.MapHover { x: ev.x, y: ev.y, w: ev.rect.w, h: ev.rect.h }),
-                .Down { .. } => .Send(.MapClick { x: ev.x, y: ev.y, w: ev.rect.w, h: ev.rect.h }),
-                .Leave => .Send(.MapLeave),
-                .Key { key: .Escape, .. } => .Send(.ToggleMap),
-                _ => .Pass,
-            }
-        }
 
-        // 3. Bottom Inspector Footer for Hovered / Selected Node
-        let focus_idx = s.hovered_node ?? s.selected_map_node
-        let fp = s.problems[focus_idx]
-        let f_status = node_status(s.problems, s.solved, focus_idx, s.free_roam)
-        let f_col = domain_color(pal, fp.domain)
-        let dom_pill = v.style(ui.Style {
-            bg: .Some(ui.Color.with_alpha(f_col, 0.16)),
-            border: .Some(f_col),
-            border_w: 1.0,
-            radius: 5.0,
-            pad: ui.Insets.xy(8.0, 3.0),
-            color: .Some(f_col),
-            font: ui.Font { size_pt: 11.0, face: ui.FACE_BOLD, explicit_face: true },
-        })
-        let open_btn = v.style(ui.Style {
-            bg: .Some(pal.accent),
-            hover_bg: .Some(ui.Color.over_srgb(pal.accent, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.12)),
-            radius: 7.0,
-            pad: ui.Insets.xy(14.0, 6.0),
-            color: .Some(pal.bg_app),
-            font: ui.Font { size_pt: 12.0, face: ui.FACE_BOLD, explicit_face: true },
-        })
-
-        v.row("map_footer", ui.Box { w: .Fill, h: .Fixed { pt: 64.0 }, align: .Center, justify: .SpaceBetween, gap: 14.0, style: hdr_style }) { v =>
-            v.col("foot_info", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
-                v.row("foot_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
-                    v.text("f_dom", fp.domain.label(), dom_pill)
-                    v.text("f_id", "CSES #${fp.cses_id}", mono_st)
-                    v.text("f_title", fp.title, title_st)
-                    let st_label = match f_status {
-                        .Solved => "•  SOLVED",
-                        .Available => "•  UNLOCKED",
-                        .Locked => "•  LOCKED (solve ${prereq_names_str(s.problems, fp.prereqs)})",
-                    }
-                    v.text("f_state", st_label, sub_st)
+        v.col("map_main", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { v =>
+            v.row("map_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 74.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: card }) { v =>
+                trim_corners(mut v, pal)
+                v.col("hdr_text", ui.Box { w: .Hug, h: .Hug }) { v =>
+                    v.text("realm", floor.domain.realm(), title_st)
+                    v.text("topic", "${floor.domain.label()}  •  ${floor.cleared(s.solved)} of ${floor.count} rooms cleared", hue_st)
                 }
-                v.text("f_summary", fp.summary, sub_st)
+                v.row("floor_tabs", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                    for fi in 0..s.floors.len() {
+                        if s.floors[fi].domain == floor.domain {
+                            v.button_styled("floor_${fi}", "Floor ${s.floors[fi].depth + 1}", if fi == s.view_floor { button_on } else { button }, .ViewFloor { idx: fi })
+                        }
+                    }
+                }
             }
-            v.row("foot_actions", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
-                let mark_lbl = if f_status == .Solved { "Mark Unsolved" } else { "Mark Solved ✓" }
-                v.button_styled("toggle_solved_btn", mark_lbl, pill_idle, .ToggleProblemSolved { idx: focus_idx })
-                if f_status != .Locked {
-                    v.button_styled("open_node_btn", "Open in Editor →", open_btn, .SelectProblem { idx: focus_idx })
+
+            v.stack("map_canvas_host", ui.Box { w: .Fill, h: .Fill, style: stage }) { v =>
+                v.col("abyss", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    let mesh = Mesh.new(k)
+                    mesh.abyss(canvas_w, canvas_h, hue, s.now_ns)
+                    v.tris(mesh.tris)
+                }
+                v.col_rev("stone", floor_key(s, floor, canvas_w, canvas_h), ui.Box { w: .Fill, h: .Fill }) { v =>
+                    let mesh = build_floor_mesh(s, pal, floor, canvas_w, canvas_h)
+                    v.tris(mesh.tris)
+                }
+                v.col("lit", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    let mesh = build_lit_mesh(s, hue, floor, canvas_w, canvas_h)
+                    v.tris(mesh.tris)
+                }
+                for i in 0..floor.count + 2 {
+                    v.canvas("fixtures_${i}", ui.Size { w: canvas_w, h: canvas_h }) { mut c, _ =>
+                        paint_fixtures(s, floor, i, canvas_w, canvas_h, mut c)
+                    }
+                }
+                for room in 0..floor.count {
+                    let idx = floor.first + room
+                    if node_status(s.floors, s.solved, idx) == .Available {
+                        let (x, y) = foe_spot(s, floor, room, canvas_w, canvas_h)
+                        let kind = foe_for(floor, idx)
+                        draw_foe(mut v, "foe_${room}", s.foe_art, kind, x, y, (if kind.is_boss() { 112.0 } else { 84.0 }) * k, 1.0, s.now_ns, room.to_f32() * 0.17)
+                    }
+                }
+                if s.selected_map_node >= floor.first && s.selected_map_node < floor.first + floor.count {
+                    let (hx, hy) = map_room_xy(floor, s.selected_map_node - floor.first, canvas_w, canvas_h)
+                    let walk = ui.motion.Token {
+                        enter: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
+                        exit: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
+                    }
+                    let px = v.spring("hero_x", hx - 36.0 * k, walk)
+                    let py = v.spring("hero_y", hy + 18.0 * k, walk)
+                    draw_tavi(mut v, "hero_at", s.hero_art, s.gear_tier, .Idle, px, py, 98.0 * k, s.now_ns)
+                }
+                v.col("plates", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    paint_plates(s, pal, floor, canvas_w, canvas_h, mut v)
+                }
+                v.col("embers", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    paint_embers(s, pal, canvas_w, canvas_h, mut v)
+                }
+                v.col("corners", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    trim_corners(mut v, pal)
+                }
+            }
+            v.on_input { move ev =>
+                match move ev.kind {
+                    .Move => .Send(.MapHover { x: ev.x, y: ev.y, w: canvas_w, h: canvas_h }),
+                    .Down { .. } => .Send(.MapClick { x: ev.x, y: ev.y, w: canvas_w, h: canvas_h }),
+                    .Leave => .Send(.MapLeave),
+                    _ => .Pass,
+                }
+            }
+
+            let idx = s.selected_map_node
+            let p = s.problems[idx]
+            let st = node_status(s.floors, s.solved, idx)
+            v.row("map_footer", ui.Box { w: .Fill, h: .Fixed { pt: 78.0 }, align: .Center, justify: .SpaceBetween, gap: 14.0, style: card }) { v =>
+                trim_corners(mut v, pal)
+                v.col("foot_info", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
+                    v.row("foot_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
+                        v.text("f_title", p.title, room_st)
+                        let state = match st {
+                            .Solved => "Cleared",
+                            .Available => "Ready",
+                            .Locked => "Sealed",
+                        }
+                        v.text("f_state", "CSES ${p.cses_id}  •  ${state}", hue_st)
+                    }
+                    let hint = if st == .Locked {
+                        "Clear one of the two rooms before this one to break the seal."
+                    } else if p.summary.is_empty() {
+                        "Read the full statement on cses.fi."
+                    } else {
+                        p.summary
+                    }
+                    draw_math_text(mut v, "f_summary", hint, canvas_w - 340.0, 13.0, pal.text_secondary, s.math_faces)
+                }
+                v.row("foot_actions", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
+                    v.button_styled("cses_btn", "Open cses.fi", button, .OpenStatement { idx })
+                    v.button_styled("toggle_solved_btn", if st == .Solved { "Unmark" } else { "Mark cleared" }, button, .ToggleProblemSolved { idx })
+                    if st != .Locked {
+                        v.button_styled("open_node_btn", if st == .Solved { "Revisit ↵" } else { "Enter battle ↵" }, enter, .SelectProblem { idx })
+                    }
                 }
             }
         }

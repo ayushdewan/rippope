@@ -1,0 +1,38 @@
+/// Top bar: map progress and the open problem on the left, actions on the right.
+namespace rippope
+
+/// A button with a leading SF Symbol.
+priv fn icon_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
+    let ink = if on { pal.trim_lit } else { pal.text_primary }
+    let shell = v.style(if on { button_on_style(pal) } else { button_style(pal) })
+    let text = v.style(text_style(ink, TYPE_BUTTON, FACE_DISPLAY))
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: shell }) { v =>
+        v.on_click(move msg)
+        v.system_symbol("sym", symbol, 16.0, 12.0, 2u8, ui.IconTint.Color { color: pal.trim_lit })
+        v.text("lbl", label, text)
+    }
+}
+
+pub fn draw_top_bar(s: AppState, pal: Palette, mut v: ui.View<Msg>) {
+    let p = s.problems[s.active_problem]
+    let bar = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: tint(pal.bg_panel, pal.trim, 0.16), to: pal.bg_panel, vertical: true }), pad: ui.Insets.xy(20.0, 8.0),
+    })
+    let brand = v.style(text_style(pal.accent, 25.0, FACE_DISPLAY))
+    let title = v.style(text_style(pal.text_secondary, 18.0, FACE_DISPLAY))
+    let button = v.style(button_style(pal))
+    let run = v.style(button_primary_style(pal))
+
+    v.row_rev("top_bar", s.top_bar_rev, ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar }) { v =>
+        v.row("left_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
+            v.text("brand", "Rippope", brand)
+            icon_button(mut v, pal, "map_btn", "map.fill", "Map  ${solved_count(s.solved)}/${s.problems.len()}", s.view_mode == .Map, .ToggleMap)
+            v.text("prob_title", p.title, title)
+        }
+        v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
+            icon_button(mut v, pal, "prefs_btn", "gearshape.fill", "Preferences ⌘,", s.prefs_open, .ShowPrefs { open: true })
+            v.button_styled("fmt_btn", "Format ⌘⇧F", button, .FormatCode)
+            v.button_styled("run_btn", if s.is_judging { "Judging…" } else { "Run ⌘↵" }, run, .RunJudge)
+        }
+    }
+}

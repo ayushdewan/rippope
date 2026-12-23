@@ -139,3 +139,42 @@ test "local judge runs Python solution for AC and RuntimeError" {
         assert r_re.diagnostics[0].line == 1
     }
 }
+
+test "checkers accept other valid answers and reject broken ones" {
+    assert check_answer(1070, "4", "2 4 1 3", "3 1 4 2")
+    assert !check_answer(1070, "4", "2 4 1 3", "1 2 3 4")
+    assert !check_answer(1070, "3", "NO SOLUTION", "1 3 2")
+    assert check_answer(1092, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n2 1\n1\n3")
+    assert !check_answer(1092, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n3 1\n1\n2")
+    assert check_answer(1755, "AABBC", "ABCBA", "BACAB")
+    assert !check_answer(1755, "AABBC", "ABCBA", "AACAA")
+    assert check_answer(2205, "2", "00\n01\n11\n10", "11\n10\n00\n01")
+    assert !check_answer(2205, "2", "00\n01\n11\n10", "00\n11\n01\n10")
+    assert check_answer(3311, "1 2\nAA", "CB", "BD")
+    assert !check_answer(3311, "1 2\nAA", "CB", "BB")
+    assert check_answer(1641, "4 6\n1 2 3 1", "1 2 3", "4 3 2")
+    assert !check_answer(1641, "4 6\n1 2 3 1", "1 2 3", "1 1 3")
+    assert check_answer(1164, "2\n1 2\n2 3", "2\n1 2", "2\n2 1")
+    assert !check_answer(1164, "2\n1 2\n2 3", "2\n1 2", "2\n1 1")
+    assert check_answer(3403, "2 2\n1 2\n2 1", "1\n1", "1\n2")
+    assert !check_answer(3403, "2 2\n1 2\n2 1", "1\n1", "1\n3")
+    assert check_answer(3399, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n2 1\n1 2")
+    assert !check_answer(3399, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n1 2\n1 2")
+}
+
+test "graph checkers follow real links" {
+    assert check_answer(1193, "2 2\nA.\n.B", "YES\n2\nDR", "YES\n2\nRD")
+    assert !check_answer(1193, "2 2\nA.\n#B", "YES\n2\nRD", "YES\n2\nDR")
+    assert check_answer(1666, "3 1\n1 2", "1\n1 3", "1\n3 2")
+    assert !check_answer(1666, "3 1\n1 2", "1\n1 3", "1\n2 1")
+    assert check_answer(1667, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 3 4")
+    assert !check_answer(1667, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 4 4")
+    assert check_answer(1668, "2 1\n1 2", "1 2", "2 1")
+    assert !check_answer(1668, "2 1\n1 2", "1 2", "1 1")
+    assert check_answer(1669, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 1 2 3")
+    assert !check_answer(1669, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "3\n1 2 1")
+    assert check_answer(1678, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n2 3 1 2")
+    assert !check_answer(1678, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 2 1 3")
+    assert check_answer(1679, "3 1\n1 2", "1 3 2", "3 1 2")
+    assert !check_answer(1679, "3 1\n1 2", "1 3 2", "2 1 3")
+}

@@ -1,9 +1,10 @@
-/// Curated competitive programming color themes and `syntax.Tone` mappings.
+/// The game's own colors, plus the selectable color themes for code.
 namespace rippope
 
-/// Selectable editor themes (more unlockable via RPG progression in Phase 5).
+/// Selectable code themes.
 @derive(Copy, Eq, Show)
 pub enum ThemeId {
+    LanternVault,
     ObsidianNeon,
     TokyoNight,
     CatppuccinMocha,
@@ -13,6 +14,7 @@ pub enum ThemeId {
 /// Returns the human-readable name of `id`.
 pub fn ThemeId.label(id: ThemeId) -> str {
     match id {
+        .LanternVault => "Lantern Vault",
         .ObsidianNeon => "Obsidian Neon",
         .TokyoNight => "Tokyo Night",
         .CatppuccinMocha => "Catppuccin",
@@ -20,18 +22,15 @@ pub fn ThemeId.label(id: ThemeId) -> str {
     }
 }
 
-/// Cycles to the next theme.
-pub fn ThemeId.next(id: ThemeId) -> ThemeId {
-    match id {
-        .ObsidianNeon => .TokyoNight,
-        .TokyoNight => .CatppuccinMocha,
-        .CatppuccinMocha => .ArcadeCrt,
-        .ArcadeCrt => .ObsidianNeon,
-    }
-}
-
-/// Semantic color palette for the 3-pane UI, code viewport, and syntax highlighter.
+/// Colors for the interface, code viewport and syntax highlighter.
 pub struct Palette {
+    /// Near-black plum of the characters' outlines.
+    pub ink: ui.Color,
+    /// Brass edging, dull and catching the light.
+    pub trim: ui.Color,
+    pub trim_lit: ui.Color,
+    /// Recesses that hold program text.
+    pub bg_well: ui.Color,
     pub bg_app: ui.Color,
     pub bg_panel: ui.Color,
     pub bg_panel_elev: ui.Color,
@@ -41,7 +40,6 @@ pub struct Palette {
     pub bg_selection: ui.Color,
     pub bg_bracket: ui.Color,
     pub border_subtle: ui.Color,
-    pub border_strong: ui.Color,
     pub indent_guide: ui.Color,
 
     pub text_primary: ui.Color,
@@ -51,7 +49,6 @@ pub struct Palette {
     pub gutter_active: ui.Color,
 
     pub accent: ui.Color,
-    pub accent_soft: ui.Color,
     pub success: ui.Color,
     pub warning: ui.Color,
     pub danger: ui.Color,
@@ -59,6 +56,7 @@ pub struct Palette {
     pub cursor_glow: ui.Color,
 
     // Syntax tones
+    pub syn_plain: ui.Color,
     pub syn_keyword: ui.Color,
     pub syn_type: ui.Color,
     pub syn_function: ui.Color,
@@ -71,31 +69,63 @@ pub struct Palette {
     pub syn_property: ui.Color,
 }
 
+/// Lantern Vault, and the interface colors every theme shares: parchment, ember, teal, plum and brass,
+/// as worn by Tavi.
+priv fn lantern() -> Palette {
+    Palette {
+        ink: ui.Color.from_rgb(0x120D17u32, 1.0),
+        trim: ui.Color.from_rgb(0x7A5F37u32, 1.0),
+        trim_lit: ui.Color.from_rgb(0xE0B566u32, 1.0),
+        bg_well: ui.Color.from_rgb(0x141019u32, 1.0),
+        bg_app: ui.Color.from_rgb(0x0F0C14u32, 1.0),
+        bg_panel: ui.Color.from_rgb(0x1D1823u32, 1.0),
+        bg_panel_elev: ui.Color.from_rgb(0x2B2431u32, 1.0),
+        bg_editor: ui.Color.from_rgb(0x15111Au32, 1.0),
+        bg_gutter: ui.Color.from_rgb(0x110D16u32, 1.0),
+        bg_active_line: ui.Color.from_rgb(0x3A2F40u32, 0.65),
+        bg_selection: ui.Color.from_rgb(0xF0A050u32, 0.65),
+        bg_bracket: ui.Color.from_rgb(0xF6C453u32, 0.25),
+        border_subtle: ui.Color.from_rgb(0x41364Au32, 1.0),
+        indent_guide: ui.Color.from_rgb(0x41364Au32, 0.7),
+        text_primary: ui.Color.from_rgb(0xF3E9D6u32, 1.0),
+        text_secondary: ui.Color.from_rgb(0xCFC1ACu32, 1.0),
+        text_muted: ui.Color.from_rgb(0xA09191u32, 1.0),
+        gutter_num: ui.Color.from_rgb(0x786A7Cu32, 1.0),
+        gutter_active: ui.Color.from_rgb(0xF6C453u32, 1.0),
+        accent: ui.Color.from_rgb(0xF08A45u32, 1.0),
+        success: ui.Color.from_rgb(0x6FC9A8u32, 1.0),
+        warning: ui.Color.from_rgb(0xF6C453u32, 1.0),
+        danger: ui.Color.from_rgb(0xE85D6Cu32, 1.0),
+        cursor: ui.Color.from_rgb(0xFFC98Au32, 1.0),
+        cursor_glow: ui.Color.from_rgb(0xF0A050u32, 0.26),
+        syn_plain: ui.Color.from_rgb(0xF3E9D6u32, 1.0),
+        syn_keyword: ui.Color.from_rgb(0xE9929Au32, 1.0),
+        syn_type: ui.Color.from_rgb(0x6FC3BEu32, 1.0),
+        syn_function: ui.Color.from_rgb(0x9DB9EEu32, 1.0),
+        syn_string: ui.Color.from_rgb(0xA9CF8Bu32, 1.0),
+        syn_number: ui.Color.from_rgb(0xF6C453u32, 1.0),
+        syn_comment: ui.Color.from_rgb(0x8A7C8Cu32, 1.0),
+        syn_operator: ui.Color.from_rgb(0xE8B98Au32, 1.0),
+        syn_punctuation: ui.Color.from_rgb(0xB5A79Cu32, 1.0),
+        syn_constant: ui.Color.from_rgb(0xF0A050u32, 1.0),
+        syn_property: ui.Color.from_rgb(0x86CFC2u32, 1.0),
+    }
+}
+
 /// Builds the `Palette` for `id`.
 pub fn palette_for(id: ThemeId) -> Palette {
     match id {
+        .LanternVault => lantern(),
         .ObsidianNeon => Palette {
-            bg_app: ui.Color.from_rgb(0x0B0E14u32, 1.0),
-            bg_panel: ui.Color.from_rgb(0x111622u32, 1.0),
-            bg_panel_elev: ui.Color.from_rgb(0x181F30u32, 1.0),
             bg_editor: ui.Color.from_rgb(0x0D1119u32, 1.0),
             bg_gutter: ui.Color.from_rgb(0x0A0D14u32, 1.0),
             bg_active_line: ui.Color.from_rgb(0x1C2538u32, 0.55),
             bg_selection: ui.Color.from_rgb(0x38BDF8u32, 0.24),
             bg_bracket: ui.Color.from_rgb(0xF59E0Bu32, 0.24),
-            border_subtle: ui.Color.from_rgb(0x232D42u32, 1.0),
-            border_strong: ui.Color.from_rgb(0x334155u32, 1.0),
             indent_guide: ui.Color.from_rgb(0x263147u32, 0.65),
-            text_primary: ui.Color.from_rgb(0xE6EDF7u32, 1.0),
-            text_secondary: ui.Color.from_rgb(0x94A3B8u32, 1.0),
-            text_muted: ui.Color.from_rgb(0x64748Bu32, 1.0),
+            syn_plain: ui.Color.from_rgb(0xE6EDF7u32, 1.0),
             gutter_num: ui.Color.from_rgb(0x475569u32, 1.0),
             gutter_active: ui.Color.from_rgb(0x38BDF8u32, 1.0),
-            accent: ui.Color.from_rgb(0x38BDF8u32, 1.0),
-            accent_soft: ui.Color.from_rgb(0x38BDF8u32, 0.16),
-            success: ui.Color.from_rgb(0x34D399u32, 1.0),
-            warning: ui.Color.from_rgb(0xFBBF24u32, 1.0),
-            danger: ui.Color.from_rgb(0xFB7185u32, 1.0),
             cursor: ui.Color.from_rgb(0x38BDF8u32, 1.0),
             cursor_glow: ui.Color.from_rgb(0x38BDF8u32, 0.25),
             syn_keyword: ui.Color.from_rgb(0xC084FCu32, 1.0),
@@ -108,29 +138,18 @@ pub fn palette_for(id: ThemeId) -> Palette {
             syn_punctuation: ui.Color.from_rgb(0x94A3B8u32, 1.0),
             syn_constant: ui.Color.from_rgb(0xFB923Cu32, 1.0),
             syn_property: ui.Color.from_rgb(0x2DD4BFu32, 1.0),
+            ..lantern()
         },
         .TokyoNight => Palette {
-            bg_app: ui.Color.from_rgb(0x16161Eu32, 1.0),
-            bg_panel: ui.Color.from_rgb(0x1A1B26u32, 1.0),
-            bg_panel_elev: ui.Color.from_rgb(0x24283Bu32, 1.0),
             bg_editor: ui.Color.from_rgb(0x1A1B26u32, 1.0),
             bg_gutter: ui.Color.from_rgb(0x16161Eu32, 1.0),
             bg_active_line: ui.Color.from_rgb(0x292E42u32, 0.65),
             bg_selection: ui.Color.from_rgb(0x33467Cu32, 0.65),
             bg_bracket: ui.Color.from_rgb(0xFF9E64u32, 0.25),
-            border_subtle: ui.Color.from_rgb(0x292E42u32, 1.0),
-            border_strong: ui.Color.from_rgb(0x3B4261u32, 1.0),
             indent_guide: ui.Color.from_rgb(0x2F3549u32, 0.7),
-            text_primary: ui.Color.from_rgb(0xC0CAF5u32, 1.0),
-            text_secondary: ui.Color.from_rgb(0xA9B1D6u32, 1.0),
-            text_muted: ui.Color.from_rgb(0x565F89u32, 1.0),
+            syn_plain: ui.Color.from_rgb(0xC0CAF5u32, 1.0),
             gutter_num: ui.Color.from_rgb(0x414868u32, 1.0),
             gutter_active: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
-            accent: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
-            accent_soft: ui.Color.from_rgb(0x7AA2F7u32, 0.18),
-            success: ui.Color.from_rgb(0x9ECE6Au32, 1.0),
-            warning: ui.Color.from_rgb(0xE0AF68u32, 1.0),
-            danger: ui.Color.from_rgb(0xF7768Eu32, 1.0),
             cursor: ui.Color.from_rgb(0x7AA2F7u32, 1.0),
             cursor_glow: ui.Color.from_rgb(0x7AA2F7u32, 0.26),
             syn_keyword: ui.Color.from_rgb(0xBB9AF7u32, 1.0),
@@ -143,29 +162,18 @@ pub fn palette_for(id: ThemeId) -> Palette {
             syn_punctuation: ui.Color.from_rgb(0x9AA5CEu32, 1.0),
             syn_constant: ui.Color.from_rgb(0xFF9E64u32, 1.0),
             syn_property: ui.Color.from_rgb(0x73DACAu32, 1.0),
+            ..lantern()
         },
         .CatppuccinMocha => Palette {
-            bg_app: ui.Color.from_rgb(0x11111Bu32, 1.0),
-            bg_panel: ui.Color.from_rgb(0x181825u32, 1.0),
-            bg_panel_elev: ui.Color.from_rgb(0x242436u32, 1.0),
             bg_editor: ui.Color.from_rgb(0x1E1E2Eu32, 1.0),
             bg_gutter: ui.Color.from_rgb(0x181825u32, 1.0),
             bg_active_line: ui.Color.from_rgb(0x313244u32, 0.55),
             bg_selection: ui.Color.from_rgb(0xCBA6F7u32, 0.24),
             bg_bracket: ui.Color.from_rgb(0xF9E2AFu32, 0.24),
-            border_subtle: ui.Color.from_rgb(0x313244u32, 1.0),
-            border_strong: ui.Color.from_rgb(0x45475Au32, 1.0),
             indent_guide: ui.Color.from_rgb(0x313244u32, 0.8),
-            text_primary: ui.Color.from_rgb(0xCDD6F4u32, 1.0),
-            text_secondary: ui.Color.from_rgb(0xBAC2DEu32, 1.0),
-            text_muted: ui.Color.from_rgb(0x6C7086u32, 1.0),
+            syn_plain: ui.Color.from_rgb(0xCDD6F4u32, 1.0),
             gutter_num: ui.Color.from_rgb(0x585B70u32, 1.0),
             gutter_active: ui.Color.from_rgb(0xCBA6F7u32, 1.0),
-            accent: ui.Color.from_rgb(0xCBA6F7u32, 1.0),
-            accent_soft: ui.Color.from_rgb(0xCBA6F7u32, 0.18),
-            success: ui.Color.from_rgb(0xA6E3A1u32, 1.0),
-            warning: ui.Color.from_rgb(0xF9E2AFu32, 1.0),
-            danger: ui.Color.from_rgb(0xF38BA8u32, 1.0),
             cursor: ui.Color.from_rgb(0xF5E0DCu32, 1.0),
             cursor_glow: ui.Color.from_rgb(0xCBA6F7u32, 0.28),
             syn_keyword: ui.Color.from_rgb(0xCBA6F7u32, 1.0),
@@ -178,29 +186,18 @@ pub fn palette_for(id: ThemeId) -> Palette {
             syn_punctuation: ui.Color.from_rgb(0x9399B2u32, 1.0),
             syn_constant: ui.Color.from_rgb(0xFAB387u32, 1.0),
             syn_property: ui.Color.from_rgb(0x94E2D5u32, 1.0),
+            ..lantern()
         },
         .ArcadeCrt => Palette {
-            bg_app: ui.Color.from_rgb(0x070B09u32, 1.0),
-            bg_panel: ui.Color.from_rgb(0x0C1310u32, 1.0),
-            bg_panel_elev: ui.Color.from_rgb(0x13201Au32, 1.0),
             bg_editor: ui.Color.from_rgb(0x080E0Bu32, 1.0),
             bg_gutter: ui.Color.from_rgb(0x060A08u32, 1.0),
             bg_active_line: ui.Color.from_rgb(0x163326u32, 0.55),
             bg_selection: ui.Color.from_rgb(0x22C55Eu32, 0.28),
             bg_bracket: ui.Color.from_rgb(0xFACC15u32, 0.28),
-            border_subtle: ui.Color.from_rgb(0x1B3629u32, 1.0),
-            border_strong: ui.Color.from_rgb(0x28543Eu32, 1.0),
             indent_guide: ui.Color.from_rgb(0x1A3327u32, 0.75),
-            text_primary: ui.Color.from_rgb(0xD8FDE8u32, 1.0),
-            text_secondary: ui.Color.from_rgb(0x86EFACu32, 1.0),
-            text_muted: ui.Color.from_rgb(0x4B7F63u32, 1.0),
+            syn_plain: ui.Color.from_rgb(0xD8FDE8u32, 1.0),
             gutter_num: ui.Color.from_rgb(0x3B664Fu32, 1.0),
             gutter_active: ui.Color.from_rgb(0x4ADE80u32, 1.0),
-            accent: ui.Color.from_rgb(0x4ADE80u32, 1.0),
-            accent_soft: ui.Color.from_rgb(0x4ADE80u32, 0.16),
-            success: ui.Color.from_rgb(0x4ADE80u32, 1.0),
-            warning: ui.Color.from_rgb(0xFACC15u32, 1.0),
-            danger: ui.Color.from_rgb(0xFB7185u32, 1.0),
             cursor: ui.Color.from_rgb(0x4ADE80u32, 1.0),
             cursor_glow: ui.Color.from_rgb(0x4ADE80u32, 0.30),
             syn_keyword: ui.Color.from_rgb(0xFACC15u32, 1.0),
@@ -213,6 +210,7 @@ pub fn palette_for(id: ThemeId) -> Palette {
             syn_punctuation: ui.Color.from_rgb(0x6EE7B7u32, 1.0),
             syn_constant: ui.Color.from_rgb(0xF472B6u32, 1.0),
             syn_property: ui.Color.from_rgb(0x5EEAD4u32, 1.0),
+            ..lantern()
         },
     }
 }
@@ -220,7 +218,7 @@ pub fn palette_for(id: ThemeId) -> Palette {
 /// Maps a `syntax.Tone` token class to its color in `pal`.
 pub fn tone_color(pal: Palette, tone: syntax.Tone) -> ui.Color {
     match tone {
-        .Plain | .Space | .Variable | .Parameter => pal.text_primary,
+        .Plain | .Space | .Variable | .Parameter => pal.syn_plain,
         .Keyword => pal.syn_keyword,
         .Type => pal.syn_type,
         .Function => pal.syn_function,
