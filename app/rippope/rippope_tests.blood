@@ -372,3 +372,82 @@ test "settings and progress this version does not know are saved again as they w
     assert data.setting("later_setting") == .Some("7") && data.setting("muted") == .Some("1")
     assert data.solved == ["cses/1068", "other/9"] && data.best_times == [("other/9", 4)]
 }
+
+test "custom test composer edits via TextBox, runs custom cases, and never clears rooms or overwrites solutions" {
+    provide { std.sys.Host, judge.Meter } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let _ = w.step(app, mut sh, text)
+
+        // Open the custom test composer in the right pane.
+        let custom_section = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tc_scroll").child("custom_section")
+        let toggle_add = custom_section.child("custom_head").child("actions").child("toggle_add")
+        w.input(mut app, ui.Input.Activate { id: toggle_add })
+        assert app.run.composer_open
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+
+        // Focus Input box, type "5", focus Expected box, paste expected output, submit with Cmd+Enter.
+        w.input(mut app, ui.Input.Focus { id: rippope.run.custom_in_id() })
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Key { key: .Char { ch: '5' } })
+        assert app.run.custom_in.text() == "5" && app.run.has_focus()
+
+        w.input(mut app, ui.Input.Focus { id: rippope.run.custom_out_id() })
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+        let asked_paste = false
+        for e in move app.take_effects() {
+            if e is .AskPaste {
+                asked_paste = true
+            }
+        }
+        assert asked_paste
+        app.pasted(.Some("5 16 8 4 2 1\n"))
+        assert app.run.custom_out.text() == "5 16 8 4 2 1\n"
+
+        w.input(mut app, ui.Input.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        assert !app.run.composer_open && app.custom_cases(0).len() == 1
+        assert app.custom_cases(0)[0].input == "5" && app.custom_cases(0)[0].expected == "5 16 8 4 2 1\n"
+
+        // Run the custom test on room 0 (which has official trials): passes, but NEVER clears the room or writes .Solutions.
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        let run_custom = custom_section.child("custom_head").child("actions").child("run_custom")
+        w.input(mut app, ui.Input.Activate { id: run_custom })
+        app.perform_headless()
+        assert app.run.report_kind[0] == .Custom
+        let .Some(rep) = app.run.reports[0] else { assert false; return }
+        assert rep.overall == .Accepted && rep.passed == 1 && rep.total == 1
+        assert !app.world.campaign.is_solved(0)
+        assert app.world.campaign.best_ms(0).is_none()
+        assert app.solution(0, .Cpp).is_none()
+
+        // On a room with no official trials, run_code() runs its saved custom cases and still does not clear the room.
+        let trial_free: Option<u64> = .None
+        for i in 0..app.world.lib.problems.len() {
+            if !app.world.lib.problems[i].has_trials() {
+                trial_free = .Some(i)
+                break
+            }
+        }
+        let .Some(room) = trial_free else { assert false; return }
+        app.enter(room)
+        app.edit.ed.set_text("#include <iostream>\nint main() { int x; std::cin >> x; std::cout << x * 2 << '\\n'; }\n")
+        app.add_custom_case(room, "21", "42")
+        app.run_code()
+        app.perform_headless()
+        assert app.run.report_kind[room] == .Custom
+        let .Some(rep2) = app.run.reports[room] else { assert false; return }
+        assert rep2.overall == .Accepted && rep2.passed == 1 && rep2.total == 1
+        assert !app.world.campaign.is_solved(room)
+        assert app.solution(room, .Cpp).is_none()
+
+        // Deleting removes the custom test cleanly.
+        app.remove_custom_case(room, 0)
+        assert app.custom_cases(room).is_empty()
+    }
+}

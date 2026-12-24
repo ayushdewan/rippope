@@ -86,6 +86,57 @@ fn AppState.load_solution(mut s: AppState, l: lang.Language) {
     s.out.play(.UiClick, 0.60, 1.04)
 }
 
+// Custom test cases
+
+priv fn cases_key(p: content.Problem) -> str {
+    vault.cases_key(p.id)
+}
+
+priv fn AppState.raw_custom_cases(s: AppState, idx: u64) -> Vec<vault.CustomCase> {
+    let .Some(raw) = s.vault.text(cases_key(s.world.lib.problems[idx])) else { return [] }
+    match vault.decode_cases(raw) {
+        .Ok(list) => list,
+        .Err(_) => [],
+    }
+}
+
+/// Player-authored test cases for problem `idx`, ready for the local judge.
+pub fn AppState.custom_cases(s: AppState, idx: u64) -> Vec<judge.TestCaseInput> {
+    let list = s.raw_custom_cases(idx)
+    let out: Vec<judge.TestCaseInput> = Vec.with_capacity(list.len())
+    for i in 0..list.len() {
+        out.push(judge.TestCaseInput {
+            label: "Custom #${i + 1}",
+            input: list[i].input.clone(),
+            expected: list[i].expected.clone(),
+            is_hidden: false,
+        })
+    }
+    out
+}
+
+/// Appends one custom test case for problem `idx` and hands the updated list to the vault.
+pub fn AppState.add_custom_case(mut s: AppState, idx: u64, input: str, expected: str) {
+    let list = s.raw_custom_cases(idx)
+    list.push(vault.CustomCase { input: input.clone(), expected: expected.clone() })
+    s.vault.put(cases_key(s.world.lib.problems[idx]), vault.encode_cases(list), s.look.now_ns)
+}
+
+/// Removes custom test case `at` for problem `idx` and hands the updated list to the vault.
+pub fn AppState.remove_custom_case(mut s: AppState, idx: u64, at: u64) {
+    let list = s.raw_custom_cases(idx)
+    if at >= list.len() {
+        return
+    }
+    let kept: Vec<vault.CustomCase> = Vec.with_capacity(list.len() - 1)
+    for i in 0..list.len() {
+        if i != at {
+            kept.push(vault.CustomCase { input: list[i].input.clone(), expected: list[i].expected.clone() })
+        }
+    }
+    s.vault.put(cases_key(s.world.lib.problems[idx]), vault.encode_cases(kept), s.look.now_ns)
+}
+
 // Writing it all down
 
 /// Hands progress and preferences to the vault.
@@ -136,6 +187,12 @@ pub fn AppState.restore(mut s: AppState, found: Vec<vault.Found>) {
                 }
                 if key == vault.PROGRESS {
                     progress = .Some(text.clone())
+                } else if key.starts_with("${vault.CASES_FOLDER}/") {
+                    match vault.decode_cases(text) {
+                        .Ok(_) => {},
+                        .Err(.NotASave) => s.vault.lock(key, "it is damaged"),
+                        .Err(.TooNew { .. }) => s.vault.lock(key, "a newer version of rippope wrote it"),
+                    }
                 }
             },
             .Err(why) => if key == f.key { s.vault.lock(key, why) },

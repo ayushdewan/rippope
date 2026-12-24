@@ -186,6 +186,15 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
     }
 }
 
+priv fn wrap_input(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Debug { msg: .Input { msg: msg.clone() } }
+}
+
+/// Stable `ui.Id` of the debugger's editable test input box.
+pub fn input_box_id() -> ui.Id {
+    ui.key("root").child("page").child("debug").child("debug_main").child("debug_side").child("feed").child("test_input")
+}
+
 /// Watch list, the calls in progress, and what to feed the program.
 priv fn draw_debug_side(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32) {
     let d = s
@@ -193,6 +202,7 @@ priv fn draw_debug_side(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
     let head = v.style(rippope.heading_style(pal))
     let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_style(pal) })
     let on = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_on_style(pal) })
+    let primary = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), ..rippope.button_primary_style(pal) })
     let wide = w - 28.0
     v.scroll("debug_side", ui.Box { w: .Fixed { pt: w }, h: .Fill, gap: 9.0, style: pane }) { v =>
         v.row("watch_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
@@ -221,11 +231,25 @@ priv fn draw_debug_side(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
         }
         v.text("feed_h", "Input", head)
         let samples = world.problem().samples
+        let dirty = d.is_input_dirty()
         v.col("feed", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>
-            for i in 0..samples.len() {
-                v.button_styled("sample_${i}", samples[i].label, if d.custom_input.is_none() && d.sample == i { on } else { off }, .Debug { msg: .Sample { i } })
+            if !samples.is_empty() {
+                for r in 0..(samples.len() + 1) / 2 {
+                    v.row("samples_${r}", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { v =>
+                        for i in r * 2..samples.len() {
+                            if i < r * 2 + 2 {
+                                let active = !dirty && d.source == .Sample { i }
+                                v.button_styled("sample_${i}", samples[i].label, if active { on } else { off }, .Debug { msg: .Sample { i } })
+                            }
+                        }
+                    }
+                }
             }
-            v.button_styled("paste", "From clipboard", if d.custom_input.is_some() { on } else { off }, .Debug { msg: .Paste })
+            rippope.draw_text_box(d.input, "test_input", "Type or paste stdin…", 96.0, look, mut v, wrap_input)
+            v.row("run_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
+                v.button_styled("run_input", "Run input", if dirty { primary } else { off }, .Debug { msg: .RunInput })
+                v.text("hint", if d.input.focused { "⌘↵ run · Esc done" } else { "Click to edit" }, v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR)))
+            }
         }
     }
 }

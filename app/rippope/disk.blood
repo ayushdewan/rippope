@@ -11,9 +11,9 @@ pub fn kept_dir() -> Option<str> needs { std.sys.Env } {
     .None
 }
 
-/// Programs keep their own endings, everything else is a `.txt`.
+/// Programs and custom test files keep their own endings; everything else is a `.txt`.
 priv fn kept_path(dir: str, key: str) -> str {
-    if key.starts_with("drafts/") || key.starts_with("solutions/") { "${dir}/${key}" } else { "${dir}/${key}.txt" }
+    if key.starts_with("drafts/") || key.starts_with("solutions/") || key.starts_with("${vault.CASES_FOLDER}/") { "${dir}/${key}" } else { "${dir}/${key}.txt" }
 }
 
 /// Why a file could not be used, in words that fit after "because".
@@ -80,5 +80,6 @@ pub fn read_kept(dir: str) -> Vec<vault.Found> needs { std.sys.Fs } {
     read_one(dir, BACKUP, mut out)
     read_shelf(dir, vault.Shelf.Solutions.folder(), 0, mut out)
     read_shelf(dir, vault.Shelf.Drafts.folder(), 0, mut out)
+    read_shelf(dir, vault.CASES_FOLDER, 0, mut out)
     out
 }

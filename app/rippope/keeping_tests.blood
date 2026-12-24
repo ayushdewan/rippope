@@ -152,3 +152,36 @@ test "files are written, read back and named by problem, and trouble is told apa
         std.sys.Fs.remove_tree(dir)?
     }
 }
+
+test "custom test cases survive reopen, round-trip on disk, and damaged files stay locked" {
+    provide { std.sys.Host, judge.Meter } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.add_custom_case(0, "5\n", "5 16 8 4 2 1\n")
+        let next = reopened(mut app)
+        let loaded = next.custom_cases(0)
+        assert loaded.len() == 1
+        assert loaded[0].label == "Custom #1" && loaded[0].input == "5\n" && loaded[0].expected == "5 16 8 4 2 1\n"
+
+        // Desktop disk round-trip keeps the .json ending without appending .txt.
+        let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_cases_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+        let key = vault.cases_key("cses/1068")
+        assert write_kept(dir, key, vault.encode_cases([vault.CustomCase { input: "1", expected: "1" }])).is_none()
+        assert std.sys.Fs.exists("${dir}/${key}")?
+        let back = read_kept(dir)
+        assert back.len() == 1 && back[0].key == key && back[0].text.is_ok()
+        std.sys.Fs.remove_tree(dir)?
+
+        // Damaged or future-version custom case files are locked and never overwritten.
+        let bads: Vec<vault.Found> = [found(key, "{corrupt"), found(key, "{\"version\":99,\"cases\":[]}")]
+        for bad in move bads {
+            let locked_app = AppState.new(ui.FACE_MONO, 9.0)
+            locked_app.restore([move bad])
+            locked_app.add_custom_case(0, "2", "2 1")
+            locked_app.leave()
+            for p in asked(mut locked_app) {
+                assert p.key != key
+            }
+            assert locked_app.save_warning().contains(key)
+        }
+    }
+}

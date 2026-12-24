@@ -277,3 +277,77 @@ test "asking when the next frame is due changes nothing" {
     let _ = app.ms_until_frame(false, 99_000_000_000u64)
     assert app.debug.pos == 0
 }
+
+test "debugger test input box replaces clipboard button, owns keys while focused, and records custom stdin" {
+    provide { std.sys.Host, judge.Meter } {
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let _ = w.step(app, mut sh, text)
+        app.toggle_debug()
+        let .Some(first) = rippope.asked_trace(mut app) else { assert false; return }
+        let sample0 = app.world.problem().samples[0].input.clone()
+        assert first.input == sample0
+        assert app.debug.input.text() == sample0 && !app.debug.is_input_dirty()
+        let .Some(t0) = judge.run_trace(first, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        app.traced(move t0)
+        app.debug.playing = false
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+
+        // Focusing the test input box routes Space, arrows, and Escape to the box instead of playback.
+        let pos_before = app.debug.pos
+        let box_id = input_box_id()
+        w.input(mut app, ui.Input.Focus { id: box_id })
+        let _ = w.step(app, mut sh, text)
+        assert app.debug.input.focused
+
+        // Select all, type custom multiline stdin including Space and Right arrow.
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+        w.input(mut app, ui.Input.Key { key: .Char { ch: '5' } })
+        w.input(mut app, ui.Input.Key { key: .Space })
+        w.input(mut app, ui.Input.Key { key: .Right })
+        w.input(mut app, ui.Input.Key { key: .Enter })
+        assert !app.debug.playing && app.debug.pos == pos_before
+        assert app.debug.input.text() == "5 \n" && app.debug.is_input_dirty()
+
+        // Cmd+V requests clipboard paste and inserts into the box without auto-recording.
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+        let asked_paste = false
+        for e in move app.take_effects() {
+            if e is .AskPaste {
+                asked_paste = true
+            }
+        }
+        assert asked_paste && !app.debug.recording
+        app.pasted(.Some("7"))
+        assert app.debug.input.text() == "5 \n7"
+
+        // Escape blurs the input box without leaving the debugger.
+        w.input(mut app, ui.Input.Key { key: .Escape })
+        assert app.view == .Debug && !app.debug.input.focused
+
+        // Re-focus and submit with Cmd+Enter -> emits TraceRequest with the custom stdin.
+        w.input(mut app, ui.Input.Focus { id: box_id })
+        w.input(mut app, ui.Input.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        assert app.debug.recording && !app.debug.input.focused
+        let .Some(second) = rippope.asked_trace(mut app) else { assert false; return }
+        assert second.input == "5 \n7"
+        assert app.debug.source == .Custom { text: "5 \n7" }
+        assert app.debug.fed == "5 \n7" && !app.debug.is_input_dirty()
+
+        // Load second trace, then switch back to Sample #1 via its button.
+        let .Some(t1) = judge.run_trace(second, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        app.traced(move t1)
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        let feed = ui.key("root").child("page").child("debug").child("debug_main").child("debug_side").child("feed")
+        w.input(mut app, ui.Input.Activate { id: feed.child("samples_0").child("sample_0") })
+        let .Some(third) = rippope.asked_trace(mut app) else { assert false; return }
+        assert third.input == sample0
+        assert app.debug.source == .Sample { i: 0 }
+        assert app.debug.input.text() == sample0 && !app.debug.is_input_dirty()
+    }
+}

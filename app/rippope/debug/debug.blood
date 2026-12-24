@@ -46,6 +46,23 @@ pub struct Watch {
     pub hits: Vec<(u64, u64)>,
 }
 
+/// What stdin the debugger feeds the program.
+@derive(Eq, Show)
+pub enum InputSource {
+    Sample { i: u64 },
+    Custom { text: str },
+}
+
+/// What the shell should do after a debugger message.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    None,
+    /// Re-record with the newly chosen input and release focus from the input box.
+    Record,
+    /// Release focus from the input box so keys drive playback again.
+    Blur,
+}
+
 pub struct State {
     pub trace: Option<judge.Trace>,
     pub lines: Vec<rippope.VisibleLine>,
@@ -64,9 +81,10 @@ pub struct State {
     pub watches: Vec<Watch>,
     /// Playing pauses whenever a watched variable changes.
     pub stop_on_watch: bool,
-    /// Sample being fed in, or text pasted instead of one.
-    pub sample: u64,
-    pub custom_input: Option<str>,
+    /// Which input source was last recorded, the exact stdin fed, and the editable box.
+    pub source: InputSource,
+    pub fed: str,
+    pub input: rippope.TextBox,
     pub hovered: Option<str>,
     /// Lines the code has been scrolled by hand since the last step.
     pub code_nudge: f32,
@@ -77,8 +95,14 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         trace: .None, lines: [], plans: [], pointers: [], run: 0, recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
-        watches: [], stop_on_watch: false, sample: 0, custom_input: .None, hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
+        watches: [], stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
+        hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
     }
+}
+
+/// Whether the text in the input box differs from the stdin that produced the current recording.
+pub fn State.is_input_dirty(s: State) -> bool {
+    s.input.text() != s.fed
 }
 
 // Reading the source
@@ -627,14 +651,17 @@ pub enum Msg {
     Hover { name: Option<str> },
     /// Records again with another sample as input.
     Sample { i: u64 },
-    /// Records again with whatever is on the clipboard as input.
-    Paste,
+    /// Keyboard or pointer event for the editable test input box.
+    Input { msg: rippope.TextBoxMsg },
+    /// Records again with whatever text is currently in the test input box.
+    RunInput,
     Scroll { dy: f32 },
     FloorScroll { dy: f32 },
 }
 
-/// Returns whether the program has to be recorded again.
-pub fn update(mut s: State, msg: Msg, now_ns: u64, mut out: rippope.Outbox) -> bool {
+/// Handles a debugger message and tells the shell whether to re-record or blur focus.
+pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Action {
+    let now_ns = look.now_ns
     match msg {
         .Play => s.play(now_ns, mut out),
         .Step { forward } => {
@@ -670,21 +697,39 @@ pub fn update(mut s: State, msg: Msg, now_ns: u64, mut out: rippope.Outbox) -> b
             out.play(.UiClick, 0.55, 1.0)
         },
         .Hover { name } => s.hovered = name.clone(),
-        .Sample { i } => return s.feed(i, .None),
-        .Paste => out.ask(.AskPaste),
+        .Sample { i } => {
+            if s.feed(.Sample { i }) {
+                return .Record
+            }
+        },
+        .Input { msg } => {
+            match s.input.update(msg, look, mut out) {
+                .Submit => {
+                    if s.feed(.Custom { text: s.input.text() }) {
+                        return .Record
+                    }
+                },
+                .Blur => return .Blur,
+                .Edited | .None => {},
+            }
+        },
+        .RunInput => {
+            if s.feed(.Custom { text: s.input.text() }) {
+                return .Record
+            }
+        },
         .Scroll { dy } => s.code_nudge += dy,
         .FloorScroll { dy } => s.floor_nudge += dy,
     }
-    false
+    .None
 }
 
 /// Chooses what the program reads. Returns whether it has to be recorded again.
-pub fn State.feed(mut s: State, sample: u64, custom: Option<str>) -> bool {
+pub fn State.feed(mut s: State, source: InputSource) -> bool {
     if s.recording {
         return false
     }
-    s.sample = sample
-    s.custom_input = custom.clone()
+    s.source = source.clone()
     true
 }
 
@@ -695,16 +740,20 @@ pub fn State.clear(mut s: State) {
 
 /// Sends a program off to be recorded. Nothing is judged and no progress is touched.
 pub fn State.record(mut s: State, problem_idx: u64, p: content.Problem, l: lang.Language, source: str, mut out: rippope.Outbox) {
-    if s.sample >= p.samples.len() {
-        s.sample = 0
+    let input = match s.source {
+        .Custom { text } => text.clone(),
+        .Sample { i } => {
+            let idx = if i >= p.samples.len() { 0 } else { i }
+            s.source = .Sample { i: idx }
+            if idx < p.samples.len() { p.samples[idx].input.clone() } else { "" }
+        },
     }
-    let input = if s.custom_input is .Some(text) {
-        text.clone()
-    } else if s.sample < p.samples.len() {
-        p.samples[s.sample].input.clone()
-    } else {
-        ""
+    s.fed = input.clone()
+    if s.input.text() != input {
+        s.input.set_text(input)
     }
+    s.input.focused = false
+    s.input.release()
     s.give_up(mut out)
     s.run += 1
     s.recording = true

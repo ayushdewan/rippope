@@ -201,6 +201,9 @@ priv fn token_at(i: u64, n: u64) -> f32 {
 
 /// How many numbers have lit up so far, for the ticking sound.
 fn State.numbers_lit(s: State, room: u64, p: content.Problem, now_ns: u64, char_w: f32) -> u64 {
+    if !s.is_official_view(room) {
+        return 0
+    }
     let first = p.samples.len()
     let total: u64 = 0
     for i in 0..first + p.hidden_cases.len() {
@@ -567,8 +570,9 @@ const LIFT: ui.motion.Token = ui.motion.Token {
 priv fn draw_sample(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64) {
     let prob = world.problem()
     let c = prob.samples[i]
-    let t = s.case_progress(world.room, look.now_ns, i)
-    let result: Option<judge.TestCaseResult> = if t > 0.0 { s.case_result(world.room, i) } else { .None }
+    let official = s.is_official_view(world.room)
+    let t = if official { s.case_progress(world.room, look.now_ns, i) } else { 0.0 }
+    let result: Option<judge.TestCaseResult> = if official && t > 0.0 { s.case_result(world.room, i) } else { .None }
     let many = prob.checker != .Exact
     let marks: Vec<Mark> = if result is .Some(r) { expected_marks(prob.checker, c.expected, r) } else { [] }
     let wells: Vec<Well> = [
@@ -576,7 +580,7 @@ priv fn draw_sample(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
         make_well(look, if many { "Expected, or any valid answer" } else { "Expected" }, c.expected, marks, true, false),
     ]
     let verdict: Option<bool> = .None
-    let note = if s.is_waiting(world.room, i) { "Running…" } else { "" }
+    let note = if official && s.is_waiting(world.room, i) { "Running…" } else { "" }
     if result is .Some(r) {
         verdict = .Some(r.verdict == .Accepted)
         if t >= SEAL_AT {
@@ -648,12 +652,13 @@ pub fn hand_hit(x: f32, n: u64) -> Option<u64> {
 
 /// One hidden test: a card back that turns over when its case is scored.
 priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64, j: u64, n: u64, picked: bool) {
-    let t = s.case_progress(world.room, look.now_ns, i)
-    let result: Option<judge.TestCaseResult> = if t > 0.0 { s.case_result(world.room, i) } else { .None }
+    let official = s.is_official_view(world.room)
+    let t = if official { s.case_progress(world.room, look.now_ns, i) } else { 0.0 }
+    let result: Option<judge.TestCaseResult> = if official && t > 0.0 { s.case_result(world.room, i) } else { .None }
     let good = if result is .Some(r) { r.verdict == .Accepted } else { false }
     let over = if s.card_hover is .Some((card, _, _)) { card == i } else { false }
     let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.7 } else { 0.0 }, LIFT)
-    let busy = v.spring("busy_${i}", if s.is_waiting(world.room, i) { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    let busy = v.spring("busy_${i}", if official && s.is_waiting(world.room, i) { 1.0 } else { 0.0 }, ui.motion.REFLOW)
     let from_mid = j.to_f32() - (n - 1).to_f32() * 0.5
     let turned = if t < 0.14 { 0.0 } else if t > 0.46 { 1.0 } else { (t - 0.14) / 0.32 }
     let half = if turned < 0.5 { 1.0 - turned * 2.0 } else { turned * 2.0 - 1.0 }
@@ -716,6 +721,9 @@ priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wor
 /// The hidden test whose smudged answer is on the table. It comes out as the last sample finishes, and
 /// after a win the last one stays for the finale.
 pub fn State.smudged_case(s: State, world: rippope.World, look: rippope.Look) -> Option<u64> {
+    if !s.is_official_view(world.room) {
+        return .None
+    }
     let p = world.problem()
     let .Some(rep) = s.reports[world.room] else { return .None }
     let first = p.samples.len()
@@ -739,7 +747,7 @@ pub fn State.smudged_case(s: State, world: rippope.World, look: rippope.Look) ->
 /// The hidden test whose details are open: the one clicked, else the first that failed when every
 /// sample passed. Nothing is revealed until the fight is over.
 pub fn State.open_hidden(s: State, world: rippope.World, look: rippope.Look) -> Option<u64> {
-    if s.smudged_case(world, look).is_some() {
+    if !s.is_official_view(world.room) || s.smudged_case(world, look).is_some() {
         return .None
     }
     let p = world.problem()

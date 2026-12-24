@@ -59,7 +59,7 @@ priv fn pictures(names: Vec<str>, mut next: u32, mut fires: Set<u32>) -> Vec<ui.
 priv fn kept() -> Vec<vault.Found> needs { Page } {
     let out: Vec<vault.Found> = []
     let .Some(keys) = load("") else {
-        for key in [vault.PROGRESS, "drafts", "solutions", "backup"] {
+        for key in [vault.PROGRESS, "drafts", "solutions", vault.CASES_FOLDER, "backup"] {
             out.push(vault.Found { key: key.clone(), text: .Err("the browser does not let this page read its storage") })
         }
         return out
@@ -235,6 +235,9 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
     provide { ui.WindowHost, sfx.AudioHost, Page } {
         let s = std.hot.box_take<Session>(raw)
         let stepped = take_events(mut s)
+        if now_ns > 0 {
+            let _ = s.sh.route_event(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: now_ns }, mut s.w, mut s.app)
+        }
         if s.app.advance(now_ns) {
             s.w.invalidate()
         }

@@ -148,3 +148,12 @@ test "solutions from before packs are found under their pack" {
     assert current_key("progress") == "progress"
     assert code_key(.Drafts, "cses/1068", "py") == "drafts/cses/1068.py"
 }
+
+test "custom test cases round-trip and reject corrupt or newer payloads" {
+    let cases: Vec<CustomCase> = [CustomCase { input: "3\n", expected: "3 10 5 16 8 4 2 1\n" }, CustomCase { input: "1\n2 3\n", expected: "6" }]
+    assert cases_key("cses/1068") == "cases/cses/1068.json"
+    assert decode_cases(encode_cases(cases)) == .Ok(cases)
+    assert decode_cases("not json") is .Err(.NotASave)
+    assert decode_cases("{\"version\":0,\"cases\":[]}") is .Err(.NotASave)
+    assert decode_cases("{\"version\":99,\"cases\":[]}") is .Err(.TooNew { version: 99 })
+}

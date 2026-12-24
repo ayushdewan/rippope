@@ -298,6 +298,11 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             if !open {
                 break
             }
+            // bgpu owns presentation instead of ui's Metal presenter, so CADisplayLink never emits EV_TICK.
+            let tick_ns = ui.WindowHost.now_ns()
+            if tick_ns > 0 {
+                let _ = sh.route_event(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: tick_ns }, mut w, mut app)
+            }
             let moved = app.advance(std.sys.Clock.now())
             let answered = desk.take_answers(mut app)
             let asked = perform(mut app, mut sh, mut sound, desk)

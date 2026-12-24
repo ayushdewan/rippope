@@ -1,0 +1,59 @@
+/// Tests for `TextBox`: multiline editing, navigation, selection, clipboard, undo/redo, and shortcuts.
+namespace rippope
+
+priv fn key(k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) -> TextBoxMsg {
+    .Key { key: k, mods, vh: 96.0 }
+}
+
+test "TextBox edits multiline input, moves cursor, selects, undoes, and normalizes CRLF" {
+    let b = TextBox.new("3\r\n1 2 3")
+    let look = Look.new(ui.FACE_MONO, 9.0)
+    let out = Outbox.new()
+    assert b.text() == "3\n1 2 3"
+
+    // Typing appends at the end; Enter inserts a newline.
+    assert b.update(key(.Enter), look, mut out) == .Edited
+    assert b.update(key(.Char { ch: '4' }), look, mut out) == .Edited
+    assert b.update(key(.Space), look, mut out) == .Edited
+    assert b.update(key(.Char { ch: '5' }), look, mut out) == .Edited
+    assert b.text() == "3\n1 2 3\n4 5"
+
+    // Backspace deletes character before caret; Undo/Redo restores it.
+    assert b.update(key(.Backspace), look, mut out) == .Edited
+    assert b.text() == "3\n1 2 3\n4 "
+    assert b.update(key(.Char { ch: 'z' }, ui.Mods { cmd: true }), look, mut out) == .Edited
+    assert b.text() == "3\n1 2 3\n4 5"
+    assert b.update(key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }), look, mut out) == .Edited
+    assert b.text() == "3\n1 2 3\n4 "
+
+    // Select all + copy/cut/paste round-trip through Outbox effects.
+    assert b.update(key(.Char { ch: 'a' }, ui.Mods { cmd: true }), look, mut out) == .None
+    assert b.update(key(.Char { ch: 'c' }, ui.Mods { cmd: true }), look, mut out) == .None
+    assert b.update(key(.Char { ch: 'x' }, ui.Mods { cmd: true }), look, mut out) == .Edited
+    assert b.text() == ""
+    assert b.update(key(.Char { ch: 'v' }, ui.Mods { cmd: true }), look, mut out) == .None
+    let copies: u64 = 0
+    let asks: u64 = 0
+    for e in move std.mem.replace(mut out.effects, []) {
+        if e is .Copy { text } {
+            assert text == "3\n1 2 3\n4 "
+            copies += 1
+        } else if e is .AskPaste {
+            asks += 1
+        }
+    }
+    assert copies == 2 && asks == 1
+    b.paste(.Some("7\r\n8\r9"))
+    assert b.text() == "7\n8\n9"
+
+    // Double-click selects a token; typing replaces the selection.
+    assert b.update(.Down { x: 10.0, y: 10.0, clicks: 2u32, shift: false, vh: 96.0 }, look, mut out) == .None
+    assert b.buf.selected_text() == "7"
+    assert b.update(.Text { text: "42", vh: 96.0 }, look, mut out) == .Edited
+    assert b.text() == "42\n8\n9"
+
+    // Cmd+Enter submits; Escape blurs.
+    assert b.update(key(.Enter, ui.Mods { cmd: true }), look, mut out) == .Submit
+    assert b.update(key(.Escape), look, mut out) == .Blur
+    assert !b.focused
+}

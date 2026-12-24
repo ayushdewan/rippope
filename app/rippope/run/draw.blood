@@ -82,6 +82,9 @@ priv fn gem(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, y: f32, mark: Mar
 /// The rail under the verdict, set with a gem for each of the room's `n` tests. They light in step with
 /// the cards' seals.
 priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, n: u64) {
+    if n == 0 {
+        return
+    }
     v.col("gems", ui.Box { w: .Fill, h: .Fixed { pt: GEMS_H } }) { v =>
         rippope.rail(mut v, pal, 0.0, (GEMS_H - rippope.RAIL_W) * 0.5, JUDGE_W, false)
         let m = rippope.Mesh.new(1.0)
@@ -110,14 +113,19 @@ priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
 }
 
 /// Names the verdict once every card is scored, over a rail that keeps count in gems.
-priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette) {
+priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, custom_n: u64) {
     let p = world.problem()
     let title: str = "Ready"
     let hidden = p.hidden_cases.len()
-    let meta: str = "${p.samples.len()} ${if p.samples.len() == 1 { "sample" } else { "samples" }}, ${hidden} hidden"
+    let meta: str = if p.has_trials() {
+        "${p.samples.len()} ${if p.samples.len() == 1 { "sample" } else { "samples" }}, ${hidden} hidden"
+    } else {
+        "${custom_n} custom ${if custom_n == 1 { "test" } else { "tests" }}"
+    }
     let count: str = ""
     let ink = pal.text_primary
-    let total = p.samples.len() + p.hidden_cases.len()
+    let total = if p.has_trials() { p.samples.len() + p.hidden_cases.len() } else { custom_n }
+    let custom_run = s.is_custom_view(world.room)
     let b = s.beat(world.room, look.now_ns)
     let running = s.is_running(world.room)
     if s.reports[world.room] is .Some(report) {
@@ -125,17 +133,17 @@ priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
         let passed = report.passed
         if b.phase is .Strike { case_no, .. } && !report.cases.is_empty() {
             title = "Scoring…"
-            meta = "Test ${case_no + 1} of ${total}"
+            meta = "${if custom_run { "Custom · " } else { "" }}Test ${case_no + 1} of ${total}"
             ink = pal.warning
             passed = b.landed
         } else if running {
             title = if report.cases.is_empty() { "Shuffling…" } else { "Running…" }
-            meta = "Waiting for test ${report.cases.len() + 1} of ${total}"
+            meta = "${if custom_run { "Custom · " } else { "" }}Waiting for test ${report.cases.len() + 1} of ${total}"
             ink = pal.warning
         } else {
-            title = report.overall.label()
+            title = if custom_run { "Custom ${report.overall.label()}" } else { report.overall.label() }
             ink = verdict_color(pal, report.overall)
-            meta = if report.cases.is_empty() { "No tests ran" } else { "Slowest test ${report.max_runtime_ms} ms" }
+            meta = if report.cases.is_empty() { "No tests ran" } else if custom_run { "Custom · Slowest ${report.max_runtime_ms} ms" } else { "Slowest test ${report.max_runtime_ms} ms" }
         }
         count = "${passed} of ${total}"
     }
@@ -195,8 +203,97 @@ priv fn draw_solution_card(kept: Vec<lang.Language>, pal: rippope.Palette, mut v
     }
 }
 
-/// Draws the right pane. `kept` are the languages with passing code for the open problem.
-pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Gear, kept: Vec<lang.Language>, mut v: ui.View<rippope.Msg>) {
+priv fn wrap_custom_in(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Run { msg: .CustomIn { msg: msg.clone() } }
+}
+
+priv fn wrap_custom_out(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Run { msg: .CustomOut { msg: msg.clone() } }
+}
+
+/// Stable `ui.Id`s for the custom-test composer boxes.
+pub fn custom_in_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tc_scroll").child("custom_section").child("composer").child("custom_in")
+}
+
+pub fn custom_out_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tc_scroll").child("custom_section").child("composer").child("custom_out")
+}
+
+/// Saved player-authored test cases and the inline composer to add more.
+priv fn draw_custom_section(s: State, world: rippope.World, look: rippope.Look, custom: Vec<judge.TestCaseInput>, mut v: ui.View<rippope.Msg>) {
+    let pal = look.pal
+    let head = v.style(rippope.heading_style(pal))
+    let small_lbl = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
+    let muted = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR))
+    let btn = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_style(pal) })
+    let primary = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_primary_style(pal) })
+    let card = v.style(rippope.card_style(pal, ui.Insets.all(10.0)))
+    let showing_custom = s.is_custom_view(world.room)
+
+    v.col("custom_section", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { v =>
+        v.row("custom_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
+            v.text("h", "Custom tests", head)
+            v.row("actions", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { v =>
+                if !custom.is_empty() {
+                    v.button_styled("run_custom", "Run", primary, .Run { msg: .RunCustom })
+                }
+                v.button_styled("toggle_add", if s.composer_open { "Close" } else { "+ Add" }, btn, .Run { msg: .ToggleComposer })
+            }
+        }
+        if s.composer_open {
+            v.col("composer", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card }) { v =>
+                v.text("in_lbl", "Input", small_lbl)
+                rippope.draw_text_box(s.custom_in, "custom_in", "Stdin…", 68.0, look, mut v, wrap_custom_in)
+                v.text("out_lbl", "Expected output", small_lbl)
+                rippope.draw_text_box(s.custom_out, "custom_out", "Expected stdout…", 68.0, look, mut v, wrap_custom_out)
+                v.row("save_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
+                    v.button_styled("save_custom", "Save test", primary, .Run { msg: .AddCustom })
+                    v.text("hint", "⌘↵ save · Esc close", muted)
+                }
+            }
+        }
+        for i in 0..custom.len() {
+            let c = custom[i]
+            let res: Option<judge.TestCaseResult> = if showing_custom { s.case_result(world.room, i) } else { .None }
+            let border = if res is .Some(r) {
+                rippope.tint(pal.bg_panel_elev, verdict_color(pal, r.verdict), 0.55)
+            } else {
+                pal.border_subtle
+            }
+            let cstyle = v.style(rippope.box_style(pal.bg_panel_elev, border, ui.Insets.all(9.0)))
+            v.col_at("custom_card", i, ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: cstyle }) { v =>
+                v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
+                    v.row("left", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                        v.text("lbl", c.label, v.style(rippope.text_style(pal.trim_lit, 13.5, rippope.FACE_DISPLAY)))
+                        if res is .Some(r) {
+                            v.text("badge", "${r.verdict.short_code()} ${r.runtime_ms} ms", v.style(rippope.small_text(verdict_color(pal, r.verdict))))
+                        } else if showing_custom && s.is_waiting(world.room, i) {
+                            v.text("badge", "Running…", v.style(rippope.small_text(pal.warning)))
+                        }
+                    }
+                    v.button_styled("del", "×", btn, .Run { msg: .DeleteCustom { i } })
+                }
+                v.text("in_h", "Input", muted)
+                draw_output_box(mut v, s, world, look, pal, "in_box", if c.input.is_empty() { "(empty)" } else { c.input }, false)
+                v.text("exp_h", "Expected", muted)
+                draw_output_box(mut v, s, world, look, pal, "exp_box", if c.expected.is_empty() { "(empty)" } else { c.expected }, false)
+                if res is .Some(r) {
+                    if r.verdict == .WrongAnswer {
+                        v.text("act_h", "Yours", muted)
+                        draw_output_box(mut v, s, world, look, pal, "act_box", if r.actual.is_empty() { "(empty)" } else { r.actual }, true)
+                    } else if r.verdict != .Accepted && !r.stderr.is_empty() {
+                        v.text("err_h", "What happened", muted)
+                        draw_output_box(mut v, s, world, look, pal, "err_box", r.stderr, true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Draws the right pane. `kept` are the languages with passing code for the open problem, and `custom` are its custom tests.
+pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Gear, kept: Vec<lang.Language>, custom: Vec<judge.TestCaseInput>, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
     let pane = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
     let tray = v.style(ui.Style { pad: ui.Insets.xy(11.0, 0.0) })
@@ -204,9 +301,9 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Ge
     v.col("right_col", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill }) { v =>
         v.col("right_pane", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill, gap: 4.0, style: pane }) { v =>
             let p = world.problem()
-            if p.has_trials() {
+            if p.has_trials() || !custom.is_empty() {
                 v.col("head", ui.Box { w: .Fill, h: .Hug }) { v =>
-                    draw_scoreboard(mut v, s, world, look, pal)
+                    draw_scoreboard(mut v, s, world, look, pal, custom.len())
                     draw_smudged(mut v, s, world, look)
                 }
             }
@@ -221,6 +318,7 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Ge
                         }
                     }
                 }
+                draw_custom_section(s, world, look, custom, mut v)
                 if p.has_trials() {
                     draw_table(mut v, s, world, look)
                 } else {

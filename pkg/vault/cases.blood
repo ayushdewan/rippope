@@ -1,0 +1,39 @@
+/// Reads and writes per-problem custom test cases.
+namespace vault
+
+pub const CASES_VERSION: u64 = 1
+pub const CASES_FOLDER: str = "cases"
+
+/// One player-authored test case stored for a problem.
+@derive(Eq, std.Json)
+pub struct CustomCase {
+    pub input: str,
+    pub expected: str,
+}
+
+@derive(std.Json)
+struct CasesDoc {
+    version: u64 = CASES_VERSION,
+    cases: Vec<CustomCase> = [],
+}
+
+/// Key under which custom test cases for problem `id` (such as `cses/1068`) are kept.
+pub fn cases_key(id: str) -> str {
+    "${CASES_FOLDER}/${id}.json"
+}
+
+pub fn encode_cases(cases: Vec<CustomCase>) -> str {
+    std.json.encode(CasesDoc { version: CASES_VERSION, cases: cases.clone() })
+}
+
+/// Decodes saved custom test cases, rejecting malformed payloads or future versions.
+pub fn decode_cases(raw: str) -> Result<Vec<CustomCase>, Unreadable> {
+    let doc: CasesDoc = try { std.json.decode<CasesDoc>(raw)? } catch { _ => return .Err(.NotASave) }
+    if doc.version == 0 {
+        return .Err(.NotASave)
+    }
+    if doc.version > CASES_VERSION {
+        return .Err(.TooNew { version: doc.version })
+    }
+    .Ok(move doc.cases)
+}

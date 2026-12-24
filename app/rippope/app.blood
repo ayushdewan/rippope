@@ -82,6 +82,7 @@ pub fn AppState.enter(mut s: AppState, idx: u64) {
     s.world.room = idx
     s.debug.give_up(mut s.out)
     s.debug.clear()
+    s.run.close_composer()
     s.map.show(idx, s.world.campaign)
     s.run.deal(s.look.now_ns)
     let l = s.edit.ed.lang
@@ -125,6 +126,8 @@ fn AppState.toggle_debug(mut s: AppState) {
 fn AppState.close_debug(mut s: AppState) {
     if s.view == .Debug {
         s.debug.give_up(mut s.out)
+        s.debug.input.focused = false
+        s.debug.input.release()
         s.view = .Editor
     }
 }
@@ -143,22 +146,47 @@ pub fn AppState.use_language(mut s: AppState, l: lang.Language) {
     }
 }
 
-/// Has the code in the editor judged.
+/// Has the code in the editor judged against official trials, or custom tests when a room has none.
 pub fn AppState.run_code(mut s: AppState) {
     if s.run.busy.is_some() {
         s.out.say("Your code is already running. ⌘. stops it.")
         return
     }
     let p = s.world.problem()
-    if !p.has_trials() {
-        s.out.say("No local trials here yet: submit on ${s.world.site(s.world.room)}, then mark the room cleared")
+    if p.has_trials() {
+        s.close_debug()
+        s.edit.mark([])
+        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Official, p.cases(), mut s.out)
+        s.out.ask(.Haptic)
+        return
+    }
+    let custom = s.custom_cases(s.world.room)
+    if !custom.is_empty() {
+        s.close_debug()
+        s.edit.mark([])
+        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, mut s.out)
+        s.out.ask(.Haptic)
+        return
+    }
+    s.out.say("No local trials here yet: add a custom test, or submit on ${s.world.site(s.world.room)}")
+    s.out.play(.UiClick, 0.60, 0.92)
+}
+
+/// Has the code in the editor judged against this room's saved custom test cases.
+pub fn AppState.run_custom(mut s: AppState) {
+    if s.run.busy.is_some() {
+        s.out.say("Your code is already running. ⌘. stops it.")
+        return
+    }
+    let custom = s.custom_cases(s.world.room)
+    if custom.is_empty() {
+        s.out.say("Add a custom test first")
         s.out.play(.UiClick, 0.60, 0.92)
         return
     }
-    // The verdict is played out beside the editor.
     s.close_debug()
     s.edit.mark([])
-    s.run.start(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), mut s.out)
+    s.run.start(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, mut s.out)
     s.out.ask(.Haptic)
 }
 
@@ -181,23 +209,24 @@ fn AppState.mark_cleared(mut s: AppState, idx: u64) {
 
 /// How run `run` of the judge is getting on.
 pub fn AppState.judged(mut s: AppState, run: u64, move e: judge.Event) {
-    let tests = if s.run.busy is .Some(b) { s.world.lib.problems[b.room].cases().len() } else { 0 }
-    let .Some(done) = s.run.follow(run, move e, tests, s.look.now_ns) else { return }
+    let .Some(done) = s.run.follow(run, move e, s.look.now_ns) else { return }
     if done.room == s.world.room {
         s.edit.mark(done.diagnostics)
     }
     let title = s.world.lib.problems[done.room].title.clone()
-    s.run.announce(match done.overall {
-        .Accepted => {
+    s.run.announce(match (done.kind, done.overall) {
+        (.Official, .Accepted) => {
             s.world.campaign.record(done.room, done.max_ms)
             s.keep_solution(done.room, done.lang, done.source)
             let opened = s.world.campaign.clear(done.room)
             s.keep_progress()
             "✓ Victory! ${title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
         },
-        .JudgeError => "The judge could not run. Details are in the right panel.",
-        .CompileError => "✗ ${done.overall.label()}. Details are in the right panel.",
-        _ => "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
+        (.Custom, .Accepted) => "✓ Custom tests passed (${done.passed} of ${done.total}) — room not cleared",
+        (_, .JudgeError) => "The judge could not run. Details are in the right panel.",
+        (_, .CompileError) => "✗ ${done.overall.label()}. Details are in the right panel.",
+        (.Custom, _) => "✗ Custom ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
+        (.Official, _) => "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
     })
     if done.room == s.world.room {
         s.out.say("Scoring ${done.total} tests…")
@@ -228,12 +257,12 @@ pub fn AppState.traced(mut s: AppState, move t: judge.Trace) {
 
 /// Text read from the system's clipboard, for whoever asked.
 pub fn AppState.pasted(mut s: AppState, text: Option<str>) {
-    if s.view != .Debug {
-        s.edit.paste(text, mut s.out)
-    } else if text is .Some(input) {
-        if s.debug.feed(0, .Some(input.clone())) {
-            s.record()
+    if s.view == .Debug {
+        if text is .Some(_) {
+            s.debug.input.paste(text)
         }
+    } else if !s.run.paste(text) {
+        s.edit.paste(text, mut s.out)
     }
 }
 
@@ -265,7 +294,7 @@ impl ui.App<Msg> for AppState {
                             }, s.look, mut v)
                             // The solution card would give the result away.
                             let kept: Vec<lang.Language> = if s.run.finale_due { [] } else { s.solved_in() }
-                            rippope.run.draw(s.run, s.world, s.look, s.gear, kept, mut v)
+                            rippope.run.draw(s.run, s.world, s.look, s.gear, kept, s.custom_cases(s.world.room), mut v)
                         }
                     },
                     .Map => rippope.map.draw(s.map, s.world, s.look, mut v),
@@ -294,14 +323,32 @@ impl ui.App<Msg> for AppState {
                 }
             },
             .Run { msg } => {
-                rippope.run.update(mut s.run, msg, s.world.room, s.look.now_ns, mut s.out)
-                if msg is .CardHover { .. } | .CardLeave {
-                    return
+                match rippope.run.update(mut s.run, msg, s.world.room, s.look, mut s.out) {
+                    .AddCustom { input, expected } => {
+                        s.add_custom_case(s.world.room, input, expected)
+                        s.out.say("Saved custom test")
+                    },
+                    .DeleteCustom { i } => {
+                        s.remove_custom_case(s.world.room, i)
+                        s.out.say("Removed custom test")
+                    },
+                    .RunCustom => s.run_custom(),
+                    .Blur => {},
+                    .None => {
+                        if msg is .CardHover { .. } | .CardLeave | .CustomIn { .. } | .CustomOut { .. } | .ToggleComposer {
+                            return
+                        }
+                    },
                 }
             },
             .Debug { msg } => {
-                if rippope.debug.update(mut s.debug, msg, s.look.now_ns, mut s.out) {
-                    s.record()
+                match rippope.debug.update(mut s.debug, msg, s.look, mut s.out) {
+                    .Record => {
+                        s.record()
+                        cmds.focus(ui.Id.none())
+                    },
+                    .Blur => cmds.focus(ui.Id.none()),
+                    .None => {},
                 }
             },
             .Prefs { msg } => {
@@ -330,8 +377,8 @@ impl ui.App<Msg> for AppState {
             },
             .Quit => cmds.quit(),
         }
-        // Whatever was clicked, the keyboard goes back to the code.
-        if s.view == .Editor && !s.prefs.open {
+        // Whatever was clicked, the keyboard goes back to the code unless a custom-test box is focused.
+        if s.view == .Editor && !s.prefs.open && !s.run.has_focus() {
             if was != .Editor {
                 s.edit.sync(false)
             }

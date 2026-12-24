@@ -2,14 +2,24 @@
 /// and in the arena.
 namespace rippope.run
 
+/// Whether a judge run tests the problem's official suite or the player's own custom cases.
+@derive(Copy, Eq, Show)
+pub enum TrialKind {
+    Official,
+    Custom,
+}
+
 /// The run under way.
 struct Busy {
     room: u64,
     lang: lang.Language,
+    kind: TrialKind,
+    total: u64,
     /// Exactly what was sent, since the editor can change before the verdict lands.
     source: str,
     /// What the room's cards showed before.
     before: Option<judge.Report>,
+    before_kind: TrialKind,
 }
 
 pub struct State {
@@ -18,6 +28,8 @@ pub struct State {
     pub busy: Option<Busy>,
     /// The last report for each problem. While a run is under way, its own so far.
     pub reports: Vec<Option<judge.Report>>,
+    /// Whether `reports[room]` came from official trials or custom cases.
+    pub report_kind: Vec<TrialKind>,
     /// When the replay began, or began again after waiting for a test.
     pub replay_ns: u64,
     /// Room the replay belongs to, so it never plays somewhere else.
@@ -35,6 +47,10 @@ pub struct State {
     pub picked_card: Option<u64>,
     /// When the open problem's cards were dealt.
     pub dealt_ns: u64,
+    /// Inline composer for authoring a custom test case.
+    pub composer_open: bool,
+    pub custom_in: rippope.TextBox,
+    pub custom_out: rippope.TextBox,
 }
 
 @derive(Eq)
@@ -45,12 +61,29 @@ pub enum Msg {
     CardPick { i: u64 },
     /// Gives up the run under way.
     Stop,
+    ToggleComposer,
+    CustomIn { msg: rippope.TextBoxMsg },
+    CustomOut { msg: rippope.TextBoxMsg },
+    AddCustom,
+    DeleteCustom { i: u64 },
+    RunCustom,
+}
+
+/// What the shell should do after a run-pane message.
+@derive(Eq, Show)
+pub enum Action {
+    None,
+    AddCustom { input: str, expected: str },
+    DeleteCustom { i: u64 },
+    RunCustom,
+    Blur,
 }
 
 /// A run that reached its verdict.
 pub struct Finished {
     pub room: u64,
     pub lang: lang.Language,
+    pub kind: TrialKind,
     pub source: str,
     pub overall: judge.Verdict,
     pub passed: u64,
@@ -61,21 +94,84 @@ pub struct Finished {
 
 pub fn State.new(rooms: u64) -> State {
     let reports: Vec<Option<judge.Report>> = Vec.with_capacity(rooms)
+    let report_kind: Vec<TrialKind> = Vec.with_capacity(rooms)
     for _ in 0..rooms {
         reports.push(.None)
+        report_kind.push(.Official)
     }
     State {
-        run: 0, busy: .None, reports: move reports, replay_ns: 0, replay_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
+        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
         finale_due: false, verdict: "", card_hover: .None, picked_card: .None, dealt_ns: 0,
+        composer_open: false, custom_in: rippope.TextBox.new(), custom_out: rippope.TextBox.new(),
     }
 }
 
-pub fn update(mut s: State, msg: Msg, room: u64, now_ns: u64, mut out: rippope.Outbox) {
+/// Whether either custom-test text box holds keyboard focus.
+pub fn State.has_focus(s: State) -> bool {
+    s.composer_open && (s.custom_in.focused || s.custom_out.focused)
+}
+
+pub fn State.close_composer(mut s: State) {
+    s.composer_open = false
+    s.custom_in.focused = false
+    s.custom_out.focused = false
+    s.custom_in.release()
+    s.custom_out.release()
+}
+
+/// Inserts clipboard text into whichever custom-test box is focused. Returns true if handled.
+pub fn State.paste(mut s: State, text: Option<str>) -> bool {
+    if !s.composer_open {
+        return false
+    }
+    if s.custom_in.focused {
+        s.custom_in.paste(text)
+        return true
+    }
+    if s.custom_out.focused {
+        s.custom_out.paste(text)
+        return true
+    }
+    false
+}
+
+pub fn State.blink(mut s: State, now_ns: u64, is_shown: bool) -> bool {
+    let show = is_shown && s.composer_open
+    s.custom_in.blink(now_ns, show) || s.custom_out.blink(now_ns, show)
+}
+
+pub fn State.ms_until_blink(s: State, now_ns: u64) -> u64 {
+    if s.custom_in.focused {
+        s.custom_in.ms_until_blink(now_ns)
+    } else if s.custom_out.focused {
+        s.custom_out.ms_until_blink(now_ns)
+    } else {
+        250u64
+    }
+}
+
+priv fn State.try_add_custom(mut s: State, mut out: rippope.Outbox) -> Action {
+    let input = s.custom_in.text()
+    let expected = s.custom_out.text()
+    if input.trim().is_empty() && expected.trim().is_empty() {
+        out.say("Enter an input or expected output before saving a custom test")
+        out.play(.Backspace, 0.50, 0.95)
+        return .None
+    }
+    s.custom_in.set_text("")
+    s.custom_out.set_text("")
+    s.close_composer()
+    out.play(.UiClick, 0.60, 1.08)
+    .AddCustom { input: move input, expected: move expected }
+}
+
+pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: rippope.Outbox) -> Action {
+    let now_ns = look.now_ns
     match msg {
         .CardHover { i, x, y } => s.card_hover = .Some((i, x, y)),
         .CardLeave => s.card_hover = .None,
         .CardPick { i } => {
-            if s.case_progress(room, now_ns, i) > 0.0 {
+            if s.is_official_view(room) && s.case_progress(room, now_ns, i) > 0.0 {
                 s.picked_card = .Some(i)
             } else {
                 out.say("Run your code to turn this card over")
@@ -89,7 +185,43 @@ pub fn update(mut s: State, msg: Msg, room: u64, now_ns: u64, mut out: rippope.O
                 out.play(.UiClick, 0.60, 0.92)
             }
         },
+        .ToggleComposer => {
+            if s.composer_open {
+                s.close_composer()
+                out.play(.UiClick, 0.55, 0.96)
+                return .Blur
+            }
+            s.composer_open = true
+            out.play(.UiClick, 0.55, 1.06)
+        },
+        .CustomIn { msg } => {
+            match s.custom_in.update(msg, look, mut out) {
+                .Submit => return s.try_add_custom(mut out),
+                .Blur => {
+                    s.close_composer()
+                    return .Blur
+                },
+                .Edited | .None => {},
+            }
+        },
+        .CustomOut { msg } => {
+            match s.custom_out.update(msg, look, mut out) {
+                .Submit => return s.try_add_custom(mut out),
+                .Blur => {
+                    s.close_composer()
+                    return .Blur
+                },
+                .Edited | .None => {},
+            }
+        },
+        .AddCustom => return s.try_add_custom(mut out),
+        .DeleteCustom { i } => {
+            out.play(.UiClick, 0.55, 0.92)
+            return .DeleteCustom { i }
+        },
+        .RunCustom => return .RunCustom,
     }
+    .None
 }
 
 /// Lays out the cards of a room that was just entered.
@@ -118,14 +250,32 @@ fn State.language(s: State) -> str {
     if s.busy is .Some(b) { b.lang.label() } else { "code" }
 }
 
-/// Sends a program off to be judged.
-pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, mut out: rippope.Outbox) {
+/// Whether the active or most recent run for `room` belongs to the official trial suite.
+pub fn State.is_official_view(s: State, room: u64) -> bool {
+    if s.busy is .Some(b) {
+        if b.room == room {
+            return b.kind == .Official
+        }
+    }
+    s.report_kind[room] == .Official
+}
+
+/// Whether the active or most recent run for `room` belongs to custom test cases.
+pub fn State.is_custom_view(s: State, room: u64) -> bool {
+    !s.is_official_view(room)
+}
+
+/// Sends a program off to be judged against `cases`.
+pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, kind: TrialKind, move cases: Vec<judge.TestCaseInput>, mut out: rippope.Outbox) {
+    let total = cases.len()
     s.run += 1
-    s.busy = .Some(Busy { room, lang: l, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None) })
+    let before_kind = s.report_kind[room]
+    s.report_kind[room] = kind
+    s.busy = .Some(Busy { room, lang: l, kind, total, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None), before_kind })
     s.picked_card = .None
     s.finale_due = false
-    let cases = p.cases()
-    out.say("Compiling & running ${l.label()} against ${cases.len()} tests…")
+    let what = if kind == .Custom { "custom " } else { "" }
+    out.say("Compiling & running ${l.label()} against ${total} ${what}${if total == 1 { "test" } else { "tests" }}…")
     out.play(.JudgeStart, 0.65, 1.0)
     out.ask(.Judge { req: judge.Request {
         run: s.run, problem_idx: room, lang: l, source: source.clone(), time_limit_ms: p.time_limit_ms, memory_limit_mb: p.memory_limit_mb,
@@ -137,13 +287,14 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
 pub fn State.give_up(mut s: State, mut out: rippope.Outbox) {
     if move std.mem.replace(mut s.busy, .None) is .Some(b) {
         s.reports[b.room] = b.before.clone()
+        s.report_kind[b.room] = b.before_kind
         out.ask(.StopJudge { run: s.run })
         s.replay_ns = 0
     }
 }
 
 /// Takes in how run `run` is getting on. Returns it once it is finished.
-pub fn State.follow(mut s: State, run: u64, move e: judge.Event, tests: u64, now_ns: u64) -> Option<Finished> {
+pub fn State.follow(mut s: State, run: u64, move e: judge.Event, now_ns: u64) -> Option<Finished> {
     let .Some(b) = s.busy else { return .None }
     if run != s.run {
         return .None
@@ -152,7 +303,7 @@ pub fn State.follow(mut s: State, run: u64, move e: judge.Event, tests: u64, now
     match move e {
         .Built { ms } => {
             s.reports[room] = .Some(judge.Report {
-                problem_idx: room, lang: b.lang, overall: .Accepted, compile_ms: ms, max_runtime_ms: 0, passed: 0, total: tests,
+                problem_idx: room, lang: b.lang, overall: .Accepted, compile_ms: ms, max_runtime_ms: 0, passed: 0, total: b.total,
                 compile_stderr: "", diagnostics: [], cases: [],
             })
             .None
@@ -170,7 +321,7 @@ pub fn State.follow(mut s: State, run: u64, move e: judge.Event, tests: u64, now
         },
         .Done { report } => {
             let done = Finished {
-                room, lang: b.lang, source: b.source.clone(), overall: report.overall, passed: report.passed, total: report.total,
+                room, lang: b.lang, kind: b.kind, source: b.source.clone(), overall: report.overall, passed: report.passed, total: report.total,
                 max_ms: report.max_runtime_ms, diagnostics: report.diagnostics.clone(),
             }
             let had_any = if s.reports[room] is .Some(rep) { !rep.cases.is_empty() } else { false }
