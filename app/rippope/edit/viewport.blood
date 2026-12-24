@@ -264,7 +264,7 @@ pub fn draw_code_viewport(
         clip_children: true,
     })
 
-    let sx = s.fx.shake_x
+    let sx = s.fx.shake_x - s.scroll_x
     let sy = s.fx.shake_y
 
     // Zero-lag horizontal caret so fast typing lands immediately on frame 1;
@@ -296,11 +296,11 @@ pub fn draw_code_viewport(
                 at: ui.Rect { x: GUTTER_WIDTH, y: active_y, w: 4000.0, h: CODE_LINE_H },
                 fill: pal.bg_active_line,
             })
-            // Crisp left accent pip on the active line
+            // Crisp left accent pip on the active line, separated from diagnostic dots
             let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect { x: rippope.RAIL_W + 1.0, y: active_y + 2.0, w: 3.0, h: CODE_LINE_H - 4.0 },
+                at: ui.Rect { x: rippope.RAIL_W + 1.0, y: active_y + 2.0, w: 2.5, h: CODE_LINE_H - 4.0 },
                 fill: pal.accent,
-                radius: 1.5,
+                radius: 1.25,
             })
         }
 
@@ -316,13 +316,13 @@ pub fn draw_code_viewport(
                     fill: ui.Color.with_alpha(pal.danger, 0.12),
                 })
                 let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect { x: 9.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    at: ui.Rect { x: 11.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
                     fill: pal.danger,
                     radius: 3.5,
                 })
             } else if vl.has_warning {
                 let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect { x: 9.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
+                    at: ui.Rect { x: 11.0, y: y + (CODE_LINE_H - 7.0) * 0.5, w: 7.0, h: 7.0 },
                     fill: pal.warning,
                     radius: 3.5,
                 })
@@ -441,6 +441,20 @@ pub fn draw_code_viewport(
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, true)
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, true, .End)
 
+        // Subtle vertical scroll thumb when the document is taller than the viewport
+        let max_sy = max_scroll_y(s.ed.buf.line_count(), s.viewport_h)
+        if max_sy > 1.0 && s.viewport_h > 40.0 {
+            let content_h = max_sy + s.viewport_h
+            let thumb_h = std.num.clamp(s.viewport_h * (s.viewport_h / content_h), 26.0, s.viewport_h - 16.0)
+            let thumb_y = 6.0 + (s.scroll_y / max_sy) * (s.viewport_h - thumb_h - 12.0)
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: 5.0, y: thumb_y, w: 3.5, h: thumb_h },
+                fill: ui.Color.with_alpha(pal.trim, 0.55),
+                radius: 1.75,
+                pin_x: .End,
+            })
+        }
+
         // 6. GPU-instanced keystroke sparks, AC celebration confetti, and luminous shockwave rings
         for pt in s.fx.particles {
             let frac = if pt.life > 0.0 { pt.age / pt.life } else { 1.0 }
@@ -493,7 +507,7 @@ pub fn draw_code_viewport(
             .Down { clicks, .. } => .Send(.Edit { msg: .Down { x: ev.x, y: ev.y, clicks, shift: ev.mods.shift, vh: ev.rect.h } }),
             .Move => .Send(.Edit { msg: .Move { x: ev.x, y: ev.y, vh: ev.rect.h } }),
             .Up { .. } => .Send(.Edit { msg: .Up }),
-            .Wheel { dy, .. } => .Send(.Edit { msg: .Scroll { dy, vh: ev.rect.h } }),
+            .Wheel { dx, dy, .. } => .Send(.Edit { msg: .Scroll { dx, dy, vw: ev.rect.w, vh: ev.rect.h } }),
             .Key { key, .. } => .Send(.Edit { msg: .Key { key, mods: ev.mods, vh: ev.rect.h } }),
             .Text { text } => .Send(.Edit { msg: .Text { text: move text, vh: ev.rect.h } }),
             .Focus => .Send(.Edit { msg: .Focus { focused: true } }),

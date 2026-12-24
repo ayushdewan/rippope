@@ -366,7 +366,7 @@ priv fn draw_debug_wait(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
 pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
     let vp = v.vp()
-    let h = std.num.max(vp.h - 48.0 - rippope.COURSE_H, 200.0)
+    let h = std.num.max(vp.h - rippope.TOP_BAR_H - rippope.LINTEL_H, 200.0)
     if !look.covered {
         v.key(ui.KeyIn.Escape, ui.Mods {}, .ToggleDebug)
         v.key(ui.KeyIn.Space, ui.Mods {}, .Debug { msg: .Play })

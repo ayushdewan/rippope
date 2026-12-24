@@ -1,7 +1,7 @@
 /// Preferences: the settings, what they are called in the save file, and the window that changes them.
 namespace rippope.prefs
 
-const PREFS_W: f32 = 460.0
+const PREFS_W: f32 = 520.0
 
 /// Settings that are either on or off. A new one needs a name here, a line in `SWITCHES`, and whoever asks `is_on`.
 @derive(Copy, Eq, Show)
@@ -126,38 +126,39 @@ pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View
         return
     }
     let pal = look.pal
-    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.with_alpha(rippope.rgb(0x05070Cu32), 0.66)) })
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.with_alpha(rippope.rgb(0x05070Cu32), 0.72)) })
     let backdrop = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
     let panel = v.style(ui.Style {
-        overlay: true, blocks_input: true, ..rippope.box_style(render.made_of(pal.bg_panel, .Plaque), pal.trim, ui.Insets.all(24.0))
+        overlay: true, blocks_input: true, radius: 6.0, shadow_blur: 24.0, shadow_dy: 10.0, shadow_alpha: 0.75,
+        ..rippope.box_style(render.made_of(pal.bg_codex, .Plaque), pal.trim, ui.Insets.all(24.0))
     })
     let title = v.style(rippope.title_style(pal))
     let head = v.style(rippope.heading_style(pal))
     let name = v.style(rippope.text_style(pal.text_primary, rippope.TYPE_BODY, ui.FACE_SEMIBOLD))
     let hint = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_REGULAR))
-    let line = v.style(ui.Style { bg: .Some(pal.trim) })
-    let off = v.style(rippope.button_style(pal))
-    let on = v.style(rippope.button_on_style(pal))
+    let line = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.85)) })
+    let ghost = v.style(rippope.button_ghost_style(pal))
+    let ghost_on = v.style(rippope.button_ghost_on_style(pal))
 
     v.stack("prefs", ui.Box { w: .Fill, h: .Fill, style: scrim }) { v =>
         v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: backdrop })
         v.on_click(.Prefs { msg: .Show { open: false } })
         v.decorative()
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { v =>
-            v.col("panel", ui.Box { w: .Fixed { pt: PREFS_W }, h: .Hug, gap: 16.0, style: panel }) { v =>
+            v.col("panel", ui.Box { w: .Fixed { pt: PREFS_W }, h: .Hug, gap: 18.0, style: panel }) { v =>
                 rippope.trim_corners(mut v, pal)
                 v.describe_dialog()
                 v.key(ui.KeyIn.Escape, ui.Mods {}, .Prefs { msg: .Show { open: false } })
                 v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                     v.text("title", "Preferences", title)
-                    v.button_styled("done", "Done", off, .Prefs { msg: .Show { open: false } })
+                    v.button_styled("done", "Done", ghost, .Prefs { msg: .Show { open: false } })
                 }
 
                 v.col("language", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { v =>
                     v.text("h", "Language", head)
                     v.row("choices", ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
                         for l in lang.ALL {
-                            v.button_styled("lang_${l.spec().id}", l.label(), if l == current { on } else { off }, .UseLanguage { lang: l })
+                            v.button_styled("lang_${l.spec().id}", l.label(), if l == current { ghost_on } else { ghost }, .UseLanguage { lang: l })
                         }
                     }
                     v.text("note", "Used for every problem. Your code is kept separately for each language.", hint)
@@ -167,9 +168,23 @@ pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View
                     v.text("h", "Code colors", head)
                     let themes: Vec<rippope.ThemeId> = [.LanternVault, .ObsidianNeon, .TokyoNight, .CatppuccinMocha, .ArcadeCrt]
                     for r in 0..2u64 {
-                        v.row_ix(r, ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+                        v.row_ix(r, ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { v =>
                             for i in r * 3..(if r == 0 { 3u64 } else { themes.len() }) {
-                                v.button_styled("theme_${i}", themes[i].label(), if s.theme == themes[i] { on } else { off }, .Prefs { msg: .UseTheme { id: themes[i] } })
+                                let tid = themes[i]
+                                let tp = rippope.palette_for(tid)
+                                let selected = s.theme == tid
+                                let chip_st = v.style(if selected { rippope.button_ghost_on_style(pal) } else { rippope.button_ghost_style(pal) })
+                                let lbl_st = v.style(rippope.text_style(if selected { pal.trim_lit } else { pal.text_primary }, 13.0, ui.FACE_MEDIUM))
+                                v.row("theme_${i}", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0, style: chip_st }) { v =>
+                                    v.on_click(.Prefs { msg: .UseTheme { id: tid } })
+                                    v.col("swatch", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 14.0 } }) { v =>
+                                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 26.0, h: 14.0 }, fill: tp.bg_editor, radius: 3.0, border_w: 1.0, border_color: pal.border_subtle })
+                                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 3.0, y: 4.0, w: 6.0, h: 6.0 }, fill: tp.syn_keyword, radius: 3.0 })
+                                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 10.0, y: 4.0, w: 6.0, h: 6.0 }, fill: tp.syn_type, radius: 3.0 })
+                                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 17.0, y: 4.0, w: 6.0, h: 6.0 }, fill: tp.syn_number, radius: 3.0 })
+                                    }
+                                    v.text("lbl", tid.label(), lbl_st)
+                                }
                             }
                         }
                     }
@@ -183,7 +198,7 @@ pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View
                             v.text("n", info.name, name)
                             v.text("d", info.note, hint)
                         }
-                        v.button_styled("toggle", if s.is_on(info.which) { "On" } else { "Off" }, if s.is_on(info.which) { on } else { off }, .Prefs { msg: .Flip { which: info.which } })
+                        rippope.draw_switch(mut v, pal, "toggle", s.is_on(info.which), .Prefs { msg: .Flip { which: info.which } })
                     }
                 }
             }

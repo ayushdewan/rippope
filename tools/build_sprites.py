@@ -81,15 +81,20 @@ def bake_foes():
     print(f"{len(sources)} creatures, canvas {FOE_SIZE} x {FOE_SIZE}")
 
 
-def main():
-    sources = sorted(SRC.glob("tier*.png"))
+def bake_hero(folder, prefix="", fixed_width=None):
+    sources = sorted(folder.glob("tier*.png"))
+    if not sources:
+        return fixed_width
     images = {p.stem: Image.open(p).convert("RGBA") for p in sources}
     found = {name: measure(image) for name, image in images.items()}
     half = max(max(cx - box[0], box[2] - cx) for box, cx in found.values())
     tall = max(box[3] - box[1] for box, _ in found.values())
     scale = (HEIGHT - 2 * FOOT) / tall
-    width = int(2 * half * scale) + 2 * FOOT
-    width += width % 2
+    width = fixed_width or (int(2 * half * scale) + 2 * FOOT)
+    if fixed_width is None:
+        width += width % 2
+    elif 2 * half * scale + 2 * FOOT > width:
+        scale = min(scale, (width - 2 * FOOT) / (2 * half))
     for name, image in images.items():
         box, cx = found[name]
         part = image.crop(box)
@@ -98,8 +103,15 @@ def main():
         canvas = Image.new("RGBA", (width, HEIGHT), (0, 0, 0, 0))
         x = round(width / 2 - (cx - box[0]) * scale)
         canvas.paste(part, (x, HEIGHT - FOOT - part.height))
-        (OUT / f"{name}.rgba").write_bytes(canvas.tobytes())
-    print(f"{len(images)} sprites, canvas {width} x {HEIGHT}")
+        (OUT / f"{prefix}{name}.rgba").write_bytes(canvas.tobytes())
+    print(f"{len(images)} {prefix or 'hero '}sprites, canvas {width} x {HEIGHT}")
+    return width
+
+
+def main():
+    width = bake_hero(SRC)
+    if (SRC / "perry").is_dir():
+        bake_hero(SRC / "perry", prefix="perry_", fixed_width=width)
     bake_foes()
 
 

@@ -24,8 +24,8 @@ const HAND_AREA_W: f32 = 282.0
 const HAND_AREA_H: f32 = 108.0
 const HAND_TOP: f32 = 17.0
 
-const PARCHMENT_LOW: u32 = 0xDDC9A3u32
-const WELL_FILL: u32 = 0xD2BD95u32
+const PARCHMENT_LOW: u32 = 0xCEBA95u32
+const WELL_FILL: u32 = 0xC4AF87u32
 const HIT: u32 = 0x5CC595u32
 const HIT_DEEP: u32 = 0x2F7F61u32
 const MISS: u32 = 0xEE9C8Eu32
@@ -433,9 +433,9 @@ priv fn draw_face(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
         let below = Pose { x: p.x - 2.0 - p.turn * 70.0 - p.lean_x * 2.5, y: p.y + 5.0 + (p.scale - 1.0) * 90.0, ..p }
         plate(mut m, below, 0.0, 0.0, p.w, p.h, 9.0, dark, dark)
         plate(mut m, p, 0.0, 0.0, p.w, p.h, 9.0, rippope.rgb(rippope.INK), rippope.rgb(rippope.INK))
-        plate(mut m, p, 2.0, 2.0, p.w - 2.0, p.h - 2.0, 7.5, paper(0xFFF7E4u32), paper(PARCHMENT_LOW))
+        plate(mut m, p, 2.0, 2.0, p.w - 2.0, p.h - 2.0, 7.5, paper(0xF1E4C9u32), paper(PARCHMENT_LOW))
         plate(mut m, p, 4.5, 4.5, p.w - 4.5, p.h - 4.5, 5.5, paper(rippope.PARCHMENT), paper(PARCHMENT_LOW))
-        let band = if sealed { rippope.rgb(if good { HIT_DEEP } else { MISS_DEEP }) } else if waiting || (t > 0.0 && t < SEAL_AT) { rippope.rgb(0xC4632Au32) } else { rippope.rgb(0x2E6B70u32) }
+        let band = if sealed { rippope.rgb(if good { HIT_DEEP } else { MISS_DEEP }) } else if waiting || (t > 0.0 && t < SEAL_AT) { rippope.rgb(0xC4632Au32) } else { rippope.rgb(0x2D595Eu32) }
         plate(mut m, p, 4.5, 4.5, p.w - 4.5, 4.5 + BAND_H - 4.0, 5.0, rippope.blend(band, rippope.rgb(0xFFFFFFu32), 0.16), band)
         let y = BAND_H + 4.0
         for well in wells {

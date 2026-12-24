@@ -7,13 +7,13 @@ const ARENA_W: f32 = 304.0
 const STAGE_TOP: f32 = 42.0
 const STAGE_H: f32 = 164.0
 const FLOOR_Y: f32 = 148.0
-const TAVI_X: f32 = 82.0
-const TAVI_H: f32 = 132.0
-const FOE_X: f32 = 230.0
+const TAVI_X: f32 = 90.0
+const TAVI_H: f32 = 108.0
+const FOE_X: f32 = 216.0
 /// Middle of the creature's body, where blows land.
-const FOE_Y: f32 = 100.0
-const FOE_SIDE: f32 = 112.0
-const BOSS_SIDE: f32 = 142.0
+const FOE_Y: f32 = 104.0
+const FOE_SIDE: f32 = 94.0
+const BOSS_SIDE: f32 = 114.0
 /// The painted wall's torch cups, this far in from each side and down from the top of the stage.
 const TORCH_X: f32 = 33.4
 const TORCH_Y: f32 = 63.0
@@ -364,21 +364,21 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
             paint_behind(gear, look, pal, b, mut c)
         }
-        v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
-            let m = rippope.Mesh.new(1.0)
-            rippope.recess(mut m, 0.0, STAGE_TOP, ARENA_W, STAGE_H, 26.0)
-            v.tris(m.tris)
-        }
         rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
         rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
         if !foe.alive && b.phase == .Rest {
-            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 8.0, 1.1)
+            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 8.0, 1.0)
         }
         if foe.alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe.x, STAGE_TOP + FLOOR_Y, side, foe.opacity, clock, 0.1)
         }
         rippope.draw_tavi(mut v, "tavi_at", look.hero_art, tier, s.hero_mood(world, look), TAVI_X + step, STAGE_TOP + FLOOR_Y, TAVI_H, clock)
         v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_front(s, world, look, pal, b, clock, mut c) }
+        v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = rippope.Mesh.new(1.0)
+            rippope.recess(mut m, 0.0, STAGE_TOP, ARENA_W, STAGE_H, 24.0)
+            v.tris(m.tris)
+        }
         v.col("hud", ui.Box { w: .Fill, h: .Fill }) { v =>
             let left = rippope.font(rippope.TYPE_HEAD, rippope.FACE_DISPLAY)
             let right = ui.Font { align: .Right, ..rippope.font(rippope.TYPE_SMALL, ui.FACE_SEMIBOLD) }

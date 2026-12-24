@@ -3,9 +3,12 @@
 namespace rippope
 
 /// Colors of paper and of what is printed on it.
-const PARCHMENT: u32 = 0xF0E3C8u32
+const PARCHMENT: u32 = 0xE2D3B5u32
 const CARD_INK: u32 = 0x2B1C2Eu32
-const CARD_NOTE: u32 = 0x75604Fu32
+const CARD_NOTE: u32 = 0x6F5B4Au32
+
+pub const TOP_BAR_H: f32 = 44.0
+pub const LINTEL_H: f32 = 2.0
 
 /// Grenze, whose cut strokes echo the faceted art. Used for names, headings and buttons; anything
 /// read at length stays in the system face.
@@ -130,8 +133,74 @@ fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, rad
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h }, fill, radius })
 }
 
+/// Quiet toolbar and utility control: blends into chrome until hovered.
+pub fn button_ghost_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        color: .Some(pal.text_secondary),
+        font: font(13.5, ui.FACE_MEDIUM),
+        bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.35)),
+        hover_bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.85)),
+        pressed_bg: .Some(ui.Color.with_alpha(pal.ink, 0.65)),
+        border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)),
+        hover_border: .Some(pal.trim),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(10.0, 5.0),
+    }
+}
+
+/// Active state for a ghost toggle button.
+pub fn button_ghost_on_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        color: .Some(pal.trim_lit),
+        font: font(13.5, ui.FACE_SEMIBOLD),
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.24), 0.92)),
+        hover_bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.34), 0.96)),
+        border: .Some(ui.Color.with_alpha(pal.trim_lit, 0.85)),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(10.0, 5.0),
+    }
+}
+
+/// Danger action such as stopping a running trial.
+pub fn button_danger_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        hover_bg: .Some(tint(pal.danger, rgb(0xFFFFFFu32), 0.14)),
+        pressed_bg: .Some(tint(pal.danger, pal.ink, 0.22)),
+        ..plaque(pal, pal.danger, render.made_of(tint(pal.danger, rgb(0xFFD6DCu32), 0.45), .Brass), pal.text_primary)
+    }
+}
+
+/// A real sliding brass switch for Preferences toggles.
+pub fn draw_switch(mut v: ui.View<Msg>, pal: Palette, key: str, on: bool, move msg: Msg) {
+    let track_fill = if on { ui.Color.with_alpha(tint(pal.bg_well, pal.accent, 0.55), 0.95) } else { ui.Color.with_alpha(pal.bg_well, 0.95) }
+    let track_border = if on { pal.trim_lit } else { pal.border_subtle }
+    let knob_x: f32 = if on { 22.0 } else { 3.0 }
+    let knob_fill = if on { pal.trim_lit } else { pal.text_muted }
+    let shell = v.style(ui.Style { bg: .Some(track_fill), border: .Some(track_border), border_w: 1.0, radius: 12.0 })
+    v.col(key, ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 22.0 }, style: shell }) { v =>
+        v.on_click(move msg)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: knob_x, y: 3.0, w: 16.0, h: 16.0 },
+            fill: knob_fill,
+            radius: 8.0,
+            border_w: 1.0,
+            border_color: pal.ink,
+        })
+    }
+}
+
+/// Thin brass lintel seam under the top bar.
+pub fn lintel(mut v: ui.View<Msg>, pal: Palette) {
+    let shell = v.style(ui.Style { bg: .Some(pal.ink) })
+    v.col("lintel", ui.Box { w: .Fill, h: .Fixed { pt: LINTEL_H }, style: shell }) { v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 4000.0, h: 1.0 }, fill: pal.trim })
+    }
+}
+
 /// Width of a `rail`.
-pub const RAIL_W: f32 = 5.0
+pub const RAIL_W: f32 = 3.0
 
 /// Brass rail between two panes, its left side at `x`, with a dark line on either side of the metal.
 pub fn rail(mut v: ui.View<Msg>, pal: Palette, x: f32, y: f32, long: f32, is_upright: bool, pin_x: ui.Pin = .Start) {

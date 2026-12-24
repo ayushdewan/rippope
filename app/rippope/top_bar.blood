@@ -1,24 +1,34 @@
-/// Top bar: map progress and the open problem on the left, actions on the right.
+/// Top bar: map progress and workspace toggles on the left, actions on the right.
 namespace rippope
 
-/// A button with a leading SF Symbol.
-priv fn icon_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
+/// A quiet ghost toolbar button with a leading SF Symbol and optional key hint.
+priv fn ghost_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, label: str, hint: str, on: bool, move msg: Msg) {
     let ink = if on { pal.trim_lit } else { pal.text_primary }
-    let shell = v.style(if on { button_on_style(pal) } else { button_style(pal) })
-    let text = v.style(text_style(ink, TYPE_BUTTON, FACE_DISPLAY))
+    let icon_ink = if on { pal.trim_lit } else { pal.text_secondary }
+    let shell = v.style(if on { button_ghost_on_style(pal) } else { button_ghost_style(pal) })
+    let text = v.style(text_style(ink, 13.5, ui.FACE_MEDIUM))
+    let key_st = v.style(text_style(pal.text_muted, TYPE_SMALL, ui.FACE_REGULAR))
     v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: shell }) { v =>
         v.on_click(move msg)
-        v.system_symbol("sym", symbol, 16.0, 12.0, 2u8, ui.IconTint.Color { color: pal.trim_lit })
-        v.text("lbl", label, text)
+        if !symbol.is_empty() {
+            v.system_symbol("sym", symbol, 14.0, 11.0, 2u8, ui.IconTint.Color { color: icon_ink })
+        }
+        if !label.is_empty() {
+            v.text("lbl", label, text)
+        }
+        if !hint.is_empty() {
+            v.text("hint", hint, key_st)
+        }
     }
 }
 
 /// Everything the bar shows. It is drawn again when this changes.
 priv fn bar_key(s: AppState) -> u64 {
     let key = mix_key(s.world.room, s.world.campaign.solved_count())
-    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.busy.is_some()] {
+    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.busy.is_some(), s.left_open, s.right_open] {
         key = mix_key(key, if flag { 1 } else { 0 })
     }
+    key = mix_key(key, s.edit.ed.lang.spec().id.len())
     mix_key(key, s.prefs.theme.number())
 }
 
@@ -26,25 +36,34 @@ pub fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
     let pal = s.look.pal
     let p = s.world.problem()
     let bar = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: tint(pal.bg_panel, pal.trim, 0.16), to: pal.bg_panel, vertical: true }), pad: ui.Insets.xy(20.0, 8.0),
+        bg: .Some(tint(pal.bg_codex, pal.trim, 0.06)),
+        pad: ui.Insets.xy(16.0, 6.0),
     })
-    let brand = v.style(text_style(pal.accent, 25.0, FACE_DISPLAY))
-    let title = v.style(text_style(pal.text_secondary, 18.0, FACE_DISPLAY))
-    let button = v.style(button_style(pal))
+    let brand = v.style(text_style(pal.accent, 23.0, FACE_DISPLAY))
+    let title = v.style(text_style(pal.text_secondary, 15.0, ui.FACE_MEDIUM))
     let run = v.style(button_primary_style(pal))
+    let stop = v.style(button_danger_style(pal))
 
-    v.row_rev("top_bar", bar_key(s), ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar }) { v =>
-        v.row("left_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
+    v.row_rev("top_bar", bar_key(s), ui.Box { w: .Fill, h: .Fixed { pt: TOP_BAR_H }, align: .Center, justify: .SpaceBetween, gap: 10.0, style: bar }) { v =>
+        v.row("left_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
             v.text("brand", "Rippope", brand)
-            icon_button(mut v, pal, "map_btn", "map.fill", "Map  ${s.world.campaign.solved_count()}/${s.world.lib.problems.len()}", s.view == .Map, .ToggleMap)
-            v.text("prob_title", p.title, title)
+            ghost_button(mut v, pal, "map_btn", "map.fill", "Map ${s.world.campaign.solved_count()}/${s.world.lib.problems.len()}", "", s.view == .Map, .ToggleMap)
+            if s.view != .Editor {
+                v.text("prob_title", p.title, title)
+            } else {
+                ghost_button(mut v, pal, "toggle_left", "sidebar.left", "", "", s.left_open, .ToggleLeft)
+                ghost_button(mut v, pal, "toggle_right", "sidebar.right", "", "", s.right_open, .ToggleRight)
+            }
         }
-        v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
-            icon_button(mut v, pal, "prefs_btn", "gearshape.fill", "Preferences ⌘,", s.prefs.open, .Prefs { msg: .Show { open: true } })
-            v.button_styled("fmt_btn", "Format ⌘⇧F", button, .Edit { msg: .Format })
-            icon_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug ⌘⇧D", s.view == .Debug, .ToggleDebug)
+        v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0 }) { v =>
+            ghost_button(mut v, pal, "lang_btn", "chevron.left.forwardslash.chevron.right", s.edit.ed.lang.label(), "", false, .Prefs { msg: .Show { open: true } })
+            if s.view == .Editor {
+                ghost_button(mut v, pal, "fmt_btn", "text.alignleft", "Format", "⌘⇧F", false, .Edit { msg: .Format })
+            }
+            ghost_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug", "⌘⇧D", s.view == .Debug, .ToggleDebug)
+            ghost_button(mut v, pal, "prefs_btn", "gearshape.fill", "", "⌘,", s.prefs.open, .Prefs { msg: .Show { open: true } })
             if s.run.busy.is_some() {
-                v.button_styled("run_btn", "Stop ⌘.", run, .Run { msg: .Stop })
+                v.button_styled("run_btn", "Stop ⌘.", stop, .Run { msg: .Stop })
             } else {
                 v.button_styled("run_btn", "Run ⌘↵", run, .RunCode)
             }

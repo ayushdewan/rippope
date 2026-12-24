@@ -47,6 +47,8 @@ pub struct Palette {
     pub trim_lit: ui.Color,
     /// Recesses that hold program text.
     pub bg_well: ui.Color,
+    /// Calm low-grain dark vellum for long-form prose.
+    pub bg_codex: ui.Color,
     pub bg_app: ui.Color,
     pub bg_panel: ui.Color,
     pub bg_panel_elev: ui.Color,
@@ -93,13 +95,14 @@ priv fn lantern() -> Palette {
         trim: ui.Color.from_rgb(0x7A5F37u32, 1.0),
         trim_lit: ui.Color.from_rgb(0xE0B566u32, 1.0),
         bg_well: ui.Color.from_rgb(0x141019u32, 1.0),
+        bg_codex: ui.Color.from_rgb(0x17131Eu32, 1.0),
         bg_app: ui.Color.from_rgb(0x0F0C14u32, 1.0),
         bg_panel: ui.Color.from_rgb(0x1D1823u32, 1.0),
         bg_panel_elev: ui.Color.from_rgb(0x2B2431u32, 1.0),
         bg_editor: ui.Color.from_rgb(0x15111Au32, 1.0),
         bg_gutter: ui.Color.from_rgb(0x07050Au32, 0.45),
         bg_active_line: ui.Color.from_rgb(0x3A2F40u32, 0.65),
-        bg_selection: ui.Color.from_rgb(0xF0A050u32, 0.65),
+        bg_selection: ui.Color.from_rgb(0xF0A050u32, 0.26),
         bg_bracket: ui.Color.from_rgb(0xF6C453u32, 0.25),
         border_subtle: ui.Color.from_rgb(0x41364Au32, 1.0),
         indent_guide: ui.Color.from_rgb(0x41364Au32, 0.7),
@@ -140,7 +143,6 @@ pub fn palette_for(id: ThemeId) -> Palette {
         bg_panel_elev: render.made_of(p.bg_panel_elev, .Plaque),
         bg_editor: render.made_of(p.bg_editor, .Slate),
         accent: render.made_of(p.accent, .Ember),
-        cursor: render.made_of(p.cursor, .Lantern),
         ..p
     }
 }

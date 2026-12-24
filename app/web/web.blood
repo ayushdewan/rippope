@@ -91,7 +91,11 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     }
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
-    app.look.hero_art = rippope.HeroArt { images: pictures(rippope.hero_names(), mut next, mut fires) }
+    app.look.hero_art = rippope.HeroArt {
+        images: pictures(rippope.hero_names(""), mut next, mut fires),
+        perry: pictures(rippope.hero_names("perry_"), mut next, mut fires),
+        use_perry: false,
+    }
     app.look.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
     let names = rippope.prop_names()
     let ids = pictures(names, mut next, mut fires)

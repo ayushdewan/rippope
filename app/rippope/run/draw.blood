@@ -16,7 +16,7 @@ priv fn draw_output_box(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
     let fill = if error { rippope.tint(pal.bg_well, pal.danger, 0.08) } else { pal.bg_well }
     let border = if error { rippope.tint(pal.bg_well, pal.danger, 0.45) } else { pal.border_subtle }
     let shell = v.style(rippope.box_style(fill, border, ui.Insets.xy(9.0, 6.0)))
-    let mono = v.style(rippope.text_style(if error { pal.danger } else { pal.text_primary }, rippope.TYPE_SMALL, look.code_face))
+    let mono = v.style(rippope.text_style(if error { pal.danger } else { pal.text_primary }, rippope.TYPE_SMALL, look.output_face))
     v.col(key, ui.Box { w: .Fill, h: .Hug, style: shell }) { v =>
         v.text("t", text, mono)
     }
@@ -226,7 +226,7 @@ priv fn draw_custom_section(s: State, world: rippope.World, look: rippope.Look, 
     let head = v.style(rippope.heading_style(pal))
     let small_lbl = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
     let muted = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR))
-    let btn = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_style(pal) })
+    let btn = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_ghost_style(pal) })
     let primary = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_primary_style(pal) })
     let card = v.style(rippope.card_style(pal, ui.Insets.all(10.0)))
     let showing_custom = s.is_custom_view(world.room)
@@ -295,9 +295,12 @@ priv fn draw_custom_section(s: State, world: rippope.World, look: rippope.Look, 
 /// Draws the right pane. `kept` are the languages with passing code for the open problem, and `custom` are its custom tests.
 pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Gear, kept: Vec<lang.Language>, custom: Vec<judge.TestCaseInput>, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
-    let pane = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
+    let pane = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
     let tray = v.style(ui.Style { pad: ui.Insets.xy(11.0, 0.0) })
-    let table = v.style(ui.Style { pad: ui.Insets { left: 11.0, top: 6.0, right: 11.0, bottom: 8.0 } })
+    let table = v.style(ui.Style { pad: ui.Insets { left: 11.0, top: 6.0, right: 11.0, bottom: 20.0 } })
+    let fade_bar = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: ui.Color.with_alpha(pal.bg_codex, 0.0), to: ui.Color.with_alpha(pal.bg_codex, 0.96), vertical: true }),
+    })
     v.col("right_col", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill }) { v =>
         v.col("right_pane", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fill, gap: 4.0, style: pane }) { v =>
             let p = world.problem()
@@ -328,6 +331,8 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Ge
                     draw_solution_card(kept, pal, mut v)
                 }
             }
+            v.rect("tc_fade", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 }, style: fade_bar })
+            v.decorative()
             v.col("tray", ui.Box { w: .Fill, h: .Hug, style: tray }) { v =>
                 draw_hand(mut v, s, world, look)
             }

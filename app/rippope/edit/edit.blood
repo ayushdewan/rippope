@@ -7,7 +7,9 @@ pub const CURSOR_BLINK_HALF_NS: u64 = 530_000_000u64
 pub struct State {
     pub ed: editor.Editor,
     pub snap: RenderSnapshot,
+    pub scroll_x: f32,
     pub scroll_y: f32,
+    pub viewport_w: f32,
     pub viewport_h: f32,
     pub focused: bool,
     dragging: bool,
@@ -24,7 +26,7 @@ pub enum Msg {
     Down { x: f32, y: f32, clicks: u32, shift: bool, vh: f32 },
     Move { x: f32, y: f32, vh: f32 },
     Up,
-    Scroll { dy: f32, vh: f32 },
+    Scroll { dx: f32, dy: f32, vw: f32, vh: f32 },
     Key { key: ui.KeyIn, mods: ui.Mods, vh: f32 },
     Text { text: str, vh: f32 },
     Focus { focused: bool },
@@ -37,7 +39,7 @@ pub fn State.new(code: str, l: lang.Language) -> State {
     let viewport_h: f32 = 680.0
     let snap = build_render_snapshot(mut ed, 0.0, viewport_h)
     State {
-        ed: move ed, snap: move snap, scroll_y: 0.0, viewport_h, focused: true, dragging: false,
+        ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 640.0, viewport_h, focused: true, dragging: false,
         blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(),
     }
 }
@@ -47,7 +49,7 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
     match msg {
         .Down { x, y, clicks, shift, vh } => {
             s.fit(vh)
-            let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, look.char_w)
+            let pos = point_to_byte(mut s.ed, x + s.scroll_x, y, s.scroll_y, look.char_w)
             s.focused = true
             s.dragging = clicks < 2u32
             if clicks >= 3u32 {
@@ -62,15 +64,20 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
         .Move { x, y, vh } => {
             s.fit(vh)
             if s.dragging {
-                let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, look.char_w)
+                let pos = point_to_byte(mut s.ed, x + s.scroll_x, y, s.scroll_y, look.char_w)
                 s.ed.buf.set_cursor(pos, true)
                 s.sync(false)
             }
         },
         .Up => s.dragging = false,
-        .Scroll { dy, vh } => {
+        .Scroll { dx, dy, vw, vh } => {
             s.fit(vh)
+            if vw > 80.0 {
+                s.viewport_w = vw
+            }
             s.scroll_y = std.num.clamp(s.scroll_y + dy, 0.0, max_scroll_y(s.ed.buf.line_count(), s.viewport_h))
+            let max_x = std.num.max(0.0, 120.0 * look.char_w - std.num.max(s.viewport_w - GUTTER_WIDTH - CODE_PAD_X, 80.0))
+            s.scroll_x = std.num.clamp(s.scroll_x + dx, 0.0, max_x)
             s.sync(false)
         },
         .Key { key, mods, vh } => {
@@ -115,6 +122,7 @@ priv fn State.fit(mut s: State, h: f32) {
 pub fn State.open(mut s: State, code: str, l: lang.Language) {
     s.ed.set_language(l)
     s.ed.set_text(code)
+    s.scroll_x = 0.0
     s.scroll_y = 0.0
     s.sync(false)
 }
@@ -127,6 +135,7 @@ pub fn State.replace(mut s: State, code: str) {
         s.ed.buf.set_cursor(0, false)
         s.ed.clear_diagnostics()
     }
+    s.scroll_x = 0.0
     s.scroll_y = 0.0
     s.sync(false)
 }
@@ -225,12 +234,13 @@ pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, 
     }
 }
 
-/// Sparks for a verdict: a shower over the code, or a jolt at the caret.
+/// Sparks for a verdict: subtle gold stars at the caret on victory (leaving code legible), or a jolt on failure.
 pub fn State.celebrate(mut s: State, won: bool, char_w: f32) {
+    let (cx, cy) = s.caret_xy(char_w)
     if won {
-        s.fx.spawn_ac_celebration(340.0, 260.0)
+        s.fx.spawn_stars(cx, cy, 8)
+        s.fx.spawn_keystroke_sparks(cx, cy, 10, .Warning)
     } else {
-        let (cx, cy) = s.caret_xy(char_w)
         s.fx.spawn_error_feedback(cx, cy)
     }
 }

@@ -11,14 +11,18 @@ pub const SPRITE_FOOT: u64 = 4
 /// Uploaded images indexed by tier then pose. Poses that have no art yet stay empty.
 pub struct HeroArt {
     pub images: Vec<ui.ImageId>,
+    pub perry: Vec<ui.ImageId>,
+    pub use_perry: bool,
 }
 
 pub fn HeroArt.none() -> HeroArt {
     let images: Vec<ui.ImageId> = []
+    let perry: Vec<ui.ImageId> = []
     for _ in 0..16u64 {
         images.push(ui.ImageId.none())
+        perry.push(ui.ImageId.none())
     }
-    HeroArt { images: move images }
+    HeroArt { images: move images, perry: move perry, use_perry: false }
 }
 
 priv fn pose_index(mood: HeroMood) -> u64 {
@@ -34,35 +38,50 @@ priv fn pose_name(pose: u64) -> str {
     if pose == 0 { "idle" } else if pose == 1 { "cast" } else if pose == 2 { "victory" } else { "hurt" }
 }
 
-/// The closest art for `tier` and `mood`: that pose, else the tier's idle so its gear still shows,
-/// else the first tier's pose.
-pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
-    let exact = a.images[tier.index() * 4 + pose_index(mood)]
+priv fn pick_from(bank: Vec<ui.ImageId>, tier: GearTier, mood: HeroMood) -> ui.ImageId {
+    if bank.len() < 16 {
+        return ui.ImageId.none()
+    }
+    let exact = bank[tier.index() * 4 + pose_index(mood)]
     if !exact.is_none() {
         return exact
     }
-    let idle = a.images[tier.index() * 4]
+    let idle = bank[tier.index() * 4]
     if !idle.is_none() {
         return idle
     }
-    a.images[pose_index(mood)]
+    bank[pose_index(mood)]
+}
+
+/// The closest art for `tier` and `mood`: that pose, else the tier's idle so its gear still shows,
+/// else the first tier's pose.
+pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
+    if a.use_perry {
+        let p = pick_from(a.perry, tier, mood)
+        if !p.is_none() {
+            return p
+        }
+    }
+    pick_from(a.images, tier, mood)
 }
 
 /// File names of the sprites, in the order of `HeroArt.images`.
-pub fn hero_names() -> Vec<str> {
+pub fn hero_names(prefix: str = "") -> Vec<str> {
     let names: Vec<str> = []
     for tier in 1..5u64 {
         for pose in 0..4u64 {
-            names.push("tier${tier}_${pose_name(pose)}")
+            names.push("${prefix}tier${tier}_${pose_name(pose)}")
         }
     }
     names
 }
 
-/// Uploads whatever sprites exist under `resources/sprites`.
-pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    let art = HeroArt.none()
-    let names = hero_names()
+priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    let out: Vec<ui.ImageId> = []
+    for _ in 0..16u64 {
+        out.push(ui.ImageId.none())
+    }
+    let names = hero_names(prefix)
     for i in 0..names.len() {
         let bytes = try {
             std.sys.Fs.read("resources/sprites/${names[i]}.rgba")?
@@ -72,10 +91,19 @@ pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs
         if bytes.len() == SPRITE_W * SPRITE_H * 4 {
             let id = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
             r.picture(id, bytes.view_of(), SPRITE_W, SPRITE_H)
-            art.images[i] = id
+            out[i] = id
         }
     }
-    art
+    out
+}
+
+/// Uploads whatever sprites exist under `resources/sprites`.
+pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    HeroArt {
+        images: upload_hero_bank(mut sh, mut r, ""),
+        perry: upload_hero_bank(mut sh, mut r, "perry_"),
+        use_perry: false,
+    }
 }
 
 /// Width of a sprite drawn `height` points tall.

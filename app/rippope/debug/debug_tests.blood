@@ -185,12 +185,12 @@ test "Debug is its own button, and never judges or clears a room" {
             assert false
             return
         }
-        let (x, y) = (372.0 + f.machines[n].at.x + 20.0, 48.0 + rippope.COURSE_H + f.machines[n].at.y + 20.0)
+        let (x, y) = (372.0 + f.machines[n].at.x + 20.0, rippope.TOP_BAR_H + rippope.LINTEL_H + f.machines[n].at.y + 20.0)
         w.input(mut app, ui.Input.Down { x, y })
         w.input(mut app, ui.Input.Up { x, y })
         assert app.debug.is_watched("n")
         // Clicking line 14 of the code runs on to it.
-        let line_y = 48.0 + rippope.COURSE_H + 12.0 + 13.5 * DEBUG_LINE_H
+        let line_y = rippope.TOP_BAR_H + rippope.LINTEL_H + 12.0 + 13.5 * DEBUG_LINE_H
         w.input(mut app, ui.Input.Down { x: 120.0, y: line_y })
         w.input(mut app, ui.Input.Up { x: 120.0, y: line_y })
         let .Some(t) = app.debug.trace else { return }

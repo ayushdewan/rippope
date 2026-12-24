@@ -34,13 +34,17 @@ priv fn draw_file_bar(name: str, status: vault.Status, look: rippope.Look, mut v
         .Saved => ("checkmark.circle.fill", "Saved", pal.success),
         .Failed { .. } => ("exclamationmark.triangle.fill", "Not saved, try again", pal.danger),
     }
-    let bar = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 0.0) })
+    let bar = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets.xy(14.0, 0.0) })
     let quiet = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, look.code_face))
-    let button = v.style(ui.Style { pad: ui.Insets.xy(9.0, 2.0), border: .Some(rippope.tint(pal.bg_panel_elev, ink, 0.55)), shadow_alpha: 0.0, ..rippope.button_style(pal) })
-    v.row("file_bar", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar }) { v =>
-        rippope.rail(mut v, pal, 0.0, 0.0, 36.0, true)
-        rippope.rail(mut v, pal, 0.0, 0.0, 36.0, true, .End)
-        rippope.rail(mut v, pal, 0.0, 36.0 - rippope.RAIL_W * 0.5, 4000.0, false)
+    let button = v.style(ui.Style {
+        pad: ui.Insets.xy(8.0, 3.0),
+        border: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_codex, ink, 0.55), 0.9)),
+        ..rippope.button_ghost_style(pal)
+    })
+    v.row("file_bar", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar }) { v =>
+        rippope.rail(mut v, pal, 0.0, 0.0, 32.0, true)
+        rippope.rail(mut v, pal, 0.0, 0.0, 32.0, true, .End)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 31.0, w: 4000.0, h: 1.0 }, fill: ui.Color.with_alpha(pal.border_subtle, 0.8) })
         if status is .Failed { why } {
             v.text("name", "Could not save: ${why}", v.style(rippope.text_style(pal.danger, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
         } else {
@@ -48,9 +52,9 @@ priv fn draw_file_bar(name: str, status: vault.Status, look: rippope.Look, mut v
         }
         v.row("save", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: button }) { v =>
             v.on_click(.Save)
-            v.system_symbol("sym", symbol, 13.0, 10.0, 2u8, ui.IconTint.Color { color: ink })
-            v.text("lbl", label, v.style(rippope.text_style(ink, 13.5, rippope.FACE_DISPLAY)))
-            v.text("key", "⌘S", v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+            v.system_symbol("sym", symbol, 12.0, 10.0, 2u8, ui.IconTint.Color { color: ink })
+            v.text("lbl", label, v.style(rippope.text_style(ink, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+            v.text("key", "⌘S", v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR)))
         }
     }
 }
@@ -58,7 +62,7 @@ priv fn draw_file_bar(name: str, status: vault.Status, look: rippope.Look, mut v
 /// The file bar, the code, the diagnostic nearest the cursor, and the status bar.
 pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
-    let strip = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 6.0) })
+    let strip = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets.xy(14.0, 5.0) })
     let muted = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
     let quiet = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
     let hot = v.style(rippope.text_style(pal.accent, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD))
@@ -72,14 +76,18 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
                 .Warning => pal.warning,
                 .Info => pal.accent,
             }
-            let bar = v.style(ui.Style { bg: .Some(rippope.tint(pal.bg_editor, ink, 0.14)), pad: ui.Insets.xy(14.0, 7.0) })
+            let bar = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_codex, ink, 0.16), 1.0)), pad: ui.Insets.xy(14.0, 6.0) })
             let others = s.ed.diagnostics.len() - 1
             v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, style: bar }) { v =>
+                rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true)
+                rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true, .End)
                 v.text("diag_msg", "Line ${d.line + 1}: ${d.message}${if others > 0 { "  (+${others} more)" } else { "" }}", v.style(rippope.text_style(ink, rippope.TYPE_SMALL, look.code_face)))
             }
         }
-        v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip }) { v =>
-            rippope.rail(mut v, pal, 0.0, 0.0 - rippope.RAIL_W * 0.5, 4000.0, false)
+        v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip }) { v =>
+            rippope.rail(mut v, pal, 0.0, 0.0, 26.0, true)
+            rippope.rail(mut v, pal, 0.0, 0.0, 26.0, true, .End)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 4000.0, h: 1.0 }, fill: ui.Color.with_alpha(pal.border_subtle, 0.8) })
             if around.warning.is_empty() {
                 v.text("banner", around.banner, muted)
             } else {

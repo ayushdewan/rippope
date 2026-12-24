@@ -19,6 +19,8 @@ pub enum Msg {
     Prefs { msg: rippope.prefs.Msg },
     ToggleMap,
     ToggleDebug,
+    ToggleLeft,
+    ToggleRight,
     /// Opens a room and its problem.
     Enter { idx: u64 },
     /// Clears a room by hand, or takes that back.
@@ -48,6 +50,8 @@ pub struct AppState {
     pub debug: rippope.debug.State,
     pub prefs: rippope.prefs.State,
     pub gear: Gear,
+    pub left_open: bool,
+    pub right_open: bool,
 }
 
 /// Stable `ui.Id` of the focusable code viewport node.
@@ -61,7 +65,7 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
     let s = AppState {
         view: .Editor, look: Look.new(code_face, char_w), out: Outbox.new(), vault: vault.State.new(), stashed: edit.ed.version(),
         map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(),
-        gear: Gear.new(), edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
+        gear: Gear.new(), left_open: true, right_open: true, edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
     }
     s.out.say("⌘↵: Run Local Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
     s
@@ -74,6 +78,7 @@ fn AppState.dress(mut s: AppState) {
     s.look.pal = palette_for(s.prefs.theme)
     s.look.still = !s.prefs.is_on(.FloatingCards)
     s.look.covered = s.prefs.open
+    s.look.hero_art.use_perry = s.edit.ed.lang == .Python
 }
 
 /// Leaves the room that is open and goes into room `idx`.
@@ -142,6 +147,7 @@ pub fn AppState.use_language(mut s: AppState, l: lang.Language) {
     if l != s.edit.ed.lang {
         s.stash()
         s.open_draft(l)
+        s.look.hero_art.use_perry = l == .Python
         s.keep_progress()
     }
 }
@@ -283,18 +289,23 @@ impl ui.App<Msg> for AppState {
             v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .Prefs { msg: .Show { open: !s.prefs.open } })
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
                 draw_top_bar(s, mut v)
-                stone_course(mut v, pal, "lintel", v.vp().w, 41)
+                lintel(mut v, pal)
                 match s.view {
                     .Editor => {
+                        let vp_w = v.vp().w
                         v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { v =>
-                            draw_problem_pane(s.world, s.look, mut v)
+                            if s.left_open {
+                                draw_problem_pane(s.world, s.look, if vp_w < 1120.0 { 264.0 } else { 320.0 }, mut v)
+                            }
                             rippope.edit.draw(s.edit, rippope.edit.Around {
                                 file: "${s.world.problem().id}.${s.edit.ed.lang.ext()}", status: s.vault.status(s.open_key()),
                                 banner: s.out.banner.clone(), warning: s.save_warning(), relative_lines: s.prefs.is_on(.RelativeLines),
                             }, s.look, mut v)
                             // The solution card would give the result away.
-                            let kept: Vec<lang.Language> = if s.run.finale_due { [] } else { s.solved_in() }
-                            rippope.run.draw(s.run, s.world, s.look, s.gear, kept, s.custom_cases(s.world.room), mut v)
+                            if s.right_open {
+                                let kept: Vec<lang.Language> = if s.run.finale_due { [] } else { s.solved_in() }
+                                rippope.run.draw(s.run, s.world, s.look, s.gear, kept, s.custom_cases(s.world.room), mut v)
+                            }
                         }
                     },
                     .Map => rippope.map.draw(s.map, s.world, s.look, mut v),
@@ -360,6 +371,14 @@ impl ui.App<Msg> for AppState {
             },
             .ToggleMap => s.toggle_map(),
             .ToggleDebug => s.toggle_debug(),
+            .ToggleLeft => {
+                s.left_open = !s.left_open
+                s.out.play(.UiClick, 0.55, 1.0)
+            },
+            .ToggleRight => {
+                s.right_open = !s.right_open
+                s.out.play(.UiClick, 0.55, 1.0)
+            },
             .Enter { idx } => {
                 if s.world.campaign.status(idx) != .Locked {
                     s.enter(idx)

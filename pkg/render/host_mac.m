@@ -407,7 +407,7 @@ static uint64_t shape_all(const Run *runs, size_t run_n, const Icon *icons, size
         if (banded) memcpy(&band, &r->clip[1], 4);
         g.ink = packed(r->rgba);
         g.fade = r->fade_y;
-        g.flags = (band & 255) | (r->align & 128 ? 256 : 0) | (r->face == FACE_DISPLAY ? 512 : 0);
+        g.flags = (band & 255) | (r->align & 128 ? 256 : 0) | (r->face == FACE_DISPLAY && r->size >= 18 * 16 ? 512 : 0);
         p.like = g;
         p.shift[0] = r->shift[0];
         p.shift[1] = r->shift[1];

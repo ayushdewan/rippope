@@ -142,6 +142,7 @@ priv fn reads_as_math(core: str) -> bool {
     let n = xs.len()
     let value = false
     let i: u64 = 0
+    let has_math_mark = false
     while i < n {
         let c = xs[i].c
         let ch = core[xs[i].at..xs[i].at + xs[i].len]
@@ -158,6 +159,7 @@ priv fn reads_as_math(core: str) -> bool {
                 return false
             }
             value = true
+            has_math_mark = true
             i = j
             continue
         }
@@ -167,14 +169,22 @@ priv fn reads_as_math(core: str) -> bool {
             if !decimal && !range {
                 return false
             }
-        } else if is_digit(c) || script_of(ch) is .Some(_) {
+            if range {
+                has_math_mark = true
+            }
+        } else if is_digit(c) {
             value = true
-        } else if !is_open(c) && !is_close(c) && c != 44u32 && c != 47u32 && !is_operator(ch) {
+        } else if script_of(ch) is .Some(_) {
+            value = true
+            has_math_mark = true
+        } else if is_operator(ch) {
+            has_math_mark = true
+        } else if !is_open(c) && !is_close(c) && c != 44u32 && c != 47u32 {
             return false
         }
         i += 1
     }
-    value
+    value && has_math_mark
 }
 
 /// Tells the variable a from the article: "a and b" and "a ≤ b" against "a string" and "a 7 x 7 grid".
@@ -285,7 +295,8 @@ pub fn math_words(text: str) -> Vec<MathWord> {
         let name = bare(token)
         let runs: Vec<MathRun> = []
 
-        let times = token == "x" && before_math && without_stop(tokens[i - 1]) == tokens[i - 1] && reads_as_math(bare(next))
+        let prev_num = i > 0 && is_number(bare(tokens[i - 1]))
+        let times = token == "x" && (before_math || prev_num) && without_stop(tokens[i - 1]) == tokens[i - 1] && (reads_as_math(bare(next)) || is_number(bare(next)))
         let operator = times || (is_operator(token) && (token != "-" || before_math))
         if operator {
             runs.push(MathRun { text: if times { "×" } else if token == "-" { "−" } else { token.clone() }, ink: .Upright })

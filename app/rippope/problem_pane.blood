@@ -10,36 +10,35 @@ pub fn format_time_limit(ms: u64) -> str {
     }
 }
 
-const PANEL_W: f32 = 340.0
-const PANEL_PAD: f32 = 20.0
+const PANEL_PAD: f32 = 18.0
 
 /// One headed block of the problem panel. Paragraphs share the body size and color.
-priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, paras: Vec<str>) {
+priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, paras: Vec<str>, text_w: f32) {
     let pal = look.pal
     let head = v.style(heading_style(pal))
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { v =>
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
         if !heading.is_empty() {
             v.text("h", heading, head)
         }
         v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 11.0 }) { v =>
             for i in 0..paras.len() {
-                draw_math_text(mut v, "p_${i}", paras[i], PANEL_W - PANEL_PAD * 2.0, TYPE_BODY, pal.text_primary, look.math_faces)
+                draw_math_text(mut v, "p_${i}", paras[i], text_w, TYPE_BODY, pal.text_primary, look.math_faces)
             }
         }
     }
 }
 
 /// Problem statement pane, drawn again when what it shows changes.
-pub fn draw_problem_pane(w: World, look: Look, mut v: ui.View<Msg>) {
+pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>) {
     let pal = look.pal
     let p = w.problem()
     let is_solved = w.campaign.is_solved(w.room)
     let best = w.campaign.best_ms(w.room)
-    let key = mix_key(mix_key(w.room, best ?? 0), if is_solved { 1 } else { 0 })
-    let text_w = PANEL_W - PANEL_PAD * 2.0
+    let key = mix_key(mix_key(mix_key(w.room, best ?? 0), if is_solved { 1 } else { 0 }), panel_w.to_u64())
+    let text_w = panel_w - PANEL_PAD * 2.0
 
-    let pane_style = v.style(ui.Style { bg: .Some(pal.bg_panel) })
-    let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 16.0 } })
+    let pane_style = v.style(ui.Style { bg: .Some(pal.bg_codex) })
+    let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 14.0 } })
     let scroll_pad = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 24.0 } })
     let domain_st = v.style(small_text(w.hue(p.chapter)))
     let muted_st = v.style(small_text(pal.text_muted))
@@ -47,10 +46,11 @@ pub fn draw_problem_pane(w: World, look: Look, mut v: ui.View<Msg>) {
     let title_st = v.style(title_style(pal))
     let value_st = v.style(text_style(pal.text_primary, TYPE_BODY, ui.FACE_SEMIBOLD))
     let head_st = v.style(heading_style(pal))
-    let link_st = v.style(button_style(pal))
+    let link_st = v.style(button_ghost_style(pal))
+    let rule_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)) })
 
-    v.col_rev("left_pane", key, ui.Box { w: .Fixed { pt: PANEL_W }, h: .Fill, style: pane_style }) { v =>
-        v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: header_style }) { v =>
+    v.col_rev("left_pane", key, ui.Box { w: .Fixed { pt: panel_w }, h: .Fill, style: pane_style }) { v =>
+        v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: header_style }) { v =>
             v.col("name", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
                 v.row("tags_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                     v.row("tag_l", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
@@ -63,7 +63,7 @@ pub fn draw_problem_pane(w: World, look: Look, mut v: ui.View<Msg>) {
                 }
                 v.text("p_title", p.title, title_st)
             }
-            v.row("spec_row", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { v =>
+            v.row("spec_row", ui.Box { w: .Fill, h: .Hug, gap: 22.0 }) { v =>
                 v.col("tl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
                     v.text("k", "Time limit", muted_st)
                     v.text("v", format_time_limit(p.time_limit_ms), value_st)
@@ -81,18 +81,18 @@ pub fn draw_problem_pane(w: World, look: Look, mut v: ui.View<Msg>) {
             }
         }
 
-        v.col("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: RAIL_W } }) { v => rail(mut v, pal, 0.0, 0.0, PANEL_W, false) }
+        v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
 
-        v.scroll("prob_scroll", ui.Box { w: .Fill, h: .Fill, gap: 20.0, style: scroll_pad }) { v =>
+        v.scroll("prob_scroll", ui.Box { w: .Fill, h: .Fill, gap: 18.0, style: scroll_pad }) { v =>
             let own_brief = p.statement_paras.is_empty()
             if !own_brief {
-                draw_section(look, mut v, "stmt_sec", "", p.statement_paras)
+                draw_section(look, mut v, "stmt_sec", "", p.statement_paras, text_w)
             } else if !p.summary.is_empty() {
-                draw_section(look, mut v, "stmt_sec", "Quest brief", [p.summary.clone()])
+                draw_section(look, mut v, "stmt_sec", "Quest brief", [p.summary.clone()], text_w)
             }
             if !p.input_desc.is_empty() {
-                draw_section(look, mut v, "in_sec", "Input", [p.input_desc.clone()])
-                draw_section(look, mut v, "out_sec", "Output", [p.output_desc.clone()])
+                draw_section(look, mut v, "in_sec", "Input", [p.input_desc.clone()], text_w)
+                draw_section(look, mut v, "out_sec", "Output", [p.output_desc.clone()], text_w)
             }
             if !p.constraints.is_empty() {
                 v.col("con_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>

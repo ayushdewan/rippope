@@ -280,7 +280,7 @@ export class Text {
                 const [x, y] = [rx + shift[0], ry + shift[1]];
                 if (x > clip[2] || y > clip[3] || x + rw < clip[0] || y + rh < clip[1]) continue;
                 const band = banded ? v.getUint32(at + 20, true) & 255 : 0;
-                const like = { clip, ink: v.getUint32(at + 44, true), fade: v.getFloat32(at + 60, true), flags: band | (align & 128 ? 256 : 0) | (face === FACE_DISPLAY ? 512 : 0) };
+                const like = { clip, ink: v.getUint32(at + 44, true), fade: v.getFloat32(at + 60, true), flags: band | (align & 128 ? 256 : 0) | (face === FACE_DISPLAY && size >= 18 * 16 ? 512 : 0) };
                 const pt = Math.max(size / 16, 6);
                 const m = metricsOf(face);
                 const string = read(off, n);
