@@ -451,3 +451,179 @@ test "custom test composer edits via TextBox, runs custom cases, and never clear
         assert app.custom_cases(room).is_empty()
     }
 }
+
+test "wave4_editor_horizontal_scroll_keeps_caret_visible_clips_gutter_aligns_sparks_and_maps_gutter_clicks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        let long_line = "    int alpha_beta_gamma = first_operand_value + second_operand_value + third_operand_value + fourth_operand_value;"
+        app.edit.open(long_line, .Cpp)
+        app.look.now_ns = 1_000_000_000u64
+
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let _ = w.step_host(app, mut sh)
+        let vp_id = editor_viewport_id()
+        let .Some(vp_rect) = w.rect_of(vp_id) else { sh.close(); assert false; return }
+        w.input(mut app, ui.Input.Focus { id: vp_id })
+
+        // 1. Pressing End auto-scrolls horizontally so the caret stays inside the viewport.
+        w.input(mut app, ui.Input.Key { key: .End })
+        let _ = w.step_host(app, mut sh)
+        let end_caret_x = rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + app.edit.snap.cursor_col.to_f32() * 9.0 - app.edit.scroll_x
+        assert app.edit.scroll_x > 0.0 && end_caret_x <= vp_rect.w
+
+        // 2. Pressing Home auto-scrolls back so column 0 is visible to the right of the gutter.
+        w.input(mut app, ui.Input.Key { key: .Home })
+        let _ = w.step_host(app, mut sh)
+        let home_caret_x = rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + app.edit.snap.cursor_col.to_f32() * 9.0 - app.edit.scroll_x
+        assert home_caret_x >= rippope.edit.GUTTER_WIDTH
+
+        // 3. Scroll right by 150pt: code runs are hardware-clipped at >= GUTTER_WIDTH, and typing spawns sparks at the scrolled caret.
+        app.edit.ed.buf.set_cursor(20, false)
+        app.edit.sync(false)
+        w.input(mut app, ui.Input.Wheel { x: vp_rect.x + 200.0, y: vp_rect.y + 30.0, dx: 150.0, dy: 0.0 })
+        let _ = w.step_host(app, mut sh)
+
+        let text_bytes = if sh.core.fb.text.len() > 0 { sh.core.fb.text.view_of() } else { w.slab.v.decl.bytes.view_of() }
+        let gutter_bleeds: u64 = 0
+        for run in sh.core.fb.runs {
+            let r_arr = std.simd.f32x4.to_array(run.rect)
+            let s = std.text.from_utf8_lossy(text_bytes[run.byte_off.to_u64()..(run.byte_off + run.byte_len).to_u64()])
+            if (s == "int" || s == "alpha_beta_gamma") && r_arr[1] >= vp_rect.y && r_arr[1] <= vp_rect.y + vp_rect.h {
+                let c_arr = std.simd.f32x4.to_array(run.clip)
+                let clip_slot = c_arr[0].to_bits()
+                let clip_left = if (run.align & 64u8) != 0u8 && clip_slot.to_u64() < sh.core.fb.clips.len() {
+                    std.simd.f32x4.to_array(sh.core.fb.clips[clip_slot.to_u64()].rect)[0]
+                } else {
+                    c_arr[0]
+                }
+                let vis_left = std.num.max(r_arr[0], clip_left) - vp_rect.x
+                if vis_left < rippope.edit.GUTTER_WIDTH - 0.5 {
+                    gutter_bleeds += 1
+                }
+            }
+        }
+        assert gutter_bleeds == 0
+
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 'z' } })
+        let rendered_caret_x = rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + app.edit.snap.cursor_col.to_f32() * 9.0 - app.edit.scroll_x
+        let spark_x = app.edit.fx.particles[0].x
+        assert std.f32.abs(spark_x - rendered_caret_x) < 25.0
+
+        // 4. Clicking inside the line-number gutter while scrolled horizontally places the cursor at column 0.
+        let gx = vp_rect.x + 20.0
+        let gy = vp_rect.y + rippope.edit.CODE_PAD_TOP + 6.0
+        w.input(mut app, ui.Input.Down { x: gx, y: gy })
+        w.input(mut app, ui.Input.Up { x: gx, y: gy })
+        sh.close()
+        assert app.edit.snap.cursor_col == 0
+    }
+}
+
+test "wave4_closing_right_sidebar_blurs_custom_input_and_restores_focus_and_paste_to_editor" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let _ = w.step_host(app, mut sh)
+        w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+
+        let toggle_add = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tc_scroll").child("custom_section").child("custom_head").child("actions").child("toggle_add")
+        w.input(mut app, ui.Input.Activate { id: toggle_add })
+        let _ = w.step_host(app, mut sh)
+        w.input(mut app, ui.Input.Focus { id: rippope.run.custom_in_id() })
+        let _ = w.step_host(app, mut sh)
+        assert app.run.has_focus()
+
+        let toggle_right = ui.key("root").child("page").child("top_bar").child("left_group").child("toggle_right")
+        w.input(mut app, ui.Input.Activate { id: toggle_right })
+        let _ = w.step_host(app, mut sh)
+
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 88u32 } })
+        app.pasted(.Some("PASTED"))
+        sh.close()
+
+        let after_code = app.edit.ed.buf.text()
+        assert !app.right_open && !app.run.has_focus() && app.run.custom_in.text().is_empty()
+        assert after_code.contains("X") && after_code.contains("PASTED")
+    }
+}
+
+test "wave4_hand_hit_respects_parted_neighbors_and_top_z_focus_card" {
+    provide { std.sys.Host, judge.Meter } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        let .Some(room) = app.world.lib.find("cses/1623") else { assert false; return }
+        app.enter(room)
+        app.edit.open("#include <iostream>\nint main() { int n; std::cin >> n; std::cout << (n == 4 ? 1 : 999) << '\\n'; }\n", .Cpp)
+        app.run_code()
+        let .Some(req) = asked_judge(mut app) else { assert false; return }
+        conclude(mut app, judge.run_judge(req))
+        let _ = app.advance(20_000_000_000u64)
+        app.on(Msg.Run { msg: .CardPick { i: 2 } }, mut ui.Cmds.new<Msg>())
+
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let _ = w.step(app, mut sh, text)
+        let hand_id = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tray").child("hand")
+        let .Some(hr) = w.rect_of(hand_id) else { assert false; return }
+        w.input(mut app, ui.Input.Down { x: hr.x + 206.0, y: hr.y + 50.0 })
+        w.input(mut app, ui.Input.Up { x: hr.x + 206.0, y: hr.y + 50.0 })
+        assert app.run.open_hidden(app.world, app.look) == .Some(3)
+
+        // Overlapping 8-card hand: lifted card j = 2 (case index 3) is drawn on top of parted card j = 3.
+        while app.world.lib.problems[room].hidden_cases.len() < 8 {
+            let k = app.world.lib.problems[room].hidden_cases.len() + 2
+            app.world.lib.problems[room].hidden_cases.push(judge.TestCaseInput { label: "Hidden #${k}", input: "4\n1 2 3 4\n", expected: "0\n", is_hidden: true })
+        }
+        app.run_code()
+        let .Some(req8) = asked_judge(mut app) else { assert false; return }
+        conclude(mut app, judge.run_judge(req8))
+        let _ = app.advance(40_000_000_000u64)
+        app.on(Msg.Run { msg: .CardPick { i: 3 } }, mut ui.Cmds.new<Msg>())
+        app.run.card_hover = .None
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Down { x: hr.x + 102.0, y: hr.y + 50.0 })
+        w.input(mut app, ui.Input.Up { x: hr.x + 102.0, y: hr.y + 50.0 })
+        assert app.run.open_hidden(app.world, app.look) == .Some(3)
+    }
+}
+
+test "wave4_mathtext_closes_parenthesized_numbers_without_leaking_depth_and_formats_number_subtraction" {
+    let words = math_words("Compute aᵇ mod (10⁹ + 7) via (city n).")
+    let summary: Vec<str> = []
+    for w in words {
+        for r in w.runs {
+            summary.push("${r.text}:${r.ink}")
+        }
+    }
+    let joined = std.text.join(summary, " ")
+    assert !joined.contains("7):Ink.Prose") && !joined.contains("):Ink.Upright")
+    assert joined.contains("7:Ink.Upright ):Ink.Upright") && joined.contains("n:Ink.Italic ):Ink.Prose")
+    assert math_outline("1 - n and 10 - 3") == "1 − _n_ and 10 − 3"
+    assert math_outline("A, C, G, and T; L, R, U, D (city 1)") == "A, C, G, and T; L, R, U, D (city 1)"
+}
+
+test "wave4_use_language_updates_perry_sprite_immediately_and_rerecords_active_debug_view" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    app.look.hero_art.images[0] = ui.ImageId { raw: 101u32 }
+    app.look.hero_art.perry[0] = ui.ImageId { raw: 202u32 }
+    let cpp_src = "int main() {\n    int n = 3;\n    return 0;\n}"
+    app.edit.ed.set_text(cpp_src)
+    app.view = .Debug
+    app.debug.run = 1
+    app.debug.recording = true
+    let raw = "N\t0\tn\tint\t1\t3\nS\t2\t1\t0\tmain\t0\nE\tok\t3\t0\t\n"
+    app.traced(judge.read_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: cpp_src.clone(), input: "" }, raw, ""))
+    assert !app.look.hero_art.use_perry && app.look.hero_art.pick(app.look.tier, .Idle).raw == 101u32
+
+    let cmds = ui.Cmds.new<Msg>()
+    app.on(Msg.UseLanguage { lang: .Python }, mut cmds)
+    assert app.look.hero_art.use_perry && app.look.hero_art.pick(app.look.tier, .Idle).raw == 202u32
+    assert app.debug.recording
+    let .Some(req) = asked_trace(mut app) else { assert false; return }
+    assert req.lang == .Python
+}
