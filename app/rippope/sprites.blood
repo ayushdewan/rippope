@@ -1,10 +1,10 @@
-/// Painted Tavi sprites, one per gear tier and pose, baked to raw RGBA by `tools/build_sprites.py`.
+/// Painted hero sprites (Ca++erine and Perry Thornberg), one per gear tier and pose, baked to raw RGBA by `tools/build_sprites.py`.
 /// Without them the vector hero in `hero.blood` stands in.
 namespace rippope
 
 /// Canvas shared by every sprite, in texels. The feet rest `SPRITE_FOOT` above the bottom edge and
-/// are centered horizontally, so swapping poses never moves her.
-pub const SPRITE_W: u64 = 346
+/// are centered horizontally, so swapping poses never moves the hero.
+pub const SPRITE_W: u64 = 254
 pub const SPRITE_H: u64 = 320
 pub const SPRITE_FOOT: u64 = 4
 
@@ -111,8 +111,8 @@ pub fn sprite_width(height: f32) -> f32 {
     height * SPRITE_W.to_f32() / SPRITE_H.to_f32()
 }
 
-/// Draws Tavi with her feet at `(x, foot)` inside a full-size overlay, `height` points tall.
-pub fn draw_tavi(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearTier, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+/// Draws the active hero (Ca++erine or Perry Thornberg) with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
+pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearTier, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
     let image = art.pick(tier, mood)
     if image.is_none() {
         let k = height / HERO_H

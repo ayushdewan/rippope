@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Bakes the art in resources/sprites/src into the raw RGBA files the game loads.
 
-Tavi's sprites (tier*.png) share one canvas with her feet at the same spot, so poses and tiers swap
-without jumping. Creatures (foe_*.webp) are painted on white: each is cut out, then scaled to fill a
-square canvas and stood on its bottom edge. Needs Pillow. The canvas sizes it prints must match
-app/rippope/sprites.blood and app/rippope/foes.blood.
+Ca++erine's sprites (tier*.png) and Perry's sprites (perry/tier*.png) share one canvas with their
+feet at the same spot, so poses and tiers swap without jumping. Creatures (foe_*.webp) are painted
+on white: each is cut out, then scaled to fill a square canvas and stood on its bottom edge. Needs
+Pillow. The canvas sizes it prints must match app/rippope/sprites.blood and app/rippope/foes.blood.
 """
 import pathlib
 
@@ -24,7 +24,8 @@ def measure(image):
     """Bounding box of the visible pixels and the x center of the boots."""
     alpha = image.getchannel("A").point(lambda a: 255 if a > 24 else 0)
     left, top, right, bottom = alpha.getbbox()
-    boots = alpha.crop((0, bottom - 60, image.width, bottom)).getbbox()
+    band = max(60, round((bottom - top) * 0.12))
+    boots = alpha.crop((0, max(top, bottom - band), image.width, bottom)).getbbox()
     return (left, top, right, bottom), (boots[0] + boots[2]) / 2
 
 
@@ -81,37 +82,40 @@ def bake_foes():
     print(f"{len(sources)} creatures, canvas {FOE_SIZE} x {FOE_SIZE}")
 
 
-def bake_hero(folder, prefix="", fixed_width=None):
-    sources = sorted(folder.glob("tier*.png"))
-    if not sources:
-        return fixed_width
-    images = {p.stem: Image.open(p).convert("RGBA") for p in sources}
-    found = {name: measure(image) for name, image in images.items()}
-    half = max(max(cx - box[0], box[2] - cx) for box, cx in found.values())
-    tall = max(box[3] - box[1] for box, _ in found.values())
+def bake_heroes(banks):
+    loaded = []
+    for folder, prefix in banks:
+        sources = sorted(folder.glob("tier*.png"))
+        if not sources:
+            continue
+        images = {p.stem: Image.open(p).convert("RGBA") for p in sources}
+        found = {name: measure(image) for name, image in images.items()}
+        loaded.append((prefix, images, found))
+    if not loaded:
+        return
+    half = max(max(cx - box[0], box[2] - cx) for _, _, found in loaded for box, cx in found.values())
+    tall = max(box[3] - box[1] for _, _, found in loaded for box, _ in found.values())
     scale = (HEIGHT - 2 * FOOT) / tall
-    width = fixed_width or (int(2 * half * scale) + 2 * FOOT)
-    if fixed_width is None:
-        width += width % 2
-    elif 2 * half * scale + 2 * FOOT > width:
-        scale = min(scale, (width - 2 * FOOT) / (2 * half))
-    for name, image in images.items():
-        box, cx = found[name]
-        part = image.crop(box)
-        size = (round(part.width * scale), round(part.height * scale))
-        part = part.resize(size, Image.LANCZOS)
-        canvas = Image.new("RGBA", (width, HEIGHT), (0, 0, 0, 0))
-        x = round(width / 2 - (cx - box[0]) * scale)
-        canvas.paste(part, (x, HEIGHT - FOOT - part.height))
-        (OUT / f"{prefix}{name}.rgba").write_bytes(canvas.tobytes())
-    print(f"{len(images)} {prefix or 'hero '}sprites, canvas {width} x {HEIGHT}")
-    return width
+    width = int(2 * half * scale) + 2 * FOOT
+    width += width % 2
+    for prefix, images, found in loaded:
+        for name, image in images.items():
+            box, cx = found[name]
+            part = image.crop(box)
+            size = (round(part.width * scale), round(part.height * scale))
+            part = part.resize(size, Image.LANCZOS)
+            canvas = Image.new("RGBA", (width, HEIGHT), (0, 0, 0, 0))
+            x = round(width / 2 - (cx - box[0]) * scale)
+            canvas.paste(part, (x, HEIGHT - FOOT - part.height))
+            (OUT / f"{prefix}{name}.rgba").write_bytes(canvas.tobytes())
+        print(f"{len(images)} {prefix or 'hero '}sprites, canvas {width} x {HEIGHT}")
 
 
 def main():
-    width = bake_hero(SRC)
+    banks = [(SRC, "")]
     if (SRC / "perry").is_dir():
-        bake_hero(SRC / "perry", prefix="perry_", fixed_width=width)
+        banks.append((SRC / "perry", "perry_"))
+    bake_heroes(banks)
     bake_foes()
 
 

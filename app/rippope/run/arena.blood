@@ -1,5 +1,5 @@
-/// The arena under the trials: Tavi duels the room's creature while the judge runs, then replays
-/// the report as one exchange per test case. Her gear shows how much structure the code has.
+/// The arena under the trials: Ca++erine (or Perry Thornberg in Python) duels the room's creature while the judge runs, then replays
+/// the report as one exchange per test case. Their gear shows how much structure the code has.
 namespace rippope.run
 
 pub const ARENA_H: f32 = 252.0
@@ -7,8 +7,8 @@ const ARENA_W: f32 = 304.0
 const STAGE_TOP: f32 = 42.0
 const STAGE_H: f32 = 164.0
 const FLOOR_Y: f32 = 148.0
-const TAVI_X: f32 = 90.0
-const TAVI_H: f32 = 108.0
+const HERO_X: f32 = 90.0
+const HERO_TALL: f32 = 108.0
 const FOE_X: f32 = 216.0
 /// Middle of the creature's body, where blows land.
 const FOE_Y: f32 = 104.0
@@ -194,8 +194,8 @@ priv fn foe_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat) ->
     foe
 }
 
-/// Tavi dashes in to strike and is knocked back when a test fails.
-priv fn tavi_step(b: Beat) -> f32 {
+/// The hero dashes in to strike and is knocked back when a test fails.
+priv fn hero_step(b: Beat) -> f32 {
     match b.phase {
         .Strike { passed, .. } => if passed {
             rippope.swell(b.t) * 92.0
@@ -208,9 +208,9 @@ priv fn tavi_step(b: Beat) -> f32 {
     }
 }
 
-/// Everything behind Tavi: the casting circle and the tier-up pillar.
+/// Everything behind the hero: the casting circle and the tier-up pillar.
 priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palette, b: Beat, mut c: ui.canvas.Ctx) {
-    let center = pt(TAVI_X, STAGE_TOP + 92.0)
+    let center = pt(HERO_X, STAGE_TOP + 92.0)
     let ink = gear_ink(pal, look.tier)
     if b.phase == .Casting {
         let rings = 2 + look.tier.index()
@@ -228,7 +228,7 @@ priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palett
         let t = age.to_f32() / rippope.TIER_UP_NS.to_f32()
         let fade = 1.0 - t
         for i in 0..7u64 {
-            let x = TAVI_X - 36.0 + i.to_f32() * 12.0
+            let x = HERO_X - 36.0 + i.to_f32() * 12.0
             let rise = t * (70.0 + rippope.grain(i, 3) * 90.0)
             c.line(pt(x, STAGE_TOP + FLOOR_Y - rise), pt(x, STAGE_TOP + FLOOR_Y - rise - 26.0 * fade), ui.canvas.StrokeStyle {
                 width: 3.0, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND,
@@ -271,7 +271,7 @@ priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rip
         .Casting => {
             for i in 0..3u64 {
                 let lift = STAGE_TOP + 30.0 + i.to_f32() * 34.0
-                c.quad_bezier(pt(TAVI_X + 34.0, STAGE_TOP + 92.0), pt(ARENA_W * 0.55, lift), pt(home.x - 26.0, home.y), ui.canvas.StrokeStyle {
+                c.quad_bezier(pt(HERO_X + 34.0, STAGE_TOP + 92.0), pt(ARENA_W * 0.55, lift), pt(home.x - 26.0, home.y), ui.canvas.StrokeStyle {
                     width: 3.0 + power.to_f32(), ink: if i == 1 { pal.warning } else { pal.accent }, s0: 0.0, s1: 0.22, tail_feather_px: 34.0, caps: ui.CAP_ROUND,
                     drift: ui.canvas.Drift.Slide { period_ns: 620_000_000u64 + i * 140_000_000u64 },
                 })
@@ -292,7 +292,7 @@ priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rip
                     burst(mut c, home, u, 8, pal.warning)
                 }
             } else if !passed && b.t >= 0.45 {
-                burst(mut c, pt(TAVI_X + 8.0, STAGE_TOP + 92.0), (b.t - 0.45) / 0.55, 8, pal.danger)
+                burst(mut c, pt(HERO_X + 8.0, STAGE_TOP + 92.0), (b.t - 0.45) / 0.55, 8, pal.danger)
             }
         },
         .Finale { won } => {
@@ -337,7 +337,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
     let hp = s.enemy_health(world, look)
     let tier = look.tier
     let ink = gear_ink(pal, tier)
-    let step = tavi_step(b)
+    let step = hero_step(b)
     let kind = rippope.foe_for(world, world.room)
     let foe = foe_pose(s, world, look, b)
     let side = (if kind.is_boss() { BOSS_SIDE } else { FOE_SIDE }) * foe.size
@@ -350,7 +350,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
             let m = rippope.Mesh.new(1.0)
             m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 + rippope.wave(clock, 620, 0.0) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
             m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 - rippope.wave(clock, 620, 0.4) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
-            m.move_to(TAVI_X + step, STAGE_TOP + FLOOR_Y - 3.0)
+            m.move_to(HERO_X + step, STAGE_TOP + FLOOR_Y - 3.0)
             m.shadow(0.0, 0.0, 0.62)
             if foe.alive {
                 m.move_to(foe.x, STAGE_TOP + FLOOR_Y - 2.0)
@@ -364,7 +364,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
                 if passed {
                     m.glow(foe.x, STAGE_TOP + FOE_Y, 96.0, ink, flash * 0.55)
                 } else {
-                    m.glow(TAVI_X + step, STAGE_TOP + 92.0, 96.0, pal.danger, flash * 0.55)
+                    m.glow(HERO_X + step, STAGE_TOP + 92.0, 96.0, pal.danger, flash * 0.55)
                 }
             }
             v.tris(m.tris)
@@ -380,7 +380,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
         if foe.alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe.x, STAGE_TOP + FLOOR_Y, side, foe.opacity, clock, 0.1)
         }
-        rippope.draw_tavi(mut v, "tavi_at", look.hero_art, tier, s.hero_mood(world, look), TAVI_X + step, STAGE_TOP + FLOOR_Y, TAVI_H, clock)
+        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, tier, s.hero_mood(world, look), HERO_X + step, STAGE_TOP + FLOOR_Y, HERO_TALL, clock)
         v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_front(s, world, look, pal, b, clock, mut c) }
         v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)

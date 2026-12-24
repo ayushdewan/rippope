@@ -43,6 +43,7 @@ pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
     }
     s.gear.follow(s.world.room, s.edit.ed, now_ns, mut s.out)
     s.look.tier = s.gear.tier
+    s.look.hero_art.use_perry = s.edit.ed.lang == .Python
     let blinked = s.edit.blink(now_ns, s.view == .Editor) || s.run.blink(now_ns, s.view == .Editor) || s.debug.input.blink(now_ns, s.view == .Debug)
     s.save_due(false)
     was_moving || sparks || blinked || s.is_moving() || !s.out.effects.is_empty()
