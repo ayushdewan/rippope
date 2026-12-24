@@ -125,3 +125,73 @@ test "AgX highlight tonemapping stays monotonic in luminance and preserves satur
         assert p_bright.0 > p_dim.0 && p_red.0 > 220u32 && p_red.1 < 80u32 && p_red.2 < 80u32
     } }
 }
+
+priv struct CaptureSplitApp {}
+
+impl ui.App<u32> for CaptureSplitApp {
+    fn draw(_s: CaptureSplitApp, mut v: ui.View<u32>) {
+        let red = v.style(ui.Style { bg: .Some(made_of(ui.Color.from_rgb(0xE01818u32, 1.0), .Lantern)) })
+        let blue = v.style(ui.Style { bg: .Some(made_of(ui.Color.from_rgb(0x1830E0u32, 1.0), .Lantern)) })
+        v.row("split", ui.Box { w: .Fill, h: .Fill }) { v =>
+            v.rect("left", ui.Box { w: .Fixed(100.0), h: .Fill, style: red })
+            v.rect("right", ui.Box { w: .Fixed(100.0), h: .Fill, style: blue })
+        }
+    }
+
+    fn on(mut _s: CaptureSplitApp, _msg: u32, mut _cmds: ui.Cmds<u32>) {}
+}
+
+priv fn open_offscreen_bgra() -> Renderer needs { Draw } fails { bgpu.Error } {
+    Host.hush()
+    let instance = bgpu.Instance.new()
+    errdefer instance.close()
+    let adapter = instance.request_adapter(.{ power_preference: .HighPerformance })?
+    errdefer adapter.close()
+    let device = adapter.request_device()?
+    errdefer device.close()
+    build(move instance, move adapter, move device, .Picture, .Bgra8Unorm)
+}
+
+priv fn verify_capture_rgba(mut r: Renderer, sh: ui.Window, w: ui.Scene<u32>) needs { Draw } {
+    let first = try { r.capture_rgba(sh, w, 0.0)? } catch { _ => { assert false; return } }
+    let _ = try { r.device.poll()? } catch { _ => bgpu_types.PollStatus.QueueEmpty }
+    let c0 = r.device.get_internal_counters()
+
+    let last = first
+    for _ in 0..5u32 {
+        last = try { r.capture_rgba(sh, w, 0.0)? } catch { _ => { assert false; return } }
+    }
+    let _ = try { r.device.poll()? } catch { _ => bgpu_types.PollStatus.QueueEmpty }
+    let c1 = r.device.get_internal_counters()
+
+    assert last.width_pt == 200.0 && last.height_pt == 100.0 && last.scale == 2.0
+    assert last.width_px == 400u32 && last.height_px == 200u32 && last.rgba.len() == 400u64 * 200u64 * 4u64
+    let left_i = (100u64 * 400u64 + 100u64) * 4u64
+    let right_i = (100u64 * 400u64 + 300u64) * 4u64
+    assert last.rgba[left_i].to_u32() > last.rgba[left_i + 2].to_u32() + 120u32 && last.rgba[left_i + 3] == 255u8
+    assert last.rgba[right_i + 2].to_u32() > last.rgba[right_i].to_u32() + 120u32 && last.rgba[right_i + 3] == 255u8
+    assert c1.textures.read() == c0.textures.read()
+    assert c1.texture_views.read() == c0.texture_views.read()
+    assert c1.buffers.read() == c0.buffers.read()
+    assert c1.bind_groups.read() == c0.bind_groups.read()
+}
+
+test "Renderer.capture_rgba preserves RGBA channel order for Rgba8Unorm and Bgra8Unorm with zero GPU counter growth" {
+    provide { std.Unsafe } { provide { ui.WindowHost, bgpu.Gpu, std.Log.Null, Host, std.sys.Host } {
+        let sh = ui.Window.open(200.0, 100.0, "capture_probe", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        assert sh.is_open()
+        let app = CaptureSplitApp {}
+        let w = ui.Scene.open<u32>(32, 200.0, 100.0)
+        let _ = w.step_host(app, mut sh)
+
+        let r_rgba = try { Renderer.open(true)? } catch { _ => { sh.close(); assert false; return } }
+        verify_capture_rgba(mut r_rgba, sh, w)
+        r_rgba.close()
+
+        let r_bgra = try { open_offscreen_bgra()? } catch { _ => { sh.close(); assert false; return } }
+        verify_capture_rgba(mut r_bgra, sh, w)
+        r_bgra.close()
+
+        sh.close()
+    } }
+}

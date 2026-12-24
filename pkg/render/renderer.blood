@@ -81,6 +81,16 @@ priv fn new_store(d: bgpu.Device, size: u64) -> Store needs { Draw } {
     Store { buffer: d.create_buffer(size: size, usage: bgpu_types.BufferUsages.STORAGE | bgpu_types.BufferUsages.COPY_DST), bytes: std.buf.filled<u8>(size, 0u8) }
 }
 
+pub struct RawCapture {
+    pub width_pt: f32,
+    pub height_pt: f32,
+    pub scale: f32,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub pointer_pt: Option<(f32, f32)>,
+    pub rgba: Vec<u8>,
+}
+
 /// A renderer for the app's open window, or one that only makes pictures.
 pub fn Renderer.open(is_headless: bool) -> Renderer needs { Draw } fails { bgpu.Error } {
     Host.hush()
@@ -91,7 +101,9 @@ pub fn Renderer.open(is_headless: bool) -> Renderer needs { Draw } fails { bgpu.
     let device = adapter.request_device()?
     errdefer device.close()
     let out = window_out(instance, is_headless)?
-    build(move instance, move adapter, move device, move out)
+    // Eight bits without a transfer curve: the last pass writes sRGB itself.
+    let format: bgpu_types.TextureFormat = if out is .Window { .Bgra8Unorm } else { .Rgba8Unorm }
+    build(move instance, move adapter, move device, move out, format)
 }
 
 priv fn window_out(instance: bgpu.Instance, is_headless: bool) -> Out needs { Draw } fails { bgpu.Error } {
@@ -105,10 +117,8 @@ priv fn window_out(instance: bgpu.Instance, is_headless: bool) -> Out needs { Dr
     .Window { surface: instance.create_surface(bgpu_core.WindowHandle { display: .Some(.AppKit), window: .AppKit { ns_view: layer } })? }
 }
 
-priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move device: bgpu.Device, move out: Out) -> Renderer needs { Draw } {
+priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move device: bgpu.Device, move out: Out, format: bgpu_types.TextureFormat) -> Renderer needs { Draw } {
     let d = device.share()
-    // Eight bits without a transfer curve: the last pass writes sRGB itself.
-    let format: bgpu_types.TextureFormat = if out is .Window { .Bgra8Unorm } else { .Rgba8Unorm }
     let layout = d.create_bind_group_layout(entries: [
         .{ binding: 0, visibility: STAGE_BOTH, ty: .Buffer { ty: .Uniform, has_dynamic_offset: false, min_binding_size: .None } },
         stored(1), stored(2), stored(3), stored(4), stored(5), stored(6), stored(7), sampled(8), sampling(9), sampled(10), sampling(11), sampled(12),
@@ -434,29 +444,78 @@ pub fn Renderer.present<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, t
     true
 }
 
-/// Writes what `sh` last encoded for `w` to a PNG, `width` by `height` points with `scale` pixels each.
-pub fn Renderer.save<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, width: f32, height: f32, scale: f32, t: f32, path: str) -> bool needs { Draw } fails { bgpu.Error } {
-    let pw = (width * scale).to_u32()
-    let ph = (height * scale).to_u32()
+priv fn capture_sized<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, width: f32, height: f32, scale: f32, t: f32) -> Vec<u8> needs { Draw } fails { bgpu.Error } {
+    let pw = std.num.max((width * scale).to_u32(), 1u32)
+    let ph = std.num.max((height * scale).to_u32(), 1u32)
+    if r.last != (0, 0) && r.last != (pw, ph) {
+        r.last = (0, 0)
+    }
     resize(mut r, pw, ph)
     load(mut r, sh.core.fb, frame_text(sh, w), width, height, scale, t)
     let d = r.device.share()
     defer d.close()
     let target = d.create_texture(size: .{ width: pw, height: ph }, format: r.format, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.COPY_SRC)
+    let view_ = d.create_view(target)
     // Rows of a copy start at multiples of 256 bytes.
-    let row = (pw * 4 + 255) & ~255u32
+    let row = (pw * 4u32 + 255u32) & ~255u32
     let copied = d.create_buffer(size: row.to_u64() * ph.to_u64(), usage: bgpu_types.BufferUsages.COPY_DST | bgpu_types.BufferUsages.COPY_SRC)
     let e = d.create_command_encoder()
-    record(r, mut e, d.create_view(target))
+    record(r, mut e, view_)
     e.copy_texture_to_buffer(target.as_image_copy(), .{ buffer: copied, layout: .{ bytes_per_row: .Some(row), rows_per_image: .Some(ph) } }, .{ width: pw, height: ph })
     let _ = d.submit([e.finish()])
-    let bytes = d.download_buffer(copied)?
-    let pixels: Vec<u8> = Vec.with_capacity(pw.to_u64() * ph.to_u64() * 4)
+    let bytes = try { d.download_buffer(copied)? } catch {
+        e => {
+            d.drop(copied)
+            d.drop(view_)
+            d.drop(target)
+            fail e
+        },
+    }
+    d.drop(copied)
+    d.drop(view_)
+    d.drop(target)
+    let raw = bytes.view_of()
+    let swizzle = r.format == .Bgra8Unorm
+    let pixels: Vec<u8> = Vec.with_capacity(pw.to_u64() * ph.to_u64() * 4u64)
     for y in 0..ph.to_u64() {
         let from = y * row.to_u64()
-        for x in bytes.view_of()[from..from + pw.to_u64() * 4] {
-            pixels.push(x)
+        for px in 0..pw.to_u64() {
+            let at = from + px * 4u64
+            if swizzle {
+                pixels.push(raw[at + 2])
+                pixels.push(raw[at + 1])
+                pixels.push(raw[at])
+                pixels.push(255u8)
+            } else {
+                pixels.push(raw[at])
+                pixels.push(raw[at + 1])
+                pixels.push(raw[at + 2])
+                pixels.push(255u8)
+            }
         }
     }
+    pixels
+}
+
+/// Writes what `sh` last encoded for `w` to a PNG, `width` by `height` points with `scale` pixels each.
+pub fn Renderer.save<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, width: f32, height: f32, scale: f32, t: f32, path: str) -> bool needs { Draw } fails { bgpu.Error } {
+    let pw = std.num.max((width * scale).to_u32(), 1u32)
+    let ph = std.num.max((height * scale).to_u32(), 1u32)
+    let pixels = capture_sized(mut r, sh, w, width, height, scale, t)?
     Host.png(std.bytes.of_str(path), pixels.view_of(), pw, ph) != 0
+}
+
+pub fn Renderer.capture_rgba<Msg>(mut r: Renderer, sh: ui.Window, w: ui.Scene<Msg>, t: f32) -> RawCapture needs { Draw } fails { bgpu.Error } {
+    let size: [f32; 6] = [0.0; 6]
+    Host.measure(mut size[0..6])
+    let measured = size[0] >= 16.0 && size[1] >= 16.0 && size[2] > 0.0
+    let vp = w.vp()
+    let width_pt = if measured { size[0] } else { vp.w }
+    let height_pt = if measured { size[1] } else { vp.h }
+    let scale = if measured { size[2] } else { 2.0 }
+    let pointer_pt: Option<(f32, f32)> = if measured && size[5] > 0.5 { .Some((size[3], size[4])) } else { .None }
+    let width_px = std.num.max((width_pt * scale).to_u32(), 1u32)
+    let height_px = std.num.max((height_pt * scale).to_u32(), 1u32)
+    let rgba = capture_sized(mut r, sh, w, width_pt, height_pt, scale, t)?
+    RawCapture { width_pt, height_pt, scale, width_px, height_px, pointer_pt, rgba: move rgba }
 }
