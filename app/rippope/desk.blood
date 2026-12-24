@@ -6,6 +6,7 @@ enum Answer {
     Judged { run: u64, event: judge.Event },
     Traced { trace: judge.Trace },
     Kept { key: str, rev: u64, trouble: Option<str> },
+    DevNoteSaved { bundle_id: str, dir: str, trouble: Option<str> },
 }
 
 /// The workers' queues, and the one for their answers.
@@ -13,6 +14,7 @@ pub struct Desk {
     priv judge: std.sync.Channel<judge.Request>,
     priv trace: std.sync.Channel<judge.TraceRequest>,
     priv keep: std.sync.Channel<vault.Parcel>,
+    priv dev_notes: std.sync.Channel<SaveJob>,
     priv answers: std.sync.Channel<Answer>,
     priv stop_judge: judge.Stop,
     priv stop_trace: judge.Stop,
@@ -21,7 +23,8 @@ pub struct Desk {
 pub fn Desk.open() -> Desk {
     Desk {
         judge: std.sync.Channel.unbounded<judge.Request>(), trace: std.sync.Channel.unbounded<judge.TraceRequest>(),
-        keep: std.sync.Channel.unbounded<vault.Parcel>(), answers: std.sync.Channel.unbounded<Answer>(),
+        keep: std.sync.Channel.unbounded<vault.Parcel>(), dev_notes: std.sync.Channel.unbounded<SaveJob>(),
+        answers: std.sync.Channel.unbounded<Answer>(),
         stop_judge: judge.Stop.new(), stop_trace: judge.Stop.new(),
     }
 }
@@ -59,9 +62,29 @@ pub fn keep_worker(d: Desk, dir: str) needs { std.sys.Fs } {
     }
 }
 
+pub fn dev_note_worker(d: Desk, root_dir: str) needs { std.sys.Fs } {
+    while true {
+        let job = try { d.dev_notes.recv()? } catch { std.sync.ChannelClosed { .. } => return }
+        let bundle_id = job.bundle.bundle_id.clone()
+        match write_dev_bundle(root_dir, move job) {
+            .Ok(dir) => {
+                let _ = d.answers.try_send(Answer.DevNoteSaved { bundle_id: move bundle_id, dir: move dir, trouble: .None })
+            },
+            .Err(why) => {
+                let _ = d.answers.try_send(Answer.DevNoteSaved { bundle_id: move bundle_id, dir: "", trouble: .Some(move why) })
+            },
+        }
+    }
+}
+
+pub fn Desk.send_dev_note(d: Desk, move job: SaveJob) -> bool {
+    d.dev_notes.try_send(move job).is_ok()
+}
+
 /// Lets the keeper write what it still has and then leave.
 pub fn Desk.finish_keeping(d: Desk) {
     std.sync.Channel.close(d.keep)
+    std.sync.Channel.close(d.dev_notes)
 }
 
 /// Gives up everything under way and sends the other workers home.
@@ -74,10 +97,11 @@ pub fn Desk.finish(d: Desk) {
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { judge: a, trace: b, keep: c, answers: e, stop_judge: _, stop_trace: _ } = move d
+    let Desk { judge: a, trace: b, keep: c, dev_notes: dn, answers: e, stop_judge: _, stop_trace: _ } = move d
     std.sync.Channel.release(move a)
     std.sync.Channel.release(move b)
     std.sync.Channel.release(move c)
+    std.sync.Channel.release(move dn)
     std.sync.Channel.release(move e)
 }
 
@@ -89,6 +113,7 @@ pub fn Desk.take_answers(d: Desk, mut app: AppState) -> bool {
             .Ok(.Judged { run, event }) => app.judged(run, move event),
             .Ok(.Traced { trace }) => app.traced(move trace),
             .Ok(.Kept { key, rev, trouble }) => app.kept(key, rev, trouble),
+            .Ok(.DevNoteSaved { bundle_id, dir, trouble }) => app.dev_note_saved(bundle_id, dir, trouble),
             .Err(_) => break,
         }
         any = true
@@ -98,6 +123,11 @@ pub fn Desk.take_answers(d: Desk, mut app: AppState) -> bool {
 
 /// Does what the app asked for since the last frame. Returns whether there was anything.
 pub fn perform(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: Desk) -> bool needs { ui.WindowHost, sfx.AudioHost, std.sys.Process } {
+    let empty: Option<FrozenFrame> = .None
+    perform_desktop(mut app, mut sh, mut sound, d, mut empty)
+}
+
+pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: Desk, mut frozen: Option<FrozenFrame>) -> bool needs { ui.WindowHost, sfx.AudioHost, std.sys.Process } {
     let effects = app.take_effects()
     let any = !effects.is_empty()
     for e in move effects {
@@ -138,7 +168,20 @@ pub fn perform(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: D
                     let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
                 }
             },
-            .CommitDevNote { .. } => {},
+            .CommitDevNote { seq, rect, comment } => {
+                if move std.mem.replace(mut frozen, .None) is .Some(frame) {
+                    if frame.meta.seq == seq {
+                        let job = build_save_job(mut app, move frame, rect, comment, std.sys.Process.pid().to_u64())
+                        if !d.send_dev_note(move job) {
+                            app.dev_note_saved("", "", .Some("dev note worker is closed"))
+                        }
+                    } else {
+                        app.dev_note_saved("", "", .Some("captured frame expired"))
+                    }
+                } else {
+                    app.dev_note_saved("", "", .Some("no captured frame available"))
+                }
+            },
         }
     }
     any

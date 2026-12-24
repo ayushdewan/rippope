@@ -1,0 +1,1115 @@
+namespace rippope
+
+const DEV_SOURCE_EXCERPT_MAX_BYTES: u64 = 32768
+const DEV_MAX_VISIBLE_TEXTS: u64 = 200
+
+pub struct PaneSpec {
+    pub pane: str,
+    pub id: ui.Id,
+    pub is_modal: bool,
+    pub source_files: Vec<str>,
+}
+
+pub struct PaneSnapshot {
+    pub pane: str,
+    pub rect: ui.Rect,
+    pub is_modal: bool,
+    pub source_files: Vec<str>,
+}
+
+pub struct TextSnapshot {
+    pub text: str,
+    pub rect: ui.Rect,
+    pub size_pt: f32,
+    pub face_kind: str,
+    pub is_overlay: bool,
+}
+
+pub struct FrozenFrame {
+    pub meta: rippope.dev.FrameMeta,
+    pub captured_at: std.time.Timestamp,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub initial_pointer: Option<(f32, f32)>,
+    pub rgba: Vec<u8>,
+    pub panes: Vec<PaneSnapshot>,
+    pub texts: Vec<TextSnapshot>,
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct RectPtJson {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct RectPxJson {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+@derive(std.Json)
+pub struct RegionGeometryJson {
+    pub window_w_pt: f32,
+    pub window_h_pt: f32,
+    pub backing_scale: f32,
+    pub window_w_px: u32,
+    pub window_h_px: u32,
+    pub logical_pt: RectPtJson,
+    pub pixel_px: RectPxJson,
+}
+
+@derive(std.Json)
+pub struct PaneAttributionJson {
+    pub pane: str,
+    pub rect_pt: RectPtJson,
+    pub overlap_share: f32,
+    pub is_modal: bool,
+    pub source_files: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct TextAttributionJson {
+    pub text: str,
+    pub rect_pt: RectPtJson,
+    pub size_pt: f32,
+    pub face_kind: str,
+    pub is_overlay: bool,
+}
+
+@derive(std.Json)
+pub struct ProblemContextJson {
+    pub room_idx: u64,
+    pub id: str,
+    pub tag: str,
+    pub title: str,
+    pub realm: str,
+    pub chapter_title: str,
+    pub status: str,
+    pub time_limit_ms: u64,
+    pub memory_limit_mb: u64,
+}
+
+@derive(std.Json)
+pub struct EditorDiagJson {
+    pub line_1based: u64,
+    pub col_1based: u64,
+    pub severity: str,
+    pub message: str,
+}
+
+@derive(std.Json)
+pub struct EditorContextJson {
+    pub file_name: str,
+    pub language: str,
+    pub save_status: str,
+    pub cursor_line_1based: u64,
+    pub cursor_col_1based: u64,
+    pub scroll_x: f32,
+    pub scroll_y: f32,
+    pub overlapped_line_start_1based: Option<u64>,
+    pub overlapped_line_end_1based: Option<u64>,
+    pub overlapped_lines: Vec<str>,
+    pub source_excerpt: str,
+    pub diagnostics: Vec<EditorDiagJson>,
+}
+
+@derive(std.Json)
+pub struct JudgeArenaContextJson {
+    pub hero_character: str,
+    pub gear_tier: str,
+    pub foe_kind: Option<str>,
+    pub arena_phase: str,
+    pub arena_progress: f32,
+    pub is_running: bool,
+    pub trial_kind: Option<str>,
+    pub overall_verdict: Option<str>,
+    pub passed_cases: u64,
+    pub total_cases: u64,
+    pub picked_card: Option<u64>,
+    pub composer_open: bool,
+}
+
+@derive(std.Json)
+pub struct MapHitRoomJson {
+    pub room_idx: u64,
+    pub problem_id: Option<str>,
+    pub title: str,
+    pub status: str,
+    pub is_selected: bool,
+}
+
+@derive(std.Json)
+pub struct MapContextJson {
+    pub view_floor: u64,
+    pub floor_depth_1based: u64,
+    pub realm: str,
+    pub selected_room_idx: Option<u64>,
+    pub hovered_room_idx: Option<u64>,
+    pub hit_rooms: Vec<MapHitRoomJson>,
+}
+
+@derive(std.Json)
+pub struct DebugWatchJson {
+    pub name: str,
+    pub current_value: Option<str>,
+    pub change_count: u64,
+}
+
+@derive(std.Json)
+pub struct DebugHitMachineJson {
+    pub role: str,
+    pub name: str,
+    pub value_kind: str,
+    pub current_value: Option<str>,
+    pub is_watched: bool,
+    pub screen_rect_pt: RectPtJson,
+}
+
+@derive(std.Json)
+pub struct DebugContextJson {
+    pub recording: bool,
+    pub trace_ending: Option<str>,
+    pub step_pos_1based: Option<u64>,
+    pub step_count: u64,
+    pub active_line_1based: Option<u64>,
+    pub call_stack: Vec<str>,
+    pub story: Option<str>,
+    pub watches: Vec<DebugWatchJson>,
+    pub hit_machines: Vec<DebugHitMachineJson>,
+}
+
+@derive(std.Json)
+pub struct DomainSnapshotJson {
+    pub view_mode: str,
+    pub prefs_open: bool,
+    pub theme: str,
+    pub language: str,
+    pub left_pane_open: bool,
+    pub right_pane_open: bool,
+    pub status_banner: Option<str>,
+    pub problem: Option<ProblemContextJson>,
+    pub editor: Option<EditorContextJson>,
+    pub judge_arena: Option<JudgeArenaContextJson>,
+    pub map: Option<MapContextJson>,
+    pub debug: Option<DebugContextJson>,
+}
+
+@derive(std.Json)
+pub struct DevBundle {
+    pub schema_version: u64,
+    pub bundle_id: str,
+    pub created_at_rfc3339: str,
+    pub comment: str,
+    pub crop_png: str,
+    pub screen_png: str,
+    pub geometry: RegionGeometryJson,
+    pub candidate_source_files: Vec<str>,
+    pub panes: Vec<PaneAttributionJson>,
+    pub visible_texts: Vec<TextAttributionJson>,
+    pub domain: DomainSnapshotJson,
+}
+
+pub struct SaveJob {
+    pub width_px: u32,
+    pub height_px: u32,
+    pub crop_px: (u32, u32, u32, u32),
+    pub rgba: Vec<u8>,
+    pub bundle: DevBundle,
+}
+
+pub fn known_pane_specs() -> Vec<PaneSpec> {
+    let root = ui.key("root")
+    let page = root.child("page")
+    let ws = page.child("workspace")
+    let center = ws.child("center_pane")
+    let right_col = ws.child("right_col")
+    let map_view = page.child("map_view")
+    let map_main = map_view.child("map_main")
+    let dbg = page.child("debug")
+    let dbg_main = dbg.child("debug_main")
+    [
+        PaneSpec {
+            pane: "prefs_panel",
+            id: root.child("prefs").child("center").child("panel"),
+            is_modal: true,
+            source_files: ["app/rippope/prefs/prefs.blood"],
+        },
+        PaneSpec {
+            pane: "top_bar",
+            id: page.child("top_bar"),
+            is_modal: false,
+            source_files: ["app/rippope/top_bar.blood"],
+        },
+        PaneSpec {
+            pane: "left_pane",
+            id: ws.child("left_pane"),
+            is_modal: false,
+            source_files: ["app/rippope/problem_pane.blood", "app/rippope/mathtext.blood"],
+        },
+        PaneSpec {
+            pane: "file_bar",
+            id: center.child("file_bar"),
+            is_modal: false,
+            source_files: ["app/rippope/edit/draw.blood"],
+        },
+        PaneSpec {
+            pane: "code_viewport",
+            id: center.child("code_viewport"),
+            is_modal: false,
+            source_files: ["app/rippope/edit/viewport.blood", "app/rippope/edit/edit.blood", "pkg/editor/editor.blood"],
+        },
+        PaneSpec {
+            pane: "diag_strip",
+            id: center.child("diag_strip"),
+            is_modal: false,
+            source_files: ["app/rippope/edit/draw.blood", "app/rippope/edit/edit.blood"],
+        },
+        PaneSpec {
+            pane: "status_bar",
+            id: center.child("status_bar"),
+            is_modal: false,
+            source_files: ["app/rippope/edit/draw.blood"],
+        },
+        PaneSpec {
+            pane: "right_pane",
+            id: right_col.child("right_pane"),
+            is_modal: false,
+            source_files: ["app/rippope/run/draw.blood", "app/rippope/run/cards.blood", "app/rippope/run/run.blood"],
+        },
+        PaneSpec {
+            pane: "arena",
+            id: right_col.child("arena"),
+            is_modal: false,
+            source_files: ["app/rippope/run/arena.blood", "app/rippope/hero.blood", "app/rippope/foes.blood"],
+        },
+        PaneSpec {
+            pane: "map_realms",
+            id: map_view.child("realms"),
+            is_modal: false,
+            source_files: ["app/rippope/map/draw.blood", "app/rippope/map/map.blood"],
+        },
+        PaneSpec {
+            pane: "map_hdr",
+            id: map_main.child("map_hdr"),
+            is_modal: false,
+            source_files: ["app/rippope/map/draw.blood"],
+        },
+        PaneSpec {
+            pane: "map_canvas_host",
+            id: map_main.child("map_canvas_host"),
+            is_modal: false,
+            source_files: ["app/rippope/map/draw.blood", "app/rippope/map/map.blood", "pkg/campaign/campaign.blood"],
+        },
+        PaneSpec {
+            pane: "map_footer",
+            id: map_main.child("map_footer"),
+            is_modal: false,
+            source_files: ["app/rippope/map/draw.blood", "app/rippope/map/map.blood"],
+        },
+        PaneSpec {
+            pane: "debug_wait",
+            id: page.child("debug_wait"),
+            is_modal: false,
+            source_files: ["app/rippope/debug/draw.blood", "app/rippope/debug/debug.blood"],
+        },
+        PaneSpec {
+            pane: "debug_code",
+            id: dbg_main.child("debug_code"),
+            is_modal: false,
+            source_files: ["app/rippope/debug/draw.blood", "app/rippope/debug/debug.blood"],
+        },
+        PaneSpec {
+            pane: "factory",
+            id: dbg_main.child("factory"),
+            is_modal: false,
+            source_files: ["app/rippope/debug/factory.blood", "app/rippope/debug/debug.blood"],
+        },
+        PaneSpec {
+            pane: "debug_side",
+            id: dbg_main.child("debug_side"),
+            is_modal: false,
+            source_files: ["app/rippope/debug/draw.blood", "app/rippope/debug/debug.blood"],
+        },
+        PaneSpec {
+            pane: "debug_bar",
+            id: dbg.child("debug_bar"),
+            is_modal: false,
+            source_files: ["app/rippope/debug/draw.blood", "app/rippope/debug/debug.blood"],
+        },
+    ]
+}
+
+priv fn rect_pt_json(r: ui.Rect) -> RectPtJson {
+    RectPtJson { x: r.x, y: r.y, w: r.w, h: r.h }
+}
+
+priv fn rect_intersect(a: ui.Rect, b: ui.Rect) -> Option<ui.Rect> {
+    let x0 = std.num.max(a.x, b.x)
+    let y0 = std.num.max(a.y, b.y)
+    let x1 = std.num.min(a.x + a.w, b.x + b.w)
+    let y1 = std.num.min(a.y + a.h, b.y + b.h)
+    if x1 <= x0 || y1 <= y0 {
+        return .None
+    }
+    .Some(ui.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
+priv fn rect_contains(outer: ui.Rect, inner: ui.Rect) -> bool {
+    inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
+}
+
+priv fn face_kind_label(face: u8) -> str {
+    if face == FACE_DISPLAY {
+        "display"
+    } else if face == ui.FACE_MONO || face == ui.FACE_USER || face == FACE_OUTPUT {
+        "code"
+    } else if face == FACE_MATH || face == FACE_MATH_ITALIC {
+        "math"
+    } else {
+        "ui"
+    }
+}
+
+priv fn resolve_run_clip(clip_vec: simd<f32, 4>, align: u8, clips: Vec<ui.engine.ClipRect>) -> Option<(f32, f32, f32, f32)> {
+    let indexed = (align & 64u8) != 0u8
+    let banded = (align & 72u8) == 72u8
+    let c = std.simd.f32x4.to_array(clip_vec)
+    if indexed {
+        let ix = c[0].to_bits()
+        if ix == 0xFFFFFFFFu32 && banded {
+            return .Some((-1_000_000.0, -1_000_000.0, 1_000_000.0, 1_000_000.0))
+        }
+        if ix.to_u64() >= clips.len() {
+            return .None
+        }
+        c = std.simd.f32x4.to_array(clips[ix.to_u64()].rect)
+    }
+    if c[0] == 0.0 && c[1] == 0.0 && c[2] == 0.0 && c[3] == 0.0 {
+        return .Some((-1_000_000.0, -1_000_000.0, 1_000_000.0, 1_000_000.0))
+    }
+    if c[2] <= 0.0 || c[3] <= 0.0 {
+        return .None
+    }
+    .Some((c[0], c[1], c[0] + c[2], c[1] + c[3]))
+}
+
+pub fn extract_visible_text_runs(sh: ui.Window, w: ui.Scene<Msg>) -> Vec<TextSnapshot> {
+    let out: Vec<TextSnapshot> = []
+    let text = render.frame_text(sh, w)
+    let text_len = text.len()
+    for run in sh.core.fb.runs {
+        if run.size_milli == 0u16 || run.byte_len == 0u32 || run.rgba[3] == 0u8 {
+            continue
+        }
+        let off = run.byte_off.to_u64()
+        let end = off + run.byte_len.to_u64()
+        if end > text_len {
+            continue
+        }
+        let r = std.simd.f32x4.to_array(run.rect)
+        if !(r[2] > 1.0) || !(r[3] > 1.0) || !std.f32.is_finite(r[0]) || !std.f32.is_finite(r[1]) {
+            continue
+        }
+        let .Some((cx0, cy0, cx1, cy1)) = resolve_run_clip(run.clip, run.align, sh.core.fb.clips) else {
+            continue
+        }
+        let shift = std.simd.f32x2.to_array(run.shift)
+        let x0 = r[0] + shift[0]
+        let y0 = r[1] + shift[1]
+        let vx0 = std.num.max(x0, cx0)
+        let vy0 = std.num.max(y0, cy0)
+        let vx1 = std.num.min(x0 + r[2], cx1)
+        let vy1 = std.num.min(y0 + r[3], cy1)
+        if vx1 <= vx0 || vy1 <= vy0 {
+            continue
+        }
+        let raw = std.text.from_utf8_lossy(text[off..end])
+        let trimmed = raw.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        out.push(TextSnapshot {
+            text: move trimmed,
+            rect: ui.Rect { x: vx0, y: vy0, w: vx1 - vx0, h: vy1 - vy0 },
+            size_pt: run.size_milli.to_f32() / 16.0,
+            face_kind: face_kind_label(run.face),
+            is_overlay: (run.align & 128u8) != 0u8,
+        })
+    }
+    out
+}
+
+pub fn snapshot_panes(w: ui.Scene<Msg>) -> Vec<PaneSnapshot> {
+    let out: Vec<PaneSnapshot> = []
+    for spec in move known_pane_specs() {
+        if w.rect_of(spec.id) is .Some(rect) {
+            if rect.w > 0.0 && rect.h > 0.0 {
+                out.push(PaneSnapshot {
+                    pane: spec.pane.clone(),
+                    rect,
+                    is_modal: spec.is_modal,
+                    source_files: spec.source_files.clone(),
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn capture_clean_frame(
+    seq: u64,
+    app: AppState,
+    sh: ui.Window,
+    w: ui.Scene<Msg>,
+    mut r: render.Renderer,
+) -> Option<FrozenFrame> needs { render.Draw, std.sys.Clock } {
+    let cap = try { r.capture_rgba(sh, w, app.fire_time())? } catch { _ => return .None }
+    let meta = rippope.dev.FrameMeta {
+        seq,
+        width_pt: cap.width_pt,
+        height_pt: cap.height_pt,
+        scale: cap.scale,
+    }
+    .Some(FrozenFrame {
+        meta,
+        captured_at: std.sys.Clock.wall(),
+        width_px: cap.width_px,
+        height_px: cap.height_px,
+        initial_pointer: cap.pointer_pt,
+        rgba: move cap.rgba,
+        panes: snapshot_panes(w),
+        texts: extract_visible_text_runs(sh, w),
+    })
+}
+
+priv fn compact_timestamp(rfc3339: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(20)
+    let n = rfc3339.len()
+    for i in 0..n {
+        let c = rfc3339.byte(i)
+        if c == '.' {
+            out.push_byte('Z')
+            break
+        }
+        if c != '-' && c != ':' {
+            out.push_byte(c)
+        }
+    }
+    out.to_str() ?? "00000000T000000Z"
+}
+
+priv fn view_slug(mode: ViewMode, prefs_open: bool) -> str {
+    if prefs_open {
+        "prefs"
+    } else {
+        match mode {
+            .Editor => "editor",
+            .Map => "map",
+            .Debug => "debug",
+        }
+    }
+}
+
+priv fn view_mode_label(mode: ViewMode) -> str {
+    match mode {
+        .Editor => "editor",
+        .Map => "map",
+        .Debug => "debug",
+    }
+}
+
+priv fn room_status_label(st: campaign.Room) -> str {
+    match st {
+        .Solved => "solved",
+        .Available => "available",
+        .Locked => "locked",
+    }
+}
+
+priv fn save_status_label(st: vault.Status) -> str {
+    match st {
+        .Untouched => "untouched",
+        .Unsaved => "unsaved",
+        .Saving => "saving",
+        .Saved => "saved",
+        .Failed { .. } => "failed",
+    }
+}
+
+priv fn severity_label(sev: lang.DiagnosticSeverity) -> str {
+    match sev {
+        .Error => "error",
+        .Warning => "warning",
+        .Info => "info",
+    }
+}
+
+priv fn arena_phase_label(p: rippope.run.Phase) -> str {
+    match p {
+        .Rest => "rest",
+        .Casting => "casting",
+        .Strike { .. } => "strike",
+        .Finale { .. } => "finale",
+    }
+}
+
+priv fn trial_kind_label(k: rippope.run.TrialKind) -> str {
+    match k {
+        .Official => "official",
+        .Custom => "custom",
+    }
+}
+
+priv fn trace_ending_label(e: judge.Ending) -> str {
+    match e {
+        .Finished => "completed",
+        .Limit => "limit",
+        .Crashed => "crashed",
+        .Overload => "overload",
+        .Failed => "failed",
+    }
+}
+
+priv fn machine_role_label(r: rippope.debug.Role) -> str {
+    match r {
+        .Input => "input",
+        .Output => "output",
+        .Variable => "var",
+    }
+}
+
+priv fn value_kind_label(k: judge.ValueKind) -> str {
+    match k {
+        .Unset => "unset",
+        .Int | .Float | .Bool | .Char | .Ptr | .Iter => "scalar",
+        .Str => "str",
+        .Tuple => "tuple",
+        .Seq => "seq",
+        .Stack => "stack",
+        .Queue => "queue",
+        .Heap => "heap",
+        .Set => "set",
+        .Map => "map",
+        .Rec => "rec",
+        .Grid => "grid",
+    }
+}
+
+priv fn value_preview(v: judge.Value) -> str {
+    if v.is_scalar() {
+        return v.text()
+    }
+    if v.kind == .Str {
+        return std.text.join(v.items, "")
+    }
+    if v.kind == .Map || v.kind == .Rec {
+        let pairs: Vec<str> = []
+        let n = std.num.min(v.keys.len(), v.items.len())
+        let cap = std.num.min(n, 8u64)
+        for i in 0..cap {
+            pairs.push("${v.keys[i]}:${v.items[i]}")
+        }
+        return "{${std.text.join(pairs, ", ")}${if n > cap { ", …" } else { "" }}}"
+    }
+    let cap = std.num.min(v.items.len(), 12u64)
+    let items: Vec<str> = []
+    for i in 0..cap {
+        items.push(v.items[i].clone())
+    }
+    "[${std.text.join(items, ", ")}${if v.items.len() > cap { ", …" } else { "" }}]"
+}
+
+priv fn truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let end = max_bytes
+    while end > 0 && (s.byte(end) & 0xC0u8) == 0x80u8 {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+priv fn compute_crop_px(sel: ui.Rect, scale: f32, width_px: u32, height_px: u32) -> (u32, u32, u32, u32) {
+    let w_max = std.num.max(width_px, 1u32)
+    let h_max = std.num.max(height_px, 1u32)
+    let x0_f = std.num.clamp(std.f32.floor(sel.x * scale), 0.0, (w_max - 1u32).to_f32())
+    let y0_f = std.num.clamp(std.f32.floor(sel.y * scale), 0.0, (h_max - 1u32).to_f32())
+    let x0 = x0_f.to_u32()
+    let y0 = y0_f.to_u32()
+    let x1_f = std.num.clamp(std.f32.ceil((sel.x + sel.w) * scale), (x0 + 1u32).to_f32(), w_max.to_f32())
+    let y1_f = std.num.clamp(std.f32.ceil((sel.y + sel.h) * scale), (y0 + 1u32).to_f32(), h_max.to_f32())
+    let x1 = std.num.max(x1_f.to_u32(), x0 + 1u32)
+    let y1 = std.num.max(y1_f.to_u32(), y0 + 1u32)
+    (x0, y0, x1 - x0, y1 - y0)
+}
+
+priv fn find_pane_rect(panes: Vec<PaneSnapshot>, name: str) -> Option<ui.Rect> {
+    for p in panes {
+        if p.pane == name {
+            return .Some(p.rect)
+        }
+    }
+    .None
+}
+
+priv fn push_unique_str(mut out: Vec<str>, s: str) {
+    for existing in out {
+        if existing == s {
+            return
+        }
+    }
+    out.push(s.clone())
+}
+
+priv fn build_editor_context(mut app: AppState, panes: Vec<PaneSnapshot>, sel: ui.Rect) -> EditorContextJson {
+    let p = app.world.problem()
+    let file_name = "${p.id}.${app.edit.ed.lang.ext()}"
+    let lc = app.edit.ed.buf.cursor_line_col()
+    let total = app.edit.ed.buf.line_count()
+    let line_start: Option<u64> = .None
+    let line_end: Option<u64> = .None
+    let overlapped: Vec<str> = []
+    if find_pane_rect(panes, "code_viewport") is .Some(vp) {
+        if rect_intersect(sel, vp) is .Some(inter) {
+            let lx0 = inter.x - vp.x
+            let ly0 = inter.y - vp.y
+            let lx1 = inter.x + inter.w - vp.x
+            let ly1 = inter.y + inter.h - vp.y
+            let b0 = rippope.edit.point_to_byte(mut app.edit.ed, lx0 + app.edit.scroll_x, ly0, app.edit.scroll_y, app.look.char_w)
+            let b1 = rippope.edit.point_to_byte(mut app.edit.ed, lx1 + app.edit.scroll_x, ly1, app.edit.scroll_y, app.look.char_w)
+            let lc0 = app.edit.ed.buf.byte_to_line_col(b0)
+            let lc1 = app.edit.ed.buf.byte_to_line_col(b1)
+            let lo = std.num.min(lc0.line, lc1.line)
+            let hi = std.num.min(std.num.max(lc0.line, lc1.line), if total > 0 { total - 1 } else { 0 })
+            line_start = .Some(lo + 1)
+            line_end = .Some(hi + 1)
+            for li in lo..hi + 1 {
+                if li < total {
+                    overlapped.push(app.edit.ed.buf.line_text(li))
+                }
+            }
+        }
+    }
+    let diags: Vec<EditorDiagJson> = []
+    for d in app.edit.ed.diagnostics {
+        diags.push(EditorDiagJson {
+            line_1based: d.line + 1,
+            col_1based: d.col + 1,
+            severity: severity_label(d.severity),
+            message: d.message.clone(),
+        })
+    }
+    EditorContextJson {
+        file_name: move file_name,
+        language: app.edit.ed.lang.label(),
+        save_status: save_status_label(app.vault.status(app.open_key())),
+        cursor_line_1based: lc.line + 1,
+        cursor_col_1based: lc.col + 1,
+        scroll_x: app.edit.scroll_x,
+        scroll_y: app.edit.scroll_y,
+        overlapped_line_start_1based: line_start,
+        overlapped_line_end_1based: line_end,
+        overlapped_lines: move overlapped,
+        source_excerpt: truncate_utf8(app.edit.ed.buf.text(), DEV_SOURCE_EXCERPT_MAX_BYTES),
+        diagnostics: move diags,
+    }
+}
+
+priv fn build_judge_arena_context(app: AppState) -> JudgeArenaContextJson {
+    let room = app.world.room
+    let beat = app.run.beat(room, app.look.now_ns)
+    let is_running = app.run.is_running(room)
+    let overall: Option<str> = .None
+    let passed: u64 = 0
+    let total: u64 = 0
+    if app.run.reports[room] is .Some(rep) {
+        overall = .Some(rep.overall.label())
+        passed = rep.passed
+        total = rep.total
+    }
+    JudgeArenaContextJson {
+        hero_character: if app.look.hero_art.use_perry { "Perry Thornberg" } else { "Ca++erine" },
+        gear_tier: app.look.tier.title(),
+        foe_kind: .Some(foe_for(app.world, room).title()),
+        arena_phase: arena_phase_label(beat.phase),
+        arena_progress: beat.t,
+        is_running,
+        trial_kind: .Some(trial_kind_label(app.run.report_kind[room])),
+        overall_verdict: move overall,
+        passed_cases: passed,
+        total_cases: total,
+        picked_card: app.run.picked_card,
+        composer_open: app.run.composer_open,
+    }
+}
+
+priv fn build_map_context(app: AppState, panes: Vec<PaneSnapshot>, sel: ui.Rect) -> MapContextJson {
+    let floor = app.world.campaign.floors[app.map.view_floor]
+    let realm = app.world.lib.chapters[floor.chapter].realm.clone()
+    let hit_ids: Vec<u64> = []
+    if find_pane_rect(panes, "map_canvas_host") is .Some(host) {
+        if rect_intersect(sel, host) is .Some(inter) {
+            for gy in 0..5u64 {
+                for gx in 0..5u64 {
+                    let fx = inter.x + inter.w * gx.to_f32() / 4.0 - host.x
+                    let fy = inter.y + inter.h * gy.to_f32() / 4.0 - host.y
+                    if rippope.map.hit_test_map_room(floor, fx, fy, host.w, host.h) is .Some(idx) {
+                        if !hit_ids.contains(idx) {
+                            hit_ids.push(idx)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let hit_rooms: Vec<MapHitRoomJson> = []
+    for idx in hit_ids {
+        let prob = app.world.lib.problems[idx]
+        hit_rooms.push(MapHitRoomJson {
+            room_idx: idx,
+            problem_id: .Some(prob.id.clone()),
+            title: prob.title.clone(),
+            status: room_status_label(app.world.campaign.status(idx)),
+            is_selected: idx == app.map.selected,
+        })
+    }
+    MapContextJson {
+        view_floor: app.map.view_floor,
+        floor_depth_1based: floor.depth + 1,
+        realm: move realm,
+        selected_room_idx: .Some(app.map.selected),
+        hovered_room_idx: app.map.hovered,
+        hit_rooms: move hit_rooms,
+    }
+}
+
+priv fn build_debug_context(app: AppState, panes: Vec<PaneSnapshot>, sel: ui.Rect) -> DebugContextJson {
+    let step_count = app.debug.step_count()
+    let trace_ending: Option<str> = .None
+    let step_pos_1based: Option<u64> = .None
+    let active_line_1based: Option<u64> = .None
+    let call_stack: Vec<str> = []
+    let story: Option<str> = .None
+    let watches: Vec<DebugWatchJson> = []
+    let hit_machines: Vec<DebugHitMachineJson> = []
+
+    if app.debug.trace is .Some(t) {
+        trace_ending = .Some(trace_ending_label(t.ending))
+        if step_count > 0 && app.debug.pos < step_count {
+            let st = t.steps[app.debug.pos]
+            step_pos_1based = .Some(app.debug.pos + 1)
+            active_line_1based = .Some(st.line + 1)
+            for c in st.calls {
+                call_stack.push(c.clone())
+            }
+            let st_story = app.debug.story()
+            if !st_story.is_empty() {
+                story = .Some(move st_story)
+            }
+            for w in app.debug.watches {
+                let cur: Option<str> = if app.debug.value_at(app.debug.pos, w.name) is .Some(val) {
+                    .Some(value_preview(val))
+                } else {
+                    .None
+                }
+                watches.push(DebugWatchJson {
+                    name: w.name.clone(),
+                    current_value: move cur,
+                    change_count: w.hits.len(),
+                })
+            }
+            if find_pane_rect(panes, "factory") is .Some(fac_rect) {
+                if rect_intersect(sel, fac_rect).is_some() {
+                    let call_name = if st.calls.is_empty() { "" } else { st.calls[st.calls.len() - 1].clone() }
+                    let plants: Vec<rippope.debug.Plant> = []
+                    for plan in app.debug.plans {
+                        if plan.call == call_name {
+                            plants = plan.plants.clone()
+                            break
+                        }
+                    }
+                    let fac = rippope.debug.lay_factory(plants, fac_rect.w)
+                    let scroll = rippope.debug.follow(app.debug, fac, fac_rect.h)
+                    for m in fac.machines {
+                        let screen_r = ui.Rect {
+                            x: fac_rect.x + m.at.x,
+                            y: fac_rect.y + m.at.y - scroll,
+                            w: m.at.w,
+                            h: m.at.h,
+                        }
+                        if rect_intersect(sel, screen_r).is_some() {
+                            let cur: Option<str> = match m.role {
+                                .Input => .Some(truncate_utf8(t.input, 512)),
+                                .Output => .Some(truncate_utf8(t.output, std.num.min(st.printed, 512))),
+                                .Variable => if app.debug.value_at(app.debug.pos, m.name) is .Some(val) {
+                                    .Some(value_preview(val))
+                                } else {
+                                    .None
+                                },
+                            }
+                            hit_machines.push(DebugHitMachineJson {
+                                role: machine_role_label(m.role),
+                                name: m.name.clone(),
+                                value_kind: value_kind_label(m.shape.kind),
+                                current_value: move cur,
+                                is_watched: m.role == .Variable && app.debug.is_watched(m.name),
+                                screen_rect_pt: rect_pt_json(screen_r),
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DebugContextJson {
+        recording: app.debug.recording,
+        trace_ending: move trace_ending,
+        step_pos_1based,
+        step_count,
+        active_line_1based,
+        call_stack: move call_stack,
+        story: move story,
+        watches: move watches,
+        hit_machines: move hit_machines,
+    }
+}
+
+pub fn build_save_job(
+    mut app: AppState,
+    move frozen: FrozenFrame,
+    sel_rect: ui.Rect,
+    comment: str,
+    pid: u64,
+) -> SaveJob {
+    let created = std.time.format_rfc3339(frozen.captured_at)
+    let slug = view_slug(app.view, app.prefs.open)
+    let bundle_id = "${compact_timestamp(created)}_${pid}_${frozen.meta.seq}_${slug}"
+    let crop_px = compute_crop_px(sel_rect, frozen.meta.scale, frozen.width_px, frozen.height_px)
+    let sel_area = std.num.max(sel_rect.w * sel_rect.h, 1.0)
+
+    let modal_occludes = app.prefs.open && (if find_pane_rect(frozen.panes, "prefs_panel") is .Some(pr) { rect_contains(pr, sel_rect) } else { false })
+    let panes_out: Vec<PaneAttributionJson> = []
+    for p in frozen.panes {
+        if modal_occludes && !p.is_modal {
+            continue
+        }
+        if rect_intersect(sel_rect, p.rect) is .Some(inter) {
+            let share = std.num.clamp((inter.w * inter.h) / sel_area, 0.0, 1.0)
+            panes_out.push(PaneAttributionJson {
+                pane: p.pane.clone(),
+                rect_pt: rect_pt_json(p.rect),
+                overlap_share: share,
+                is_modal: p.is_modal,
+                source_files: p.source_files.clone(),
+            })
+        }
+    }
+    // Insertion-sort panes by descending overlap share (modal panes first on ties).
+    let pn = panes_out.len()
+    for i in 1..pn {
+        let j = i
+        while j > 0 {
+            let prev = panes_out[j - 1]
+            let cur = panes_out[j]
+            let swap = (cur.is_modal && !prev.is_modal) || (cur.is_modal == prev.is_modal && cur.overlap_share > prev.overlap_share)
+            if !swap {
+                break
+            }
+            panes_out.swap(j - 1, j)
+            j -= 1
+        }
+    }
+    let candidate_files: Vec<str> = []
+    for p in panes_out {
+        for f in p.source_files {
+            push_unique_str(mut candidate_files, f)
+        }
+    }
+
+    let texts_out: Vec<TextAttributionJson> = []
+    for t in frozen.texts {
+        if modal_occludes && !t.is_overlay {
+            continue
+        }
+        if rect_intersect(sel_rect, t.rect).is_some() {
+            texts_out.push(TextAttributionJson {
+                text: t.text.clone(),
+                rect_pt: rect_pt_json(t.rect),
+                size_pt: t.size_pt,
+                face_kind: t.face_kind.clone(),
+                is_overlay: t.is_overlay,
+            })
+        }
+    }
+    let tn = texts_out.len()
+    for i in 1..tn {
+        let j = i
+        while j > 0 {
+            let prev = texts_out[j - 1]
+            let cur = texts_out[j]
+            let before = (cur.rect_pt.y + 2.0 < prev.rect_pt.y) || (std.f32.abs(cur.rect_pt.y - prev.rect_pt.y) <= 2.0 && cur.rect_pt.x < prev.rect_pt.x)
+            if !before {
+                break
+            }
+            texts_out.swap(j - 1, j)
+            j -= 1
+        }
+    }
+    if texts_out.len() > DEV_MAX_VISIBLE_TEXTS {
+        let trimmed_texts: Vec<TextAttributionJson> = Vec.with_capacity(DEV_MAX_VISIBLE_TEXTS)
+        for i in 0..DEV_MAX_VISIBLE_TEXTS {
+            trimmed_texts.push(texts_out[i].clone())
+        }
+        texts_out = move trimmed_texts
+    }
+
+    let prob = app.world.problem()
+    let chap = app.world.lib.chapters[prob.chapter]
+    let problem_ctx = ProblemContextJson {
+        room_idx: app.world.room,
+        id: prob.id.clone(),
+        tag: app.world.lib.tag(prob),
+        title: prob.title.clone(),
+        realm: chap.realm.clone(),
+        chapter_title: chap.title.clone(),
+        status: room_status_label(app.world.campaign.status(app.world.room)),
+        time_limit_ms: prob.time_limit_ms,
+        memory_limit_mb: prob.memory_limit_mb,
+    }
+    let editor_ctx: Option<EditorContextJson> = if app.view == .Editor { .Some(build_editor_context(mut app, frozen.panes, sel_rect)) } else { .None }
+    let judge_ctx: Option<JudgeArenaContextJson> = if app.view == .Editor { .Some(build_judge_arena_context(app)) } else { .None }
+    let map_ctx: Option<MapContextJson> = if app.view == .Map { .Some(build_map_context(app, frozen.panes, sel_rect)) } else { .None }
+    let debug_ctx: Option<DebugContextJson> = if app.view == .Debug { .Some(build_debug_context(app, frozen.panes, sel_rect)) } else { .None }
+    let banner: Option<str> = if app.out.banner.is_empty() { .None } else { .Some(app.out.banner.clone()) }
+
+    let bundle = DevBundle {
+        schema_version: 1,
+        bundle_id: move bundle_id,
+        created_at_rfc3339: move created,
+        comment: comment.clone(),
+        crop_png: "crop.png",
+        screen_png: "screen.png",
+        geometry: RegionGeometryJson {
+            window_w_pt: frozen.meta.width_pt,
+            window_h_pt: frozen.meta.height_pt,
+            backing_scale: frozen.meta.scale,
+            window_w_px: frozen.width_px,
+            window_h_px: frozen.height_px,
+            logical_pt: rect_pt_json(sel_rect),
+            pixel_px: RectPxJson { x: crop_px.0, y: crop_px.1, w: crop_px.2, h: crop_px.3 },
+        },
+        candidate_source_files: move candidate_files,
+        panes: move panes_out,
+        visible_texts: move texts_out,
+        domain: DomainSnapshotJson {
+            view_mode: view_mode_label(app.view),
+            prefs_open: app.prefs.open,
+            theme: app.prefs.theme.label(),
+            language: app.edit.ed.lang.label(),
+            left_pane_open: app.left_open,
+            right_pane_open: app.right_open,
+            status_banner: move banner,
+            problem: .Some(move problem_ctx),
+            editor: move editor_ctx,
+            judge_arena: move judge_ctx,
+            map: move map_ctx,
+            debug: move debug_ctx,
+        },
+    }
+    SaveJob {
+        width_px: frozen.width_px,
+        height_px: frozen.height_px,
+        crop_px,
+        rgba: move frozen.rgba,
+        bundle: move bundle,
+    }
+}
+
+priv fn extract_crop_rgba(src: Vec<u8>, src_w: u32, crop_px: (u32, u32, u32, u32)) -> Vec<u8> {
+    let (cx, cy, cw, ch) = crop_px
+    let out: Vec<u8> = Vec.with_capacity(cw.to_u64() * ch.to_u64() * 4u64)
+    let raw = src.view_of()
+    let stride = src_w.to_u64() * 4u64
+    let row_len = cw.to_u64() * 4u64
+    for row in 0..ch.to_u64() {
+        let start = (cy.to_u64() + row) * stride + cx.to_u64() * 4u64
+        out.push_bytes(raw[start..start + row_len])
+    }
+    out
+}
+
+priv fn paint_pixel(mut rgba: Vec<u8>, w: u32, h: u32, x: i64, y: i64, crop_px: (u32, u32, u32, u32), r: u8, g: u8, b: u8) {
+    if x < 0 || y < 0 || x >= w.to_i64() || y >= h.to_i64() {
+        return
+    }
+    let ux = x.to_u32()
+    let uy = y.to_u32()
+    let (cx, cy, cw, ch) = crop_px
+    if ux >= cx && ux < cx + cw && uy >= cy && uy < cy + ch {
+        return
+    }
+    let idx = (uy.to_u64() * w.to_u64() + ux.to_u64()) * 4u64
+    rgba[idx] = r
+    rgba[idx + 1] = g
+    rgba[idx + 2] = b
+    rgba[idx + 3] = 255u8
+}
+
+priv fn paint_exterior_callout(mut rgba: Vec<u8>, w: u32, h: u32, crop_px: (u32, u32, u32, u32)) {
+    let (cx, cy, cw, ch) = crop_px
+    let x0 = cx.to_i64()
+    let y0 = cy.to_i64()
+    let x1 = (cx + cw).to_i64()
+    let y1 = (cy + ch).to_i64()
+    // 2px brass (#FFB84D) at offsets 1..=2 strictly outside crop_px, then 1px ink (#140E1C) at offset 3.
+    let rings: [(i64, u8, u8, u8); 3] = [
+        (1, 0xFFu8, 0xB8u8, 0x4Du8),
+        (2, 0xFFu8, 0xB8u8, 0x4Du8),
+        (3, 0x14u8, 0x0Eu8, 0x1Cu8),
+    ]
+    for (d, r, g, b) in rings {
+        for x in (x0 - d)..(x1 + d) {
+            paint_pixel(mut rgba, w, h, x, y0 - d, crop_px, r, g, b)
+            paint_pixel(mut rgba, w, h, x, y1 + d - 1, crop_px, r, g, b)
+        }
+        for y in (y0 - d)..(y1 + d) {
+            paint_pixel(mut rgba, w, h, x0 - d, y, crop_px, r, g, b)
+            paint_pixel(mut rgba, w, h, x1 + d - 1, y, crop_px, r, g, b)
+        }
+    }
+}
+
+pub fn write_dev_bundle(root_dir: str, move job: SaveJob) -> Result<str, str> needs { std.sys.Fs } {
+    let crop_pixels = extract_crop_rgba(job.rgba, job.width_px, job.crop_px)
+    let crop_bytes = try {
+        image.png_encode(image.Image { w: job.crop_px.2, h: job.crop_px.3, pixels: move crop_pixels })?
+    } catch {
+        _ => return .Err("failed to encode crop.png"),
+    }
+    let screen_rgba = move job.rgba
+    paint_exterior_callout(mut screen_rgba, job.width_px, job.height_px, job.crop_px)
+    let screen_bytes = try {
+        image.png_encode(image.Image { w: job.width_px, h: job.height_px, pixels: move screen_rgba })?
+    } catch {
+        _ => return .Err("failed to encode screen.png"),
+    }
+    let json_text = std.json.encode_pretty(job.bundle)
+    let dir = "${root_dir}/${job.bundle.bundle_id}"
+    let json_bytes: [u8] = json_text
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic("${dir}/crop.png", crop_bytes.view_of())?
+        std.sys.Fs.write_atomic("${dir}/screen.png", screen_bytes.view_of())?
+        std.sys.Fs.write_atomic("${dir}/context.json", json_bytes)?
+        .Ok(move dir)
+    } catch {
+        e => .Err(io_reason(e)),
+    }
+}

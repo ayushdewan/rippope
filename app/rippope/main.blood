@@ -57,14 +57,47 @@ priv fn no_renderer(e: bgpu.Error) -> u8 needs { std.sys.Stdio } {
     5u8
 }
 
-priv fn find_arg_value(args: Vec<str>, flag: str) -> Option<str> {
+priv fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for arg in args {
+        if arg == flag {
+            return true
+        }
+    }
+    false
+}
+
+priv fn find_clean_arg(args: Vec<str>, flag: str) -> Option<str> {
     let n = args.len()
     for i in 0..n {
         if args[i] == flag && i + 1 < n {
-            return .Some(args[i + 1].clone())
+            let val = args[i + 1]
+            if !val.starts_with("--") {
+                return .Some(val.clone())
+            }
         }
     }
     .None
+}
+
+priv fn find_arg_value(args: Vec<str>, flag: str) -> Option<str> {
+    find_clean_arg(args, flag)
+}
+
+priv fn parse_rect_arg(spec: str) -> Option<ui.Rect> {
+    let parts = spec.split(",")
+    if parts.len() != 4 {
+        return .None
+    }
+    let vals: Vec<f32> = []
+    for p in parts {
+        let s = p.trim()
+        if s.is_empty() {
+            return .None
+        }
+        let n = try { std.num.parse_f64(s)? } catch { _ => return .None }
+        vals.push(n.to_f32())
+    }
+    .Some(ui.Rect { x: vals[0], y: vals[1], w: vals[2], h: vals[3] })
 }
 
 @derive(Copy, Eq)
@@ -238,6 +271,102 @@ priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost, render.Draw, 
     if ok { 0u8 } else { 3u8 }
 }
 
+priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
+    let args = std.os.args()
+    let .Some(raw_rect) = parse_rect_arg(rect_spec) else {
+        std.sys.Stdio.eprintln("invalid --dev-capture rect: expected x,y,w,h")
+        return 2u8
+    }
+    let width: f32 = (std.num.parse_u64(find_clean_arg(args, "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
+    let .Some(area) = rippope.dev.RegionPt.from_drag((raw_rect.x, raw_rect.y), (raw_rect.x + raw_rect.w, raw_rect.y + raw_rect.h), width, WINDOW_H) else {
+        std.sys.Stdio.eprintln("invalid --dev-capture rect: must be at least 6x6 pt within viewport")
+        return 2u8
+    }
+    let sh = ui.Window.open(
+        width,
+        WINDOW_H,
+        "rippope",
+        ui.tokens.Theme.Dark,
+        ui.SurfaceMode.Headless { scale: .Retina2x },
+    )
+    if !sh.is_open() {
+        return 2u8
+    }
+    let r = try { render.Renderer.open(true)? } catch { e => return no_renderer(e) }
+    let app = open_app(mut sh, mut r)
+    app.look.now_ns = 1_000_000_000u64
+    app.enable_dev()
+
+    if find_clean_arg(args, "--problem") is .Some(id) {
+        let key = if id.contains("/") { id } else { "cses/${id}" }
+        if app.world.lib.find(key) is .Some(idx) {
+            app.enter(idx)
+        }
+    }
+    let view_arg = find_clean_arg(args, "--dev-view") ?? "editor"
+    if view_arg == "map" {
+        for i in 0..4u64 {
+            let _ = app.world.campaign.clear(i)
+        }
+        app.world.room = 4
+        app.toggle_map()
+    } else if view_arg == "prefs" {
+        app.on(Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<Msg>())
+    } else if view_arg == "debug" {
+        if find_clean_arg(args, "--source") is .Some(path) {
+            let code = try { std.sys.Fs.read_text(path)? } catch {
+                _ => {
+                    r.close()
+                    sh.close()
+                    return 4u8
+                },
+            }
+            app.edit.open(code, if path.ends_with(".py") { .Python } else { .Cpp })
+        }
+        app.toggle_debug()
+        app.perform_headless()
+        let step = std.num.parse_u64(find_clean_arg(args, "--step") ?? "") ?? 0
+        app.debug.go(if step > 0 { step - 1 } else { 0 }, app.look.now_ns)
+        app.debug.seek(step, app.look.now_ns, mut app.out)
+    }
+
+    let _ = app.advance(app.look.now_ns + 8_000_000_000u64)
+    let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
+    let _ = w.step_host(app, mut sh)
+    if view_arg == "editor" {
+        w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+    }
+    for frame in 1..20u64 {
+        w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
+        let _ = w.step_host(app, mut sh)
+    }
+
+    let .Some(frozen) = capture_clean_frame(1u64, app, sh, w, mut r) else {
+        r.close()
+        sh.close()
+        std.sys.Stdio.eprintln("failed to capture frame")
+        return 3u8
+    }
+    let comment = find_clean_arg(args, "--dev-comment") ?? "dev capture"
+    let root_dir = find_clean_arg(args, "--dev-dir") ?? rippope.dev.DEFAULT_FEEDBACK_DIR
+    let job = build_save_job(mut app, move frozen, area.rect(), comment, std.sys.Process.pid().to_u64())
+    let code = match write_dev_bundle(root_dir, move job) {
+        .Ok(dir) => {
+            let line = "${dir}\n"
+            let out_bytes: [u8] = line
+            let _ = try { std.sys.Stdio.write_out(out_bytes)? } catch { _ => {} }
+            0u8
+        },
+        .Err(why) => {
+            std.sys.Stdio.eprintln("failed to write dev bundle: ${why}")
+            3u8
+        },
+    }
+    r.close()
+    sh.close()
+    code
+}
+
 pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
     let sh = ui.Window.open(
         WINDOW_W,
@@ -251,11 +380,16 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     }
 
     let r = try { render.Renderer.open(false)? } catch { e => return no_renderer(e) }
+    let args = std.os.args()
     let app = open_app(mut sh, mut r)
     app.look.now_ns = std.sys.Clock.now()
     let kept_in = kept_dir() ?? ""
     app.restore(read_kept(kept_in))
-    if find_arg_value(std.os.args(), "--problem") is .Some(id) {
+    if has_flag(args, "--dev") {
+        app.enable_dev()
+    }
+    let feedback_root = find_clean_arg(args, "--dev-dir") ?? rippope.dev.DEFAULT_FEEDBACK_DIR
+    if find_clean_arg(args, "--problem") is .Some(id) {
         let key = if id.contains("/") { id } else { "cses/${id}" }
         if app.world.lib.find(key) is .Some(idx) {
             app.enter(idx)
@@ -281,14 +415,16 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
 
     let env = judge.Env.capture()
     let desk = Desk.open()
+    let frozen_frame: Option<FrozenFrame> = .None
     scope {
         // Building and running programs, recording them, and writing files each wait for nobody else.
         let judging = fork { judge_worker(desk, env) }
         let tracing = fork { trace_worker(desk, env) }
         let keeping = fork { keep_worker(desk, kept_in) }
+        let dev_notes = fork { dev_note_worker(desk, feedback_root) }
 
         // `--smoke` types its text into the open problem and quits by itself.
-        let smoke = find_arg_value(std.os.args(), "--smoke")
+        let smoke = find_clean_arg(args, "--smoke")
         let until = std.sys.Clock.now() + 3_000_000_000u64
         if smoke is .Some(typed) {
             app.on(Msg.Edit { msg: .Text { text: typed.clone(), vh: 0.0 } }, mut ui.Cmds.new<Msg>())
@@ -309,24 +445,55 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             if tick_ns > 0 {
                 let _ = sh.route_event(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: tick_ns }, mut w, mut app)
             }
+            if app.dev.meta() is .Some(meta) {
+                let live_size: [f32; 6] = [0.0; 6]
+                render.Host.measure(mut live_size[0..6])
+                if live_size[0] >= 16.0 && live_size[1] >= 16.0 && (std.f32.abs(live_size[0] - meta.width_pt) > 0.5 || std.f32.abs(live_size[1] - meta.height_pt) > 0.5) {
+                    frozen_frame = .None
+                    let _ = app.arm_dev()
+                    w.invalidate()
+                }
+            }
             let moved = app.advance(std.sys.Clock.now())
-            let answered = desk.take_answers(mut app)
-            let asked = perform(mut app, mut sh, mut sound, desk)
+            let answered = if app.dev.is_frozen() { false } else { desk.take_answers(mut app) }
+            let asked = perform_desktop(mut app, mut sh, mut sound, desk, mut frozen_frame)
+            if !app.dev.is_frozen() && frozen_frame.is_some() {
+                frozen_frame = .None
+            }
             if moved || answered || asked {
                 w.invalidate()
             }
 
             let kind = w.step_host(app, mut sh)
-            if !(kind is ui.engine.FrameKind.Idle) || !shown {
+            let armed_now = false
+            if app.dev.is_arming() is .Some(seq) {
+                if capture_clean_frame(seq, app, sh, w, mut r) is .Some(frame) {
+                    let meta = frame.meta
+                    let ptr = frame.initial_pointer
+                    if app.dev.begin_selecting(meta, ptr) {
+                        app.dress()
+                        frozen_frame = .Some(move frame)
+                        w.invalidate()
+                        let _ = w.step_host(app, mut sh)
+                        armed_now = true
+                    }
+                } else {
+                    app.cancel_dev()
+                    app.out.say("Could not capture screen for dev note")
+                    w.invalidate()
+                }
+            }
+            if !(kind is ui.engine.FrameKind.Idle) || armed_now || !shown {
                 let _ = sh.flush_a11y()
                 shown = r.present(sh, w, app.fire_time())
             }
         }
 
         app.leave()
-        let _ = perform(mut app, mut sh, mut sound, desk)
+        let _ = perform_desktop(mut app, mut sh, mut sound, desk, mut frozen_frame)
         desk.finish_keeping()
         keeping.join_ok()
+        dev_notes.join_ok()
         let _ = desk.take_answers(mut app)
         for (key, why) in app.vault.failures() {
             std.sys.Stdio.eprintln("rippope could not save ${key}, because ${why}")
@@ -345,6 +512,9 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
 pub fn main() -> u8 {
     provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost, bgpu.Gpu, std.Log.Null, render.Host, judge.Meter } {
         let args = std.os.args()
+        if find_clean_arg(args, "--dev-capture") is .Some(rect_spec) {
+            return run_dev_capture(rect_spec)
+        }
         if find_arg_value(args, "--screenshot-hero") is .Some(out_path) {
             return run_hero_sheet(out_path)
         }

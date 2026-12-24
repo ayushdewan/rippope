@@ -1,0 +1,118 @@
+namespace rippope
+
+test "write_dev_bundle writes untouched Retina crop, exterior-only callout on screen.png, and round-trip context.json" {
+    provide { std.Unsafe } { provide { std.sys.Host, ui.WindowHost, bgpu.Gpu, std.Log.Null, render.Host, judge.Meter } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        assert sh.is_open()
+        let r = try { render.Renderer.open(true)? } catch { _ => { sh.close(); assert false; return } }
+        let app = open_app(mut sh, mut r)
+        app.look.now_ns = 1_000_000_000u64
+        app.enable_dev()
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let _ = w.step_host(app, mut sh)
+        w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+        let _ = w.step_host(app, mut sh)
+
+        let .Some(frozen) = capture_clean_frame(1u64, app, sh, w, mut r) else {
+            r.close()
+            sh.close()
+            assert false
+            return
+        }
+        r.close()
+        sh.close()
+        let sel = ui.Rect { x: 340.0, y: 100.0, w: 260.0, h: 160.0 }
+        let job = build_save_job(mut app, move frozen, sel, "Check gutter spacing", 4242u64)
+        let expected_w = job.crop_px.2
+        let expected_h = job.crop_px.3
+        let crop_x = job.crop_px.0
+        let crop_y = job.crop_px.1
+
+        let root_dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_dev_cap_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+        let bundle_dir = match write_dev_bundle(root_dir, move job) {
+            .Ok(dir) => dir,
+            .Err(_) => {
+                assert false
+                return
+            },
+        }
+
+        let crop_bytes = std.sys.Fs.read("${bundle_dir}/crop.png")?
+        let screen_bytes = std.sys.Fs.read("${bundle_dir}/screen.png")?
+        let ctx_text = std.sys.Fs.read_text("${bundle_dir}/context.json")?
+
+        let crop_img = image.decode(crop_bytes.view_of(), image.Caps.default())?
+        let screen_img = image.decode(screen_bytes.view_of(), image.Caps.default())?
+        assert crop_img.w == expected_w && crop_img.h == expected_h
+        assert screen_img.w == 2640u32 && screen_img.h == 1680u32
+
+        // Every pixel inside crop_px in screen.png matches crop.png byte-for-byte.
+        for y in 0..crop_img.h.to_u64() {
+            for x in 0..crop_img.w.to_u64() {
+                let ci = (y * crop_img.w.to_u64() + x) * 4u64
+                let si = ((crop_y.to_u64() + y) * screen_img.w.to_u64() + (crop_x.to_u64() + x)) * 4u64
+                assert crop_img.pixels[ci] == screen_img.pixels[si]
+                assert crop_img.pixels[ci + 1] == screen_img.pixels[si + 1]
+                assert crop_img.pixels[ci + 2] == screen_img.pixels[si + 2]
+            }
+        }
+        // Exterior callout border sits strictly outside crop_px: 2px brass at -1,-2 and 1px ink at -3.
+        let brass_i = ((crop_y.to_u64() - 1u64) * screen_img.w.to_u64() + crop_x.to_u64()) * 4u64
+        let ink_i = ((crop_y.to_u64() - 3u64) * screen_img.w.to_u64() + crop_x.to_u64()) * 4u64
+        assert screen_img.pixels[brass_i] == 0xFFu8 && screen_img.pixels[brass_i + 1] == 0xB8u8 && screen_img.pixels[brass_i + 2] == 0x4Du8
+        assert screen_img.pixels[ink_i] == 0x14u8 && screen_img.pixels[ink_i + 1] == 0x0Eu8 && screen_img.pixels[ink_i + 2] == 0x1Cu8
+
+        let decoded = std.json.decode<DevBundle>(ctx_text)?
+        assert decoded.schema_version == 1
+        assert decoded.comment == "Check gutter spacing"
+        assert decoded.crop_png == "crop.png" && decoded.screen_png == "screen.png"
+        assert decoded.geometry.pixel_px.w == expected_w && decoded.geometry.pixel_px.h == expected_h
+        assert !decoded.panes.is_empty()
+        assert !decoded.candidate_source_files.is_empty()
+        assert !decoded.visible_texts.is_empty()
+        assert decoded.domain.view_mode == "editor"
+        assert decoded.domain.editor.is_some()
+        assert decoded.domain.judge_arena.is_some()
+
+        std.sys.Fs.remove_tree(root_dir)?
+    } }
+}
+
+test "Desk dev_note_worker drains queued SaveJob on finish_keeping and delivers DevNoteSaved" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let root_dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_dev_desk_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.enable_dev()
+        let rgba: Vec<u8> = Vec.filled(16u64 * 16u64 * 4u64, 0x33u8)
+        let frozen = FrozenFrame {
+            meta: rippope.dev.FrameMeta { seq: 1u64, width_pt: 8.0, height_pt: 8.0, scale: 2.0 },
+            captured_at: std.sys.Clock.wall(),
+            width_px: 16u32,
+            height_px: 16u32,
+            initial_pointer: .None,
+            rgba: move rgba,
+            panes: [],
+            texts: [],
+        }
+        let job = build_save_job(mut app, move frozen, ui.Rect { x: 1.0, y: 1.0, w: 6.0, h: 6.0 }, "Desk drain check", 99u64)
+        let expected_id = job.bundle.bundle_id.clone()
+
+        let d = Desk.open()
+        scope {
+            let worker = fork { dev_note_worker(d, root_dir) }
+            assert d.send_dev_note(move job)
+            d.finish_keeping()
+            worker.join_ok()
+            assert d.take_answers(mut app)
+            d.finish()
+        }
+        d.release()
+
+        assert !app.dev.is_saving()
+        assert app.out.banner.contains(expected_id)
+        let ctx_text = std.sys.Fs.read_text("${root_dir}/${expected_id}/context.json")?
+        let decoded = std.json.decode<DevBundle>(ctx_text)?
+        assert decoded.bundle_id == expected_id && decoded.comment == "Desk drain check"
+        std.sys.Fs.remove_tree(root_dir)?
+    }
+}
