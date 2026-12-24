@@ -3,6 +3,10 @@
 A native macOS code editor disguised as a dungeon crawler. You play Ca++erine, a Victorian
 foundry artificer (or Perry Thornberg, a Victorian gaslamp alchemist, in Python), and every room is a problem from the [CSES Problem Set](https://cses.fi/problemset/).
 
+![rippope demo: dungeon map, local judge battle on Sum of Two Values, and visual factory debugger](docs/media/demo.webp)
+
+*Isometric dungeon map, live local judging with battle cards on CSES 1640 (Sum of Two Values), and the visual factory debugger stepping through the same C++20 solution ([MP4 version](docs/media/demo.mp4)).*
+
 ## The dungeon
 
 - 400 rooms in 18 realms, one realm per CSES chapter, split into floors of up to eight rooms.
