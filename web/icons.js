@@ -20,8 +20,39 @@ const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
 
 const toEnd = (c) => { right(c, 4, 12); bar(c, 17.2, 3); };
 const oneOn = (c) => { bar(c, 4, 3); right(c, 9, 12); };
+const sidebar = (c) => {
+    c.beginPath();
+    c.roundRect(2.8, 4.4, 18.4, 15.2, 2.4);
+    c.moveTo(9.2, 4.4);
+    c.lineTo(9.2, 19.6);
+    for (const y of [8.2, 11.4, 14.6]) {
+        c.moveTo(5.0, y);
+        c.lineTo(7.4, y);
+    }
+    c.lineWidth = 1.8;
+    c.lineCap = c.lineJoin = 'round';
+    c.stroke();
+};
 
 export const ICONS = {
+    'sidebar.left': sidebar,
+    'sidebar.right': mirrored(sidebar),
+    'chevron.left.forwardslash.chevron.right': (c) => {
+        c.beginPath();
+        c.moveTo(8.2, 7.6); c.lineTo(3.6, 12); c.lineTo(8.2, 16.4);
+        c.moveTo(13.8, 6.2); c.lineTo(10.2, 17.8);
+        c.moveTo(15.8, 7.6); c.lineTo(20.4, 12); c.lineTo(15.8, 16.4);
+        c.lineWidth = 2.0;
+        c.lineCap = c.lineJoin = 'round';
+        c.stroke();
+    },
+    'text.alignleft': (c) => {
+        for (const [y, w] of [[5.2, 17.2], [9.6, 12.2], [14.0, 16.0], [18.4, 10.4]]) {
+            c.beginPath();
+            c.roundRect(3.4, y, w, 2.0, 1.0);
+            c.fill();
+        }
+    },
     'circle.fill': (c) => dot(c, 12, 12, 7),
     'checkmark.circle.fill': (c) => {
         dot(c, 12, 12, 10);

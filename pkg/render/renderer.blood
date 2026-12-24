@@ -202,14 +202,21 @@ pub fn Renderer.picture(mut r: Renderer, id: ui.ImageId, rgba: [u8], w: u64, h: 
     }
 }
 
+priv fn clear_group(mut r: Renderer) needs { Draw } {
+    if r.group is .Some(g) {
+        r.device.drop(g)
+        r.group = .None
+    }
+}
+
 /// Room for `need` bytes in store `i`. Growing it means binding everything again.
 priv fn fit(mut r: Renderer, i: u64, need: u64) needs { Draw } {
     if need <= r.stores[i].buffer.size {
         return
     }
+    clear_group(mut r)
     r.device.drop(r.stores[i].buffer)
     r.stores[i] = new_store(r.device, (need + need / 2 + 255) & ~255u64)
-    r.group = .None
 }
 
 /// Sends the first `n` bytes of store `i`.
@@ -229,9 +236,11 @@ priv fn layer_texture(d: bgpu.Device, w: u32, h: u32) -> bgpu.TextureView needs 
 priv fn blur_group(r: Renderer, from: bgpu.TextureView, x: f32, y: f32, keeps_bright: bool) -> bgpu.BindGroup needs { Draw } {
     let way: Vec<f32> = [x, y, if keeps_bright { 1.0 } else { 0.0 }, 0.0]
     let buffer = r.device.create_buffer_init(contents: bgpu.bytes_of(way), usage: bgpu_types.BufferUsages.UNIFORM)
-    r.device.create_bind_group(layout: r.device.get_bind_group_layout(r.blur, 0), entries: [
+    let out = r.device.create_bind_group(layout: r.device.get_bind_group_layout(r.blur, 0), entries: [
         .{ binding: 0, resource: .TextureView(from) }, .{ binding: 1, resource: .Sampler(r.even) }, .{ binding: 2, resource: buffer.as_entire_binding() },
     ])
+    r.device.drop(buffer)
+    out
 }
 
 /// Makes the textures for a frame of this size, unless they are there.
@@ -240,6 +249,7 @@ priv fn resize(mut r: Renderer, w: u32, h: u32) needs { Draw } {
         if s.w == w && s.h == h {
             return
         }
+        clear_group(mut r)
         for v in [s.scene, s.near_a, s.near_b, s.far_a, s.far_b] {
             r.device.drop(v)
         }
@@ -264,7 +274,6 @@ priv fn resize(mut r: Renderer, w: u32, h: u32) needs { Draw } {
         .{ binding: 0, resource: .TextureView(scene) }, .{ binding: 1, resource: .TextureView(near_b) }, .{ binding: 2, resource: .TextureView(far_b) }, .{ binding: 3, resource: .Sampler(r.even) },
     ])
     r.sized = .Some(Sized { w, h, scene, near_a, near_b, far_a, far_b, blurs: move blurs, frosts: move frosts, finish })
-    r.group = .None
 }
 
 /// Sends a frame's buffers and works out its draws.

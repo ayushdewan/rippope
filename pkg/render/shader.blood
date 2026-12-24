@@ -277,7 +277,7 @@ fn over(top: vec4f, under: vec4f) -> vec4f { return top + under * (1.0 - top.a);
         body.a = 1.0;
     } else if (body.a >= 0.9995) {
         face = dress(0u, body.rgb, p, -d, way);
-    } else if (is_overlay && q.kind == 0u && body.a > 0.35) {
+    } else if (is_overlay && (q.flags & 16u) != 0u && q.kind == 0u && body.a > 0.01) {
         let frost = textureSampleLevel(backdrop, smooth_, p / u.view.xy, 0.0).rgb;
         let tint_rgb = body.rgb / max(body.a, 1e-4);
         face = mix(frost * 0.48, tint_rgb, body.a * 0.82);
@@ -601,11 +601,6 @@ struct Out { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
     let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
     return Out(vec4f(p[i], 0.0, 1.0), vec2f(p[i].x * 0.5 + 0.5, 0.5 - p[i].y * 0.5));
 }
-fn agx_curve(x: vec3f) -> vec3f {
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
-}
 fn tonemap_agx(c: vec3f) -> vec3f {
     let inset = mat3x3f(
         vec3f(0.84247906, 0.04232824, 0.04237565),
@@ -617,11 +612,9 @@ fn tonemap_agx(c: vec3f) -> vec3f {
         vec3f(-0.09802088, 1.15190313, -0.09804345),
         vec3f(-0.09902974, -0.09896118, 1.15107367),
     );
-    let v = max(inset * max(c, vec3f(1e-6)), vec3f(1e-6));
-    let logged = clamp((log2(v) + 12.47393) / 16.5, vec3f(0.0), vec3f(1.0));
-    let mapped = outset * agx_curve(logged);
-    let peak = max(c.r, max(c.g, c.b));
-    return mix(c, clamp(mapped, vec3f(0.0), vec3f(1.0)), smoothstep(0.68, 1.15, peak));
+    let v = inset * max(c, vec3f(0.0));
+    let mapped = select(0.72 + 0.28 * (1.0 - exp((0.72 - v) / 0.28)), v, v <= vec3f(0.72));
+    return clamp(outset * mapped, vec3f(0.0), vec3f(1.0));
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     var c = textureLoad(scene, vec2i(in.pos.xy), 0).rgb;
