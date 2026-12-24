@@ -57,7 +57,7 @@ fn is_plain(kind: judge.ValueKind) -> bool {
     kind is .Unset | .Int | .Float | .Bool | .Char | .Ptr | .Iter
 }
 
-const BAY_H: f32 = 38.0
+const BAY_H: f32 = 42.0
 const LEDGER_HEAD_H: f32 = 20.0
 const LEDGER_ROW_H: f32 = 24.0
 const BAY_CAP: u64 = 10
@@ -112,7 +112,7 @@ priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
     let n = std.num.max(s.items, 1)
     let (gw, gh): (f32, f32) = if s.rows > 0 && s.cols > 0 {
         let gcw = capped(s.chars.to_f32() * CELL_CHAR + 8.0, 21.0, 96.0)
-        (capped(s.cols.to_f32() * (gcw + 1.0) + 40.0, 120.0, full), HEAD_H + 26.0 + s.rows.to_f32() * 23.0)
+        (capped(s.cols.to_f32() * (gcw + 1.0) + 40.0, 120.0, full), HEAD_H + 38.0 + s.rows.to_f32() * 23.0)
     } else {
         (0.0, 0.0)
     }
@@ -137,7 +137,7 @@ priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
             let base = std.num.max(1, 1 << (levels - 1)).to_f32()
             (capped(base * (cw + 6.0) + 22.0, 120.0, full), HEAD_H + 12.0 + levels.to_f32() * ch)
         },
-        .Grid => (capped(s.cols.to_f32() * (cw + 1.0) + 40.0, 120.0, full), HEAD_H + 26.0 + std.num.max(s.rows, 1).to_f32() * ch),
+        .Grid => (capped(s.cols.to_f32() * (cw + 1.0) + 40.0, 120.0, full), HEAD_H + 38.0 + std.num.max(s.rows, 1).to_f32() * ch),
         _ => {
             let w = capped(n.to_f32() * (cw + 3.0) + 22.0, 150.0, full)
             let rows = (n + per_row(s, w) - 1) / per_row(s, w)
@@ -714,12 +714,18 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, m: Machin
 }
 
 /// Rails, belts and struts the crates of a container rest on.
-priv fn draw_fittings(mut v: ui.View<rippope.Msg>, m: Machine, a: Act, at: ui.Rect) {
-    let .Some(value) = a.now else { return }
-    let hue = kind_ink(value.kind)
+priv fn draw_fittings(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, m: Machine, a: Act, at: ui.Rect, jammed_count: Option<u64> = .None) {
     let steel = rippope.rgb(0x1A1521u32)
-    let (cw, pitch) = if value.kind == .Grid { grid_cell_size(m.shape, value) } else { cell_size(m.shape) }
     let inner = ui.Rect { x: at.x + 7.0, y: at.y + HEAD_H + 3.0, w: at.w - 14.0, h: at.h - HEAD_H - 9.0 }
+    let .Some(value) = a.now else {
+        if jammed_count is .Some(cnt) {
+            boxed(mut v, inner, steel, 4.0, ui.Color.with_alpha(pal.danger, 0.45), 1.0)
+            words_at(mut v, "${cnt}+ elements", inner, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD, pal.warning)
+        }
+        return
+    }
+    let hue = kind_ink(value.kind)
+    let (cw, pitch) = if value.kind == .Grid { grid_cell_size(m.shape, value) } else { cell_size(m.shape) }
     if value.is_scalar() {
         boxed(mut v, inner, render.made_of(rippope.rgb(0x120E18u32), .Slate), 4.0, rippope.blend(hue, rippope.rgb(rippope.INK), 0.50), 1.2)
         return
@@ -1181,11 +1187,11 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                     if eff_layout is .Bays && it.iter_path.len() >= 2 {
                         if nested_slot_rect(at, now, t.values, it.iter_path[0], it.iter_path[1]) is .Some(pr) {
                             let tx = pr.x + pr.w * 0.5 - wide * 0.5
-                            let ty = pr.y - 11.0
+                            let ty = pr.y - 9.5
                             let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
                             let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
-                            boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
-                            words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
+                            boxed(mut v, ui.Rect { x, y, w: wide, h: 13.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
+                            words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 13.0 }, 10.0, look.output_face, rippope.rgb(rippope.INK))
                         }
                     } else if now.kind == .Grid && it.iter_path.len() >= 2 {
                         let row = it.iter_path[0]
@@ -1198,12 +1204,13 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                             flat += col
                             if flat < rests.len() {
                                 let slot = rests[flat]
+                                boxed(mut v, grown(shifted_by(at, slot), 1.5), ui.Color.with_alpha(iter_hue, 0.16), 3.0, iter_hue, 2.0)
                                 let tx = at.x + slot.x + slot.w * 0.5 - wide * 0.5
-                                let ty = at.y + slot.y - 11.0
+                                let ty = at.y + at.h - 17.0
                                 let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
                                 let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
-                                boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
-                                words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
+                                boxed(mut v, ui.Rect { x, y, w: wide, h: 13.5 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
+                                words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 13.5 }, 10.0, look.output_face, rippope.rgb(rippope.INK))
                             }
                         }
                     } else if !it.iter_path.is_empty() && it.iter_path[0] < rests.len() {
@@ -1601,9 +1608,13 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                     draw_dock(mut v, s, world, look, pal, f.machines[i], busy, if waits { capped((t - LANDING) / (1.0 - LANDING), 0.0, 1.0) } else { capped(t * 1.6, 0.0, 1.0) })
                 }
                 for i in 2..f.machines.len() {
-                    let hit_jam = if jammed_info is .Some(ji) { ji.name == f.machines[i].name } else { false }
-                    draw_casing(mut v, pal, f.machines[i], acts[i], spots[i], hit_jam)
-                    draw_fittings(mut v, f.machines[i], acts[i], spots[i])
+                    let jam_cnt: Option<u64> = if jammed_info is .Some(ji) {
+                        if ji.name == f.machines[i].name { .Some(ji.count) } else { .None }
+                    } else {
+                        .None
+                    }
+                    draw_casing(mut v, pal, f.machines[i], acts[i], spots[i], jam_cnt.is_some())
+                    draw_fittings(mut v, pal, f.machines[i], acts[i], spots[i], jam_cnt)
                 }
             }
             v.col("struts", full) { v =>
