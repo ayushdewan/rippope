@@ -9,6 +9,8 @@ foundry artificer (or Perry Thornberg, a Victorian gaslamp alchemist, in Python)
 
 ## The dungeon
 
+![Lanternroot Cellars dungeon map showing cleared treasure rooms, sealed doors, and Ca++erine in Permutations](docs/media/dungeon-map.webp)
+
 - 400 rooms in 18 realms, one realm per CSES chapter, split into floors of up to eight rooms.
 - Rooms follow the chapter's order. A room opens when either of the two before it is cleared.
 - The stairs down unseal once three quarters of a floor is cleared.
@@ -31,6 +33,8 @@ once it is accepted.
 
 ## Test cards
 
+![Wrong Answer test cards showing per-token green matches, red crosses, cracked gems, and the battle arena](docs/media/test-cards.webp)
+
 Tests are playing cards. Samples lie face up; hidden tests are a fanned hand, face down. A run scores
 them one at a time in step with the arena: matching numbers turn green, the rest get a red cross, and
 each hidden card turns over. Hidden answers are scored the same way with their numbers smudged, and long
@@ -39,6 +43,8 @@ card passes and cracks when it fails. After the fight, click a hidden card to se
 that holds the cards still, which also lets the app idle.
 
 ## Debugger
+
+![Visual factory debugger stepping through Sum of Two Values with dials, an array conveyor, a map rack, moving parcels, and watched variables](docs/media/debugger.webp)
 
 Debug runs the code in the editor on a sample and replays it as a factory. It never judges the code or
 clears a room. Every variable is a machine: numbers sit on dials, arrays and queues ride conveyors, stacks
@@ -65,6 +71,8 @@ Nested containers, structs, pairs, and C++ iterators are tracked up to 511 eleme
 elements the factory jams while keeping earlier steps playable), and `sort` comparators are not stepped into.
 
 ## Ca++erine, Perry Thornberg, and the arena
+
+![Perry Thornberg in Python 3 Warden gear fighting the Loop Serpent on CSES 1193 Labyrinth](docs/media/arena-perry.webp)
 
 The arena under the trials replays each run as one exchange per test case. Ca++erine's gear (and
 Perry Thornberg's in Python) follows the structure of the code in the editor: loops and their
