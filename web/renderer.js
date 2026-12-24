@@ -32,7 +32,7 @@ export class Renderer {
         this.layout = device.createBindGroupLayout({
             entries: [
                 { binding: 0, visibility: both, buffer: {} },
-                ...[1, 2, 3, 4, 5, 6, 7].map(stored), sampled(8), sampling(9), sampled(10), sampling(11),
+                ...[1, 2, 3, 4, 5, 6, 7].map(stored), sampled(8), sampling(9), sampled(10), sampling(11), sampled(12),
             ],
         });
         this.artLayout = device.createBindGroupLayout({ entries: [sampled(0)] });
@@ -117,18 +117,23 @@ export class Renderer {
         const near = textures[1];
         const far = textures[3];
         this.sized = {
-            textures, scene,
+            textures, scene, nearB,
             blurs: [
                 [blur(scene, 1 / near.width, 0, true), nearA],
                 [blur(nearA, 0, 1 / near.height, false), nearB],
                 [blur(nearB, 1 / far.width, 0, false), farA],
                 [blur(farA, 0, 1 / far.height, false), farB],
             ],
+            frosts: [
+                [blur(scene, 1.45 / near.width, 0, false), nearA],
+                [blur(nearA, 0, 1.45 / near.height, false), nearB],
+            ],
             finish: device.createBindGroup({
                 layout: this.finish.getBindGroupLayout(0),
                 entries: [{ binding: 0, resource: scene }, { binding: 1, resource: nearB }, { binding: 2, resource: farB }, { binding: 3, resource: this.even }],
             }),
         };
+        this.group = null;
     }
 
     // A pass whose one triangle covers all of `view`.
@@ -156,26 +161,40 @@ export class Renderer {
             layout: this.layout,
             entries: [
                 { buffer: this.frame }, ...this.stores.map((buffer) => ({ buffer })),
-                this.rock.createView(), this.tiled, this.letters.createView(), this.even,
+                this.rock.createView(), this.tiled, this.letters.createView(), this.even, this.sized.nearB,
             ].map((resource, binding) => ({ binding, resource })),
         });
 
         const encoder = device.createCommandEncoder();
-        const pass = encoder.beginRenderPass({ colorAttachments: [{ view: this.sized.scene, loadOp: 'clear', storeOp: 'store' }] });
-        pass.setBindGroup(0, this.group);
-        let bound = -1;
-        for (let i = 0; i < batches.length; i += 4) {
-            const [kind, first, count, image] = batches.subarray(i, i + 4);
-            if (kind === PICTURE) {
-                const art = this.groups.get(image);
-                if (!art) continue;
-                pass.setBindGroup(1, art);
+        const runBatches = (loadOp, onlyOverlay) => {
+            const pass = encoder.beginRenderPass({ colorAttachments: [{ view: this.sized.scene, loadOp, storeOp: 'store' }] });
+            pass.setBindGroup(0, this.group);
+            let bound = -1;
+            for (let i = 0; i < batches.length; i += 4) {
+                const [rawKind, first, count, image] = batches.subarray(i, i + 4);
+                const isOverlay = (rawKind & 16) !== 0;
+                if (isOverlay !== onlyOverlay) continue;
+                const kind = rawKind & 15;
+                if (kind === PICTURE) {
+                    const art = this.groups.get(image);
+                    if (!art) continue;
+                    pass.setBindGroup(1, art);
+                }
+                if (bound !== kind) pass.setPipeline(this.pipelines[kind]);
+                bound = kind;
+                pass.draw(6, count, 0, first);
             }
-            if (bound !== kind) pass.setPipeline(this.pipelines[kind]);
-            bound = kind;
-            pass.draw(6, count, 0, first);
+            pass.end();
+        };
+        let hasOverlay = false;
+        for (let i = 0; i < batches.length; i += 4) {
+            if ((batches[i] & 16) !== 0) { hasOverlay = true; break; }
         }
-        pass.end();
+        runBatches('clear', false);
+        if (hasOverlay) {
+            for (const [group, to] of this.sized.frosts) this.fill(encoder, this.blur, group, to);
+            runBatches('load', true);
+        }
         for (const [group, to] of this.sized.blurs) this.fill(encoder, this.blur, group, to);
         this.fill(encoder, this.finish, this.sized.finish, this.context.getCurrentTexture().createView());
         device.queue.submit([encoder.finish()]);

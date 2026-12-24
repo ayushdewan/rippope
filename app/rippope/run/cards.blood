@@ -651,20 +651,26 @@ pub fn hand_hit(x: f32, n: u64) -> Option<u64> {
 }
 
 /// One hidden test: a card back that turns over when its case is scored.
-priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64, j: u64, n: u64, picked: bool) {
+priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64, j: u64, n: u64, picked: bool, focus_j: Option<u64>) {
     let official = s.is_official_view(world.room)
     let t = if official { s.case_progress(world.room, look.now_ns, i) } else { 0.0 }
     let result: Option<judge.TestCaseResult> = if official && t > 0.0 { s.case_result(world.room, i) } else { .None }
     let good = if result is .Some(r) { r.verdict == .Accepted } else { false }
     let over = if s.card_hover is .Some((card, _, _)) { card == i } else { false }
-    let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.7 } else { 0.0 }, LIFT)
+    let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.78 } else { 0.0 }, LIFT)
+    let part_goal: f32 = if focus_j is .Some(fj) {
+        if j < fj { -9.0 } else if j > fj { 9.0 } else { 0.0 }
+    } else {
+        0.0
+    }
+    let part = v.spring("part_${i}", part_goal, LIFT)
     let busy = v.spring("busy_${i}", if official && s.is_waiting(world.room, i) { 1.0 } else { 0.0 }, ui.motion.REFLOW)
     let from_mid = j.to_f32() - (n - 1).to_f32() * 0.5
     let turned = if t < 0.14 { 0.0 } else if t > 0.46 { 1.0 } else { (t - 0.14) / 0.32 }
     let half = if turned < 0.5 { 1.0 - turned * 2.0 } else { turned * 2.0 - 1.0 }
     let p = Pose {
-        x: hand_x(j, n) - HAND_W * 0.5, y: HAND_TOP + from_mid * from_mid * 1.3 - lift * 13.0 - rippope.swell(turned) * 8.0, w: HAND_W, h: HAND_H,
-        turn: from_mid * 0.045, lean_x: 0.0, lean_y: 0.0, scale: 1.0 + lift * 0.05, flip: if half < 0.05 { 0.05 } else { half },
+        x: hand_x(j, n) + part - HAND_W * 0.5, y: HAND_TOP + from_mid * from_mid * 1.3 - lift * 14.0 - rippope.swell(turned) * 8.0, w: HAND_W, h: HAND_H,
+        turn: from_mid * 0.045 * (1.0 - lift * 0.65), lean_x: 0.0, lean_y: 0.0, scale: 1.0 + lift * 0.07, flip: if half < 0.05 { 0.05 } else { half },
     }
     sway(s, world, look, mut p, i, busy)
     react(s, world, look, mut p, good, t)
@@ -858,9 +864,21 @@ pub fn draw_hand(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, lo
     let first = p.samples.len()
     let turn = s.smudged_case(world, look)
     let open = if turn.is_some() { turn } else { s.open_hidden(world, look) }
+    let focus_j: Option<u64> = if s.card_hover is .Some((card, _, _)) {
+        if card >= first && card < first + n { .Some(card - first) } else { .None }
+    } else if open is .Some(o) {
+        if o >= first && o < first + n { .Some(o - first) } else { .None }
+    } else {
+        .None
+    }
     v.stack("hand", ui.Box { w: .Fixed { pt: HAND_AREA_W }, h: .Fixed { pt: HAND_AREA_H } }) { v =>
         for j in 0..n {
-            draw_hand_card(mut v, s, world, look, first + j, j, n, open == .Some(first + j))
+            if focus_j != .Some(j) {
+                draw_hand_card(mut v, s, world, look, first + j, j, n, open == .Some(first + j), focus_j)
+            }
+        }
+        if focus_j is .Some(fj) {
+            draw_hand_card(mut v, s, world, look, first + fj, fj, n, open == .Some(first + fj), focus_j)
         }
     }
     v.on_input { move ev =>

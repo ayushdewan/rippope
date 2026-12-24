@@ -38,14 +38,14 @@ test "a frame is drawn by layer, then band, then kind" {
     // Letters in band 0, band 1 and over everything.
     render.arrange(fb, [0, 1, 256], mut order, mut batches)
     let want: Vec<render.Batch> = [
-        render.Batch { kind: .Quad, first: 0, count: 1, image: 0 },
-        render.Batch { kind: .Picture, first: 1, count: 2, image: 7 },
-        render.Batch { kind: .Picture, first: 3, count: 1, image: 9 },
-        render.Batch { kind: .Glyph, first: 4, count: 1, image: 0 },
-        render.Batch { kind: .Quad, first: 5, count: 1, image: 0 },
-        render.Batch { kind: .Glyph, first: 6, count: 1, image: 0 },
-        render.Batch { kind: .Quad, first: 7, count: 1, image: 0 },
-        render.Batch { kind: .Glyph, first: 8, count: 1, image: 0 },
+        render.Batch { kind: .Quad, first: 0, count: 1, image: 0, is_overlay: false },
+        render.Batch { kind: .Picture, first: 1, count: 2, image: 7, is_overlay: false },
+        render.Batch { kind: .Picture, first: 3, count: 1, image: 9, is_overlay: false },
+        render.Batch { kind: .Glyph, first: 4, count: 1, image: 0, is_overlay: false },
+        render.Batch { kind: .Quad, first: 5, count: 1, image: 0, is_overlay: false },
+        render.Batch { kind: .Glyph, first: 6, count: 1, image: 0, is_overlay: false },
+        render.Batch { kind: .Quad, first: 7, count: 1, image: 0, is_overlay: true },
+        render.Batch { kind: .Glyph, first: 8, count: 1, image: 0, is_overlay: true },
     ]
     assert batches == want
     assert order == [2, 0, 1, 2, 0, 1, 1, 0, 2]

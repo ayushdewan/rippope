@@ -133,11 +133,13 @@ pub fn load_foe_art(mut sh: ui.Window, mut r: render.Renderer) -> FoeArt needs {
 /// Draws a creature standing at `(x, foot)` inside a full-size overlay, in a `side` point square.
 pub fn draw_foe(mut v: ui.View<Msg>, key: str, art: FoeArt, kind: FoeKind, x: f32, foot: f32, side: f32, opacity: f32, now_ns: u64, phase: f32) {
     let image = art.images[kind.index()]
-    let breath = wave(now_ns, 2600, phase) * side * 0.010
-    let top = foot - side * (1.0 - FOE_FOOT / FOE_PX.to_f32()) + breath
+    let breath = wave(now_ns, 2600, phase) * 0.016
+    let h = side * (1.0 + breath)
+    let w = side * (1.0 - breath * 0.35)
+    let top = foot - h * (1.0 - FOE_FOOT / FOE_PX.to_f32())
     let faded = v.style(ui.Style { opacity })
-    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - side * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
-        let size = ui.Size { w: side, h: side }
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
+        let size = ui.Size { w, h }
         if image.is_none() {
             v.canvas("blot", size) { mut c, _ => paint_blot(mut c, side) }
         } else {

@@ -194,7 +194,8 @@ priv fn draw(mut s: Session, w: f32) needs { Page } {
     render.arrange(s.sh.core.fb, flags, mut s.order, mut s.batches)
     let batches: Vec<u32> = Vec.with_capacity(s.batches.len() * 4)
     for b in s.batches {
-        for x in [match b.kind { .Quad => 0u32, .Tri => 1, .Picture => 2, .Stroke => 3, .Glyph => 4 }, b.first.to_u32(), b.count.to_u32(), b.image] {
+        let kind_word = match b.kind { .Quad => 0u32, .Tri => 1, .Picture => 2, .Stroke => 3, .Glyph => 4 } | (if b.is_overlay { 16u32 } else { 0u32 })
+        for x in [kind_word, b.first.to_u32(), b.count.to_u32(), b.image] {
             batches.push(x)
         }
     }

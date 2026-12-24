@@ -21,6 +21,7 @@ pub struct Batch {
     pub count: u64,
     /// The texture of a picture, and 0 for the rest.
     pub image: u32,
+    pub is_overlay: bool,
 }
 
 /// Something bright, in points. `z` is how far it stands from the wall.
@@ -77,13 +78,14 @@ pub fn arrange(fb: ui.engine.FrameBuffers, glyph_flags: Vec<u32>, mut order: Vec
     batches.clear()
     for key in keys {
         let index = key & 0xF_FFFF_FFFF
+        let is_overlay = (key >> 48) != 0
         let kind = kind_of(key >> 36 & 15)
         let image = if kind == .Picture { fb.images[index].image } else { 0 }
         let n = batches.len()
-        if n > 0 && batches[n - 1].kind == kind && batches[n - 1].image == image {
+        if n > 0 && batches[n - 1].kind == kind && batches[n - 1].image == image && batches[n - 1].is_overlay == is_overlay {
             batches[n - 1].count += 1
         } else {
-            batches.push(Batch { kind, first: order.len(), count: 1, image })
+            batches.push(Batch { kind, first: order.len(), count: 1, image, is_overlay })
         }
         order.push(index.to_u32())
     }
