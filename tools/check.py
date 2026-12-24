@@ -46,6 +46,9 @@ def blood(*args, **more):
 
 
 def types():
+    # A fresh clone has none of Blood's own packages yet.
+    if blood("pkg", "fetch", stdout=subprocess.DEVNULL).returncode != 0:
+        return False
     return blood("check").returncode == 0
 
 

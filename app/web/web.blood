@@ -206,6 +206,22 @@ priv fn draw(mut s: Session, w: f32) needs { Page } {
     Page.draw(fb.quads.view_of(), fb.tris.view_of(), fb.strokes.view_of(), images.view_of(), fb.clips.view_of(), s.order.view_of(), batches.view_of(), lights.view_of(), t)
 }
 
+/// Takes in what the visitor did, and returns whether the scene was laid out on the way. `poll_inputs` would do the
+/// same, but it also takes the address of a callback for windows being dragged larger, which a page has no use for and
+/// which `wasm-ld` cannot always link.
+priv fn take_events(mut s: Session) -> bool needs { Hosts } {
+    let stepped = false
+    let n = s.sh.poll(0, mut std.buf.slice_mut<ui.engine.HostEvent>(mut s.events, 0, 32))
+    for i in 0..n {
+        // A key goes to whatever the events before it brought up or gave the focus.
+        if i > 0 && ui.engine.ev_needs_routes(s.events[i]) {
+            stepped = !(s.w.step_host(s.app, mut s.sh) is ui.engine.FrameKind.Idle) || stepped
+        }
+        let _ = s.sh.route_event(s.events[i], mut s.w, mut s.app)
+    }
+    stepped
+}
+
 /// Starts the app in a page `w` by `h` points large. Everything else here takes the number this returns.
 @export("rippope_web_open")
 pub fn open(w: f32, h: f32, now_ns: u64) -> u64 {
@@ -218,16 +234,13 @@ pub fn open(w: f32, h: f32, now_ns: u64) -> u64 {
 pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
     provide { ui.WindowHost, sfx.AudioHost, Page } {
         let s = std.hot.box_take<Session>(raw)
-        let _ = {
-            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut s.events, 0, 32)
-            s.sh.poll_inputs(0, mut into, mut s.w, mut s.app, s.text)
-        }
+        let stepped = take_events(mut s)
         if s.app.advance(now_ns) {
             s.w.invalidate()
         }
         perform(mut s)
         let kind = s.w.step_host(s.app, mut s.sh)
-        if !(kind is ui.engine.FrameKind.Idle) || must_draw != 0 {
+        if !(kind is ui.engine.FrameKind.Idle) || stepped || must_draw != 0 {
             draw(mut s, w)
         }
         let wait = s.app.ms_until_frame(s.w.wants_frame(), now_ns)

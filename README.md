@@ -154,6 +154,7 @@ Needs the [Blood](https://github.com/anomalyco/blood) 0.0.19 toolchain and Xcode
 
 ```bash
 tools/fetch_moltenvk.sh
+blood pkg fetch
 blood build app/rippope -o build/rippope
 ./build/rippope
 blood test
