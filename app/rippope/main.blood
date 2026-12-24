@@ -255,6 +255,12 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     app.look.now_ns = std.sys.Clock.now()
     let kept_in = kept_dir() ?? ""
     app.restore(read_kept(kept_in))
+    if find_arg_value(std.os.args(), "--problem") is .Some(id) {
+        let key = if id.contains("/") { id } else { "cses/${id}" }
+        if app.world.lib.find(key) is .Some(idx) {
+            app.enter(idx)
+        }
+    }
     app.run.deal(app.look.now_ns)
 
     let sound = sfx.Engine.open(!app.prefs.is_on(.Sound))
