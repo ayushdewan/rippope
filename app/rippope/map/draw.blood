@@ -452,7 +452,6 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<r
                     v.tris(mesh.tris)
                 }
                 draw_fixtures(mut v, s, world, look, floor, canvas_w, canvas_h)
-                // Depth-sort characters by screen Y so foreground figures occlude background ones.
                 let hero_drawn = !has_hero
                 for pass_behind in [true, false] {
                     for room in 0..floor.count {

@@ -127,7 +127,6 @@ fn dress(m: u32, c: vec3f, p: vec2f, inset: f32, way: vec2f) -> vec3f {
             return wall(p, c, flat_);
         }
         case SLATE: {
-            // Polished and sunk into the wall; shadow scales gently on small wells.
             let grain = textureSampleLevel(rock, tiled, p / 512.0, 0.0);
             let l = lit(p, normalize(vec3f((grain.yz - 0.5) * 0.20, 1.0)), 48.0);
             let shade = mix(0.68, 1.0, smoothstep(-1.0, 16.0, inset));
@@ -256,7 +255,6 @@ fn over(top: vec4f, under: vec4f) -> vec4f { return top + under * (1.0 - top.a);
     let is_overlay = (q.flags & 4u) != 0u;
     var out = vec4f(0.0);
     if (q.kind == 0u && (m == PLAQUE || m == EMBER || sh.w > 0.001)) {
-        // Whatever stands out from the wall shades it below, scaled by `shadow_blur` (`sh.x`).
         let spread = max(sh.x * 0.45, 4.2);
         let drop = box_distance(at - vec2f(0.0, 3.0 + max(sh.y, 0.0)), half_size, max(r, 3.0));
         let near = 0.66 * exp(-max(drop, 0.0) / spread) * smoothstep(spread * 3.2, spread * 0.85, drop);
@@ -428,7 +426,6 @@ fn bend(a: vec2f, b: vec2f, c: vec2f, t: f32) -> vec2f { return mix(mix(a, b, t)
     if (seen * c.a <= 0.0005) { discard; }
     let tint = half4(m.tint);
     var rgb = c.rgb;
-    // `renderer.blood` marks what burns; painted art catches directional torch relief, rim and rune bloom.
     if ((m.flags & 1u) != 0u) {
         rgb *= 1.38 + 1.55 * smoothstep(0.32, 0.92, c.r);
     } else {
@@ -440,7 +437,6 @@ fn bend(a: vec2f, b: vec2f, c: vec2f, t: f32) -> vec2f { return mix(mix(a, b, t)
         let lx0 = dot(textureSampleLevel(art, smooth_, in.uv - vec2f(step_uv.x, 0.0), 0.0).rgb, luma_w);
         let ly1 = dot(textureSampleLevel(art, smooth_, in.uv + vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
         let ly0 = dot(textureSampleLevel(art, smooth_, in.uv - vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
-        // Keep dark cel-ink outlines crisp and unshaded; sculpt lit surfaces only.
         let ink_mask = smoothstep(0.03, 0.14, l0) * smoothstep(0.45, 0.90, c.a);
         let n = normalize(vec3f((lx0 - lx1) * 2.2 * ink_mask, (ly0 - ly1) * 2.2 * ink_mask, 1.0));
         let l = lit(p, n, 24.0);
@@ -605,7 +601,6 @@ struct Out { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
     let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
     return Out(vec4f(p[i], 0.0, 1.0), vec2f(p[i].x * 0.5 + 0.5, 0.5 - p[i].y * 0.5));
 }
-/// Analytical AgX highlight curve: keeps fiery oranges warm instead of skewing to flat yellow.
 fn agx_curve(x: vec3f) -> vec3f {
     let x2 = x * x;
     let x4 = x2 * x2;
@@ -625,7 +620,6 @@ fn tonemap_agx(c: vec3f) -> vec3f {
     let v = max(inset * max(c, vec3f(1e-6)), vec3f(1e-6));
     let logged = clamp((log2(v) + 12.47393) / 16.5, vec3f(0.0), vec3f(1.0));
     let mapped = outset * agx_curve(logged);
-    // Preserve exact UI tones in mid/low range, blend smoothly into AgX on bright HDR highlights.
     let peak = max(c.r, max(c.g, c.b));
     return mix(c, clamp(mapped, vec3f(0.0), vec3f(1.0)), smoothstep(0.68, 1.15, peak));
 }

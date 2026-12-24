@@ -46,9 +46,6 @@ fn blend(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     if a.a > 0.985 && b.a > 0.985 { ui.Color.with_alpha(c, a.a) } else { c }
 }
 
-/// Marks a triangle as pure additive light (`tri_fs` writes zero alpha so premul blend adds cleanly).
-pub const TRI_ADDITIVE: u32 = 64u32
-
 /// `sharp` names edges shared with a neighbor, which would show as hairlines if they were smoothed.
 priv fn push_tri(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color, sharp: u32 = 0u32) {
     m.tris.push(ui.engine.tri_inst(a.x, a.y, b.x, b.y, c.x, c.y, ia, ib, ic, 1.0, ui.engine.NO_CLIP, sharp))
@@ -146,11 +143,10 @@ pub fn Mesh.shadow(mut m: Mesh, gx: f32, gy: f32, size: f32) {
     push_tri(mut m, c, m.at(gx - size, gy + size, 0.0), m.at(gx - size, gy - size, 0.0), dark, clear, clear)
 }
 
-/// Light fading out smoothly from `(x, y)` in canvas points, using pure additive blending.
 pub fn Mesh.glow(mut m: Mesh, x: f32, y: f32, r: f32, ink: ui.Color, strength: f32) {
     let arc: [(f32, f32); 7] = [(1.0, 0.0), (0.966, 0.259), (0.866, 0.5), (0.707, 0.707), (0.5, 0.866), (0.259, 0.966), (0.0, 1.0)]
     let c = ui.canvas.Pt.new(x, y)
-    let flags = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA | TRI_ADDITIVE
+    let flags = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA | render.TRI_ADDITIVE
     for ring in 0..6u64 {
         let t0 = ring.to_f32() / 6.0
         let t1 = (ring + 1).to_f32() / 6.0

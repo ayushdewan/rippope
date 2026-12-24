@@ -95,13 +95,16 @@ priv fn per_row(s: Shape, w: f32) -> u64 {
 priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
     let (cw, ch) = cell_size(s)
     let n = std.num.max(s.items, 1)
-    if s.table_cols > 0 {
-        let w = capped(38.0 + s.table_cols.to_f32() * 76.0, 210.0, full)
-        return (w, HEAD_H + 14.0 + LEDGER_HEAD_H + n.to_f32() * LEDGER_ROW_H)
-    }
-    if s.nested {
-        let w = capped(130.0 + std.num.min(std.num.max(s.sub_items, 2), BAY_CAP).to_f32() * 54.0, 260.0, full)
-        return (w, HEAD_H + 14.0 + n.to_f32() * BAY_H)
+    match s.layout {
+        .Table { cols } => {
+            let w = capped(38.0 + cols.to_f32() * 76.0, 210.0, full)
+            return (w, HEAD_H + 14.0 + LEDGER_HEAD_H + n.to_f32() * LEDGER_ROW_H)
+        },
+        .Bays => {
+            let w = capped(130.0 + std.num.min(std.num.max(s.sub_items, 2), BAY_CAP).to_f32() * 54.0, 260.0, full)
+            return (w, HEAD_H + 14.0 + n.to_f32() * BAY_H)
+        },
+        .Flat => {},
     }
     match s.kind {
         .Unset | .Int | .Float | .Bool | .Char | .Ptr | .Iter => (capped(s.chars.to_f32() * 10.5 + 36.0, 118.0, 248.0), 78.0),
@@ -126,7 +129,7 @@ priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
 /// single values, then containers.
 pub fn lay_factory(plants: Vec<Plant>, width: f32) -> Factory {
     let full = width - FLOOR_LEFT - FLOOR_RIGHT
-    let none = Shape { kind: .Unset, items: 0, chars: 1, key_chars: 0, rows: 0, cols: 0, nested: false, table_cols: 0, sub_items: 0 }
+    let none = Shape { kind: .Unset, items: 0, chars: 1, key_chars: 0, rows: 0, cols: 0, layout: .Flat, sub_items: 0 }
     let dock = (full - 22.0) * 0.5
     let machines: Vec<Machine> = [
         Machine { role: .Input, name: "Input", shape: none, at: ui.Rect { x: FLOOR_LEFT, y: 16.0, w: dock, h: DOCK_H }, row: 0 },
@@ -185,17 +188,20 @@ pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
     let out: Vec<ui.Rect> = []
     let n = v.items.len()
     let top = HEAD_H + 9.0
-    if s.table_cols > 0 {
-        for i in 0..n {
-            out.push(ui.Rect { x: 11.0, y: top + LEDGER_HEAD_H + i.to_f32() * LEDGER_ROW_H, w: w - 22.0, h: LEDGER_ROW_H - 2.0 })
-        }
-        return out
-    }
-    if s.nested {
-        for i in 0..n {
-            out.push(ui.Rect { x: 11.0, y: top + i.to_f32() * BAY_H, w: w - 22.0, h: BAY_H - 4.0 })
-        }
-        return out
+    match s.layout {
+        .Table { .. } => {
+            for i in 0..n {
+                out.push(ui.Rect { x: 11.0, y: top + LEDGER_HEAD_H + i.to_f32() * LEDGER_ROW_H, w: w - 22.0, h: LEDGER_ROW_H - 2.0 })
+            }
+            return out
+        },
+        .Bays => {
+            for i in 0..n {
+                out.push(ui.Rect { x: 11.0, y: top + i.to_f32() * BAY_H, w: w - 22.0, h: BAY_H - 4.0 })
+            }
+            return out
+        },
+        .Flat => {},
     }
     match v.kind {
         .Grid => {
@@ -553,7 +559,6 @@ fn gear(mut m: rippope.Mesh, x: f32, y: f32, r: f32, turn: f32, ink: ui.Color) {
     }
 }
 
-/// Paving under everything, subtly tinted by the open realm's hue with warm lamplight above.
 priv fn draw_paving(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, hue: ui.Color, w: f32, h: f32) {
     v.col_rev("paving", rippope.mix_key((w * 4.0).to_u64(), (h * 4.0).to_u64()), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(pal.ink), clip_children: true }) }) { v =>
         let m = rippope.Mesh.new(1.0)
@@ -677,7 +682,7 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, m: Machin
     if eye > 10.0 {
         draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, a.watched)
     }
-    let tag = if jammed { "JAMMED" } else if detached { "invalid!" } else if m.shape.table_cols > 0 { "table ${value.size}" } else if value.is_scalar() { kind_name(value.kind) } else { "${kind_name(value.kind)} ${value.size}" }
+    let tag = if jammed { "JAMMED" } else if detached { "invalid!" } else if m.shape.layout is .Table { .. } { "table ${value.size}" } else if value.is_scalar() { kind_name(value.kind) } else { "${kind_name(value.kind)} ${value.size}" }
     let tag_w = v.measure_text(tag, rippope.font(rippope.TYPE_SMALL, ui.FACE_SEMIBOLD))
     let name_w = v.measure_text(m.name, rippope.font(15.5, rippope.FACE_DISPLAY))
     words_at(mut v, m.name, ui.Rect { x: at.x + 22.0, y: at.y + 2.0, w: at.w - 30.0, h: HEAD_H - 3.0 }, 15.5, rippope.FACE_DISPLAY, rippope.rgb(rippope.PARCHMENT), .Left)
@@ -698,7 +703,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, m: Machine, a: Act, at: ui.Re
         return
     }
     rippope.slab(mut v, inner.x, inner.y, inner.w, inner.h, steel, 4.0)
-    if m.shape.table_cols > 0 || m.shape.nested {
+    if !(m.shape.layout is .Flat) {
         if value.items.is_empty() {
             words_at(mut v, "empty", inner, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
         }
@@ -742,7 +747,6 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, m: Machine, a: Act, at: ui.Re
     }
 }
 
-/// A split multi-compartment brass crate for `pair` / `tuple` values (`[ a | b ]`).
 priv fn draw_tuple_crate(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, tid: u64, r: ui.Rect, parent_kind: judge.ValueKind, heat: f32, alpha: f32) {
     if r.h < 2.0 || alpha <= 0.02 || tid >= values.len() {
         return
@@ -767,7 +771,6 @@ priv fn draw_tuple_crate(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judg
     }
 }
 
-/// Draws a homogeneous `vector<Struct>` as a brass-headed ledger table (`# | field1 | field2 ...`).
 priv fn draw_ledger_table(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, m: Machine, now: judge.Value, old_opt: Option<judge.Value>, at: ui.Rect, heat: f32) {
     if now.kids.is_empty() {
         return
@@ -782,7 +785,6 @@ priv fn draw_ledger_table(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace,
     let idx_w: f32 = 28.0
     let body_w = at.w - 22.0 - idx_w
     let col_w = body_w / nc.to_f32()
-    // Column headers
     rippope.slab(mut v, at.x + 11.0, top, at.w - 22.0, LEDGER_HEAD_H - 2.0, rippope.rgb(0x282132u32), 3.0)
     words_at(mut v, "#", ui.Rect { x: at.x + 11.0, y: top, w: idx_w, h: LEDGER_HEAD_H - 2.0 }, 10.0, ui.FACE_SEMIBOLD, rippope.rgb(0x8C7D92u32))
     for c in 0..cols.len() {
@@ -815,7 +817,6 @@ priv fn draw_ledger_table(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace,
     }
 }
 
-/// Computes the screen rect of inner slot `inner_i` inside nested shelf `shelf_i`.
 priv fn nested_slot_rect(at: ui.Rect, now: judge.Value, values: Vec<judge.Value>, shelf_i: u64, inner_i: u64) -> Option<ui.Rect> {
     if shelf_i >= now.kids.len() || now.kids[shelf_i] >= values.len() {
         return .None
@@ -835,7 +836,6 @@ priv fn nested_slot_rect(at: ui.Rect, now: judge.Value, values: Vec<judge.Value>
     .Some(ui.Rect { x: inner_x + inner_i.to_f32() * (pill_w + 4.0), y: bay_y + 5.0, w: pill_w, h: BAY_H - 14.0 })
 }
 
-/// Draws vertical indexed nested bays for `vector<set<T>>`, ragged `vector<vector<T>>`, `map<K, container>`, and `struct` with containers.
 priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, m: Machine, now: judge.Value, old_opt: Option<judge.Value>, at: ui.Rect, heat: f32) {
     let white = rippope.rgb(0xFFF6E2u32)
     for i in 0..now.kids.len() {
@@ -854,7 +854,6 @@ priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, 
         let bay_changed = if old_opt is .Some(old) { i >= old.kids.len() || old.kids[i] != kid } else { false }
         let bay_border = if bay_changed && heat > 0.0 { rippope.blend(chue, white, heat * 0.45) } else { rippope.blend(chue, rippope.rgb(rippope.INK), 0.55) }
         boxed(mut v, bay, rippope.rgb(0x211B29u32), 4.0, bay_border, 1.2)
-        // Left index / key / field tab
         let label = if now.kind == .Seq { "[${i}]" } else { key_of(now, i) }
         let tab_w: f32 = if now.kind == .Seq { 42.0 } else { capped(text_width(label).to_f32() * CELL_CHAR + 24.0, 56.0, 108.0) }
         rippope.slab(mut v, bay.x + 1.0, bay.y + 1.0, tab_w, bay.h - 2.0, rippope.blend(chue, rippope.rgb(rippope.INK), 0.62), 3.0)
@@ -889,7 +888,6 @@ priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, 
                     if grand.kind == .Tuple {
                         draw_tuple_crate(mut v, face, t.values, gkid, pr, child.kind, item_heat, 1.0)
                     } else if is_container_kind(grand.kind) {
-                        // Tier 2: sealed brass capsule for depth >= 2 containers
                         let ghue = kind_ink(grand.kind)
                         boxed(mut v, pr, rippope.blend(ghue, rippope.rgb(rippope.INK), 0.52), 5.0, rippope.rgb(0xC99A4Au32), 1.4)
                         words_at(mut v, "${kind_name(grand.kind)}·${grand.size}", pr, 9.5, ui.FACE_SEMIBOLD, white)
@@ -970,7 +968,6 @@ priv fn key_of(x: judge.Value, i: u64) -> str {
     if i < x.keys.len() { x.keys[i].clone() } else { "" }
 }
 
-/// Draws one element of `owner`, rendering `.Tuple` children as split brass crates automatically.
 priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, owner: judge.Value, idx: u64, r: ui.Rect, heat: f32, alpha: f32, first: bool) {
     if idx < owner.kids.len() && owner.kids[idx] < values.len() && values[owner.kids[idx]].kind == .Tuple {
         draw_tuple_crate(mut v, face, values, owner.kids[idx], r, owner.kind, heat, alpha)
@@ -992,21 +989,24 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let moving = a.changed && a.land < 1.0
     let u = ease(a.land)
     let shown = if moving && a.land <= 0.0 { a.before ?? now } else { now }
-    if m.shape.table_cols > 0 {
-        if !flying {
-            if s.trace is .Some(t) {
-                draw_ledger_table(mut v, face, t, m, shown, a.before, at, if moving { 1.0 - u } else { 0.0 })
+    match m.shape.layout {
+        .Table { .. } => {
+            if !flying {
+                if s.trace is .Some(t) {
+                    draw_ledger_table(mut v, face, t, m, shown, a.before, at, if moving { 1.0 - u } else { 0.0 })
+                }
             }
-        }
-        return
-    }
-    if m.shape.nested {
-        if !flying {
-            if s.trace is .Some(t) {
-                draw_nested_bays(mut v, face, t, m, shown, a.before, at, if moving { 1.0 - u } else { 0.0 })
+            return
+        },
+        .Bays => {
+            if !flying {
+                if s.trace is .Some(t) {
+                    draw_nested_bays(mut v, face, t, m, shown, a.before, at, if moving { 1.0 - u } else { 0.0 })
+                }
             }
-        }
-        return
+            return
+        },
+        .Flat => {},
     }
     let empty_vals: Vec<judge.Value> = []
     let vals = if s.trace is .Some(t) { t.values } else { empty_vals }
@@ -1108,7 +1108,6 @@ priv fn change_of(a: Act) -> Option<i64> {
     if x > big || x < -big || y > big || y < -big { .None } else { .Some(x - y) }
 }
 
-/// Position numbers under crates, index flags, C++ iterator pointer flags, and next-line brackets.
 priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, m: Machine, a: Act, at: ui.Rect) {
     // A machine still waiting for its parcel shows what it held before.
     let .Some(now) = (if a.changed && a.land <= 0.0 { a.before.clone() } else { a.now.clone() }) else { return }
@@ -1121,7 +1120,6 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let flags: Vec<(str, u64, u64)> = []
     let quick = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.18 } }
 
-    // 1. Live C++ `::iterator` pointer flags mounted onto this container (including nested bays and END/REND bumpers).
     if d.trace is .Some(t) && d.pos < t.steps.len() {
         let iter_hue = kind_ink(.Iter)
         for vid in t.steps[d.pos].values {
@@ -1132,7 +1130,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             let wide = text_width(it.name).to_f32() * 6.6 + 10.0
             match it.iter_state {
                 .At => {
-                    if m.shape.nested && it.iter_path.len() >= 2 {
+                    if m.shape.layout is .Bays && it.iter_path.len() >= 2 {
                         if nested_slot_rect(at, now, t.values, it.iter_path[0], it.iter_path[1]) is .Some(pr) {
                             let tx = pr.x + pr.w * 0.5 - wide * 0.5
                             let ty = pr.y - 11.0
@@ -1185,7 +1183,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
     }
-    if now.kind != .Grid && !m.shape.nested && m.shape.table_cols == 0 {
+    if now.kind != .Grid && m.shape.layout is .Flat {
         for i in 0..rests.len() {
             if !taken.contains((i, 0)) {
                 let r = rests[i]
@@ -1203,7 +1201,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
         let wide = text_width(var).to_f32() * 6.6 + 7.0
-        let (tx, ty) = if m.shape.nested || m.shape.table_cols > 0 {
+        let (tx, ty) = if !(m.shape.layout is .Flat) {
             (at.x + 12.0 + ahead, at.y + rests[n].y + 2.0)
         } else if now.kind != .Grid {
             (at.x + rests[n].x + rests[n].w * 0.5 - wide * 0.5 + ahead, at.y + rests[n].y + rests[n].h + 5.0)
@@ -1419,7 +1417,6 @@ pub fn State.plan(d: State) -> Vec<Plant> {
     []
 }
 
-/// Tavi or Perry works the bellows while the program runs, and takes its ending personally.
 priv fn State.foreman_mood(s: State) -> rippope.HeroMood {
     let .Some(t) = s.trace else { return .Idle }
     if s.pos + 1 == t.steps.len() && t.ending != .Limit {
@@ -1428,7 +1425,6 @@ priv fn State.foreman_mood(s: State) -> rippope.HeroMood {
     if s.playing { .Casting } else { .Idle }
 }
 
-/// Mechanical breakdown plaque when a data structure crossed the 512-element limit.
 priv fn draw_overload_jam(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, info: judge.OverloadInfo, end_line: u64, w: f32, h: f32, now_ns: u64) {
     let pw = std.num.min(w - 48.0, 440.0)
     let ph: f32 = 132.0
@@ -1437,7 +1433,6 @@ priv fn draw_overload_jam(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, inf
     let pulse = 0.55 + rippope.wave(now_ns, 900, 0.0) * 0.35
     v.col("jam_overlay", ui.Box { w: .Fill, h: .Fill }) { v =>
         let m = rippope.Mesh.new(1.0)
-        // Popped brass gears lying loose beside the jammed banner + amber hazard glow.
         m.glow(px + pw * 0.5, py + ph * 0.5, pw * 0.6, pal.danger, 0.24 * pulse)
         gear(mut m, px + 18.0, py - 8.0, 18.0, 0.35, pal.trim_lit)
         gear(mut m, px + pw - 22.0, py + ph + 6.0, 15.0, 1.1, pal.accent)
@@ -1466,7 +1461,6 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
     }
     let is_jammed = jammed_info.is_some()
     let moves: Vec<Flow> = if t < 1.0 && !is_jammed { flows(d, f) } else { [] }
-    // Belts hold still along with the cards when motion is turned off, or when the factory jams.
     let clock: u64 = if is_jammed || (look.still && t >= 1.0 && !d.playing) { 0 } else { look.now_ns }
     let hue = world.hue(world.problem().chapter)
     let full = ui.Box { w: .Fill, h: .Fill }

@@ -63,7 +63,6 @@ def load():
         ("getCString", C.c_char_p, [Str]),
         ("disposeString", None, [Str]),
         ("getCursorType", Type, [Cursor]),
-        ("getTypeSpelling", Str, [Type]),
         ("isConstQualifiedType", C.c_uint, [Type]),
         ("getCXXAccessSpecifier", C.c_int, [Cursor]),
         ("isCursorDefinition", C.c_uint, [Cursor]),
@@ -127,12 +126,6 @@ class Instrumenter:
     def is_const(self, cur):
         return bool(self.lib.clang_isConstQualifiedType(self.lib.clang_getCursorType(cur)))
 
-    def type_spelling(self, cur):
-        s = self.lib.clang_getTypeSpelling(self.lib.clang_getCursorType(cur))
-        text = (self.lib.clang_getCString(s) or b"").decode()
-        self.lib.clang_disposeString(s)
-        return text
-
     # Reading the text
 
     def skip(self, i):
@@ -195,15 +188,16 @@ class Instrumenter:
     def put(self, off, text, drop=0):
         self.inserts.append((off, len(self.inserts), drop, text))
 
-    def var(self, name):
+    def var(self, name, const_only_iter=False):
         self.count += 1
-        return ' rp_::Var rp_v%d("%s", %s);' % (self.count, name, name)
+        kind = "ConstVar" if const_only_iter else "Var"
+        return ' rp_::%s rp_v%d("%s", %s);' % (kind, self.count, name, name)
 
-    def names(self, decl):
+    def names(self, decl, include_const=False):
         """Variables a declaration brings in, including structured bindings."""
         if decl.kind not in (VAR, UNEXPOSED):
             return []
-        if self.is_const(decl) and "iterator" not in self.type_spelling(decl):
+        if self.is_const(decl) and not include_const:
             return []
         name = self.name(decl)
         if re.fullmatch(r"[A-Za-z_]\w*", name):
@@ -212,8 +206,15 @@ class Instrumenter:
         m = re.match(r"(?:const\s+)?auto[\s&]*\[([\w\s,]+)\]", text)
         return [n.strip() for n in m.group(1).split(",") if n.strip() != "_"] if m else []
 
+    def var_decls(self, decls):
+        out = []
+        for d in decls:
+            is_c = d.kind in (VAR, UNEXPOSED) and self.is_const(d)
+            for n in self.names(d, include_const=is_c):
+                out.append(self.var(n, const_only_iter=is_c))
+        return "".join(out)
+
     def inject_record(self, cur, members):
-        """Adds a member `rp_fields_` helper inside any struct/class definition (top-level, templated, nested or local)."""
         if not self.lib.clang_isCursorDefinition(cur) or not self.end(cur)[2]:
             return
         own = [self.name(m) for m in members if m.kind == FIELD and self.name(m) and not self.lib.clang_Cursor_isBitField(m)]
@@ -288,7 +289,7 @@ class Instrumenter:
             self.step(cur)
             self.lambdas(cur, owner, "")
             if not switch and self.place(self.lib.clang_getRangeEnd(self.lib.clang_getCursorExtent(cur)))[2]:
-                self.put(self.stmt_end(cur), "".join(self.var(n) for d in self.children(cur) for n in self.names(d)))
+                self.put(self.stmt_end(cur), self.var_decls(self.children(cur)))
             return
         if kind not in (IF, FOR, WHILE, RANGE_FOR, DO, SWITCH):
             self.step(cur)

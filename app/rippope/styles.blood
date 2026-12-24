@@ -133,7 +133,6 @@ fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, rad
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h }, fill, radius })
 }
 
-/// Quiet toolbar and utility control: blends into chrome until hovered.
 pub fn button_ghost_style(pal: Palette) -> ui.Style {
     ui.Style {
         color: .Some(pal.text_secondary),
@@ -149,7 +148,6 @@ pub fn button_ghost_style(pal: Palette) -> ui.Style {
     }
 }
 
-/// Active state for a ghost toggle button.
 pub fn button_ghost_on_style(pal: Palette) -> ui.Style {
     ui.Style {
         color: .Some(pal.trim_lit),
@@ -163,7 +161,6 @@ pub fn button_ghost_on_style(pal: Palette) -> ui.Style {
     }
 }
 
-/// Danger action such as stopping a running trial.
 pub fn button_danger_style(pal: Palette) -> ui.Style {
     ui.Style {
         hover_bg: .Some(tint(pal.danger, rgb(0xFFFFFFu32), 0.14)),
@@ -172,7 +169,6 @@ pub fn button_danger_style(pal: Palette) -> ui.Style {
     }
 }
 
-/// A real sliding brass switch for Preferences toggles.
 pub fn draw_switch(mut v: ui.View<Msg>, pal: Palette, key: str, on: bool, move msg: Msg) {
     let track_fill = if on { ui.Color.with_alpha(tint(pal.bg_well, pal.accent, 0.55), 0.95) } else { ui.Color.with_alpha(pal.bg_well, 0.95) }
     let track_border = if on { pal.trim_lit } else { pal.border_subtle }
@@ -191,7 +187,6 @@ pub fn draw_switch(mut v: ui.View<Msg>, pal: Palette, key: str, on: bool, move m
     }
 }
 
-/// Thin brass lintel seam under the top bar.
 pub fn lintel(mut v: ui.View<Msg>, pal: Palette) {
     let shell = v.style(ui.Style { bg: .Some(pal.ink) })
     v.col("lintel", ui.Box { w: .Fill, h: .Fixed { pt: LINTEL_H }, style: shell }) { v =>

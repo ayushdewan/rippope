@@ -296,7 +296,6 @@ pub fn draw_code_viewport(
                 at: ui.Rect { x: GUTTER_WIDTH, y: active_y, w: 4000.0, h: CODE_LINE_H },
                 fill: pal.bg_active_line,
             })
-            // Crisp left accent pip on the active line, separated from diagnostic dots
             let _ = v.paint_rect(ui.PaintRect {
                 at: ui.Rect { x: rippope.RAIL_W + 1.0, y: active_y + 2.0, w: 2.5, h: CODE_LINE_H - 4.0 },
                 fill: pal.accent,
@@ -441,7 +440,6 @@ pub fn draw_code_viewport(
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, true)
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, true, .End)
 
-        // Subtle vertical scroll thumb when the document is taller than the viewport
         let max_sy = max_scroll_y(s.ed.buf.line_count(), s.viewport_h)
         if max_sy > 1.0 && s.viewport_h > 40.0 {
             let content_h = max_sy + s.viewport_h

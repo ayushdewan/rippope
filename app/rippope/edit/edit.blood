@@ -76,7 +76,14 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
                 s.viewport_w = vw
             }
             s.scroll_y = std.num.clamp(s.scroll_y + dy, 0.0, max_scroll_y(s.ed.buf.line_count(), s.viewport_h))
-            let max_x = std.num.max(0.0, 120.0 * look.char_w - std.num.max(s.viewport_w - GUTTER_WIDTH - CODE_PAD_X, 80.0))
+            let longest: u64 = 0
+            for vl in s.snap.lines {
+                let cols = count_utf8_cols(vl.text, vl.text.len())
+                if cols > longest {
+                    longest = cols
+                }
+            }
+            let max_x = std.num.max(0.0, (longest + 4).to_f32() * look.char_w - std.num.max(s.viewport_w - GUTTER_WIDTH - CODE_PAD_X, 80.0))
             s.scroll_x = std.num.clamp(s.scroll_x + dx, 0.0, max_x)
             s.sync(false)
         },
@@ -234,7 +241,6 @@ pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, 
     }
 }
 
-/// Sparks for a verdict: subtle gold stars at the caret on victory (leaving code legible), or a jolt on failure.
 pub fn State.celebrate(mut s: State, won: bool, char_w: f32) {
     let (cx, cy) = s.caret_xy(char_w)
     if won {

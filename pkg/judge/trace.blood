@@ -14,6 +14,7 @@ namespace judge
 pub const TRACE_TIMEOUT_NS: u64 = 10_000_000_000u64
 pub const MAX_ELEMENTS: u64 = 512
 pub const MAX_DEPTH: u64 = 6
+priv const NESTED_PREFIX: u8 = 1u8
 
 /// What a variable is, which decides the machine that shows it.
 @derive(Copy, Eq, Show)
@@ -200,7 +201,6 @@ priv fn chars_of(text: str) -> Vec<str> {
     out
 }
 
-/// Concise one-line preview of `v`, used when `v` appears as an item inside a parent or watch card.
 pub fn preview_value(values: Vec<Value>, id: u64) -> str {
     if id >= values.len() {
         return "?"
@@ -318,8 +318,7 @@ priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, values: Vec
         v.items.push(format_iter_label(v.iter_state, v.iter_target, v.iter_path, elem_preview))
         return v
     }
-    // Structured recursive payload starts with 0x01 and references earlier node IDs in `values`.
-    if !body.is_empty() && body.byte(0) == 1u8 {
+    if !body.is_empty() && body.byte(0) == NESTED_PREFIX {
         let rest = body[1..body.len()].clone()
         let total: u64 = 0
         match kind {

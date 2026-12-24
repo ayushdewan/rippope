@@ -218,7 +218,6 @@ inline void head(std::string& out, const char* kind, size_t n) {
     out += kind; out += '\t'; out += std::to_string(n); out += '\t';
 }
 
-// Whether a ranged container is a true 2D rectangular scalar/char grid (never vector<set<T>> or ragged adj lists).
 template <class T> bool is_true_grid(const T& x, size_t& used_rows) {
     used_rows = 0;
     if constexpr (std::is_same_v<T, std::vector<bool>> || Keyed<T> || Mapped<T> || Text<T>) {
@@ -509,7 +508,6 @@ template <class T> const char* tag_slot(const void* p) {
     return kind_name_of(*static_cast<const T*>(p));
 }
 
-// Safe zero-dereference iterator matching against live tracked containers and structs.
 template <class C> bool locate_in(const C& obj, const void* it_tag, const void* it_ptr, IterHit& hit, int depth) {
     if (depth > MAX_DEPTH) return false;
     if constexpr (Record<C>) {
@@ -587,7 +585,6 @@ template <class C> bool locate_in(const C& obj, const void* it_tag, const void* 
                 }
             }
         }
-        // Recurse into nested containers (for example `auto it = adj[u].lower_bound(x)`).
         using E = std::decay_t<decltype(*std::begin(obj))>;
         if constexpr (Ranged<E> || Record<E>) {
             size_t idx = 0;
@@ -660,6 +657,18 @@ struct Frame {
     Frame(const Frame&) = delete;
 };
 
+struct ConstVar {
+    bool tracked = false;
+    template <class T> ConstVar(const char* name, const T& x) {
+        if constexpr (IterLike<T>) {
+            tracked = true;
+            slots().push_back({name, (const void*)std::addressof(x), true, &count_slot<T>, &tag_slot<T>, nullptr, nullptr, &show_iter_slot<T>, calls().empty() ? 0 : calls().back().id, "", -1});
+        }
+    }
+    ~ConstVar() { if (tracked && !slots().empty()) slots().pop_back(); }
+    ConstVar(const ConstVar&) = delete;
+};
+
 struct Var {
     template <class T> Var(const char* name, const T& x) {
         if constexpr (IterLike<T>) {
@@ -695,7 +704,6 @@ inline bool at(int line) {
             hidden = !std::strcmp(vs[j].name, s.name) && std::find(seen.begin(), seen.end(), vs[j].frame) != seen.end();
         if (!hidden) visible.push_back(i);
     }
-    // Pass 1: check element budget (< 512) and record non-iterator values.
     static std::string& now = *new std::string;
     for (size_t idx : visible) {
         Slot& s = vs[idx];
@@ -711,7 +719,6 @@ inline bool at(int line) {
             pending() += "N\t" + std::to_string(s.version) + "\t" + s.name + "\t" + now + "\n";
         }
     }
-    // Pass 2: safely resolve iterators against live visible containers.
     for (size_t idx : visible) {
         Slot& s = vs[idx];
         if (!s.is_iter || !s.show_iter) continue;
