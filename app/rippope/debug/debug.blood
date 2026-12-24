@@ -336,16 +336,17 @@ pub fn shape_of_in(values: Vec<judge.Value>, v: judge.Value) -> Shape {
         s.cols = std.num.max(s.cols, n)
     }
     if v.kind is .Seq | .Map | .Rec && !v.kids.is_empty() && !values.is_empty() {
-        let all_flat_rec = v.kind == .Seq
+        let all_same_flat_rec = v.kind == .Seq
         let rec_cols: u64 = 0
-        let has_bays = false
+        let any_container_kid = false
         for kid in v.kids {
             if kid >= values.len() {
-                all_flat_rec = false
+                all_same_flat_rec = false
                 continue
             }
             let child = values[kid]
             if is_container_kind(child.kind) {
+                any_container_kid = true
                 s.sub_items = std.num.max(s.sub_items, child.items.len())
                 if child.kind == .Rec && !child.keys.is_empty() && child.keys.len() <= 5 {
                     let has_inner_container = false
@@ -355,25 +356,23 @@ pub fn shape_of_in(values: Vec<judge.Value>, v: judge.Value) -> Shape {
                         }
                     }
                     if has_inner_container {
-                        all_flat_rec = false
-                        has_bays = true
+                        all_same_flat_rec = false
                     } else if rec_cols == 0 {
                         rec_cols = child.keys.len()
                     } else if rec_cols != child.keys.len() {
-                        all_flat_rec = false
+                        all_same_flat_rec = false
                     }
                 } else {
-                    all_flat_rec = false
-                    has_bays = true
+                    all_same_flat_rec = false
                 }
             } else {
-                all_flat_rec = false
+                all_same_flat_rec = false
             }
         }
-        if has_bays {
-            s.layout = .Bays
-        } else if all_flat_rec && rec_cols > 0 {
+        if all_same_flat_rec && rec_cols > 0 {
             s.layout = .Table { cols: rec_cols }
+        } else if any_container_kid {
+            s.layout = .Bays
         }
     }
     s
@@ -397,7 +396,7 @@ priv fn merge(a: Shape, b: Shape) -> Shape {
         kind: if b.kind == .Unset { a.kind } else { b.kind },
         items: std.num.max(a.items, b.items), chars: std.num.max(a.chars, b.chars), key_chars: std.num.max(a.key_chars, b.key_chars),
         rows: std.num.max(a.rows, b.rows), cols: std.num.max(a.cols, b.cols),
-        layout: merge_layout(a.layout, b.layout),
+        layout: if b.kind == .Grid { .Flat } else { merge_layout(a.layout, b.layout) },
         sub_items: std.num.max(a.sub_items, b.sub_items),
     }
 }
@@ -409,7 +408,6 @@ priv fn build_plans(t: judge.Trace) -> Vec<Plan> {
     }
     let plans: Vec<Plan> = []
     let at: Map<str, u64> = Map.new<str, u64>()
-    // Most values carry over from one step to the next, so each is merged into a plan only once.
     let merged: Set<u64> = Set.new<u64>()
     for step in t.steps {
         let call = step.calls[step.calls.len() - 1]
@@ -432,6 +430,31 @@ priv fn build_plans(t: judge.Trace) -> Vec<Plan> {
             }
             if !found {
                 plans[p].plants.push(Plant { name: name.clone(), shape: shapes[id] })
+            }
+        }
+    }
+    if t.overload is .Some(info) && !t.steps.is_empty() {
+        let last_calls = t.steps[t.steps.len() - 1].calls
+        let call = last_calls[last_calls.len() - 1]
+        if at.lookup(call) is .Some(p) {
+            let exists = false
+            for plant in plans[p].plants {
+                if plant.name == info.name {
+                    exists = true
+                }
+            }
+            if !exists {
+                let jammed_shape = Shape {
+                    kind: info.kind,
+                    items: 4,
+                    chars: 4,
+                    key_chars: 2,
+                    rows: if info.kind == .Grid { 2 } else { 0 },
+                    cols: if info.kind == .Grid { 4 } else { 0 },
+                    layout: .Flat,
+                    sub_items: 0,
+                }
+                plans[p].plants.push(Plant { name: info.name.clone(), shape: jammed_shape })
             }
         }
     }

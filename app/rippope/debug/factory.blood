@@ -91,18 +91,39 @@ priv fn per_row(s: Shape, w: f32) -> u64 {
     if n < 1 { 1 } else { n }
 }
 
+priv fn value_layout(s: Shape, v: judge.Value) -> LayoutMode {
+    if v.kind == .Grid { .Flat } else { s.layout }
+}
+
+priv fn grid_cell_size(s: Shape, v: judge.Value) -> (f32, f32) {
+    if s.kind == .Grid {
+        return cell_size(s)
+    }
+    let chars: u64 = 1
+    for item in v.items {
+        chars = std.num.max(chars, text_width(item))
+    }
+    (capped(chars.to_f32() * CELL_CHAR + 8.0, 21.0, 96.0), 23.0)
+}
+
 /// Room a machine takes, given the full width of the floor.
 priv fn machine_size(s: Shape, full: f32) -> (f32, f32) {
     let (cw, ch) = cell_size(s)
     let n = std.num.max(s.items, 1)
+    let (gw, gh): (f32, f32) = if s.rows > 0 && s.cols > 0 {
+        let gcw = capped(s.chars.to_f32() * CELL_CHAR + 8.0, 21.0, 96.0)
+        (capped(s.cols.to_f32() * (gcw + 1.0) + 40.0, 120.0, full), HEAD_H + 26.0 + s.rows.to_f32() * 23.0)
+    } else {
+        (0.0, 0.0)
+    }
     match s.layout {
         .Table { cols } => {
             let w = capped(38.0 + cols.to_f32() * 76.0, 210.0, full)
-            return (w, HEAD_H + 14.0 + LEDGER_HEAD_H + n.to_f32() * LEDGER_ROW_H)
+            return (std.num.max(w, gw), std.num.max(HEAD_H + 14.0 + LEDGER_HEAD_H + n.to_f32() * LEDGER_ROW_H, gh))
         },
         .Bays => {
             let w = capped(130.0 + std.num.min(std.num.max(s.sub_items, 2), BAY_CAP).to_f32() * 54.0, 260.0, full)
-            return (w, HEAD_H + 14.0 + n.to_f32() * BAY_H)
+            return (std.num.max(w, gw), std.num.max(HEAD_H + 14.0 + n.to_f32() * BAY_H, gh))
         },
         .Flat => {},
     }
@@ -184,11 +205,11 @@ pub fn Factory.hit(f: Factory, x: f32, y: f32) -> Option<str> {
 
 /// Where each item of `v` rests inside its machine. Items without room get no height.
 pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
-    let (cw, pitch) = cell_size(s)
+    let (cw, pitch) = if v.kind == .Grid { grid_cell_size(s, v) } else { cell_size(s) }
     let out: Vec<ui.Rect> = []
     let n = v.items.len()
     let top = HEAD_H + 9.0
-    match s.layout {
+    match value_layout(s, v) {
         .Table { .. } => {
             for i in 0..n {
                 out.push(ui.Rect { x: 11.0, y: top + LEDGER_HEAD_H + i.to_f32() * LEDGER_ROW_H, w: w - 22.0, h: LEDGER_ROW_H - 2.0 })
@@ -650,7 +671,7 @@ priv fn draw_eye(mut v: ui.View<rippope.Msg>, x: f32, y: f32, open: bool) {
 
 /// Casing, name plate and lamps of one machine, or its blueprint.
 priv fn draw_casing(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, m: Machine, a: Act, at: ui.Rect, jammed: bool) {
-    let .Some(value) = a.now else {
+    if a.now.is_none() && !jammed {
         boxed(mut v, at, ui.Color.with_alpha(rippope.rgb(0x231C2Au32), 0.52), 6.0, ui.Color.with_alpha(pal.trim, 0.36))
         words_at(mut v, m.name, ui.Rect { x: at.x + 12.0, y: at.y + 3.0, w: at.w - 24.0, h: HEAD_H - 3.0 }, 15.0, rippope.FACE_DISPLAY, ui.Color.with_alpha(pal.text_muted, 0.62), .Left)
         if a.watched || a.hovered {
@@ -658,6 +679,7 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, m: Machin
         }
         return
     }
+    let value = a.now ?? judge.Value.empty(m.shape.kind)
     let detached = value.kind == .Iter && value.iter_state == .Detached
     let hue = if jammed || detached { pal.danger } else { kind_ink(value.kind) }
     if jammed {
@@ -696,14 +718,14 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, m: Machine, a: Act, at: ui.Re
     let .Some(value) = a.now else { return }
     let hue = kind_ink(value.kind)
     let steel = rippope.rgb(0x1A1521u32)
-    let (cw, pitch) = cell_size(m.shape)
+    let (cw, pitch) = if value.kind == .Grid { grid_cell_size(m.shape, value) } else { cell_size(m.shape) }
     let inner = ui.Rect { x: at.x + 7.0, y: at.y + HEAD_H + 3.0, w: at.w - 14.0, h: at.h - HEAD_H - 9.0 }
     if value.is_scalar() {
         boxed(mut v, inner, render.made_of(rippope.rgb(0x120E18u32), .Slate), 4.0, rippope.blend(hue, rippope.rgb(rippope.INK), 0.50), 1.2)
         return
     }
     rippope.slab(mut v, inner.x, inner.y, inner.w, inner.h, steel, 4.0)
-    if !(m.shape.layout is .Flat) {
+    if !(value_layout(m.shape, value) is .Flat) {
         if value.items.is_empty() {
             words_at(mut v, "empty", inner, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
         }
@@ -817,6 +839,22 @@ priv fn draw_ledger_table(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace,
     }
 }
 
+priv fn bay_pill_layout(inner_w: f32, total: u64) -> (u64, u64, f32) {
+    let room = std.num.max(inner_w, 26.0)
+    let max_slots = std.num.max(((room + 4.0) / 30.0).to_u64(), 1u64)
+    let cap = std.num.min(BAY_CAP, max_slots)
+    let (shown, extra) = if total <= cap {
+        (total, 0u64)
+    } else if cap <= 1 {
+        (0u64, 1u64)
+    } else {
+        (cap - 1, 1u64)
+    }
+    let slots = std.num.max(shown + extra, 1)
+    let pill_w = capped((room - (slots - 1).to_f32() * 4.0) / slots.to_f32(), 20.0, 74.0)
+    (shown, extra, pill_w)
+}
+
 priv fn nested_slot_rect(at: ui.Rect, now: judge.Value, values: Vec<judge.Value>, shelf_i: u64, inner_i: u64) -> Option<ui.Rect> {
     if shelf_i >= now.kids.len() || now.kids[shelf_i] >= values.len() {
         return .None
@@ -826,13 +864,10 @@ priv fn nested_slot_rect(at: ui.Rect, now: judge.Value, values: Vec<judge.Value>
     let tab_w: f32 = if now.kind == .Seq { 42.0 } else { capped(text_width(key_of(now, shelf_i)).to_f32() * CELL_CHAR + 24.0, 56.0, 108.0) }
     let inner_x = at.x + 11.0 + tab_w + 6.0
     let inner_w = at.w - 22.0 - tab_w - 10.0
-    let shown = std.num.min(child.items.len(), BAY_CAP)
+    let (shown, _, pill_w) = bay_pill_layout(inner_w, child.items.len())
     if inner_i >= shown {
         return .None
     }
-    let extra = if child.items.len() > BAY_CAP { 1u64 } else { 0u64 }
-    let slots = std.num.max(shown + extra, 1)
-    let pill_w = capped((inner_w - (slots - 1).to_f32() * 4.0) / slots.to_f32(), 28.0, 74.0)
     .Some(ui.Rect { x: inner_x + inner_i.to_f32() * (pill_w + 4.0), y: bay_y + 5.0, w: pill_w, h: BAY_H - 14.0 })
 }
 
@@ -871,10 +906,7 @@ priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, 
         } else if child.items.is_empty() {
             words_at(mut v, "empty", ui.Rect { x: inner_x, y: bay.y + 2.0, w: inner_w, h: bay.h - 4.0 }, 10.5, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32), .Left)
         } else {
-            let shown = std.num.min(child.items.len(), BAY_CAP)
-            let extra = if child.items.len() > BAY_CAP { 1u64 } else { 0u64 }
-            let slots = std.num.max(shown + extra, 1)
-            let pill_w = capped((inner_w - (slots - 1).to_f32() * 4.0) / slots.to_f32(), 28.0, 74.0)
+            let (shown, extra, pill_w) = bay_pill_layout(inner_w, child.items.len())
             for j in 0..shown {
                 let pr = ui.Rect { x: inner_x + j.to_f32() * (pill_w + 4.0), y: bay.y + 5.0, w: pill_w, h: bay.h - 10.0 }
                 let item_heat: f32 = if bay_changed && heat > 0.0 {
@@ -970,6 +1002,21 @@ priv fn key_of(x: judge.Value, i: u64) -> str {
 
 priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, owner: judge.Value, idx: u64, r: ui.Rect, heat: f32, alpha: f32, first: bool) {
     if idx < owner.kids.len() && owner.kids[idx] < values.len() && values[owner.kids[idx]].kind == .Tuple {
+        if owner.kind is .Map | .Rec {
+            if r.h < 2.0 || alpha <= 0.02 {
+                return
+            }
+            let hue = kind_ink(owner.kind)
+            let white = rippope.rgb(0xFFF6E2u32)
+            let key = key_of(owner, idx)
+            let tab = capped(text_width(key).to_f32() * CELL_CHAR + 14.0, 20.0, r.w * 0.55)
+            boxed(mut v, r, ui.Color.with_alpha(rippope.blend(rippope.rgb(0x3E3348u32), white, heat * 0.5), alpha), 3.0, ui.Color.with_alpha(rippope.blend(hue, rippope.rgb(rippope.INK), 0.35), alpha), 1.0)
+            rippope.slab(mut v, r.x + 1.0, r.y + 1.0, tab - 1.0, r.h - 2.0, ui.Color.with_alpha(rippope.blend(hue, rippope.rgb(rippope.INK), 0.55), alpha), 2.0)
+            words_at(mut v, key, ui.Rect { x: r.x, y: r.y, w: tab, h: r.h }, capped((tab - 6.0) / (std.num.max(text_width(key), 1).to_f32() * 0.6), 6.0, 12.0), face, ui.Color.with_alpha(rippope.blend(hue, white, 0.55), alpha))
+            let val_r = ui.Rect { x: r.x + tab + 3.0, y: r.y + 2.0, w: std.num.max(r.w - tab - 6.0, 14.0), h: r.h - 4.0 }
+            draw_tuple_crate(mut v, face, values, owner.kids[idx], val_r, owner.kind, heat, alpha)
+            return
+        }
         draw_tuple_crate(mut v, face, values, owner.kids[idx], r, owner.kind, heat, alpha)
         return
     }
@@ -989,7 +1036,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let moving = a.changed && a.land < 1.0
     let u = ease(a.land)
     let shown = if moving && a.land <= 0.0 { a.before ?? now } else { now }
-    match m.shape.layout {
+    match value_layout(m.shape, shown) {
         .Table { .. } => {
             if !flying {
                 if s.trace is .Some(t) {
@@ -1115,6 +1162,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
         return
     }
     let d = s
+    let eff_layout = value_layout(m.shape, now)
     let rests = cells(m.shape, at.w, now)
     let taken: Vec<(u64, u64)> = []
     let flags: Vec<(str, u64, u64)> = []
@@ -1130,7 +1178,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             let wide = text_width(it.name).to_f32() * 6.6 + 10.0
             match it.iter_state {
                 .At => {
-                    if m.shape.layout is .Bays && it.iter_path.len() >= 2 {
+                    if eff_layout is .Bays && it.iter_path.len() >= 2 {
                         if nested_slot_rect(at, now, t.values, it.iter_path[0], it.iter_path[1]) is .Some(pr) {
                             let tx = pr.x + pr.w * 0.5 - wide * 0.5
                             let ty = pr.y - 11.0
@@ -1138,6 +1186,25 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                             let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
                             boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
                             words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
+                        }
+                    } else if now.kind == .Grid && it.iter_path.len() >= 2 {
+                        let row = it.iter_path[0]
+                        let col = it.iter_path[1]
+                        if row < now.rows.len() && col < now.rows[row] {
+                            let flat: u64 = 0
+                            for r in 0..row {
+                                flat += now.rows[r]
+                            }
+                            flat += col
+                            if flat < rests.len() {
+                                let slot = rests[flat]
+                                let tx = at.x + slot.x + slot.w * 0.5 - wide * 0.5
+                                let ty = at.y + slot.y - 11.0
+                                let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
+                                let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
+                                boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
+                                words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
+                            }
                         }
                     } else if !it.iter_path.is_empty() && it.iter_path[0] < rests.len() {
                         let slot = rests[it.iter_path[0]]
@@ -1168,6 +1235,10 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     if !(now.kind is .Seq | .Queue | .Str | .Grid) {
         return
     }
+    let now_cols: u64 = 0
+    for rc in now.rows {
+        now_cols = std.num.max(now_cols, rc)
+    }
     for (box_name, var, which) in d.pointers {
         if box_name != m.name || (which == 1 && now.kind != .Grid) {
             continue
@@ -1175,7 +1246,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
         if d.value_at(d.pos, var) is .Some(x) {
             if x.kind == .Int {
                 let n = std.num.parse_i64(x.text()) ?? -1
-                let most = if now.kind != .Grid { rests.len() } else if which == 0 { now.rows.len() } else { m.shape.cols }
+                let most = if now.kind != .Grid { rests.len() } else if which == 0 { now.rows.len() } else { now_cols }
                 if n >= 0 && n.to_u64() < most {
                     flags.push((var.clone(), n.to_u64(), which))
                     taken.push((n.to_u64(), which))
@@ -1183,7 +1254,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
     }
-    if now.kind != .Grid && m.shape.layout is .Flat {
+    if now.kind != .Grid && eff_layout is .Flat {
         for i in 0..rests.len() {
             if !taken.contains((i, 0)) {
                 let r = rests[i]
@@ -1191,6 +1262,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
     }
+    let (gcw, gpitch) = if now.kind == .Grid { grid_cell_size(m.shape, now) } else { cell_size(m.shape) }
     for f in 0..flags.len() {
         let (var, n, which) = (flags[f].0.clone(), flags[f].1, flags[f].2)
         // Flags on the same spot line up side by side.
@@ -1201,14 +1273,16 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
         let wide = text_width(var).to_f32() * 6.6 + 7.0
-        let (tx, ty) = if !(m.shape.layout is .Flat) {
+        let (tx, ty) = if now.kind == .Grid {
+            if which == 0 {
+                (std.num.max(at.x + 2.0, at.x + 24.0 - wide - ahead), at.y + HEAD_H + 23.0 + n.to_f32() * gpitch)
+            } else {
+                (at.x + 26.0 + (n.to_f32() + 0.5) * (gcw + 1.0) - wide * 0.5 + ahead, at.y + HEAD_H + 5.0)
+            }
+        } else if !(eff_layout is .Flat) {
             (at.x + 12.0 + ahead, at.y + rests[n].y + 2.0)
-        } else if now.kind != .Grid {
-            (at.x + rests[n].x + rests[n].w * 0.5 - wide * 0.5 + ahead, at.y + rests[n].y + rests[n].h + 5.0)
-        } else if which == 0 {
-            (std.num.max(at.x + 2.0, at.x + 24.0 - wide - ahead), at.y + HEAD_H + 23.0 + n.to_f32() * cell_size(m.shape).1)
         } else {
-            (at.x + 26.0 + (n.to_f32() + 0.5) * (cell_size(m.shape).0 + 1.0) - wide * 0.5 + ahead, at.y + HEAD_H + 5.0)
+            (at.x + rests[n].x + rests[n].w * 0.5 - wide * 0.5 + ahead, at.y + rests[n].y + rests[n].h + 5.0)
         }
         let x = v.spring("flag_x_${m.name}_${var}_${which}", tx, quick)
         let y = v.spring("flag_y_${m.name}_${var}_${which}", ty, quick)
