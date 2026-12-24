@@ -911,7 +911,6 @@ pub fn build_save_job(
             })
         }
     }
-    // Insertion-sort panes by descending overlap share (modal panes first on ties).
     let pn = panes_out.len()
     for i in 1..pn {
         let j = i
@@ -1068,7 +1067,6 @@ priv fn paint_exterior_callout(mut rgba: Vec<u8>, w: u32, h: u32, crop_px: (u32,
     let y0 = cy.to_i64()
     let x1 = (cx + cw).to_i64()
     let y1 = (cy + ch).to_i64()
-    // 2px brass (#FFB84D) at offsets 1..=2 strictly outside crop_px, then 1px ink (#140E1C) at offset 3.
     let rings: [(i64, u8, u8, u8); 3] = [
         (1, 0xFFu8, 0xB8u8, 0x4Du8),
         (2, 0xFFu8, 0xB8u8, 0x4Du8),

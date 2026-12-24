@@ -282,8 +282,9 @@ priv fn TextBox.command_key(mut b: TextBox, key: ui.KeyIn, shift: bool, mut out:
 }
 
 /// Applies one interaction message to the text box.
-pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outbox) -> TextBoxAction {
+pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outbox, modal: bool = false) -> TextBoxAction {
     let cw = box_char_w(look)
+    let blocked = look.covered && !modal
     match msg {
         .Down { x, y, clicks, shift, vh } => {
             b.fit(vh)
@@ -323,7 +324,7 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
         },
         .Text { text, vh } => {
             b.fit(vh)
-            if !text.is_empty() && !look.covered {
+            if !text.is_empty() && !blocked {
                 let clean = normalize_newlines(text)
                 if !clean.is_empty() {
                     b.buf.insert_str(clean)
@@ -335,7 +336,7 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
         },
         .Key { key, mods, vh } => {
             b.fit(vh)
-            if look.covered {
+            if blocked {
                 return .None
             }
             if key == ui.KeyIn.Escape {

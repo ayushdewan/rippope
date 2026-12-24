@@ -46,7 +46,6 @@ test "write_dev_bundle writes untouched Retina crop, exterior-only callout on sc
         assert crop_img.w == expected_w && crop_img.h == expected_h
         assert screen_img.w == 2640u32 && screen_img.h == 1680u32
 
-        // Every pixel inside crop_px in screen.png matches crop.png byte-for-byte.
         for y in 0..crop_img.h.to_u64() {
             for x in 0..crop_img.w.to_u64() {
                 let ci = (y * crop_img.w.to_u64() + x) * 4u64
@@ -56,7 +55,6 @@ test "write_dev_bundle writes untouched Retina crop, exterior-only callout on sc
                 assert crop_img.pixels[ci + 2] == screen_img.pixels[si + 2]
             }
         }
-        // Exterior callout border sits strictly outside crop_px: 2px brass at -1,-2 and 1px ink at -3.
         let brass_i = ((crop_y.to_u64() - 1u64) * screen_img.w.to_u64() + crop_x.to_u64()) * 4u64
         let ink_i = ((crop_y.to_u64() - 3u64) * screen_img.w.to_u64() + crop_x.to_u64()) * 4u64
         assert screen_img.pixels[brass_i] == 0xFFu8 && screen_img.pixels[brass_i + 1] == 0xB8u8 && screen_img.pixels[brass_i + 2] == 0x4Du8

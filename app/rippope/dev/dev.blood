@@ -318,8 +318,7 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
         },
         .Note { msg } => {
             if s.phase is .Commenting { meta, area } {
-                // `TextBox.update` drops keys while `look.covered` is set for background views.
-                match s.note.update(msg, rippope.Look.new(look.code_face, look.char_w), mut out) {
+                match s.note.update(msg, look, mut out, true) {
                     .Submit => return commit_comment(mut s, meta, area, mut out),
                     .Blur => {
                         s.note.focused = false

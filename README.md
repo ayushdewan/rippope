@@ -130,7 +130,7 @@ The codebase is organized into five layers. Calls flow downward only, and `tools
 flowchart TD
     Hosts["Hosts: desktop (main.blood, desk.blood), web (app/web, web/), headless (effect.blood)"]
     Shell["Shell: app/rippope/app.blood (AppState, Msg, Outbox)"]
-    Features["Features: map/, edit/, run/, debug/, prefs/"]
+    Features["Features: map/, edit/, run/, debug/, prefs/, dev/"]
     State["State: pkg/campaign, pkg/vault, pkg/content, pkg/lang"]
     Engines["Engines: pkg/editor, pkg/piece_table, pkg/judge, pkg/game, pkg/render, pkg/sfx"]
 
@@ -141,7 +141,7 @@ flowchart TD
     Features --> Engines
 ```
 
-Feature folders under `app/rippope/` never import one another. `AppState` in `app/rippope/app.blood` owns all five feature states, routes `Msg` values to them, and handles actions that cross features, such as switching rooms or languages.
+Feature folders under `app/rippope/` never import one another. `AppState` in `app/rippope/app.blood` owns all six feature states, routes `Msg` values to them, and handles actions that cross features, such as switching rooms or languages.
 
 Everything that touches the outside world leaves `AppState` as an `Effect` in `Outbox` (`app/rippope/effect.blood`): compiling and judging code, recording debugger traces, saving files, playing audio, reading the clipboard, opening links, and firing haptics. Each host runs one `match` over `Effect` and passes results back through `AppState.judged`, `AppState.traced`, `AppState.kept`, and `AppState.pasted`. On macOS, `desk.blood` runs judge, trace, and save workers on separate channels so builds never block typing or drawing. In headless runs, `perform_headless` executes judge and trace effects inline for tests and screenshots.
 
@@ -149,7 +149,7 @@ Everything that touches the outside world leaves `AppState` as an `Effect` in `O
 |---|---|---|
 | Hosts | `main.blood`, `desk.blood`, `disk.blood`, `effect.blood`, `app/web`, `web/` | Event loops, worker channels, storage, and GPU presentation |
 | Shell | `app/rippope/app.blood`, `session.blood`, `theme.blood` | Owns `AppState`, advances clocks and animations, and coordinates features |
-| Features | `map/`, `edit/`, `run/`, `debug/`, `prefs/` in `app/rippope` | Isolated namespaces, each with its own `State`, `Msg`, and `draw` function |
+| Features | `map/`, `edit/`, `run/`, `debug/`, `prefs/`, `dev/` in `app/rippope` | Isolated namespaces, each with its own `State`, `Msg`, and `draw` function |
 | State | `pkg/campaign`, `pkg/vault`, `pkg/content`, `pkg/lang` | Progression rules, save revisions, problem packs, and language specs |
 | Engines | `pkg/editor`, `pkg/piece_table`, `pkg/judge`, `pkg/game`, `pkg/render`, `pkg/sfx` | Text buffer and formatting, local judging and tracing, particles, linear-light rendering, and sound synthesis |
 
@@ -223,6 +223,28 @@ clang is shadowing Apple's. Put the system one first:
 ```bash
 export PATH="/usr/bin:$PATH" SDKROOT="$(xcrun --show-sdk-path)"
 ```
+
+## Developer mode
+
+Launch with `--dev` to capture annotated screen regions while playing. Pass `--dev-dir PATH` to change the output folder from `build/feedback`.
+
+1. Press Cmd+Shift+I or click **Inspect** in the top bar from the editor, dungeon map, debugger, or open **Preferences**.
+2. Drag across the area you want to inspect.
+3. Type a comment and press Cmd+Enter, or click **Save**. Press Escape to reselect or cancel.
+
+Each saved note writes a folder under `build/feedback/<bundle_id>/` containing three files: `crop.png` holds the untouched Retina selection, `screen.png` holds the full window with a brass and ink border drawn strictly outside the selection, and `context.json` records the comment, geometry, overlapping panes, visible text runs, and active view state. `rippope` writes `context.json` atomically last on a background worker so incomplete folders are ignored.
+
+Use `tools/review_feedback.py` to list bundles and send them to Gemini CLI:
+
+```bash
+./tools/review_feedback.py --list
+./tools/review_feedback.py --latest
+./tools/review_feedback.py --latest --interactive
+```
+
+Batch runs write sibling `review.md` and `review.json` files without modifying `context.json`, and skip bundles whose inputs have not changed. Pass `--apply` for `auto_edit` mode, `--model MODEL` to pick a model, or `--dry-run` to inspect the command and prompt without calling Gemini.
+
+For headless captures, run `./build/rippope --dev-capture X,Y,W,H --dev-comment "Note text"` with optional `--dev-view editor|map|debug|prefs`, `--problem ID`, and `--dev-dir PATH`.
 
 ## Problems
 

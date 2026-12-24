@@ -3,7 +3,6 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Validate rippope --dev feedback bundles and run Gemini CLI reviews."""
 
 from __future__ import annotations
 
@@ -113,7 +112,7 @@ ALLOWED_DEPS: dict[str, tuple[str, ...]] = {
 
 
 class BundleError(Exception):
-    """Raised when a feedback bundle violates schema, path, or PNG invariants."""
+    pass
 
 
 @dataclass(frozen=True)

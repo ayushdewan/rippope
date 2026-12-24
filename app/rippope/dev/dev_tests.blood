@@ -87,13 +87,11 @@ test "region drag, comment typing, paste isolation, Escape reselect, and Cmd+Ent
     w.invalidate()
     let _ = w.step(app, mut sh, text)
 
-    // Micro-drag below 6pt stays in Selecting.
     w.input(mut app, ui.Input.Down { x: 200.0, y: 200.0 })
     w.input(mut app, ui.Input.Move { x: 203.0, y: 202.0 })
     w.input(mut app, ui.Input.Up { x: 203.0, y: 202.0 })
     assert app.dev.phase is .Selecting { .. }
 
-    // Valid drag transitions to Commenting and focuses note_box_id().
     w.input(mut app, ui.Input.Down { x: 300.0, y: 120.0 })
     w.input(mut app, ui.Input.Move { x: 520.0, y: 260.0 })
     w.input(mut app, ui.Input.Up { x: 520.0, y: 260.0 })
@@ -102,7 +100,6 @@ test "region drag, comment typing, paste isolation, Escape reselect, and Cmd+Ent
     let _ = w.step(app, mut sh, text)
     assert w.rect_of(note_box_id()).is_some()
 
-    // Typing characters, Space, Enter, and Cmd+V paste reaches dev.note and never touches edit buffer.
     w.input(mut app, ui.Input.Key { key: .Char { ch: 'H' } })
     w.input(mut app, ui.Input.Key { key: .Char { ch: 'i' } })
     w.input(mut app, ui.Input.Key { key: .Space })
@@ -119,13 +116,11 @@ test "region drag, comment typing, paste isolation, Escape reselect, and Cmd+Ent
     assert app.dev.note.text() == "Hi \ngutter"
     assert app.edit.ed.buf.text() == initial_code
 
-    // Escape from Commenting steps back to Selecting on the same FrameMeta.
     w.input(mut app, ui.Input.Key { key: .Escape })
     assert app.dev.phase is .Selecting { meta: m, .. } && m == meta
     w.invalidate()
     let _ = w.step(app, mut sh, text)
 
-    // Re-drag and submit with Cmd+Enter emits CommitDevNote and returns to Idle.
     w.input(mut app, ui.Input.Down { x: 340.0, y: 140.0 })
     w.input(mut app, ui.Input.Up { x: 540.0, y: 280.0 })
     w.invalidate()
