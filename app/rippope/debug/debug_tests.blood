@@ -353,3 +353,163 @@ test "debugger test input box replaces clipboard button, owns keys while focused
         assert app.debug.input.text() == sample0 && !app.debug.is_input_dirty()
     }
 }
+
+priv fn painted_in_group(w: ui.Scene<rippope.Msg>, group: ui.Id) -> Vec<(str, f32, f32)> {
+    let out: Vec<(str, f32, f32)> = []
+    let bytes = w.slab.v.decl.bytes.items.view_of()
+    let ids = w.slab.v.decl.id
+    for pt in w.slab.v.decl.paint_texts {
+        let nid = pt.node.to_u64()
+        if nid < ids.len() && ids[nid] == group {
+            let from = pt.byte_off.to_u64()
+            let to = from + pt.byte_len.to_u64()
+            if to <= bytes.len() {
+                out.push((std.text.from_utf8_lossy(bytes[from..to]), pt.x, pt.y))
+            }
+        }
+    }
+    out
+}
+
+priv fn floor_part_id(part: str) -> ui.Id {
+    ui.key("root").child("page").child("debug").child("debug_main").child("factory").child("floor").child(part)
+}
+
+test "factory_wave3_2d_grid_and_bays_transitions_render_cleanly_without_bounds_panic" {
+    provide { std.sys.Host, judge.Meter } {
+        for src in [
+            "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<vector<int>> g(2, vector<int>(4, 0));\n    int r = 0, c = 3;\n    g[r][c] = 7;\n    g[0].push_back(9);\n    g.assign(2, vector<int>(1, 5));\n    cout << g[0][0] << '\\n';\n}\n",
+            "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<vector<int>> g;\n    g.push_back({10, 20, 30});\n    g.push_back({40, 50, 60});\n    cout << g[1][2] << '\\n';\n}\n",
+            "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<vector<int>> adj(3);\n    adj[0] = {1, 2};\n    adj[1] = {0, 2};\n    adj[2] = {0, 1};\n    cout << adj.size() << '\\n';\n}\n",
+        ] {
+            let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+            app.look.now_ns = 1_000_000_000u64
+            app.edit.open(src.clone(), .Cpp)
+            app.view = .Debug
+            app.record()
+            let .Some(req) = rippope.asked_trace(mut app) else { assert false; return }
+            let .Some(t) = judge.run_trace(req, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+            app.traced(move t)
+            app.debug.playing = false
+            let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+            let sh = ui.FakeShell {}
+            let text = ui.OutlineText { advance: 9.0 }
+            let n = app.debug.step_count()
+            for i in 0..n {
+                app.debug.seek(i, app.look.now_ns, mut app.out)
+                app.look.now_ns += 800_000_000u64
+                w.invalidate()
+                let _ = w.step(app, mut sh, text)
+            }
+            let f = lay_factory(app.debug.plan(), 662.0)
+            if f.find("g") is .Some(gi) {
+                if app.debug.value_at(n - 1, "g") is .Some(gv) {
+                    if gv.kind == .Grid {
+                        assert f.machines[gi].shape.layout == .Flat
+                    }
+                }
+            }
+            if f.find("adj") is .Some(ai) {
+                if app.debug.value_at(n - 1, "adj") is .Some(av) {
+                    assert !(f.machines[ai].shape.layout == .Bays && av.kind == .Grid)
+                }
+            }
+            let goods: Vec<str> = []
+            for (s, _, _) in painted_in_group(w, floor_part_id("goods")) {
+                goods.push(s.clone())
+            }
+            assert !goods.contains("int")
+        }
+    }
+}
+
+test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters_and_show_jammed_machine" {
+    provide { std.sys.Host, judge.Meter } {
+        // 1) Map and Rec holding flat structs use .Bays, and narrow .Bays pills stay inside bay bounds.
+        let src_bays = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Edge { int u, v, w; };\nstruct Seg { Edge a, b; };\nint main() {\n    map<int, Edge> mp;\n    mp[1] = {10, 20, 30};\n    Seg seg{{1, 2, 3}, {4, 5, 6}};\n    map<string, vector<int>> groups;\n    groups[\"long_group\"] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};\n    cout << seg.b.w + groups.size() << '\\n';\n}\n"
+        let .Some(tb) = judge.run_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: src_bays.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_b = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_b.edit.open(src_bays, .Cpp)
+        app_b.view = .Debug
+        app_b.debug.load(move tb, .Cpp, 1_000_000_000u64)
+        app_b.debug.go(app_b.debug.step_count() - 1, 2_000_000_000u64)
+        let fb = lay_factory(app_b.debug.plan(), 434.0)
+        let .Some(mpi) = fb.find("mp") else { assert false; return }
+        let .Some(segi) = fb.find("seg") else { assert false; return }
+        let .Some(grpi) = fb.find("groups") else { assert false; return }
+        assert fb.machines[mpi].shape.layout == .Bays && fb.machines[segi].shape.layout == .Bays
+        let g_mach = fb.machines[grpi]
+        let .Some(g_val) = app_b.debug.value_at(app_b.debug.pos, "groups") else { assert false; return }
+        let .Some(tr_b) = app_b.debug.trace else { assert false; return }
+        let bay_right = g_mach.at.x + g_mach.at.w - 11.0
+        for idx in 0..11u64 {
+            if nested_slot_rect(g_mach.at, g_val, tr_b.values, 0, idx) is .Some(pr) {
+                assert pr.x + pr.w <= bay_right + 0.5
+            }
+        }
+        app_b.look.now_ns = 3_000_000_000u64
+        let wb = ui.Scene.open<rippope.Msg>(512, 960.0, 600.0)
+        let shb = ui.FakeShell {}
+        let _ = wb.step(app_b, mut shb, ui.OutlineText { advance: 9.0 })
+        for (txt, x, _) in painted_in_group(wb, floor_part_id("goods")) {
+            if txt.starts_with("+") {
+                assert x <= bay_right
+            }
+        }
+
+        // 2) Tuple entries in Map and Rec keep their keys/field names, and 2D Grid iterators target [row, col].
+        let src_tup_grid = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Span { pair<int, int> start_pt; pair<int, int> end_pt; };\nint main() {\n    map<string, pair<int, int>> coords;\n    coords[\"origin\"] = {1, 2};\n    coords[\"goal\"] = {8, 9};\n    Span sp{{3, 4}, {5, 6}};\n    vector<vector<int>> g = {{10, 20, 30}, {40, 50, 60}};\n    auto git = g[1].begin() + 2;\n    cout << sp.end_pt.second + *git << '\\n';\n}\n"
+        let .Some(tt) = judge.run_trace(judge.TraceRequest { run: 2, problem_idx: 0, lang: .Cpp, source: src_tup_grid.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_t = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_t.edit.open(src_tup_grid, .Cpp)
+        app_t.view = .Debug
+        app_t.debug.load(move tt, .Cpp, 1_000_000_000u64)
+        app_t.debug.go(app_t.debug.step_count() - 1, 2_000_000_000u64)
+        app_t.look.now_ns = 3_000_000_000u64
+        let wt = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let sht = ui.FakeShell {}
+        for f_idx in 1..30u64 {
+            wt.input(mut app_t, ui.Input.Tick { now_ns: 3_000_000_000u64 + f_idx * 20_000_000u64 })
+            wt.invalidate()
+            let _ = wt.step(app_t, mut sht, ui.OutlineText { advance: 9.0 })
+        }
+        let goods_t: Vec<str> = []
+        let cell_20_y: f32 = 0.0
+        let cell_60_x: f32 = 0.0
+        for (s, x, y) in painted_in_group(wt, floor_part_id("goods")) {
+            goods_t.push(s.clone())
+            if s == "20" { cell_20_y = y }
+            if s == "60" { cell_60_x = x }
+        }
+        assert goods_t.contains("start_pt") && goods_t.contains("end_pt") && goods_t.contains("\"origin\"") && goods_t.contains("\"goal\"")
+        let git_x: f32 = -1.0
+        let git_y: f32 = -1.0
+        for (s, x, y) in painted_in_group(wt, floor_part_id("marks")) {
+            if s == "git" {
+                git_x = x
+                git_y = y
+            }
+        }
+        assert git_y > cell_20_y && std.f32.abs(git_x - cell_60_x) < 20.0
+
+        // 3) Newly declared jammed machine appears on the floor with a JAMMED badge.
+        let src_jam = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n"
+        let .Some(tj) = judge.run_trace(judge.TraceRequest { run: 3, problem_idx: 0, lang: .Cpp, source: src_jam.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_j = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_j.edit.open(src_jam, .Cpp)
+        app_j.view = .Debug
+        app_j.debug.load(move tj, .Cpp, 1_000_000_000u64)
+        app_j.debug.go(app_j.debug.step_count() - 1, 2_000_000_000u64)
+        app_j.look.now_ns = 3_000_000_000u64
+        let fj = lay_factory(app_j.debug.plan(), 662.0)
+        assert fj.find("big").is_some()
+        let wj = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let shj = ui.FakeShell {}
+        let _ = wj.step(app_j, mut shj, ui.OutlineText { advance: 9.0 })
+        let casings_j: Vec<str> = []
+        for (s, _, _) in painted_in_group(wj, floor_part_id("casings")) {
+            casings_j.push(s.clone())
+        }
+        assert casings_j.contains("JAMMED")
+    }
+}
