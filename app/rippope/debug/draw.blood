@@ -198,13 +198,14 @@ pub fn input_box_id() -> ui.Id {
 /// Watch list, the calls in progress, and what to feed the program.
 priv fn draw_debug_side(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32) {
     let d = s
-    let pane = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 12.0) })
+    let pane = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets.xy(14.0, 12.0) })
     let head = v.style(rippope.heading_style(pal))
-    let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_style(pal) })
-    let on = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_on_style(pal) })
+    let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_ghost_style(pal) })
+    let on = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_ghost_on_style(pal) })
     let primary = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0), ..rippope.button_primary_style(pal) })
     let wide = w - 28.0
     v.scroll("debug_side", ui.Box { w: .Fixed { pt: w }, h: .Fill, gap: 9.0, style: pane }) { v =>
+        rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, true)
         v.row("watch_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
             v.text("h", "Watching", head)
             v.button_styled("stop", "Stop on change", if d.stop_on_watch { on } else { off }, .Debug { msg: .StopOnWatch })
@@ -278,12 +279,15 @@ priv fn draw_scrubber(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Worl
             rippope.slab(mut v, x0, 21.0 - high, (w - 4.0) / bars.to_f32() + 0.3, high, if at <= d.pos { ui.Color.with_alpha(pal.accent, 0.55) } else { ui.Color.with_alpha(pal.text_muted, 0.22) }, 0.0)
         }
         for watch in d.watches {
+            let notch_ink = if !watch.hits.is_empty() && watch.hits[0].1 < t.values.len() { kind_ink(t.values[watch.hits[0].1].kind) } else { rippope.rgb(rippope.GOLD) }
             for (at, _) in watch.hits {
-                rippope.slab(mut v, 2.0 + at.to_f32() / span * (w - 5.0), 4.0, 1.5, 7.0, rippope.rgb(rippope.GOLD), 0.0)
+                rippope.slab(mut v, 2.0 + at.to_f32() / span * (w - 5.0), 4.0, 2.0, 7.0, notch_ink, 0.0)
             }
         }
         if t.ending == .Crashed {
             rippope.slab(mut v, w - 6.0, 4.0, 5.0, 18.0, pal.danger, 1.0)
+        } else if t.ending == .Overload {
+            rippope.slab(mut v, w - 7.0, 4.0, 6.0, 18.0, pal.warning, 1.0)
         }
         let x = d.pos.to_f32() / span * (w - 10.0)
         boxed(mut v, ui.Rect { x, y: 0.0, w: 10.0, h: 26.0 }, pal.trim_lit, 3.0, pal.ink, 1.5)
@@ -306,16 +310,17 @@ priv fn play_button(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, key: str,
 priv fn draw_debug_bar(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32) {
     let d = s
     let .Some(t) = d.trace else { return }
-    let bar = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets { left: 16.0, top: 8.0, right: 16.0, bottom: 8.0 } })
+    let bar = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets { left: 16.0, top: 8.0, right: 16.0, bottom: 8.0 } })
     let n = t.steps.len()
-    let crashed = t.ending == .Crashed && d.pos + 1 == n
-    let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_style(pal) })
-    let small_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_on_style(pal) })
+    let crashed = (t.ending == .Crashed || t.ending == .Overload) && d.pos + 1 == n
+    let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_ghost_style(pal) })
+    let small_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_ghost_on_style(pal) })
     v.col("debug_bar", ui.Box { w: .Fill, h: .Fixed { pt: DEBUG_BAR_H }, gap: 6.0, style: bar }) { v =>
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, false)
         v.row("words", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { v =>
-            v.text("story", d.story(), v.style(rippope.text_style(if crashed { pal.danger } else { pal.text_primary }, 13.0, ui.FACE_MEDIUM)))
-            let end = if t.ending == .Limit { "Step ${d.pos + 1} of the first ${n}" } else { "Step ${d.pos + 1} of ${n}" }
+            let story_ink = if t.ending == .Overload && d.pos + 1 == n { pal.warning } else if crashed { pal.danger } else { pal.text_primary }
+            v.text("story", d.story(), v.style(rippope.text_style(story_ink, 13.0, ui.FACE_MEDIUM)))
+            let end = if t.ending == .Limit { "Step ${d.pos + 1} of the first ${n}" } else if t.ending == .Overload { "Step ${d.pos + 1} of ${n} · Jammed" } else { "Step ${d.pos + 1} of ${n}" }
             v.text("count", end, v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
         }
         v.row("controls", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 7.0 }) { v =>
@@ -335,7 +340,7 @@ priv fn draw_debug_bar(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wor
 /// Shown while the program is being recorded, or when it could not be.
 priv fn draw_debug_wait(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, h: f32) {
     v.stack("debug_wait", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(pal.bg_app), clip_children: true }) }) { v =>
-        draw_paving(mut v, pal, w, h)
+        draw_paving(mut v, pal, world.hue(world.problem().chapter), w, h)
         v.col("cogs", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)
             let turn = if s.recording { (look.now_ns % 6_000_000_000u64).to_f32() / 6_000_000_000.0 * 6.2831853 } else { 0.4 }
@@ -350,6 +355,13 @@ priv fn draw_debug_wait(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
             if s.recording {
                 v.text("t", "Building the factory…", v.style(rippope.title_style(pal)))
                 v.text("d", "Your program is running once while every step is written down.", v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_BODY, ui.FACE_REGULAR)))
+            } else if s.trace is .Some(t) && t.ending == .Overload {
+                v.text("t", "The factory jammed!", v.style(rippope.text_style(pal.warning, rippope.TYPE_TITLE, rippope.FACE_DISPLAY)))
+                v.col("why", ui.Box { w: .Fixed { pt: std.num.min(w - 80.0, 620.0) }, h: .Hug, gap: 6.0, style: v.style(rippope.box_style(pal.bg_well, rippope.tint(pal.bg_well, pal.warning, 0.55), ui.Insets.all(14.0))) }) { v =>
+                    v.text("m", t.message, v.style(rippope.text_style(pal.text_primary, 13.5, look.output_face)))
+                    v.text("tip", "Debug with a smaller test input (under ${judge.MAX_ELEMENTS} elements per data structure) so every machine fits on the floor.", v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_BODY, ui.FACE_REGULAR)))
+                }
+                v.button_styled("back", "Back to the code", v.style(rippope.button_primary_style(pal)), .ToggleDebug)
             } else {
                 v.text("t", "The machines will not start", v.style(rippope.title_style(pal)))
                 if s.trace is .Some(t) {

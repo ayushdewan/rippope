@@ -18,6 +18,12 @@ pub struct Shape {
     pub key_chars: u64,
     pub rows: u64,
     pub cols: u64,
+    /// True when children are containers (vector<set<T>>, ragged vector<vector<T>>, struct containing a set, etc.).
+    pub nested: bool,
+    /// Column count when a Seq holds homogeneous Records (`vector<Edge>` renders as a ledger table).
+    pub table_cols: u64,
+    /// Largest inner container size across the function's run.
+    pub sub_items: u64,
 }
 
 pub struct Plant {
@@ -311,8 +317,12 @@ priv fn text_width(text: str) -> u64 {
     n
 }
 
-pub fn shape_of(v: judge.Value) -> Shape {
-    let s = Shape { kind: v.kind, items: v.items.len(), chars: 1, key_chars: 0, rows: v.rows.len(), cols: 0 }
+priv fn is_container_kind(k: judge.ValueKind) -> bool {
+    k is .Seq | .Stack | .Queue | .Heap | .Set | .Map | .Rec | .Grid
+}
+
+pub fn shape_of_in(values: Vec<judge.Value>, v: judge.Value) -> Shape {
+    let s = Shape { kind: v.kind, items: v.items.len(), chars: 1, key_chars: 0, rows: v.rows.len(), cols: 0, nested: false, table_cols: 0, sub_items: 0 }
     for item in v.items {
         s.chars = std.num.max(s.chars, text_width(item))
     }
@@ -322,21 +332,69 @@ pub fn shape_of(v: judge.Value) -> Shape {
     for n in v.rows {
         s.cols = std.num.max(s.cols, n)
     }
+    if v.kind is .Seq | .Map | .Rec && !v.kids.is_empty() && !values.is_empty() {
+        let all_flat_rec = v.kind == .Seq
+        let rec_cols: u64 = 0
+        for kid in v.kids {
+            if kid >= values.len() {
+                all_flat_rec = false
+                continue
+            }
+            let child = values[kid]
+            if is_container_kind(child.kind) {
+                s.sub_items = std.num.max(s.sub_items, child.items.len())
+                if child.kind == .Rec && !child.keys.is_empty() && child.keys.len() <= 5 {
+                    let has_inner_container = false
+                    for gk in child.kids {
+                        if gk < values.len() && is_container_kind(values[gk].kind) {
+                            has_inner_container = true
+                        }
+                    }
+                    if has_inner_container {
+                        all_flat_rec = false
+                        s.nested = true
+                    } else if rec_cols == 0 {
+                        rec_cols = child.keys.len()
+                    } else if rec_cols != child.keys.len() {
+                        all_flat_rec = false
+                    }
+                } else {
+                    all_flat_rec = false
+                    s.nested = true
+                }
+            } else {
+                all_flat_rec = false
+            }
+        }
+        if all_flat_rec && rec_cols > 0 {
+            s.table_cols = rec_cols
+        } else if s.nested {
+            s.table_cols = 0
+        }
+    }
     s
 }
 
+pub fn shape_of(v: judge.Value) -> Shape {
+    shape_of_in([], v)
+}
+
 priv fn merge(a: Shape, b: Shape) -> Shape {
+    let nested = a.nested || b.nested
     Shape {
         kind: if b.kind == .Unset { a.kind } else { b.kind },
         items: std.num.max(a.items, b.items), chars: std.num.max(a.chars, b.chars), key_chars: std.num.max(a.key_chars, b.key_chars),
         rows: std.num.max(a.rows, b.rows), cols: std.num.max(a.cols, b.cols),
+        nested,
+        table_cols: if nested { 0 } else { std.num.max(a.table_cols, b.table_cols) },
+        sub_items: std.num.max(a.sub_items, b.sub_items),
     }
 }
 
 priv fn build_plans(t: judge.Trace) -> Vec<Plan> {
     let shapes: Vec<Shape> = []
     for v in t.values {
-        shapes.push(shape_of(v))
+        shapes.push(shape_of_in(t.values, v))
     }
     let plans: Vec<Plan> = []
     let at: Map<str, u64> = Map.new<str, u64>()
@@ -595,6 +653,12 @@ pub fn State.story(d: State) -> str {
     let step = t.steps[d.pos]
     if d.pos + 1 == t.steps.len() && t.ending == .Crashed {
         return "Line ${t.end_line + 1} failed. ${t.message}"
+    }
+    if d.pos + 1 == t.steps.len() && t.ending == .Overload {
+        if t.overload is .Some(info) {
+            return "Factory jammed! ${info.name} grew to ${info.count} elements (limit ${info.limit}). Try a smaller input."
+        }
+        return "Factory jammed! A data structure exceeded ${judge.MAX_ELEMENTS} elements."
     }
     if d.pos + 1 == t.steps.len() && t.ending == .Limit {
         return "The recording stops here. The program was still running."

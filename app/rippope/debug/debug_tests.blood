@@ -28,11 +28,13 @@ test "a line's ingredients leave out indexes, members, strings and comments" {
 }
 
 test "machines never overlap and stay on the floor at any width" {
-    let kinds: Vec<judge.ValueKind> = [.Int, .Bool, .Seq, .Str, .Stack, .Queue, .Heap, .Set, .Map, .Rec, .Grid]
+    let kinds: Vec<judge.ValueKind> = [.Int, .Bool, .Iter, .Tuple, .Seq, .Str, .Stack, .Queue, .Heap, .Set, .Map, .Rec, .Grid]
     let plants: Vec<Plant> = []
     for i in 0..kinds.len() {
-        plants.push(Plant { name: "m${i}", shape: Shape { kind: kinds[i], items: 1 + i * 4, chars: 1 + i % 9, key_chars: 4, rows: 5, cols: 24 } })
+        plants.push(Plant { name: "m${i}", shape: Shape { kind: kinds[i], items: 1 + i * 3, chars: 1 + i % 9, key_chars: 4, rows: 5, cols: 24, nested: false, table_cols: 0, sub_items: 0 } })
     }
+    plants.push(Plant { name: "nested_sets", shape: Shape { kind: .Seq, items: 4, chars: 10, key_chars: 2, rows: 0, cols: 0, nested: true, table_cols: 0, sub_items: 5 } })
+    plants.push(Plant { name: "edge_table", shape: Shape { kind: .Seq, items: 4, chars: 12, key_chars: 3, rows: 0, cols: 0, nested: false, table_cols: 3, sub_items: 3 } })
     for width in [260.0f32, 434.0, 662.0, 1200.0] {
         let f = lay_factory(plants, width)
         assert f.machines.len() == plants.len() + 2
