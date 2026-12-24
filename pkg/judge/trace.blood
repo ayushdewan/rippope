@@ -12,6 +12,8 @@
 namespace judge
 
 pub const TRACE_TIMEOUT_NS: u64 = 10_000_000_000u64
+pub const MAX_ELEMENTS: u64 = 512
+pub const MAX_DEPTH: u64 = 6
 
 /// What a variable is, which decides the machine that shows it.
 @derive(Copy, Eq, Show)
@@ -24,6 +26,8 @@ pub enum ValueKind {
     Char,
     Str,
     Ptr,
+    Iter,
+    Tuple,
     Seq,
     Stack,
     Queue,
@@ -34,26 +38,67 @@ pub enum ValueKind {
     Grid,
 }
 
-/// Something a variable held at some point. Long containers list only their first items.
+/// Resolution state of a C++ iterator or pointer resolved against live tracked containers.
+@derive(Copy, Eq, Show)
+pub enum IterState {
+    None,
+    At,
+    End,
+    BeforeBegin,
+    Null,
+    Detached,
+}
+
+/// Details of the variable that exceeded `MAX_ELEMENTS` and broke the factory.
+@derive(Eq, Show)
+pub struct OverloadInfo {
+    pub name: str,
+    pub kind: ValueKind,
+    pub count: u64,
+    pub limit: u64,
+}
+
+/// Something a variable or nested child held at some point.
 @derive(Eq)
 pub struct Value {
     pub name: str,
     pub kind: ValueKind,
-    /// Real number of elements, even when fewer are listed.
+    /// Real number of elements at this level (or length for Str).
     pub size: u64,
-    /// Elements, characters of a string, or the text of a scalar.
+    /// Recursive total element count in this subtree.
+    pub elements: u64,
+    /// Flat string previews: elements, characters of a string, or the text of a scalar.
     pub items: Vec<str>,
     /// Keys of a map or field names of a record, one per item.
     pub keys: Vec<str>,
     /// Items in each row of a grid.
     pub rows: Vec<u64>,
+    /// Child value IDs in `Trace.values` for nested containers (or target element ID for `.Iter`).
+    pub kids: Vec<u64>,
+    /// Key value IDs in `Trace.values` for maps with structured keys.
+    pub key_kids: Vec<u64>,
+    /// Iterator resolution metadata when `kind == .Iter`.
+    pub iter_state: IterState,
+    pub iter_target: str,
+    pub iter_path: Vec<u64>,
 }
 
 pub fn Value.is_scalar(v: Value) -> bool {
-    v.kind is .Unset | .Int | .Float | .Bool | .Char | .Ptr
+    v.kind is .Unset | .Int | .Float | .Bool | .Char | .Ptr | .Iter
 }
 
-/// Text of a scalar.
+pub fn Value.is_nested(v: Value) -> bool {
+    !v.kids.is_empty() && v.kind != .Iter
+}
+
+pub fn Value.empty(kind: ValueKind) -> Value {
+    Value {
+        name: "", kind, size: 0, elements: 0, items: [], keys: [], rows: [], kids: [], key_kids: [],
+        iter_state: .None, iter_target: "", iter_path: [],
+    }
+}
+
+/// Text of a scalar or iterator.
 pub fn Value.text(v: Value) -> str {
     if v.items.is_empty() { "?" } else { v.items[0].clone() }
 }
@@ -76,6 +121,8 @@ pub enum Ending {
     /// The program was still going when the recording filled up.
     Limit,
     Crashed,
+    /// A data structure grew to `MAX_ELEMENTS` or more, jamming the factory.
+    Overload,
     /// Nothing was recorded; `Trace.message` says why.
     Failed,
 }
@@ -102,13 +149,14 @@ pub struct Trace {
     pub ending: Ending,
     pub end_line: u64,
     pub message: str,
+    pub overload: Option<OverloadInfo>,
     pub diagnostics: Vec<lang.Diagnostic>,
 }
 
 priv fn failed_trace(req: TraceRequest, message: str) -> Trace {
     Trace {
         run: req.run, problem_idx: req.problem_idx, source: req.source.clone(), input: req.input.clone(), output: "", values: [], steps: [],
-        ending: .Failed, end_line: 0, message: truncate_preview(message, MAX_CAPTURED_PREVIEW), diagnostics: [],
+        ending: .Failed, end_line: 0, message: truncate_preview(message, MAX_CAPTURED_PREVIEW), overload: .None, diagnostics: [],
     }
 }
 
@@ -120,6 +168,8 @@ priv fn kind_of(name: str) -> ValueKind {
         "char" => .Char,
         "str" => .Str,
         "ptr" => .Ptr,
+        "iter" => .Iter,
+        "tuple" => .Tuple,
         "seq" => .Seq,
         "stack" => .Stack,
         "queue" => .Queue,
@@ -150,12 +200,198 @@ priv fn chars_of(text: str) -> Vec<str> {
     out
 }
 
-priv fn read_value(name: str, kind: ValueKind, size: u64, body: str) -> Value {
-    let v = Value { name: name.clone(), kind, size, items: [], keys: [], rows: [] }
+/// Concise one-line preview of `v`, used when `v` appears as an item inside a parent or watch card.
+pub fn preview_value(values: Vec<Value>, id: u64) -> str {
+    if id >= values.len() {
+        return "?"
+    }
+    let v = values[id]
+    match v.kind {
+        .Unset => "?",
+        .Int | .Float | .Bool | .Char | .Ptr | .Iter => v.text(),
+        .Str => "\"${std.text.join(v.items, "")}\"",
+        .Tuple => "(${std.text.join(v.items, ", ")})",
+        .Set => {
+            let parts: Vec<str> = []
+            for i in 0..std.num.min(v.items.len(), 6) {
+                parts.push(v.items[i].clone())
+            }
+            if v.size > parts.len() { parts.push("…") }
+            "{${std.text.join(parts, ", ")}}"
+        },
+        .Map => {
+            let parts: Vec<str> = []
+            for i in 0..std.num.min(v.items.len(), 4) {
+                let k = if i < v.keys.len() { v.keys[i].clone() } else { "?" }
+                parts.push("${k}:${v.items[i]}")
+            }
+            if v.size > parts.len() { parts.push("…") }
+            "{${std.text.join(parts, ", ")}}"
+        },
+        .Rec => {
+            let parts: Vec<str> = []
+            for i in 0..std.num.min(v.items.len(), 4) {
+                let k = if i < v.keys.len() { v.keys[i].clone() } else { "${i}" }
+                parts.push("${k}:${v.items[i]}")
+            }
+            if v.size > parts.len() { parts.push("…") }
+            "{${std.text.join(parts, ", ")}}"
+        },
+        _ => {
+            let parts: Vec<str> = []
+            for i in 0..std.num.min(v.items.len(), 6) {
+                parts.push(v.items[i].clone())
+            }
+            if v.size > parts.len() { parts.push("…") }
+            "[${std.text.join(parts, ", ")}]"
+        },
+    }
+}
+
+priv fn parse_id_list(text: str, limit: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if text.is_empty() {
+        return out
+    }
+    for part in text.split(",") {
+        let id = number(part)
+        if id < limit {
+            out.push(id)
+        }
+    }
+    out
+}
+
+priv fn format_iter_label(state: IterState, target: str, path: Vec<u64>, elem: str) -> str {
+    let spot = if path.is_empty() {
+        target.clone()
+    } else {
+        let idx: Vec<str> = []
+        for p in path {
+            idx.push("[${p}]")
+        }
+        "${target}${std.text.join(idx, "")}"
+    }
+    match state {
+        .At => if elem.is_empty() { spot } else { "${spot} → ${elem}" },
+        .End => "${spot}.end()",
+        .BeforeBegin => "${spot}.rend()",
+        .Null => "null",
+        .Detached => "detached!",
+        .None => "?",
+    }
+}
+
+priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, values: Vec<Value>) -> Value {
+    let v = Value {
+        name: name.clone(), kind, size, elements: if size == 0 { 1 } else { size },
+        items: [], keys: [], rows: [], kids: [], key_kids: [],
+        iter_state: .None, iter_target: "", iter_path: [],
+    }
+    if kind == .Iter {
+        let parts = body.split("\u{1f}")
+        let tag = if parts.is_empty() { "" } else { parts[0].clone() }
+        v.iter_state = match tag {
+            "at" => .At,
+            "end" => .End,
+            "rend" => .BeforeBegin,
+            "null" => .Null,
+            _ => .Detached,
+        }
+        if parts.len() > 1 {
+            v.iter_target = parts[1].clone()
+        }
+        if parts.len() > 2 && !parts[2].is_empty() {
+            for p in parts[2].split(",") {
+                v.iter_path.push(number(p))
+            }
+        }
+        let elem_preview = ""
+        if parts.len() > 3 && !parts[3].is_empty() {
+            let eid = number(parts[3])
+            if eid < values.len() {
+                v.kids.push(eid)
+                elem_preview = preview_value(values, eid)
+            }
+        }
+        v.elements = 1
+        v.items.push(format_iter_label(v.iter_state, v.iter_target, v.iter_path, elem_preview))
+        return v
+    }
+    // Structured recursive payload starts with 0x01 and references earlier node IDs in `values`.
+    if !body.is_empty() && body.byte(0) == 1u8 {
+        let rest = body[1..body.len()].clone()
+        let total: u64 = 0
+        match kind {
+            .Grid => {
+                if !rest.is_empty() {
+                    for row in rest.split("\u{1e}") {
+                        let ids = parse_id_list(row, values.len())
+                        v.rows.push(ids.len())
+                        for id in ids {
+                            v.kids.push(id)
+                            v.items.push(preview_value(values, id))
+                            total += values[id].elements
+                        }
+                    }
+                }
+            },
+            .Map => {
+                if !rest.is_empty() {
+                    for pair in rest.split("\u{1f}") {
+                        let parts = pair.split("\u{1d}")
+                        if parts.len() >= 2 {
+                            let kid = number(parts[0])
+                            let vid = number(parts[1])
+                            if kid < values.len() && vid < values.len() {
+                                v.key_kids.push(kid)
+                                v.kids.push(vid)
+                                v.keys.push(preview_value(values, kid))
+                                v.items.push(preview_value(values, vid))
+                                total += values[vid].elements
+                            }
+                        }
+                    }
+                }
+            },
+            .Rec => {
+                if !rest.is_empty() {
+                    for pair in rest.split("\u{1f}") {
+                        let parts = pair.split("\u{1d}")
+                        if parts.len() >= 2 {
+                            let vid = number(parts[1])
+                            if vid < values.len() {
+                                v.keys.push(parts[0].clone())
+                                v.kids.push(vid)
+                                v.items.push(preview_value(values, vid))
+                                total += values[vid].elements
+                            }
+                        }
+                    }
+                }
+            },
+            _ => {
+                let ids = parse_id_list(rest, values.len())
+                for id in ids {
+                    v.kids.push(id)
+                    v.items.push(preview_value(values, id))
+                    total += values[id].elements
+                }
+            },
+        }
+        v.elements = std.num.max(total, v.size)
+        return v
+    }
     match kind {
-        .Unset => {},
-        .Int | .Float | .Bool | .Char | .Ptr => v.items.push(body.clone()),
-        .Str => v.items = chars_of(body),
+        .Unset => { v.elements = 0 },
+        .Int | .Float | .Bool | .Char | .Ptr => {
+            v.elements = 1
+            v.items.push(body.clone())
+        },
+        .Str => {
+            v.items = chars_of(body)
+            v.elements = std.num.max(v.size, v.items.len())
+        },
         .Grid => {
             if size > 0 {
                 for row in body.split("\u{1e}") {
@@ -166,6 +402,7 @@ priv fn read_value(name: str, kind: ValueKind, size: u64, body: str) -> Value {
                     }
                 }
             }
+            v.elements = v.items.len()
         },
         .Map | .Rec => {
             if size > 0 {
@@ -175,11 +412,13 @@ priv fn read_value(name: str, kind: ValueKind, size: u64, body: str) -> Value {
                     v.items.push(if parts.len() > 1 { parts[1].clone() } else { "" })
                 }
             }
+            v.elements = std.num.max(v.size, v.items.len())
         },
         _ => {
             if size > 0 {
                 v.items = body.split("\u{1f}")
             }
+            v.elements = std.num.max(v.size, v.items.len())
         },
     }
     v
@@ -202,7 +441,7 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
     for line in raw.split("\n") {
         let f = line.split("\t")
         if f[0] == "N" && f.len() == 6 && number(f[1]) == t.values.len() {
-            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5]))
+            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5], t.values))
         } else if f[0] == "S" && f.len() == 6 {
             let ids: Vec<u64> = []
             if !f[5].is_empty() {
@@ -215,14 +454,26 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
             }
             t.steps.push(Step { line: line_index(f[1]), depth: number(f[2]), printed: number(f[3]), calls: f[4].split(">"), values: move ids })
         } else if f[0] == "E" && f.len() == 5 {
-            t.ending = if f[1] == "ok" { .Finished } else if f[1] == "crash" { .Crashed } else { .Limit }
+            if f[1] == "overload" {
+                t.ending = .Overload
+                let parts = f[4].split("\u{1f}")
+                let vname = if parts.len() > 0 { parts[0].clone() } else { "variable" }
+                let vkind: ValueKind = if parts.len() > 1 { kind_of(parts[1]) } else { ValueKind.Seq }
+                let vcount = if parts.len() > 2 { number(parts[2]) } else { MAX_ELEMENTS }
+                t.overload = .Some(OverloadInfo { name: vname.clone(), kind: vkind, count: vcount, limit: MAX_ELEMENTS })
+                t.message = "${vname} reached ${vcount} elements (factory limit: ${MAX_ELEMENTS})"
+            } else {
+                t.ending = if f[1] == "ok" { .Finished } else if f[1] == "crash" { .Crashed } else { .Limit }
+                t.message = f[4].clone()
+            }
             t.end_line = line_index(f[2])
-            t.message = f[4].clone()
         }
     }
     if t.steps.is_empty() {
-        t.message = if t.ending == .Crashed { t.message.clone() } else { "The program ended before running a line that can be shown." }
-        t.ending = .Failed
+        t.message = if t.ending == .Crashed || t.ending == .Overload { t.message.clone() } else { "The program ended before running a line that can be shown." }
+        if t.ending != .Overload {
+            t.ending = .Failed
+        }
     }
     t
 }

@@ -446,6 +446,8 @@ fn kind_ink(kind: judge.ValueKind) -> ui.Color {
         .Bool => 0x6FC9A8u32,
         .Char | .Str => 0xA9CF8Bu32,
         .Ptr | .Unset => 0xA09191u32,
+        .Iter => 0x5CE0C8u32,
+        .Tuple => 0xE8B98Au32,
         .Seq => 0xF08A45u32,
         .Stack => 0xE8707Au32,
         .Queue => 0x62BDB4u32,
@@ -467,6 +469,8 @@ fn kind_name(kind: judge.ValueKind) -> str {
         .Char => "char",
         .Str => "text",
         .Ptr => "link",
+        .Iter => "iter",
+        .Tuple => "pair",
         .Seq => "array",
         .Stack => "stack",
         .Queue => "queue",
@@ -784,7 +788,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
         }
         return
     }
-    let old = a.before ?? judge.Value { name: "", kind: now.kind, size: 0, items: [], keys: [], rows: [] }
+    let old = a.before ?? judge.Value.empty(now.kind)
     let was = cells(m.shape, at.w, old)
     let pairs = match_items(old, now)
     let gone: Vec<bool> = []

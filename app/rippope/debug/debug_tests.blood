@@ -13,7 +13,7 @@ priv fn recorded(mut app: rippope.AppState) {
 }
 
 priv fn value(kind: judge.ValueKind, items: Vec<str>) -> judge.Value {
-    judge.Value { name: "x", kind, size: items.len(), items: items.clone(), keys: [], rows: [] }
+    judge.Value { name: "x", kind, size: items.len(), elements: items.len(), items: items.clone(), ..judge.Value.empty(kind) }
 }
 
 test "a line's ingredients leave out indexes, members, strings and comments" {

@@ -63,6 +63,7 @@ def load():
         ("getCString", C.c_char_p, [Str]),
         ("disposeString", None, [Str]),
         ("getCursorType", Type, [Cursor]),
+        ("getTypeSpelling", Str, [Type]),
         ("isConstQualifiedType", C.c_uint, [Type]),
         ("getCXXAccessSpecifier", C.c_int, [Cursor]),
         ("isCursorDefinition", C.c_uint, [Cursor]),
@@ -125,6 +126,12 @@ class Instrumenter:
 
     def is_const(self, cur):
         return bool(self.lib.clang_isConstQualifiedType(self.lib.clang_getCursorType(cur)))
+
+    def type_spelling(self, cur):
+        s = self.lib.clang_getTypeSpelling(self.lib.clang_getCursorType(cur))
+        text = (self.lib.clang_getCString(s) or b"").decode()
+        self.lib.clang_disposeString(s)
+        return text
 
     # Reading the text
 
@@ -194,7 +201,9 @@ class Instrumenter:
 
     def names(self, decl):
         """Variables a declaration brings in, including structured bindings."""
-        if decl.kind not in (VAR, UNEXPOSED) or self.is_const(decl):
+        if decl.kind not in (VAR, UNEXPOSED):
+            return []
+        if self.is_const(decl) and "iterator" not in self.type_spelling(decl):
             return []
         name = self.name(decl)
         if re.fullmatch(r"[A-Za-z_]\w*", name):
@@ -202,6 +211,21 @@ class Instrumenter:
         text = self.src[self.start(decl)[0]:self.end(decl)[0]].decode(errors="replace")
         m = re.match(r"(?:const\s+)?auto[\s&]*\[([\w\s,]+)\]", text)
         return [n.strip() for n in m.group(1).split(",") if n.strip() != "_"] if m else []
+
+    def inject_record(self, cur, members):
+        """Adds a member `rp_fields_` helper inside any struct/class definition (top-level, templated, nested or local)."""
+        if not self.lib.clang_isCursorDefinition(cur) or not self.end(cur)[2]:
+            return
+        own = [self.name(m) for m in members if m.kind == FIELD and self.name(m) and not self.lib.clang_Cursor_isBitField(m)]
+        if not own:
+            return
+        end_off = self.end(cur)[0]
+        brace = self.src.rfind(b"}", self.start(cur)[0], end_off)
+        if brace > self.start(cur)[0]:
+            counts = ", ".join("this->%s" % f for f in own)
+            shows = " ".join('rp_::rec_field(b, n, d, "%s", this->%s);' % (f, f) for f in own)
+            locs = " || ".join("rp_::rec_loc(i, t, p, h, d, this->%s)" % f for f in own)
+            self.put(brace, " public: size_t rp_count_(int d) const { return rp_::rec_count(d, %s); } void rp_show_(std::string& b, size_t& n, int d) const { %s } bool rp_locate_(const void* t, const void* p, rp_::IterHit& h, int d) const { size_t i = 0; return %s; } " % (counts, shows, locs))
 
     def step(self, cur):
         off, line, _ = self.start(cur)
@@ -258,6 +282,9 @@ class Instrumenter:
                 self.block(kid if kid.kind == COMPOUND else self.children(kid)[-1], owner)
             return
         if kind == DECL:
+            for d in self.children(cur):
+                if d.kind in (STRUCT, CLASS, CLASS_TEMPLATE):
+                    self.top(d)
             self.step(cur)
             self.lambdas(cur, owner, "")
             if not switch and self.place(self.lib.clang_getRangeEnd(self.lib.clang_getCursorExtent(cur)))[2]:
@@ -349,18 +376,13 @@ class Instrumenter:
                 return
             own = [self.name(m) for m in members if m.kind == FIELD and self.name(m) and not self.lib.clang_Cursor_isBitField(m)]
             for m in members:
-                if m.kind in FUNCTIONS and b"static" not in self.src[self.start(m)[0]:self.start(m)[0] + 7]:
+                if m.kind in (STRUCT, CLASS, CLASS_TEMPLATE):
+                    self.top(m)
+                elif m.kind in FUNCTIONS and b"static" not in self.src[self.start(m)[0]:self.start(m)[0] + 7]:
                     self.top(m, own[:8])
                 elif m.kind in FUNCTIONS:
                     self.top(m)
-            name = self.name(cur)
-            shown = [self.name(m) for m in members if m.kind == FIELD and self.name(m) in own and self.lib.clang_getCXXAccessSpecifier(m) == 1]
-            if kind != CLASS_TEMPLATE and shown and re.fullmatch(r"\w+", name) and self.end(cur)[2]:
-                i = self.end(cur)[0]
-                while self.src[i:i + 1] != b";":
-                    i = self.skip(i)
-                self.put(i + 1, " template <class F> void rp_fields(const %s& rp_x, F&& rp_g) { %s }" % (
-                    name, " ".join('rp_g("%s", rp_x.%s);' % (f, f) for f in shown)))
+            self.inject_record(cur, members)
         elif kind == VAR and not self.is_const(cur) and self.end(cur)[2]:
             self.lambdas(cur, "", "")
             # `int a, b;` arrives as two declarations that end at the same semicolon.

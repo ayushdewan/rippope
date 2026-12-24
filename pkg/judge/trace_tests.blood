@@ -80,3 +80,106 @@ test "Python is recorded, with the line of an exception" {
         assert trace(.Rust, "", "").ending == .Failed
     }
 }
+
+priv fn latest(t: Trace, name: str) -> Option<Value> {
+    let i = t.values.len()
+    while i > 0 {
+        i -= 1
+        if t.values[i].name == name {
+            return .Some(t.values[i].clone())
+        }
+    }
+    .None
+}
+
+test "C++ nested data structures keep full recursive node trees" {
+    provide { std.sys.Host, Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\ntemplate <class T> struct Box { T val; };\nstruct State { int id; set<pair<int,int>> active; };\nint main() {\n    struct Edge { int u, v, w; };\n    vector<set<int>> adj(3);\n    adj[0].insert(10);\n    adj[0].insert(20);\n    adj[2].insert(5);\n    vector<Edge> edges;\n    edges.push_back({0, 1, 7});\n    edges.push_back({1, 2, 9});\n    State st{1, {{2, 4}, {3, 6}}};\n    Box<int> bx{42};\n    vector<vector<int>> ragged(3);\n    ragged[0].push_back(1);\n    ragged[0].push_back(2);\n    ragged[2].push_back(9);\n    cout << st.active.size() << '\\n';\n}\n"
+        let t = trace(.Cpp, src, "")
+        assert t.ending == .Finished
+        // vector<set<int>> is a Seq of Set nodes, never misclassified as Grid.
+        let .Some(adj) = latest(t, "adj") else { assert false }
+        assert adj.kind == .Seq && adj.kids.len() == 3
+        let row0 = t.values[adj.kids[0]]
+        assert row0.kind == .Set && row0.items == ["10", "20"]
+        // Function-local struct inside vector<Edge>.
+        let .Some(edges) = latest(t, "edges") else { assert false }
+        assert edges.kind == .Seq && edges.kids.len() == 2
+        let e0 = t.values[edges.kids[0]]
+        assert e0.kind == .Rec && e0.keys == ["u", "v", "w"] && e0.items == ["0", "1", "7"]
+        // Struct containing set<pair<int,int>> -> Rec -> Set -> Tuple.
+        let .Some(st) = latest(t, "st") else { assert false }
+        assert st.kind == .Rec && st.keys == ["id", "active"] && st.kids.len() == 2
+        let act = t.values[st.kids[1]]
+        assert act.kind == .Set && act.kids.len() == 2
+        let p0 = t.values[act.kids[0]]
+        assert p0.kind == .Tuple && p0.items == ["2", "4"]
+        // Templated struct Box<int>.
+        let .Some(bx) = latest(t, "bx") else { assert false }
+        assert bx.kind == .Rec && bx.keys == ["val"] && bx.items == ["42"]
+        // Ragged vector<vector<int>> stays a Seq of Seq, not Grid.
+        let .Some(rag) = latest(t, "ragged") else { assert false }
+        assert rag.kind == .Seq && t.values[rag.kids[0]].kind == .Seq && t.values[rag.kids[0]].items == ["1", "2"]
+    }
+}
+
+test "C++ iterators resolve safely across containers, nested sets, end, rend, and invalidation" {
+    provide { std.sys.Host, Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    set<int> s = {10, 20, 30};\n    auto it = s.lower_bound(20);\n    ++it;\n    ++it;\n    auto rit = s.rbegin();\n    ++rit;\n    vector<set<int>> adj(2);\n    adj[1].insert(7);\n    adj[1].insert(9);\n    const auto nit = adj[1].find(9);\n    vector<int> a = {1, 2};\n    auto vit = a.begin();\n    a.reserve(64);\n    a.push_back(3);\n    cout << s.size() << '\\n';\n}\n"
+        let t = trace(.Cpp, src, "")
+        assert t.ending == .Finished
+        let saw_at_1 = false
+        let saw_end = false
+        for v in t.values {
+            if v.name == "it" && v.kind == .Iter {
+                if v.iter_state == .At && v.iter_target == "s" && v.iter_path == [1] {
+                    saw_at_1 = true
+                }
+                if v.iter_state == .End && v.iter_target == "s" {
+                    saw_end = true
+                }
+            }
+        }
+        assert saw_at_1 && saw_end
+        let .Some(rit) = latest(t, "rit") else { assert false }
+        assert rit.kind == .Iter && rit.iter_state == .At && rit.iter_target == "s" && rit.iter_path == [1]
+        let .Some(nit) = latest(t, "nit") else { assert false }
+        assert nit.kind == .Iter && nit.iter_state == .At && nit.iter_target == "adj" && nit.iter_path == [1, 1]
+        // Invalidated vector iterator after reallocation must record Detached safely without crashing.
+        let .Some(vit) = latest(t, "vit") else { assert false }
+        assert vit.kind == .Iter && vit.iter_state == .Detached
+    }
+}
+
+test "factory overload breaks cleanly at 512 elements in C++ and Python while keeping prior steps" {
+    provide { std.sys.Host, Meter } {
+        // 511 elements succeeds without truncation.
+        let ok_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<int> a(511, 7);\n    cout << a.size() << '\\n';\n}\n"
+        let ok = trace(.Cpp, ok_src, "")
+        assert ok.ending == .Finished
+        let .Some(a_ok) = latest(ok, "a") else { assert false }
+        assert a_ok.kids.len() == 511
+
+        // 512 elements trips Overload while keeping prior steps.
+        let big_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<vector<int>> dp(24, vector<int>(24, 0));\n    cout << dp.size() << '\\n';\n}\n"
+        let big = trace(.Cpp, big_src, "")
+        assert big.ending == .Overload && !big.steps.is_empty()
+        let .Some(info) = big.overload else { assert false }
+        assert info.name == "dp" && info.count >= MAX_ELEMENTS
+
+        // Python nested structures, cyclic reference safety, and 512-element overload.
+        let py_nested = "class Node:\n    def __init__(self, x, pairs):\n        self.x = x\n        self.pairs = pairs\nadj = [{(1, 2), (3, 4)}, set()]\nnd = Node(5, adj[0])\ncyc = [1]\ncyc.append(cyc)\nprint(nd.x)\n"
+        let pt = trace(.Python, py_nested, "")
+        assert pt.ending == .Finished
+        let .Some(padj) = latest(pt, "adj") else { assert false }
+        assert padj.kind == .Seq && pt.values[padj.kids[0]].kind == .Set
+        let .Some(pnd) = latest(pt, "nd") else { assert false }
+        assert pnd.kind == .Rec && pt.values[pnd.kids[1]].kind == .Set
+
+        let py_big = "x = 1\na = list(range(600))\nprint(len(a))\n"
+        let pbig = trace(.Python, py_big, "")
+        assert pbig.ending == .Overload && !pbig.steps.is_empty()
+        let .Some(pinfo) = pbig.overload else { assert false }
+        assert pinfo.name == "a" && pinfo.count >= MAX_ELEMENTS
+    }
+}

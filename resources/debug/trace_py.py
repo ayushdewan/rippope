@@ -9,7 +9,9 @@ import traceback
 import types
 
 MAX_STEPS = 3000
-MAX_ITEMS, MAX_ROWS, MAX_COLS, MAX_TEXT = 48, 14, 24, 24
+MAX_ELEMENTS = 512
+MAX_DEPTH = 6
+MAX_TEXT = 32
 NAME = "solution.py"
 
 trace = open("trace.txt", "w", encoding="utf-8", errors="replace")
@@ -18,7 +20,9 @@ steps = 0
 last_line = 0
 raising = None
 known = {}
+node_cache = {}
 HIDDEN = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, types.MethodType, type, types.GeneratorType, types.CodeType)
+SCALAR = (bool, int, float, type(None))
 
 
 def clean(text, most):
@@ -27,95 +31,7 @@ def clean(text, most):
 
 
 def whole(x):
-    # Printing a huge integer can be slow or refused.
     return str(x) if x.bit_length() < 200 else "≈2^%d" % (x.bit_length() - 1)
-
-
-def atom(x, depth=0):
-    if isinstance(x, bool) and depth:
-        return "1" if x else "0"
-    if isinstance(x, bool) or x is None:
-        return str(x)
-    if isinstance(x, int):
-        return whole(x)
-    if isinstance(x, float):
-        return "%.6g" % x
-    if isinstance(x, str):
-        return clean(x, MAX_TEXT)
-    if isinstance(x, (bytes, bytearray)):
-        return clean(repr(bytes(x[:MAX_TEXT])), MAX_TEXT)
-    if isinstance(x, (list, tuple, set, frozenset, collections.deque, dict)):
-        left, right = ("(", ")") if isinstance(x, tuple) else ("{", "}") if isinstance(x, (set, frozenset, dict)) else ("[", "]")
-        if depth > 1:
-            return left + "…" + right
-        shown = []
-        for i, e in enumerate(x):
-            if i == 6:
-                shown.append("…")
-                break
-            shown.append("%s: %s" % (atom(e, depth + 1), atom(x[e], depth + 1)) if isinstance(x, dict) else atom(e, depth + 1))
-        return left + ", ".join(shown) + right
-    return "•" + type(x).__name__
-
-
-def row(items, most):
-    out = []
-    for i, e in enumerate(items):
-        if i == most:
-            break
-        out.append(atom(e, 1))
-    return "\x1f".join(out)
-
-
-def pairs(items):
-    return "\x1f".join("%s\x1d%s" % (k if isinstance(k, str) else atom(k, 1), atom(v, 1)) for k, v in items)
-
-
-def is_grid(x):
-    if len(x) < 1 or not all(isinstance(r, (list, str, bytearray)) for r in x[:MAX_ITEMS]):
-        return False
-    if any(isinstance(r, str) for r in x[:MAX_ITEMS]):
-        # Equal lengths mean a character map; anything else is a list of words.
-        return len(x) > 1 and all(isinstance(r, str) for r in x[:MAX_ITEMS]) and len(x[0]) > 1 and len({len(r) for r in x}) == 1
-    return True
-
-
-def show(x):
-    """Kind, size and contents of a value, or None if it is not worth a machine."""
-    if isinstance(x, bool):
-        return "bool\t1\t" + ("true" if x else "false")
-    if x is None:
-        return "ptr\t1\tNone"
-    if isinstance(x, int):
-        return "int\t1\t" + whole(x)
-    if isinstance(x, float):
-        return "float\t1\t" + atom(x)
-    if isinstance(x, str):
-        return "str\t%d\t%s" % (len(x), clean(x, MAX_ITEMS))
-    if isinstance(x, collections.deque):
-        return "queue\t%d\t%s" % (len(x), row(x, MAX_ITEMS))
-    if isinstance(x, tuple):
-        if len(x) <= 6:
-            return "rec\t%d\t%s" % (len(x), pairs((str(i), e) for i, e in enumerate(x)))
-        return "seq\t%d\t%s" % (len(x), row(x, MAX_ITEMS))
-    if isinstance(x, (list, bytearray)) or type(x).__name__ == "array":
-        if isinstance(x, list) and is_grid(x):
-            return "grid\t%d\t%s" % (len(x), "\x1e".join(row(r, MAX_COLS) for r in x[:MAX_ROWS]))
-        return "seq\t%d\t%s" % (len(x), row(x, MAX_ITEMS))
-    if isinstance(x, (set, frozenset)):
-        return "set\t%d\t%s" % (len(x), row(sorted_if_possible(x), MAX_ITEMS))
-    if isinstance(x, dict):
-        shown = []
-        for k in x:
-            if len(shown) == MAX_ITEMS // 2:
-                break
-            shown.append((atom(k, 1), x[k]))
-        return "map\t%d\t%s" % (len(x), pairs(shown))
-    if isinstance(x, HIDDEN) or callable(x) or not type(x).__module__ == "__main__":
-        return None
-    fields = [(k, v) for k, v in list(getattr(x, "__dict__", {}).items())[:12]]
-    fields += [(k, getattr(x, k)) for k in getattr(type(x), "__slots__", ()) if isinstance(k, str) and hasattr(x, k)]
-    return "rec\t%d\t%s" % (len(fields), pairs(fields)) if fields else None
 
 
 def sorted_if_possible(x):
@@ -123,6 +39,169 @@ def sorted_if_possible(x):
         return sorted(x)
     except TypeError:
         return list(x)
+
+
+def object_fields(x):
+    if isinstance(x, HIDDEN) or callable(x) or type(x).__module__ != "__main__":
+        return None
+    fields = [(k, v) for k, v in list(getattr(x, "__dict__", {}).items())[:16]]
+    fields += [(k, getattr(x, k)) for k in getattr(type(x), "__slots__", ()) if isinstance(k, str) and hasattr(x, k)]
+    return fields or None
+
+
+def is_true_grid(x):
+    if not isinstance(x, list) or len(x) < 2:
+        return False
+    if all(isinstance(r, str) for r in x):
+        return len(x[0]) > 1 and len({len(r) for r in x}) == 1
+    if all(isinstance(r, list) for r in x):
+        w = len(x[0])
+        if w == 0 or any(len(r) != w for r in x):
+            return False
+        return all(isinstance(c, SCALAR) for r in x for c in r)
+    return False
+
+
+def kind_of(x):
+    if isinstance(x, bool):
+        return "bool"
+    if x is None:
+        return "ptr"
+    if isinstance(x, int):
+        return "int"
+    if isinstance(x, float):
+        return "float"
+    if isinstance(x, str):
+        return "str"
+    if isinstance(x, collections.deque):
+        return "queue"
+    if isinstance(x, tuple):
+        return "tuple"
+    if isinstance(x, (list, bytearray)) or type(x).__name__ == "array":
+        return "grid" if is_true_grid(x) else "seq"
+    if isinstance(x, (set, frozenset)):
+        return "set"
+    if isinstance(x, dict):
+        return "map"
+    if object_fields(x) is not None:
+        return "rec"
+    return None
+
+
+def count_elements(x, depth=0, seen=None):
+    if depth > MAX_DEPTH:
+        return 1
+    if isinstance(x, SCALAR):
+        return 1
+    if isinstance(x, (str, bytes, bytearray)):
+        return len(x) if depth == 0 else 1
+    if seen is None:
+        seen = set()
+    oid = id(x)
+    if oid in seen:
+        return 1
+    seen.add(oid)
+    try:
+        if isinstance(x, dict):
+            tot = 0
+            for v in x.values():
+                tot += max(1, count_elements(v, depth + 1, seen))
+                if tot >= MAX_ELEMENTS:
+                    return tot
+            return tot
+        if isinstance(x, (list, tuple, set, frozenset, collections.deque)) or type(x).__name__ == "array":
+            if depth == 0 and is_true_grid(x):
+                tot = 0
+                for r in x:
+                    tot += len(r)
+                    if tot >= MAX_ELEMENTS:
+                        return tot
+                return tot
+            tot = 0
+            for e in x:
+                tot += max(1, count_elements(e, depth + 1, seen))
+                if tot >= MAX_ELEMENTS:
+                    return tot
+            return tot
+        fields = object_fields(x)
+        if fields is not None:
+            tot = 0
+            for _, v in fields:
+                tot += max(1, count_elements(v, depth + 1, seen))
+                if tot >= MAX_ELEMENTS:
+                    return tot
+            return max(1, tot)
+        return 1
+    finally:
+        seen.discard(oid)
+
+
+def emit_child(x, depth, seen):
+    global versions
+    body = format_value(x, depth, seen)
+    if body is None:
+        body = "str\t1\t•" + type(x).__name__
+    hit = node_cache.get(body)
+    if hit is not None:
+        return hit
+    nid = versions
+    versions += 1
+    trace.write("N\t%d\t\t%s\n" % (nid, body))
+    node_cache[body] = nid
+    return nid
+
+
+def format_seq(items, depth, seen):
+    if not items:
+        return ""
+    return "\x01" + ",".join(str(emit_child(e, depth + 1, seen)) for e in items)
+
+
+def format_value(x, depth=0, seen=None):
+    if depth > MAX_DEPTH:
+        return "str\t1\t…"
+    if isinstance(x, bool):
+        return "bool\t1\t" + ("true" if x else "false")
+    if x is None:
+        return "ptr\t1\tNone"
+    if isinstance(x, int):
+        return "int\t1\t" + whole(x)
+    if isinstance(x, float):
+        return "float\t1\t%.6g" % x
+    if isinstance(x, str):
+        return "str\t%d\t%s" % (len(x), clean(x, MAX_ELEMENTS if depth == 0 else MAX_TEXT))
+    if isinstance(x, (bytes, bytearray)):
+        return "str\t%d\t%s" % (len(x), clean(repr(bytes(x[:MAX_TEXT])), MAX_TEXT))
+    if seen is None:
+        seen = set()
+    oid = id(x)
+    if oid in seen:
+        return "str\t1\t↻"
+    seen.add(oid)
+    try:
+        if isinstance(x, collections.deque):
+            return "queue\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
+        if isinstance(x, tuple):
+            return "tuple\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
+        if isinstance(x, list) or type(x).__name__ == "array":
+            if isinstance(x, list) and is_true_grid(x):
+                rows = "\x1e".join(",".join(str(emit_child(c, depth + 1, seen)) for c in r) for r in x)
+                return "grid\t%d\t\x01%s" % (len(x), rows)
+            return "seq\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
+        if isinstance(x, (set, frozenset)):
+            return "set\t%d\t%s" % (len(x), format_seq(sorted_if_possible(x), depth, seen))
+        if isinstance(x, dict):
+            if not x:
+                return "map\t0\t"
+            pairs = "\x1f".join("%d\x1d%d" % (emit_child(k, depth + 1, seen), emit_child(v, depth + 1, seen)) for k, v in x.items())
+            return "map\t%d\t\x01%s" % (len(x), pairs)
+        fields = object_fields(x)
+        if fields is not None:
+            pairs = "\x1f".join("%s\x1d%d" % (k, emit_child(v, depth + 1, seen)) for k, v in fields)
+            return "rec\t%d\t\x01%s" % (len(fields), pairs)
+        return None
+    finally:
+        seen.discard(oid)
 
 
 def printed():
@@ -134,7 +213,7 @@ def printed():
 
 
 def finish(how, line, why=""):
-    trace.write("E\t%s\t%d\t%d\t%s\n" % (how, line, printed(), clean(why, 200)))
+    trace.write("E\t%s\t%d\t%d\t%s\n" % (how, line, printed(), clean(why, 200) if how != "overload" else why))
     trace.flush()
     os._exit(0)
 
@@ -148,13 +227,20 @@ def record(frame, line):
         if f.f_code.co_filename == NAME:
             calls.append(f)
         f = f.f_back
-    # Keyed by variable, so each name keeps one place however the function changes.
     seen = {}
     for scope, owner in ((frame.f_globals, 0), (frame.f_locals, id(frame))):
         for name, value in list(scope.items()):
             if name.startswith("__") or name.startswith(".") or name == "_":
                 continue
-            text = show(value)
+            k = kind_of(value)
+            if k is None:
+                if owner:
+                    seen.pop(name, None)
+                continue
+            n = count_elements(value)
+            if n >= MAX_ELEMENTS:
+                finish("overload", line, "%s\x1f%s\x1f%d" % (name, k, n))
+            text = format_value(value)
             if text:
                 seen[name] = (owner, text)
             elif owner:
@@ -187,7 +273,6 @@ def watch(frame, event, arg):
         raising = None
         record(frame, frame.f_lineno)
     elif event == "return" and raising is not frame and (frame.f_code.co_name == "<module>" or arg is None):
-        # Shows what the last line of a function did.
         record(frame, frame.f_lineno)
     if event == "return":
         for key in [k for k in known if k[0] == id(frame)]:
