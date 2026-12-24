@@ -122,6 +122,43 @@ it says why, keeps the code marked as unsaved and tries again. A file that canno
 
 Files from before packs, such as `solutions/1068.cpp`, are still read and stay where they are.
 
+## Architecture
+
+The codebase is organized into five layers. Calls flow downward only, and `tools/check.py deps` runs `blood map --deps --json` in CI to reject any import outside `ALLOWED` or any undeclared dependency in a `package.blood` manifest.
+
+```mermaid
+flowchart TD
+    Hosts["Hosts: desktop (main.blood, desk.blood), web (app/web, web/), headless (effect.blood)"]
+    Shell["Shell: app/rippope/app.blood (AppState, Msg, Outbox)"]
+    Features["Features: map/, edit/, run/, debug/, prefs/"]
+    State["State: pkg/campaign, pkg/vault, pkg/content, pkg/lang"]
+    Engines["Engines: pkg/editor, pkg/piece_table, pkg/judge, pkg/game, pkg/render, pkg/sfx"]
+
+    Hosts -->|"events and answers"| Shell
+    Shell -.->|"Effect queue"| Hosts
+    Shell --> Features
+    Features --> State
+    Features --> Engines
+```
+
+Feature folders under `app/rippope/` never import one another. `AppState` in `app/rippope/app.blood` owns all five feature states, routes `Msg` values to them, and handles actions that cross features, such as switching rooms or languages.
+
+Everything that touches the outside world leaves `AppState` as an `Effect` in `Outbox` (`app/rippope/effect.blood`): compiling and judging code, recording debugger traces, saving files, playing audio, reading the clipboard, opening links, and firing haptics. Each host runs one `match` over `Effect` and passes results back through `AppState.judged`, `AppState.traced`, `AppState.kept`, and `AppState.pasted`. On macOS, `desk.blood` runs judge, trace, and save workers on separate channels so builds never block typing or drawing. In headless runs, `perform_headless` executes judge and trace effects inline for tests and screenshots.
+
+| Layer | Where it lives | Role |
+|---|---|---|
+| Hosts | `main.blood`, `desk.blood`, `disk.blood`, `effect.blood`, `app/web`, `web/` | Event loops, worker channels, storage, and GPU presentation |
+| Shell | `app/rippope/app.blood`, `session.blood`, `theme.blood` | Owns `AppState`, advances clocks and animations, and coordinates features |
+| Features | `map/`, `edit/`, `run/`, `debug/`, `prefs/` in `app/rippope` | Isolated namespaces, each with its own `State`, `Msg`, and `draw` function |
+| State | `pkg/campaign`, `pkg/vault`, `pkg/content`, `pkg/lang` | Progression rules, save revisions, problem packs, and language specs |
+| Engines | `pkg/editor`, `pkg/piece_table`, `pkg/judge`, `pkg/game`, `pkg/render`, `pkg/sfx` | Text buffer and formatting, local judging and tracing, particles, linear-light rendering, and sound synthesis |
+
+Where common changes go:
+
+- A new feature is a folder under `app/rippope/` and wiring in `app.blood`.
+- An on/off preference is an entry in `app/rippope/prefs/prefs.blood` plus the callers that read it.
+- A new language is a spec in `pkg/lang/specs.blood`, plus a tracer in `pkg/judge` if the debugger supports it.
+
 ## Drawing
 
 Blood's `ui` lays out the interface, handles input and serves accessibility, but it draws nothing: `pkg/render`
@@ -186,22 +223,6 @@ clang is shadowing Apple's. Put the system one first:
 ```bash
 export PATH="/usr/bin:$PATH" SDKROOT="$(xcrun --show-sdk-path)"
 ```
-
-## How it is put together
-
-Calls go down this list only. What has to reach the outside goes up as an `Effect`, and its answer comes back down.
-
-| | |
-|---|---|
-| Hosts | The desktop (`main.blood`, `desk.blood`, `disk.blood`), the browser (`app/web`, `web/`), and headless runs for tests and pictures (`effect.blood`). Each has one `match` over `Effect` |
-| Shell | `app.blood` owns the parts, passes messages on and does what takes several of them. What they share to draw with is beside it |
-| Features | `map/`, `edit/`, `run/`, `debug/` and `prefs/` in `app/rippope`: a namespace each, with its own state and messages. They never use one another |
-| State | `pkg/campaign` (cleared rooms, best times), `pkg/vault` (what is saved), `pkg/content` (problems), `pkg/lang` (languages) |
-| Engines | `pkg/editor`, `pkg/judge`, `pkg/game`, `pkg/render`, `pkg/sfx` |
-
-- A feature is a new folder and a few lines in `app.blood`.
-- An on/off preference is a line in `prefs/prefs.blood` and whoever asks for it.
-- A language is a spec in `pkg/lang/specs.blood`, and a tracer in `pkg/judge` if it can be debugged.
 
 ## Problems
 
