@@ -238,13 +238,14 @@ priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palett
     }
 }
 
-/// One cut across the creature; `reach` sweeps it on and `fade` thins it away.
+/// One cel-shaded ink-rimmed crescent cut across the creature.
 priv fn slash(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, flip: f32, lift: f32, reach: f32, fade: f32, ink: ui.Color) {
-    let a = pt(at.x - 34.0 * flip, at.y - 30.0 + lift)
-    let m = pt(at.x + 4.0 * flip, at.y - 14.0 + lift)
-    let z = pt(at.x + 32.0 * flip, at.y + 26.0 + lift)
-    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 11.0 * fade, ink: ui.Color.with_alpha(ink, 0.6 * fade), s1: reach, caps: ui.CAP_ROUND })
-    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 4.0 * fade, ink: ui.Color.with_alpha(rippope.rgb(0xFFFFFFu32), fade), s1: reach, caps: ui.CAP_ROUND })
+    let a = pt(at.x - 36.0 * flip, at.y - 32.0 + lift)
+    let m = pt(at.x + 10.0 * flip, at.y - 12.0 + lift)
+    let z = pt(at.x + 34.0 * flip, at.y + 28.0 + lift)
+    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 15.0 * fade, ink: ui.Color.with_alpha(rippope.rgb(rippope.INK), 0.72 * fade), s1: reach, tail_feather_px: 22.0, caps: ui.CAP_ROUND })
+    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 10.5 * fade, ink: ui.Color.with_alpha(ink, 0.85 * fade), s1: reach, tail_feather_px: 20.0, caps: ui.CAP_ROUND })
+    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 3.8 * fade, ink: ui.Color.with_alpha(rippope.rgb(0xFFF6DCu32), fade), s1: reach, tail_feather_px: 16.0, caps: ui.CAP_ROUND })
 }
 
 priv fn burst(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, t: f32, spokes: u64, ink: ui.Color) {
@@ -358,6 +359,14 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
                 m.glow(foe.x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * foe.opacity)
             } else if b.phase == .Rest {
                 m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 24.0, 72.0, rippope.rgb(rippope.GOLD), 0.14)
+            }
+            if b.phase is .Strike { passed, .. } && b.t >= 0.44 && b.t <= 0.88 {
+                let flash = rippope.swell((b.t - 0.44) / 0.44)
+                if passed {
+                    m.glow(foe.x, STAGE_TOP + FOE_Y, 96.0, ink, flash * 0.55)
+                } else {
+                    m.glow(TAVI_X + step, STAGE_TOP + 92.0, 96.0, pal.danger, flash * 0.55)
+                }
             }
             v.tris(m.tris)
         }

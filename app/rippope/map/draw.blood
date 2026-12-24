@@ -193,7 +193,6 @@ priv fn build_light_mesh(s: State, world: rippope.World, look: rippope.Look, pal
         m.move_to(x, y)
         if idx == s.selected {
             m.rim(ROOM_HALF, pal.warning)
-            m.shadow(-0.05, 0.95, 0.44)
         } else if s.hovered is .Some(over) {
             if over == idx {
                 m.rim(ROOM_HALF, ui.Color.with_alpha(pal.text_primary, 0.7))
@@ -232,6 +231,9 @@ priv fn paint_plates(s: State, world: rippope.World, look: rippope.Look, pal: ri
     let _ = v.paint_text(if open { "Stairs open" } else { "Sealed ${world.campaign.cleared_on(f)}/${f.quota()}" }, ui.PaintText {
         at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: if open { pal.warning } else { pal.text_secondary }, font,
     })
+    let pw = 148.0 * std.num.clamp(k, 0.76, 1.06)
+    let half = pw * 0.5
+    let ph = 23.0 * std.num.clamp(k, 0.85, 1.05)
     for room in 0..f.count {
         let idx = f.first + room
         let (cx, cy) = map_room_xy(f, room, w, h)
@@ -243,18 +245,18 @@ priv fn paint_plates(s: State, world: rippope.World, look: rippope.Look, pal: ri
             .Available => if here { pal.trim_lit } else { pal.trim },
             .Locked => pal.border_subtle,
         }
-        rippope.slab(mut v, cx - 75.0, y + 1.0, 150.0, 24.5, pal.ink, 3.0)
+        rippope.slab(mut v, cx - half - 1.0, y + 1.0, pw + 2.0, ph + 1.5, pal.ink, 3.0)
         let _ = v.paint_rect(ui.PaintRect {
-            at: ui.Rect { x: cx - 74.0, y, w: 148.0, h: 23.0 },
+            at: ui.Rect { x: cx - half, y, w: pw, h: ph },
             fill: render.made_of(if here { rippope.tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel }, .Plaque),
             radius: 3.0, border_w: 1.0, border_color: edge,
         })
         // Studs hold the plaque at either end.
-        for sx in [cx - 70.0, cx + 66.0] {
-            rippope.slab(mut v, sx, y + 9.5, 4.0, 4.0, edge, 1.0)
+        for sx in [cx - half + 4.0, cx + half - 8.0] {
+            rippope.slab(mut v, sx, y + (ph - 4.0) * 0.5, 4.0, 4.0, edge, 1.0)
         }
         let _ = v.paint_text(world.lib.problems[idx].title, ui.PaintText {
-            at: ui.Rect { x: cx - 65.0, y: y + 2.0, w: 130.0, h: 19.0 },
+            at: ui.Rect { x: cx - half + 9.0, y: y + 2.0, w: pw - 18.0, h: ph - 4.0 },
             color: if st == .Locked { pal.text_muted } else { pal.text_primary },
             font,
         })
@@ -410,9 +412,15 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<r
             }
 
             v.stack("map_canvas_host", ui.Box { w: .Fill, h: .Fill, style: stage }) { v =>
-                rippope.draw_prop(mut v, "abyss", 0, look.props, "abyss", ui.Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h })
+                let abyss_ratio: f32 = 1600.0 / 905.0
+                let (aw, ah) = if canvas_w / std.num.max(canvas_h, 1.0) > abyss_ratio {
+                    (canvas_w, canvas_w / abyss_ratio)
+                } else {
+                    (canvas_h * abyss_ratio, canvas_h)
+                }
+                rippope.draw_prop(mut v, "abyss", 0, look.props, "abyss", ui.Rect { x: (canvas_w - aw) * 0.5, y: (canvas_h - ah) * 0.5, w: aw, h: ah })
                 v.col("haze", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    rippope.slab(mut v, 0.0, 0.0, canvas_w, canvas_h, ui.Color.with_alpha(hue, 0.007), 0.0)
+                    rippope.slab(mut v, 0.0, 0.0, canvas_w, canvas_h, ui.Color.with_alpha(hue, 0.055), 0.0)
                     let mesh = rippope.Mesh.new(k)
                     mesh.mist(canvas_w, canvas_h, hue, look.now_ns, 0)
                     rippope.recess(mut mesh, 0.0, 0.0, canvas_w, canvas_h, 54.0)
@@ -423,28 +431,44 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<r
                         draw_floor(mut v, s, world, look, floor, canvas_w, canvas_h)
                     }
                 }
-                v.col("light", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    let mesh = build_light_mesh(s, world, look, pal, hue, floor, canvas_w, canvas_h)
-                    v.tris(mesh.tris)
-                }
-                draw_fixtures(mut v, s, world, look, floor, canvas_w, canvas_h)
-                for room in 0..floor.count {
-                    let idx = floor.first + room
-                    if world.campaign.status(idx) == .Available {
-                        let (x, y) = foe_spot(s, world, look, floor, room, canvas_w, canvas_h)
-                        let kind = rippope.foe_for(world, idx)
-                        rippope.draw_foe(mut v, "foe_${room}", look.foe_art, kind, x, y, (if kind.is_boss() { 112.0 } else { 84.0 }) * k, 1.0, look.now_ns, room.to_f32() * 0.17)
-                    }
-                }
-                if s.selected >= floor.first && s.selected < floor.first + floor.count {
+                let has_hero = s.selected >= floor.first && s.selected < floor.first + floor.count
+                let hero_px: f32 = 0.0
+                let hero_py: f32 = 0.0
+                if has_hero {
                     let (hx, hy) = map_room_xy(floor, s.selected - floor.first, canvas_w, canvas_h)
                     let walk = ui.motion.Token {
                         enter: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
                         exit: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
                     }
-                    let px = v.spring("hero_x", hx - 36.0 * k, walk)
-                    let py = v.spring("hero_y", hy + 18.0 * k, walk)
-                    rippope.draw_tavi(mut v, "hero_at", look.hero_art, look.tier, .Idle, px, py, 98.0 * k, look.now_ns)
+                    hero_px = v.spring("hero_x", hx - 36.0 * k, walk)
+                    hero_py = v.spring("hero_y", hy + 18.0 * k, walk)
+                }
+                v.col("light", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    let mesh = build_light_mesh(s, world, look, pal, hue, floor, canvas_w, canvas_h)
+                    if has_hero {
+                        mesh.move_to(hero_px, hero_py - 2.0 * k)
+                        mesh.shadow(0.0, 0.0, 0.44)
+                    }
+                    v.tris(mesh.tris)
+                }
+                draw_fixtures(mut v, s, world, look, floor, canvas_w, canvas_h)
+                // Depth-sort characters by screen Y so foreground figures occlude background ones.
+                let hero_drawn = !has_hero
+                for pass_behind in [true, false] {
+                    for room in 0..floor.count {
+                        let idx = floor.first + room
+                        if world.campaign.status(idx) == .Available {
+                            let (x, y) = foe_spot(s, world, look, floor, room, canvas_w, canvas_h)
+                            if (y <= hero_py) == pass_behind {
+                                let kind = rippope.foe_for(world, idx)
+                                rippope.draw_foe(mut v, "foe_${room}", look.foe_art, kind, x, y, (if kind.is_boss() { 112.0 } else { 84.0 }) * k, 1.0, look.now_ns, room.to_f32() * 0.17)
+                            }
+                        }
+                    }
+                    if pass_behind && !hero_drawn {
+                        rippope.draw_tavi(mut v, "hero_at", look.hero_art, look.tier, .Idle, hero_px, hero_py, 98.0 * k, look.now_ns)
+                        hero_drawn = true
+                    }
                 }
                 v.col("plates", ui.Box { w: .Fill, h: .Fill }) { v =>
                     paint_plates(s, world, look, pal, floor, canvas_w, canvas_h, mut v)
