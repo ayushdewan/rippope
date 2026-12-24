@@ -1,0 +1,218 @@
+/// Tests for the test cards: laying out numbers, marking them, and scoring them in turn.
+namespace rippope.run
+
+priv fn result(i: u64, verdict: judge.Verdict, actual: str) -> judge.TestCaseResult {
+    judge.TestCaseResult {
+        index: i, label: "case", is_hidden: i > 1, verdict, runtime_ms: 1,
+        exit_code: 0i32, actual: actual.clone(), stderr: "", diff_lines: [],
+    }
+}
+
+/// Weird Algorithm has two samples and two hidden tests.
+priv fn scored(mut app: rippope.AppState, verdicts: Vec<judge.Verdict>) {
+    let cases: Vec<judge.TestCaseResult> = []
+    let passed: u64 = 0
+    for i in 0..verdicts.len() {
+        if verdicts[i] == .Accepted {
+            passed += 1
+        }
+        cases.push(result(i, verdicts[i], if verdicts[i] == .Accepted { app.world.lib.problems[0].samples[0].expected.clone() } else { "3 99" }))
+    }
+    rippope.conclude(mut app, judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: if passed == verdicts.len() { .Accepted } else { .WrongAnswer },
+        compile_ms: 1, max_runtime_ms: 1, passed, total: verdicts.len(), compile_stderr: "", diagnostics: [], cases: move cases,
+    })
+}
+
+test "numbers are marked by value and place" {
+    assert mark_tokens("3 10 5", "3 10 5") == [.Hit, .Hit, .Hit]
+    assert mark_tokens("3 10 5", "3 99") == [.Hit, .Miss, .Miss]
+    assert mark_tokens("1\n2", "1 2\n") == [.Hit, .Hit]
+    assert mark_tokens("", "4").is_empty()
+    // Nothing printed misses every number; an accepted answer hits them all, whatever it was.
+    assert expected_marks(.Exact, "3 10", result(0, .RuntimeError, "")) == [.Miss, .Miss]
+    assert expected_marks(.EqualSplit, "YES", result(0, .Accepted, "NO")) == [.Hit]
+    // With many valid answers, a wrong one is not compared with the example.
+    assert expected_marks(.EqualSplit, "YES", result(0, .WrongAnswer, "NO")).is_empty()
+}
+
+test "text is laid out on a grid that wraps, splits and stops" {
+    let plain = lay_out("ab  c\nd", 10, 9)
+    assert plain.rows == 2
+    assert plain.words[1].col == 4 && plain.words[1].token == 1
+    assert plain.words[2].row == 1 && plain.words[2].col == 0
+    // Whole numbers move to the next row; only longer ones than a row are split.
+    assert lay_out("1234 5678", 6, 9).words[1].row == 1
+    let long = lay_out("abcdefgh", 3, 9)
+    assert long.rows == 3 && long.words[2].text == "gh" && long.words[2].token == 0
+    assert lay_out("a\nb\nc\nd", 5, 2).words[2].text == "…"
+    assert lay_out("", 5, 2).words[0].text == "nothing"
+    assert lay_out("é→ x", 5, 2).words[1].col == 3
+}
+
+test "cards are scored one after another and the finale waits for the last" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    scored(mut app, [.Accepted, .Accepted, .Accepted, .Accepted])
+    let each = strike_ns(4)
+    assert app.run.case_progress(app.world.room, app.look.now_ns, 0) == 0.0
+    assert app.run.numbers_lit(app.world.room, app.world.problem(), app.look.now_ns, app.look.char_w) == 0
+    let _ = app.advance(app.look.now_ns + each / 4)
+    let lit = app.run.numbers_lit(app.world.room, app.world.problem(), app.look.now_ns, app.look.char_w)
+    assert lit > 0 && lit < 8
+    assert app.run.case_progress(app.world.room, app.look.now_ns, 1) == 0.0
+    assert app.run.finale_due
+    assert !app.out.banner.contains("Victory")
+    let _ = app.advance(app.look.now_ns + each * 3 / 2)
+    assert app.run.numbers_lit(app.world.room, app.world.problem(), app.look.now_ns, app.look.char_w) == 9
+    assert app.run.finale_due
+    let _ = app.advance(app.look.now_ns + each * 3)
+    assert !app.run.finale_due
+    assert app.out.banner.contains("Victory")
+    // Leaving mid-replay must not lose the verdict.
+    scored(mut app, [.WrongAnswer, .Accepted, .Accepted, .Accepted])
+    app.enter(1)
+    let _ = app.advance(app.look.now_ns + 1)
+    assert !app.run.finale_due
+    assert app.out.banner.contains("Wrong Answer")
+}
+
+test "a failed hidden test opens by itself, and clicking the hand opens another" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    app.look.now_ns = 1_000_000_000u64
+    let _ = w.step(app, mut sh, text)
+    let hand = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tray").child("hand")
+    let .Some(at) = w.rect_of(hand) else {
+        assert false
+        return
+    }
+    let x = at.x + at.w * 0.5 + 31.0
+    let y = at.y + at.h * 0.5
+    // Before a run there is nothing to open.
+    w.input(mut app, ui.Input.Move { x, y })
+    assert app.run.card_hover is .Some((3, _, _))
+    w.input(mut app, ui.Input.Down { x, y })
+    w.input(mut app, ui.Input.Up { x, y })
+    assert app.run.picked_card.is_none()
+
+    scored(mut app, [.Accepted, .Accepted, .WrongAnswer, .Accepted])
+    assert app.run.open_hidden(app.world, app.look).is_none()
+    app.look.now_ns += 20_000_000_000u64
+    assert app.run.open_hidden(app.world, app.look) == .Some(2)
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Down { x, y })
+    w.input(mut app, ui.Input.Up { x, y })
+    assert app.run.open_hidden(app.world, app.look) == .Some(3)
+    // The keyboard stays with the code.
+    assert w.focused() == rippope.editor_viewport_id()
+    // A failing sample is the better place to look first.
+    scored(mut app, [.WrongAnswer, .Accepted, .WrongAnswer, .Accepted])
+    app.run.picked_card = .None
+    app.look.now_ns += 20_000_000_000u64
+    assert app.run.open_hidden(app.world, app.look).is_none()
+}
+
+test "a hidden answer is cut to a snippet whose ellipsis stands for the rest" {
+    let (whole, all) = snippet("1 2 3", 20)
+    assert whole.rows == 1 && all == 3
+    let (cut, shown) = snippet("1\n2\n3\n4\n5", 20)
+    assert cut.rows == SMUDGED_ROWS + 1 && shown == 4
+    assert cut.words[3].text == "…" && cut.words[3].token == 3
+    assert snippet("", 20).1 == 0
+    assert snippet_marks([.Hit, .Hit, .Hit, .Hit, .Hit], 4) == [.Hit, .Hit, .Hit, .Hit]
+    // A mistake past the snippet still shows.
+    assert snippet_marks([.Hit, .Hit, .Hit, .Hit, .Miss], 4) == [.Hit, .Hit, .Hit, .Miss]
+    assert snippet_marks([], 4).is_empty()
+}
+
+test "hidden tests are scored smudged and stay secret until the fight ends" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let start = 1_000_000_000u64
+    let each = strike_ns(4)
+    app.look.now_ns = start
+    assert app.run.smudged_case(app.world, app.look).is_none()
+    scored(mut app, [.Accepted, .Accepted, .WrongAnswer, .Accepted])
+    assert app.run.smudged_case(app.world, app.look).is_none()
+    app.look.now_ns = start + each * 9 / 5
+    assert app.run.smudged_case(app.world, app.look) == .Some(2)
+    let before = app.run.numbers_lit(app.world.room, app.world.problem(), app.look.now_ns, app.look.char_w)
+    app.look.now_ns = start + each * 14 / 5
+    assert app.run.smudged_case(app.world, app.look) == .Some(2)
+    assert app.run.numbers_lit(app.world.room, app.world.problem(), app.look.now_ns, app.look.char_w) > before
+    // Its seal is down, but its details wait.
+    assert app.run.open_hidden(app.world, app.look).is_none()
+    app.look.now_ns = start + each * 7 / 2
+    assert app.run.smudged_case(app.world, app.look) == .Some(3)
+    app.look.now_ns = start + each * 4 + 1
+    assert app.run.smudged_case(app.world, app.look).is_none()
+    assert app.run.open_hidden(app.world, app.look) == .Some(2)
+    // After a win the last card stays for the finale.
+    app.look.now_ns = start
+    scored(mut app, [.Accepted, .Accepted, .Accepted, .Accepted])
+    app.look.now_ns = start + each * 4 + 1
+    assert app.run.smudged_case(app.world, app.look) == .Some(3)
+    app.look.now_ns += FINALE_NS
+    assert app.run.smudged_case(app.world, app.look).is_none()
+}
+
+test "cards turn over as their tests come back, and the fight waits for a slow one" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    app.run_code()
+    let run = app.run.run
+    let room = app.world.room
+    app.judged(run, .Built { ms: 5 })
+    assert app.run.beat(room, start).phase == .Casting
+    let good = app.world.lib.problems[0].samples[0].expected.clone()
+    app.judged(run, .Tested { result: result(0, .Accepted, good) })
+    let each = strike_ns(4)
+    let _ = app.advance(start + each / 2)
+    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 0, passed: true }
+    // The second test takes its time: the first stays scored and the rest keep waiting.
+    let _ = app.advance(start + each * 10)
+    assert app.run.beat(room, app.look.now_ns).phase == .Casting
+    assert app.run.case_progress(room, app.look.now_ns, 0) >= SEAL_AT
+    assert app.run.is_waiting(room, 1) && !app.run.is_waiting(room, 0)
+    app.judged(run, .Tested { result: result(1, .WrongAnswer, "3 99") })
+    let _ = app.advance(app.look.now_ns + each / 2)
+    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 1, passed: false }
+    assert !app.run.finale_due
+    // It can be drawn at any point.
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+}
+
+test "stopping a run brings back what was there, and its late answers are dropped" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    scored(mut app, [.Accepted, .WrongAnswer, .Accepted, .Accepted])
+    app.look.now_ns += 60_000_000_000u64
+    app.run_code()
+    let run = app.run.run
+    app.judged(run, .Built { ms: 5 })
+    app.on(rippope.Msg.Run { msg: .Stop }, mut ui.Cmds.new<rippope.Msg>())
+    assert app.run.busy.is_none()
+    let stopped = false
+    for e in move app.take_effects() {
+        if e is .StopJudge { run: which } {
+            stopped = which == run
+        }
+    }
+    assert stopped
+    let .Some(before) = app.run.reports[0].clone() else { assert false; return }
+    assert before.passed == 3
+    app.judged(run, .Tested { result: result(0, .Accepted, "") })
+    app.judged(run, .Done { report: before.clone() })
+    assert app.run.busy.is_none() && !app.world.campaign.is_solved(0)
+    // The next run is another one.
+    app.run_code()
+    assert app.run.run == run + 1
+    app.judged(run, .Built { ms: 5 })
+    assert app.run.reports[0].is_none()
+}

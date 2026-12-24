@@ -1,0 +1,156 @@
+/// Tests for Tavi's gear tiers, the creatures she meets and the colors around them.
+namespace rippope
+
+const DIJKSTRA: str = """
+#include <bits/stdc++.h>
+using namespace std;
+int main() {
+    int n, m;
+    cin >> n >> m;
+    vector<vector<pair<int, long long>>> g(n);
+    for (int i = 0; i < m; i++) { int a, b, c; cin >> a >> b >> c; g[a].push_back({b, c}); }
+    vector<long long> d(n, LLONG_MAX);
+    priority_queue<pair<long long, int>> q;
+    q.push({0, 0});
+    while (!q.empty()) {
+        auto [w, u] = q.top();
+        q.pop();
+        if (d[u] != LLONG_MAX) continue;
+        d[u] = -w;
+        for (auto [v, c] : g[u]) q.push({w - c, v});
+    }
+}
+"""
+
+test "starter code and padding earn the first tier" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let langs: Vec<lang.Language> = [.Cpp, .Python, .Blood, .Rust]
+    for l in langs {
+        assert tier_for(complexity(app.world.lib.starter(app.world.lib.problems[5], l), l)) == .Scribe
+    }
+    let padded = "// for while if vector map\n/* for (;;) {} */\nint main() {\n\n    puts(\"for if while\");\n}\n"
+    assert complexity(padded, .Cpp) == 0
+    assert complexity("# for x in y: if z\ns = 'while'\n\"\"\"\nfor\n\"\"\"\n", .Python) == 0
+}
+
+test "nesting, recursion and data structures raise the score" {
+    let flat = complexity("int main() { for (;;) {} for (;;) {} }", .Cpp)
+    assert flat == 6
+    assert complexity("int main() { for (;;) { for (;;) {} } }", .Cpp) == 10
+    assert complexity("int main() { for (;;) for (;;) x++; }", .Cpp) == 10
+    assert complexity("int main() { for (;;) x++; for (;;) x++; }", .Cpp) == 6
+    assert complexity("for a in b:\n    for c in d:\n        pass\n", .Python) == 10
+    assert complexity("int f(int n) { return f(n - 1); }", .Cpp) == 8
+    assert complexity("def f(n):\n    return f(n - 1)\n", .Python) == 8
+    assert complexity("fn f(n: u64) -> u64 { f(n - 1) }", .Rust) == 8
+    assert complexity("int main() { auto go = [&](auto&& self, int u) -> void { self(self, u); }; }", .Cpp) == 8
+    assert complexity("int main() { vector<int> a; set<int> b; sort(a.begin(), a.end()); }", .Cpp) == 8
+    assert tier_for(complexity(DIJKSTRA, .Cpp)) == .Runeblade
+}
+
+test "a loop word typed above other code is scored without crashing" {
+    // The loop ends at the `;` or `}` before the brace it was waiting for.
+    assert complexity("int main() { for int x; if (x) { x++; } }", .Cpp) == 4
+    assert complexity("void f() { while } void g() { }", .Cpp) == 9
+    assert complexity("int main() { for (int i = 0; } int g() { ) { }", .Cpp) > 0
+    // Such a loop must not mark the one around it as braced, or count toward its nesting afterwards.
+    assert complexity("int main() { for (;;) for x; { } for (;;) {} }", .Cpp) == 13
+}
+
+test "half-typed code of any shape can be scored" {
+    let langs: Vec<lang.Language> = [.Cpp, .Python, .Blood, .Rust]
+    // Every state passed through while typing a program from the top, then while deleting from the top.
+    for cut in 0..DIJKSTRA.len() + 1 {
+        for l in langs {
+            let _ = complexity(DIJKSTRA[0..cut], l)
+            let _ = complexity(DIJKSTRA[cut..DIJKSTRA.len()], l)
+        }
+    }
+    let parts: [str; 22] = [
+        "for", "while", "loop", "if", "(", ")", "{", "}", "[", "]", ";", "=", "fn", "def", "f", "self",
+        "\n", "    ", "\"", "'", "/*", "\\",
+    ]
+    let seed: u64 = 7
+    for _ in 0..1500u64 {
+        let code = ""
+        for _ in 0..24u64 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            code.push(parts[(seed / 65536) % 22])
+            code.push(" ")
+        }
+        for l in langs {
+            let _ = complexity(code, l)
+        }
+    }
+}
+
+test "a tier is held through a small dip" {
+    assert tier_for(24) == .Warden
+    assert tier_after(.Warden, 21) == .Warden
+    assert tier_after(.Warden, 20) == .Runeblade
+    assert tier_after(.Scribe, 42) == .Archmage
+    assert tier_after(.Archmage, 0) == .Scribe
+}
+
+test "edits change Tavi's gear and only an upgrade by editing flourishes" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 5_000_000_000u64
+    let _ = app.advance(app.look.now_ns)
+    assert app.gear.tier == .Scribe
+    assert app.gear.up_age(app.look.now_ns).is_none()
+    app.edit.ed.set_text(DIJKSTRA)
+    let _ = app.advance(app.look.now_ns)
+    assert app.gear.tier == .Runeblade
+    assert app.gear.up_age(app.look.now_ns).is_some()
+    // Opening another room wears that room's gear without ceremony.
+    app.enter(1)
+    assert app.gear.tier == .Scribe
+    app.enter(0)
+    assert app.gear.tier == .Runeblade
+    assert app.gear.up_age(app.look.now_ns).is_none()
+}
+
+test "gear is rescored when the text changes, and only then" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.edit.ed.set_text(DIJKSTRA)
+    let _ = app.advance(app.look.now_ns)
+    let score = app.gear.score
+    assert score > 0
+    // A sentinel survives scrolling and cursor moves because nothing is rescored.
+    app.gear.score = 999
+    app.edit.ed.buf.set_cursor(5, false)
+    let _ = app.advance(app.look.now_ns)
+    assert app.gear.score == 999
+    let ev = app.edit.ed.type_char(32u32)
+    app.edit.after_edit(ev, app.look, mut app.out)
+    let _ = app.advance(app.look.now_ns)
+    assert app.gear.score == score
+}
+
+test "themes recolor code but never the interface around it" {
+    let game = palette_for(.LanternVault)
+    let tokyo = palette_for(.TokyoNight)
+    assert tokyo.bg_panel == game.bg_panel
+    assert tokyo.accent == game.accent
+    assert tokyo.bg_editor != game.bg_editor
+    assert tokyo.syn_keyword != game.syn_keyword
+}
+
+test "a pose without art falls back to the tier's idle, then the first tier" {
+    let art = HeroArt.none()
+    assert art.pick(.Warden, .Hurt).is_none()
+}
+
+test "a boss holds the last room of every floor and nowhere else" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let met: Set<str> = []
+    for f in app.world.campaign.floors {
+        for idx in f.first..f.first + f.count {
+            let kind = foe_for(app.world, idx)
+            assert kind.is_boss() == (idx + 1 == f.first + f.count)
+            let _ = met.insert(kind.title())
+        }
+    }
+    assert met.len() == 9
+}
+

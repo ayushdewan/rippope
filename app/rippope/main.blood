@@ -1,51 +1,15 @@
-/// Entry point for rippope with non-blocking background local judge worker,
-/// procedural `audio.sfx` + macOS AudioToolbox output sink, GPU particle juice, and local save persistence.
+/// The desktop: the window's loop, and pictures of the app for looking at without one.
 /// Supports normal interactive launch plus headless Retina capture flags:
 /// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
 /// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, `--screenshot-juice <path>`,
 /// `--screenshot-prefs <path>`, `--screenshot-debug <path> --source <file> --step <n>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
 /// `--at <ms>` picks a moment of the animation, counted from the verdict or from entering the room,
-/// and `--width <points>` tries another window size.
+/// `--width <points>` tries another window size, and `--saving unsaved|sending|saved|failed` how `--screenshot` shows saving.
+/// `--smoke <text>` opens the window, types the text, and quits after three seconds.
 namespace rippope
 
 pub const WINDOW_W: f32 = 1320.0
 pub const WINDOW_H: f32 = 840.0
-
-priv fn save_dir_and_file() -> Option<(str, str)> needs { std.sys.Env } {
-    if std.sys.Env.var("HOME") is .Some(home) {
-        if !home.is_empty() {
-            let dir = "${home}/.config/rippope"
-            return .Some((dir.clone(), "${dir}/progress.txt"))
-        }
-    }
-    .None
-}
-
-priv fn load_progress(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
-    let .Some((_, file_path)) = save_dir_and_file() else { return }
-    let text_opt: Option<str> = try {
-        .Some(std.sys.Fs.read_text(file_path)?)
-    } catch {
-        std.sys.IoError { .. } => .None,
-        std.Malformed { .. } => .None,
-    }
-    if text_opt is .Some(raw) {
-        app.apply_save_data(game.decode_save(raw))
-    }
-}
-
-priv fn save_progress(app: AppState) -> bool needs { std.sys.Fs, std.sys.Env } {
-    let .Some((dir, file_path)) = save_dir_and_file() else { return false }
-    let encoded = game.encode_save(app.to_save_data())
-    let bytes: [u8] = encoded
-    try {
-        std.sys.Fs.make_dir_all(dir)?
-        std.sys.Fs.write_atomic(file_path, bytes)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false,
-    }
-}
 
 /// Registers a face where text is measured and where it is drawn.
 priv fn use_font(mut sh: ui.Window, face: u8, spec: str) -> bool needs { ui.WindowHost, render.Host } {
@@ -72,48 +36,6 @@ priv fn setup_fonts(mut sh: ui.Window) -> (u8, u8, f32) needs { ui.WindowHost, r
     let sample_w = sh.measure_text("MMMMMMMMMM", CODE_FONT_SIZE, face, "")
     let char_w = if sample_w > 20.0 { sample_w / 10.0 } else { 9.0 }
     (face, if plain { FACE_OUTPUT } else { face }, char_w)
-}
-
-/// Reads the kept solutions back in. Every problem is tried, since a room can be unmarked and still
-/// have its passing code on disk.
-priv fn load_solutions(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
-    let .Some((dir, _)) = save_dir_and_file() else { return }
-    for idx in 0..app.problems.len() {
-        for lang in LANGUAGES {
-            let path = "${dir}/solutions/${solution_name(app.problems[idx].cses_id, lang)}"
-            let code: Option<str> = try {
-                .Some(std.sys.Fs.read_text(path)?)
-            } catch {
-                std.sys.IoError { .. } => .None,
-                std.Malformed { .. } => .None,
-            }
-            if code is .Some(text) {
-                app.restore_solution(idx, lang, text)
-            }
-        }
-    }
-}
-
-/// Writes queued solutions as plain source files. Any that fail stay queued for the next save.
-priv fn save_solutions(mut app: AppState) needs { std.sys.Fs, std.sys.Env } {
-    if app.unsaved_solutions.is_empty() {
-        return
-    }
-    let .Some((dir, _)) = save_dir_and_file() else { return }
-    let failed: Vec<str> = []
-    for name in app.unsaved_solutions {
-        let bytes: [u8] = app.solutions.lookup(name) ?? ""
-        try {
-            std.sys.Fs.make_dir_all("${dir}/solutions")?
-            std.sys.Fs.write_atomic("${dir}/solutions/${name}", bytes)?
-        } catch {
-            std.sys.IoError { .. } => failed.push(name.clone()),
-        }
-    }
-    if !failed.is_empty() {
-        app.status_banner = "Could not save your solution to ${dir}/solutions"
-    }
-    app.unsaved_solutions = move failed
 }
 
 /// How far `face` puts its baseline below the center of a line, per point of size.
@@ -157,8 +79,46 @@ priv enum ScreenshotMode {
     Debug,
 }
 
-priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let width: f32 = (std.num.parse_u64(find_arg_value(std.os.args(), "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
+/// The app with its fonts and art.
+priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    let (face, output_face, char_w) = setup_fonts(mut sh)
+    let app = AppState.new(face, char_w)
+    app.look.output_face = output_face
+    app.look.math_faces = setup_math_faces(mut sh)
+    app.look.hero_art = load_hero_art(mut sh, mut r)
+    app.look.foe_art = load_foe_art(mut sh, mut r)
+    app.look.props = load_prop_art(mut sh, mut r)
+    app
+}
+
+const WRONG: str = "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n;\n    cin >> n;\n    if (n == 1) { cout << \"1\\n\"; return 0; }\n    cout << n << \" 99 1\\n\";\n    return 0;\n}"
+const BROKEN: str = "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    long long n;\n    cin >> n;\n    cout << missing_var << '\\n';\n    return 0;\n}"
+
+/// Brings saving to the state called `name`, to see how it looks.
+priv fn pose_saving(mut app: AppState, name: str) {
+    if name.is_empty() {
+        return
+    }
+    let _ = app.edit.ed.type_char('/')
+    app.edit.sync(false)
+    app.stash()
+    if name != "unsaved" {
+        app.save_due(true)
+        for e in move app.take_effects() {
+            if e is .Keep { parcel } {
+                if name == "saved" {
+                    app.kept(parcel.key, parcel.rev, .None)
+                } else if name == "failed" {
+                    app.kept(parcel.key, parcel.rev, .Some("the disk is full"))
+                }
+            }
+        }
+    }
+}
+
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
+    let args = std.os.args()
+    let width: f32 = (std.num.parse_u64(find_arg_value(args, "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
     let sh = ui.Window.open(
         width,
         WINDOW_H,
@@ -170,111 +130,82 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, cses_id: u6
         return 2u8
     }
     let r = try { render.Renderer.open(true)? } catch { e => return no_renderer(e) }
-    let (face, output_face, char_w) = setup_fonts(mut sh)
-    let app = AppState.new(face, char_w)
-    app.output_face = output_face
-    app.math_faces = setup_math_faces(mut sh)
-    app.hero_art = load_hero_art(mut sh, mut r)
-    app.foe_art = load_foe_art(mut sh, mut r)
-    app.props = load_prop_art(mut sh, mut r)
+    let app = open_app(mut sh, mut r)
     // A nonzero clock lets verdict poses show in captures.
-    app.now_ns = 1_000_000_000u64
+    app.look.now_ns = 1_000_000_000u64
 
     match mode {
         .Editor => {
-            for i in 0..app.problems.len() {
-                if app.problems[i].cses_id == cses_id {
-                    app.switch_to_problem(i)
-                }
+            if app.world.lib.find("cses/${number}") is .Some(idx) {
+                app.enter(idx)
             }
+            pose_saving(mut app, find_arg_value(args, "--saving") ?? "")
         },
-        .Prefs => app.prefs_open = true,
+        .Prefs => app.on(Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<Msg>()),
         .Debug => {
-            let args = std.os.args()
             if find_arg_value(args, "--source") is .Some(path) {
-                if path.ends_with(".py") {
-                    app.change_language(.Python)
-                }
-                app.ed.set_text(try { std.sys.Fs.read_text(path)? } catch {
+                let code = try { std.sys.Fs.read_text(path)? } catch {
                     _ => {
                         r.close()
                         sh.close()
                         return 4u8
                     },
-                })
+                }
+                app.edit.open(code, if path.ends_with(".py") { .Python } else { .Cpp })
             }
-            app.view_mode = .Debug
-            app.start_debug()
-            if app.take_pending_trace_request() is .Some(req) {
-                app.apply_trace(judge.run_trace_with_env(req, judge.Env.capture()))
-            }
+            app.toggle_debug()
+            app.perform_headless()
             if find_arg_value(args, "--watch") is .Some(names) {
                 for name in names.split(",") {
-                    app.dbg.watch(name)
+                    app.debug.watch(name)
                 }
             }
             let step = std.num.parse_u64(find_arg_value(args, "--step") ?? "") ?? 0
-            app.dbg.go(if step > 0 { step - 1 } else { 0 }, app.now_ns)
-            app.debug_seek(step)
+            app.debug.go(if step > 0 { step - 1 } else { 0 }, app.look.now_ns)
+            app.debug.seek(step, app.look.now_ns, mut app.out)
         },
         .Map => {
             for i in 0..4u64 {
-                app.solved[i] = true
+                let _ = app.world.campaign.clear(i)
             }
-            app.active_problem = 4
-            app.selected_map_node = 4
-            app.view_mode = .Map
+            app.world.room = 4
+            app.toggle_map()
         },
         .JudgeAc => {
-            app.start_judge()
-            if app.take_pending_judge_request() is .Some(req) {
-                let rep = judge.run_judge(req)
-                app.apply_judge_report(move rep)
-            }
+            app.run_code()
+            app.perform_headless()
         },
         .JudgeWa => {
-            // Introduce a subtle bug (3 * n + 2 instead of 3 * n + 1) to showcase live pkg/diff WA output!
-            app.ed.set_text("#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n;\n    cin >> n;\n    if (n == 1) { cout << \"1\\n\"; return 0; }\n    cout << n << \" 99 1\\n\";\n    return 0;\n}")
-            app.sync_snapshot(false)
-            app.start_judge()
-            if app.take_pending_judge_request() is .Some(req) {
-                let rep = judge.run_judge(req)
-                app.apply_judge_report(move rep)
-            }
+            app.edit.open(WRONG, .Cpp)
+            app.run_code()
+            app.perform_headless()
         },
         .JudgeCe => {
-            app.ed.set_text("#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    long long n;\n    cin >> n;\n    cout << missing_var << '\\n';\n    return 0;\n}")
-            app.ed.buf.set_cursor(app.ed.buf.line_col_to_byte(6, 12), false)
-            app.sync_snapshot(false)
-            app.start_judge()
-            if app.take_pending_judge_request() is .Some(req) {
-                let rep = judge.run_judge(req)
-                app.apply_judge_report(move rep)
-            }
+            app.edit.open(BROKEN, .Cpp)
+            app.edit.ed.buf.set_cursor(app.edit.ed.buf.line_col_to_byte(6, 12), false)
+            app.run_code()
+            app.perform_headless()
         },
         .Juice => {
             // Seed realistic typing flow WPM, then trigger live AC celebration burst mid-flight!
             let kt: u64 = 1_000_000_000u64
             for _ in 0..18u64 {
-                app.fx.record_keystroke(kt)
+                app.edit.fx.record_keystroke(kt)
                 kt += 110_000_000u64
             }
-            app.now_ns = kt
-            app.start_judge()
-            if app.take_pending_judge_request() is .Some(req) {
-                let rep = judge.run_judge(req)
-                app.apply_judge_report(move rep)
-            }
+            app.look.now_ns = kt
+            app.run_code()
+            app.perform_headless()
             // Step 8 frames (128ms) into the AC celebration so confetti & expanding ring are mid-bloom.
             for f in 1..9u64 {
-                let _ = app.step_juice(kt + f * 16_000_000u64)
+                let _ = app.advance(kt + f * 16_000_000u64)
             }
         },
     }
 
     // How long after the last action to take the picture; by default everything has settled.
     let wait: u64 = if mode == .Juice || mode == .Map { 0 } else { 8000 }
-    let _ = app.step_juice(app.now_ns + (std.num.parse_u64(find_arg_value(std.os.args(), "--at") ?? "") ?? wait) * 1_000_000u64)
+    let _ = app.advance(app.look.now_ns + (std.num.parse_u64(find_arg_value(args, "--at") ?? "") ?? wait) * 1_000_000u64)
 
     let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
 
@@ -307,7 +238,7 @@ priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost, render.Draw, 
     if ok { 0u8 } else { 3u8 }
 }
 
-pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, sfx.AudioHost, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
     let sh = ui.Window.open(
         WINDOW_W,
         WINDOW_H,
@@ -320,21 +251,15 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     }
 
     let r = try { render.Renderer.open(false)? } catch { e => return no_renderer(e) }
-    let (face, output_face, char_w) = setup_fonts(mut sh)
-    let app = AppState.new(face, char_w)
-    app.output_face = output_face
-    app.math_faces = setup_math_faces(mut sh)
-    app.hero_art = load_hero_art(mut sh, mut r)
-    app.foe_art = load_foe_art(mut sh, mut r)
-    app.props = load_prop_art(mut sh, mut r)
-    load_progress(mut app)
-    load_solutions(mut app)
-    app.now_ns = std.sys.Clock.now()
-    app.dealt_ns = app.now_ns
+    let app = open_app(mut sh, mut r)
+    app.look.now_ns = std.sys.Clock.now()
+    let kept_in = kept_dir() ?? ""
+    app.restore(read_kept(kept_in))
+    app.run.deal(app.look.now_ns)
 
-    let audio_eng = sfx.Engine.open(app.muted)
+    let sound = sfx.Engine.open(!app.prefs.is_on(.Sound))
     defer {
-        audio_eng.close()
+        sound.close()
     }
 
     let w = ui.Scene.open<Msg>(512, WINDOW_W, WINDOW_H)
@@ -342,49 +267,30 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         32,
         ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 },
     )
-    let text = ui.OutlineText { advance: char_w }
+    let text = ui.OutlineText { advance: app.look.char_w }
 
     let _ = w.step_host(app, mut sh)
     let shown = r.present(sh, w, app.fire_time())
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
 
-    // Run a dedicated background judge worker so compilation & execution never stall the GPU UI loop.
-    let jenv = judge.Env.capture()
-    let req_ch = std.sync.Channel.unbounded<judge.Request>()
-    let res_ch = std.sync.Channel.unbounded<judge.Report>()
-    // The debugger records on its own worker, so it never waits for the judge.
-    let trace_ch = std.sync.Channel.unbounded<judge.TraceRequest>()
-    let traced_ch = std.sync.Channel.unbounded<judge.Trace>()
-
+    let env = judge.Env.capture()
+    let desk = Desk.open()
     scope {
-        let worker = fork {
-            while true {
-                let req = try {
-                    req_ch.recv()?
-                } catch {
-                    std.sync.ChannelClosed { .. } => break,
-                }
-                let report = judge.run_judge_with_env(req, jenv)
-                let _ = res_ch.send(move report)
-            }
-        }
+        // Building and running programs, recording them, and writing files each wait for nobody else.
+        let judging = fork { judge_worker(desk, env) }
+        let tracing = fork { trace_worker(desk, env) }
+        let keeping = fork { keep_worker(desk, kept_in) }
 
-        let tracer = fork {
-            while true {
-                let req = try {
-                    trace_ch.recv()?
-                } catch {
-                    std.sync.ChannelClosed { .. } => break,
-                }
-                let trace = judge.run_trace_with_env(req, jenv)
-                let _ = traced_ch.send(move trace)
-            }
+        // `--smoke` types its text into the open problem and quits by itself.
+        let smoke = find_arg_value(std.os.args(), "--smoke")
+        let until = std.sys.Clock.now() + 3_000_000_000u64
+        if smoke is .Some(typed) {
+            app.on(Msg.Edit { msg: .Text { text: typed.clone(), vh: 0.0 } }, mut ui.Cmds.new<Msg>())
         }
 
         let open = true
-        while open {
-            let now_before = std.sys.Clock.now()
-            let wait_ms = app.ms_until_frame(w.wants_frame(), now_before)
+        while open && (smoke.is_none() || std.sys.Clock.now() < until) {
+            let wait_ms = app.ms_until_frame(w.wants_frame(), std.sys.Clock.now())
             open = {
                 let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
                 sh.poll_inputs(wait_ms, mut into, mut w, mut app, text)
@@ -392,89 +298,11 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             if !open {
                 break
             }
-
-            if app.advance(std.sys.Clock.now()) {
+            let moved = app.advance(std.sys.Clock.now())
+            let answered = desk.take_answers(mut app)
+            let asked = perform(mut app, mut sh, mut sound, desk)
+            if moved || answered || asked {
                 w.invalidate()
-            }
-
-            // Dispatch any new judge job queued by Run / ⌘↵.
-            if app.take_pending_judge_request() is .Some(req) {
-                let _ = req_ch.try_send(move req)
-                w.invalidate()
-            }
-
-            if app.take_pending_trace_request() is .Some(req) {
-                let _ = trace_ch.try_send(move req)
-                w.invalidate()
-            }
-            while true {
-                match traced_ch.try_recv() {
-                    .Ok(trace) => {
-                        app.apply_trace(move trace)
-                        w.invalidate()
-                    },
-                    .Err(_) => break,
-                }
-            }
-
-            // Drain completed judge reports from the background worker.
-            while true {
-                match res_ch.try_recv() {
-                    .Ok(report) => {
-                        app.apply_judge_report(move report)
-                        w.invalidate()
-                    },
-                    .Err(_) => break,
-                }
-            }
-
-            // Drain procedural SFX cues to the real-time AudioToolbox mixer.
-            if audio_eng.muted != app.muted {
-                audio_eng.set_muted(app.muted)
-            }
-            if !app.pending_sounds.is_empty() {
-                for cue in app.pending_sounds {
-                    audio_eng.play(cue)
-                }
-                app.pending_sounds.clear()
-            }
-
-            // Persist local CSES progression & preferences whenever modified.
-            if app.dirty_save {
-                let _ = save_progress(app)
-                save_solutions(mut app)
-                app.dirty_save = false
-            }
-
-            if app.pending_clipboard_write is .Some(copied) {
-                let _ = sh.clipboard_write(copied)
-                app.pending_clipboard_write = .None
-            }
-            if app.pending_clipboard_paste {
-                let clip = sh.clipboard_read()
-                app.apply_os_paste(clip)
-                w.invalidate()
-            }
-            if app.pending_url is .Some(url) {
-                let _ = try {
-                    let _ = std.sys.Process.run_status(std.sys.Command {
-                        program: "/usr/bin/open",
-                        args: [url.clone()],
-                        cwd: "/",
-                        stdout: .Capture,
-                        stderr: .Capture,
-                        timeout_ns: 3_000_000_000u64,
-                    })?
-                } catch {
-                    std.sys.IoError { .. } => app.status_banner = "Could not open ${url}",
-                }
-                app.pending_url = .None
-            }
-            if app.pending_haptic {
-                if sh.has_cap(ui.CAP_HAPTICS) {
-                    let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
-                }
-                app.pending_haptic = false
             }
 
             let kind = w.step_host(app, mut sh)
@@ -484,27 +312,27 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             }
         }
 
-        std.sync.Channel.close(req_ch)
-        std.sync.Channel.close(res_ch)
-        std.sync.Channel.close(trace_ch)
-        std.sync.Channel.close(traced_ch)
-        worker.join_ok()
-        tracer.join_ok()
+        app.leave()
+        let _ = perform(mut app, mut sh, mut sound, desk)
+        desk.finish_keeping()
+        keeping.join_ok()
+        let _ = desk.take_answers(mut app)
+        for (key, why) in app.vault.failures() {
+            std.sys.Stdio.eprintln("rippope could not save ${key}, because ${why}")
+        }
+        // Nobody is left to see how a run ends.
+        desk.finish()
+        judging.join_ok()
+        tracing.join_ok()
     }
-
-    let _ = save_progress(app)
-    save_solutions(mut app)
-    std.sync.Channel.release(move req_ch)
-    std.sync.Channel.release(move res_ch)
-    std.sync.Channel.release(move trace_ch)
-    std.sync.Channel.release(move traced_ch)
+    desk.release()
     r.close()
     sh.close()
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost, bgpu.Gpu, std.Log.Null, render.Host } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, sfx.AudioHost, bgpu.Gpu, std.Log.Null, render.Host, judge.Meter } {
         let args = std.os.args()
         if find_arg_value(args, "--screenshot-hero") is .Some(out_path) {
             return run_hero_sheet(out_path)

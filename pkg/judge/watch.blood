@@ -1,0 +1,112 @@
+/// Runs one program while keeping an eye on it, so it can be stopped the moment it takes too long or too much memory,
+/// or nobody wants its answer any more.
+namespace judge
+
+shareable extern service Meter {
+    /// The most memory a process has taken so far, in KiB, or 0 if it is gone.
+    fn peak_kb(pid: i32) -> u64 = "rippope_judge_peak_kb"
+}
+
+/// Which runs to give up, shared with whoever may change their mind.
+pub struct Stop {
+    priv up_to: std.sync.Atomic<u64>,
+}
+
+pub fn Stop.new() -> Stop {
+    Stop { up_to: std.sync.Atomic.new(0u64) }
+}
+
+/// Gives up every run numbered up to `run`.
+pub fn Stop.give_up(s: Stop, run: u64) {
+    s.up_to.store(run, .Release)
+}
+
+pub fn Stop.wants(s: Stop, run: u64) -> bool {
+    s.up_to.load(.Acquire) < run
+}
+
+/// How a watched program ended.
+@derive(Eq)
+priv enum End {
+    Exited { code: i32 },
+    TimedOut,
+    TooBig,
+    Stopped,
+    /// It could not be started or listened to.
+    Lost,
+}
+
+priv struct Watched {
+    end: End,
+    stdout: str,
+    stderr: str,
+    elapsed_ms: u64,
+    peak_kb: u64,
+}
+
+/// How often a running program is looked at. One that ends in between is noticed at once.
+const LOOK_NS: u64 = 3_000_000u64
+
+priv fn cut_short(move end: End, elapsed_ms: u64, peak_kb: u64) -> Watched {
+    Watched { end, stdout: "", stderr: "", elapsed_ms, peak_kb }
+}
+
+/// Runs `cmd` with `input` on its standard input. `run` is its number for `stop`, and a `memory_kb` of 0 is no limit.
+priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb: u64) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
+    let started: Result<std.sys.IoChild, std.sys.IoError> = try { .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() })?) } catch { e => .Err(e) }
+    let child = match move started {
+        .Ok(c) => move c,
+        .Err(_) => return cut_short(.Lost, 0, 0),
+    }
+    let from = std.sys.Clock.now()
+    let bytes: [u8] = input
+    let given: u64 = 0
+    let open = true
+    let peak: u64 = 0
+    while true {
+        // Hands over input as fast as the program takes it.
+        let waiting = false
+        if open && given < bytes.len() {
+            try { given += child.write_some(bytes[given..bytes.len()])? } catch {
+                std.sys.IoError { kind: .WouldBlock, .. } => waiting = true,
+                _ => given = bytes.len(),
+            }
+        }
+        if open && given >= bytes.len() {
+            child.close_stdin()
+            open = false
+        }
+        if waiting || !open {
+            let seen: Result<Option<std.sys.Exit>, std.sys.IoError> = try { .Ok(child.wait_within(LOOK_NS)?) } catch { e => .Err(e) }
+            match seen {
+                .Ok(.Some(_)) => break,
+                .Ok(.None) => {},
+                .Err(e) => {
+                    std.sys.IoChild.abort(move child)
+                    return cut_short(if e.kind is .TimedOut { .TimedOut } else { .Lost }, (std.sys.Clock.now() - from) / 1_000_000u64, peak)
+                },
+            }
+        }
+        peak = std.num.max(peak, Meter.peak_kb(child.pid().to_i32()))
+        let elapsed = std.sys.Clock.now() - from
+        let end: Option<End> = if !stop.wants(run) {
+            .Some(.Stopped)
+        } else if memory_kb > 0 && peak > memory_kb {
+            .Some(.TooBig)
+        } else if elapsed >= cmd.timeout_ns {
+            .Some(.TimedOut)
+        } else {
+            .None
+        }
+        if end is .Some(why) {
+            std.sys.IoChild.abort(move child)
+            return cut_short(why, elapsed / 1_000_000u64, peak)
+        }
+    }
+    try {
+        let out = std.sys.IoChild.close(move child)?
+        Watched { end: .Exited { code: exit_code_i32(out.status) }, stdout: out.stdout, stderr: out.stderr, elapsed_ms: out.elapsed_ms, peak_kb: peak }
+    } catch {
+        std.sys.IoError { kind, .. } => cut_short(if kind is .TimedOut { .TimedOut } else { .Lost }, (std.sys.Clock.now() - from) / 1_000_000u64, peak),
+    }
+}

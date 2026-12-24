@@ -2,6 +2,11 @@
 /// Every pane builds from these, so the interface matches the painted characters and stonework.
 namespace rippope
 
+/// Colors of paper and of what is printed on it.
+const PARCHMENT: u32 = 0xF0E3C8u32
+const CARD_INK: u32 = 0x2B1C2Eu32
+const CARD_NOTE: u32 = 0x75604Fu32
+
 /// Grenze, whose cut strokes echo the faceted art. Used for names, headings and buttons; anything
 /// read at length stays in the system face.
 pub const FACE_DISPLAY: u8 = 19u8
@@ -13,6 +18,7 @@ pub const TYPE_HEAD: f32 = 16.5
 pub const TYPE_BUTTON: f32 = 15.0
 pub const TYPE_BODY: f32 = 14.0
 pub const TYPE_SMALL: f32 = 11.5
+pub const CODE_FONT_SIZE: f32 = 15.0
 
 pub fn font(size: f32, face: u8) -> ui.Font {
     ui.Font { size_pt: size, face, explicit_face: true }
@@ -117,6 +123,11 @@ pub fn gauge(mut v: ui.View<Msg>, pal: Palette, at: ui.Rect, share: f32, ink: ui
             slab(mut v, at.x + 2.0 + (at.w - 4.0) * i.to_f32() / parts.to_f32(), at.y + 1.0, 1.5, at.h - 2.0, pal.ink, 0.0)
         }
     }
+}
+
+/// A plain rectangle.
+fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h }, fill, radius })
 }
 
 /// Width of a `rail`.

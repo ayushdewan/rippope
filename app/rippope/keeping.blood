@@ -1,0 +1,174 @@
+/// Keeps code and progress safe: what is written, when, and the control above the code that says how it stands.
+namespace rippope
+
+const BACKUP: str = "backup/progress"
+
+priv fn code_key(shelf: vault.Shelf, p: content.Problem, l: lang.Language) -> str {
+    vault.code_key(shelf, p.id, l.ext())
+}
+
+/// Key of the draft in the editor.
+fn AppState.open_key(s: AppState) -> str {
+    code_key(.Drafts, s.world.problem(), s.edit.ed.lang)
+}
+
+/// The newest code for a problem: its draft, else the code that passed, else the starter.
+pub fn AppState.draft(s: AppState, idx: u64, l: lang.Language) -> str {
+    let p = s.world.lib.problems[idx]
+    s.vault.text(code_key(.Drafts, p, l)) ?? s.solution(idx, l) ?? s.world.lib.starter(p, l)
+}
+
+/// Puts the open problem's draft in the editor.
+fn AppState.open_draft(mut s: AppState, l: lang.Language) {
+    s.edit.open(s.draft(s.world.room, l), l)
+    s.stashed = s.edit.ed.version()
+    s.gear.follow(s.world.room, s.edit.ed, s.look.now_ns, mut s.out)
+}
+
+/// Hands the open code to the vault if it changed.
+fn AppState.stash(mut s: AppState) {
+    if s.edit.ed.version() == s.stashed {
+        return
+    }
+    s.stashed = s.edit.ed.version()
+    let text = s.edit.ed.buf.text()
+    let key = s.open_key()
+    if s.vault.has(key) || text != s.draft(s.world.room, s.edit.ed.lang) {
+        s.vault.put(key, text, s.look.now_ns)
+    }
+}
+
+// Code that passed
+
+pub fn AppState.solution(s: AppState, idx: u64, l: lang.Language) -> Option<str> {
+    s.vault.text(code_key(.Solutions, s.world.lib.problems[idx], l))
+}
+
+/// Languages with passing code for the open problem.
+fn AppState.solved_in(s: AppState) -> Vec<lang.Language> {
+    let out: Vec<lang.Language> = []
+    for l in lang.ALL {
+        if s.solution(s.world.room, l).is_some() {
+            out.push(l)
+        }
+    }
+    out
+}
+
+/// Keeps `code` as the passing solution, apart from the drafts so later edits never touch it.
+fn AppState.keep_solution(mut s: AppState, idx: u64, l: lang.Language, code: str) {
+    if !code.trim().is_empty() {
+        s.vault.put(code_key(.Solutions, s.world.lib.problems[idx], l), code, s.look.now_ns)
+    }
+}
+
+/// Keeps the code of a room cleared by hand after acceptance on its site. Untouched starter code is
+/// skipped, and code that passed local trials is never replaced by unchecked code.
+fn AppState.keep_claimed_solution(mut s: AppState, idx: u64) {
+    let l = s.edit.ed.lang
+    s.stash()
+    let code = s.draft(idx, l)
+    let checked = s.world.lib.problems[idx].has_trials() && s.solution(idx, l).is_some()
+    if !checked && code != s.world.lib.starter(s.world.lib.problems[idx], l) {
+        s.keep_solution(idx, l, code)
+    }
+}
+
+/// Puts the kept solution in the editor, switching language if needed. Undo brings the old code back.
+fn AppState.load_solution(mut s: AppState, l: lang.Language) {
+    let .Some(code) = s.solution(s.world.room, l) else { return }
+    if l != s.edit.ed.lang {
+        s.use_language(l)
+    }
+    s.edit.replace(code)
+    s.gear.settle()
+    s.out.say("Loaded your passing ${l.label()} solution. ⌘Z brings back what you had.")
+    s.out.play(.UiClick, 0.60, 1.04)
+}
+
+// Writing it all down
+
+/// Hands progress and preferences to the vault.
+pub fn AppState.keep_progress(mut s: AppState) {
+    s.vault.put(vault.PROGRESS, vault.encode_save(s.to_save_data()), s.look.now_ns)
+}
+
+/// Asks the host to write what is due, or everything that is not safe yet if `all`.
+pub fn AppState.save_due(mut s: AppState, all: bool) {
+    s.stash()
+    for parcel in s.vault.collect(s.look.now_ns, all) {
+        s.out.ask(.Keep { parcel: vault.Parcel { key: parcel.key.clone(), text: parcel.text.clone(), rev: parcel.rev } })
+    }
+}
+
+/// Saves on request. Code that was never touched is written too, since that is what was asked for.
+pub fn AppState.save_now(mut s: AppState) {
+    s.stash()
+    let key = s.open_key()
+    if !s.vault.has(key) {
+        s.vault.put(key, s.edit.ed.buf.text(), s.look.now_ns)
+    }
+    s.save_due(true)
+    s.out.play(.UiClick, 0.55, 1.06)
+}
+
+/// Asks for everything to be written before the app goes away.
+pub fn AppState.leave(mut s: AppState) {
+    s.keep_progress()
+    s.save_due(true)
+}
+
+/// The host's answer to `Effect.Keep`: nothing if the text was written, otherwise why not.
+pub fn AppState.kept(mut s: AppState, key: str, rev: u64, trouble: Option<str>) {
+    s.vault.settle(key, rev, trouble, s.look.now_ns)
+}
+
+/// Takes in everything the host found at launch, in any order.
+pub fn AppState.restore(mut s: AppState, found: Vec<vault.Found>) {
+    let progress: Option<str> = .None
+    for f in found {
+        let key = vault.current_key(f.key)
+        match f.text {
+            .Ok(text) => {
+                // A file from before packs never hides the one that replaced it.
+                if key == f.key || !s.vault.has(key) {
+                    s.vault.take_in(key, text)
+                }
+                if key == vault.PROGRESS {
+                    progress = .Some(text.clone())
+                }
+            },
+            .Err(why) => if key == f.key { s.vault.lock(key, why) },
+        }
+    }
+    if progress is .Some(raw) {
+        match vault.decode_save(raw) {
+            .Ok(data) => {
+                s.vault.put(BACKUP, raw, s.look.now_ns)
+                if data.version < vault.SAVE_VERSION {
+                    s.vault.put("${BACKUP}-v${data.version}", raw, s.look.now_ns)
+                }
+                s.apply_save_data(data)
+            },
+            .Err(.NotASave) => s.vault.lock(vault.PROGRESS, "it is damaged"),
+            .Err(.TooNew { .. }) => s.vault.lock(vault.PROGRESS, "a newer version of rippope wrote it"),
+        }
+    }
+    let l = s.edit.ed.lang
+    s.open_draft(l)
+}
+
+/// What is not being saved, other than the open code, which has its own sign. Empty when all is well.
+pub fn AppState.save_warning(s: AppState) -> str {
+    if s.vault.lock_reason(vault.PROGRESS) is .Some(why) {
+        return "Your progress could not be read (${why}). It is left as it is, and new progress is not saved."
+    }
+    let open = s.open_key()
+    for (key, why) in s.vault.failures() {
+        if key != open {
+            return "Not saved: ${if key == vault.PROGRESS { "your progress" } else { key }}, because ${why}"
+        }
+    }
+    ""
+}
+

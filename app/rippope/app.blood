@@ -1,290 +1,341 @@
-/// Composes the panes and routes every message.
+/// The shell: it owns the parts of the app, passes messages on to them, and does what takes more than one of them.
 namespace rippope
+
+/// Which screen is on show.
+@derive(Copy, Eq, Show)
+pub enum ViewMode {
+    Editor,
+    Map,
+    Debug,
+}
+
+/// Messages from the interface: one for each part of the app, and what only the shell can do.
+@derive(Eq)
+pub enum Msg {
+    Map { msg: rippope.map.Msg },
+    Edit { msg: rippope.edit.Msg },
+    Run { msg: rippope.run.Msg },
+    Debug { msg: rippope.debug.Msg },
+    Prefs { msg: rippope.prefs.Msg },
+    ToggleMap,
+    ToggleDebug,
+    /// Opens a room and its problem.
+    Enter { idx: u64 },
+    /// Clears a room by hand, or takes that back.
+    MarkCleared { idx: u64 },
+    OpenStatement { idx: u64 },
+    RunCode,
+    /// Writes the open code at once instead of waiting for a pause in typing.
+    Save,
+    LoadSolution { lang: lang.Language },
+    UseLanguage { lang: lang.Language },
+    Quit,
+}
+
+pub struct AppState {
+    pub view: ViewMode,
+    pub world: World,
+    pub look: Look,
+    /// Requests for the host, and the line in the status bar.
+    pub out: Outbox,
+    /// Drafts, passing code and progress, and which of them are safely written.
+    pub vault: vault.State,
+    /// The version of the open code that the vault has seen.
+    priv stashed: (u64, u64),
+    pub map: rippope.map.State,
+    pub edit: rippope.edit.State,
+    pub run: rippope.run.State,
+    pub debug: rippope.debug.State,
+    pub prefs: rippope.prefs.State,
+    pub gear: Gear,
+}
+
+/// Stable `ui.Id` of the focusable code viewport node.
+pub fn editor_viewport_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("center_pane").child("code_viewport")
+}
+
+pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
+    let lib = content.load()
+    let edit = rippope.edit.State.new(lib.starter(lib.problems[0], .Cpp), .Cpp)
+    let s = AppState {
+        view: .Editor, look: Look.new(code_face, char_w), out: Outbox.new(), vault: vault.State.new(), stashed: edit.ed.version(),
+        map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(),
+        gear: Gear.new(), edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
+    }
+    s.out.say("⌘↵: Run Local Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
+    s
+}
+
+// Things that take more than one part
+
+/// Gives everything the look the preferences ask for.
+fn AppState.dress(mut s: AppState) {
+    s.look.pal = palette_for(s.prefs.theme)
+    s.look.still = !s.prefs.is_on(.FloatingCards)
+    s.look.covered = s.prefs.open
+}
+
+/// Leaves the room that is open and goes into room `idx`.
+pub fn AppState.enter(mut s: AppState, idx: u64) {
+    s.stash()
+    s.world.room = idx
+    s.debug.give_up(mut s.out)
+    s.debug.clear()
+    s.map.show(idx, s.world.campaign)
+    s.run.deal(s.look.now_ns)
+    let l = s.edit.ed.lang
+    s.open_draft(l)
+    if s.run.reports[idx] is .Some(rep) {
+        s.edit.mark(rep.diagnostics)
+    }
+    s.view = .Editor
+    s.out.say("Opened ${s.world.lib.tag(s.world.problem())} — ${s.world.problem().title}")
+    s.out.play(.UiClick, 0.62, 1.04)
+    s.out.ask(.Haptic)
+    s.keep_progress()
+}
+
+/// Opens the map on the open room, or returns to the editor.
+fn AppState.toggle_map(mut s: AppState) {
+    if s.view == .Map {
+        s.view = .Editor
+    } else {
+        s.close_debug()
+        s.map.show(s.world.room, s.world.campaign)
+        s.view = .Map
+    }
+    s.out.play(.UiClick, 0.65, 1.0)
+    s.out.ask(.Haptic)
+}
+
+/// Opens the debugger on the code in the editor, or goes back to editing.
+fn AppState.toggle_debug(mut s: AppState) {
+    if s.view == .Debug {
+        s.close_debug()
+        s.out.play(.UiClick, 0.60, 0.96)
+    } else {
+        s.view = .Debug
+        s.edit.release()
+        s.record()
+    }
+    s.out.ask(.Haptic)
+}
+
+fn AppState.close_debug(mut s: AppState) {
+    if s.view == .Debug {
+        s.debug.give_up(mut s.out)
+        s.view = .Editor
+    }
+}
+
+/// Has the debugger record the code in the editor.
+fn AppState.record(mut s: AppState) {
+    s.debug.record(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), mut s.out)
+}
+
+/// Switches every problem to `l`. Code is kept per language, so switching back restores it.
+pub fn AppState.use_language(mut s: AppState, l: lang.Language) {
+    if l != s.edit.ed.lang {
+        s.stash()
+        s.open_draft(l)
+        s.keep_progress()
+    }
+}
+
+/// Has the code in the editor judged.
+pub fn AppState.run_code(mut s: AppState) {
+    if s.run.busy.is_some() {
+        s.out.say("Your code is already running. ⌘. stops it.")
+        return
+    }
+    let p = s.world.problem()
+    if !p.has_trials() {
+        s.out.say("No local trials here yet: submit on ${s.world.site(s.world.room)}, then mark the room cleared")
+        s.out.play(.UiClick, 0.60, 0.92)
+        return
+    }
+    // The verdict is played out beside the editor.
+    s.close_debug()
+    s.edit.mark([])
+    s.run.start(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), mut s.out)
+    s.out.ask(.Haptic)
+}
+
+/// Marks a room cleared by hand, or takes that back.
+fn AppState.mark_cleared(mut s: AppState, idx: u64) {
+    if s.world.campaign.is_solved(idx) {
+        s.world.campaign.unclear(idx)
+        s.out.play(.UiClick, 0.70, 1.0)
+    } else {
+        s.keep_claimed_solution(idx)
+        let _ = s.world.campaign.clear(idx)
+        s.edit.celebrate(true, s.look.char_w)
+        s.out.play(.MapUnlock, 0.70, 1.0)
+    }
+    s.keep_progress()
+    s.out.ask(.Haptic)
+}
+
+// Answers from the host
+
+/// How run `run` of the judge is getting on.
+pub fn AppState.judged(mut s: AppState, run: u64, move e: judge.Event) {
+    let tests = if s.run.busy is .Some(b) { s.world.lib.problems[b.room].cases().len() } else { 0 }
+    let .Some(done) = s.run.follow(run, move e, tests, s.look.now_ns) else { return }
+    if done.room == s.world.room {
+        s.edit.mark(done.diagnostics)
+    }
+    let title = s.world.lib.problems[done.room].title.clone()
+    s.run.announce(match done.overall {
+        .Accepted => {
+            s.world.campaign.record(done.room, done.max_ms)
+            s.keep_solution(done.room, done.lang, done.source)
+            let opened = s.world.campaign.clear(done.room)
+            s.keep_progress()
+            "✓ Victory! ${title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
+        },
+        .JudgeError => "The judge could not run. Details are in the right panel.",
+        .CompileError => "✗ ${done.overall.label()}. Details are in the right panel.",
+        _ => "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
+    })
+    if done.room == s.world.room {
+        s.out.say("Scoring ${done.total} tests…")
+    }
+}
+
+/// A recording for the debugger.
+pub fn AppState.traced(mut s: AppState, move t: judge.Trace) {
+    if t.run != s.debug.run || !s.debug.recording {
+        return
+    }
+    if t.problem_idx != s.world.room || t.source != s.edit.ed.buf.text() {
+        // The room or the code changed while this was being recorded.
+        s.debug.recording = false
+        if s.view == .Debug {
+            s.record()
+        }
+        return
+    }
+    if t.ending == .Failed {
+        s.edit.mark(t.diagnostics)
+        s.out.play(.VerdictFail, 0.6, 1.1)
+    } else {
+        s.out.play(.MapUnlock, 0.5, 1.2)
+    }
+    s.debug.load(move t, s.edit.ed.lang, s.look.now_ns)
+}
+
+/// Text read from the system's clipboard, for whoever asked.
+pub fn AppState.pasted(mut s: AppState, text: Option<str>) {
+    if s.view != .Debug {
+        s.edit.paste(text, mut s.out)
+    } else if text is .Some(input) {
+        if s.debug.feed(0, .Some(input.clone())) {
+            s.record()
+        }
+    }
+}
 
 impl ui.App<Msg> for AppState {
     fn draw(s: AppState, mut v: ui.View<Msg>) {
-        let pal = palette_for(s.theme)
+        let pal = s.look.pal
         let root_style = v.style(ui.Style { bg: .Some(pal.bg_app) })
         v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { v =>
-            if !s.prefs_open {
+            if !s.look.covered {
                 v.key(ui.KeyIn.Char { ch: 109u32 }, ui.Mods { cmd: true }, .ToggleMap)
-                v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .RunJudge)
+                v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .RunCode)
+                v.key(ui.KeyIn.Char { ch: 46u32 }, ui.Mods { cmd: true }, .Run { msg: .Stop })
+                v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)
                 // Shift reports capitals on some keyboards.
                 v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
                 v.key(ui.KeyIn.Char { ch: 68u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
             }
-            v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .ShowPrefs { open: !s.prefs_open })
+            v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .Prefs { msg: .Show { open: !s.prefs.open } })
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
-                draw_top_bar(s, pal, mut v)
+                draw_top_bar(s, mut v)
                 stone_course(mut v, pal, "lintel", v.vp().w, 41)
-                match s.view_mode {
+                match s.view {
                     .Editor => {
                         v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { v =>
-                            draw_problem_pane(s, pal, mut v)
-                            draw_editor_pane(s, pal, mut v)
-                            draw_judge_pane(s, pal, mut v)
+                            draw_problem_pane(s.world, s.look, mut v)
+                            rippope.edit.draw(s.edit, rippope.edit.Around {
+                                file: "${s.world.problem().id}.${s.edit.ed.lang.ext()}", status: s.vault.status(s.open_key()),
+                                banner: s.out.banner.clone(), warning: s.save_warning(), relative_lines: s.prefs.is_on(.RelativeLines),
+                            }, s.look, mut v)
+                            // The solution card would give the result away.
+                            let kept: Vec<lang.Language> = if s.run.finale_due { [] } else { s.solved_in() }
+                            rippope.run.draw(s.run, s.world, s.look, s.gear, kept, mut v)
                         }
                     },
-                    .Map => {
-                        draw_map_view(s, pal, mut v)
-                    },
-                    .Debug => {
-                        draw_debug_view(s, pal, mut v)
-                    },
+                    .Map => rippope.map.draw(s.map, s.world, s.look, mut v),
+                    .Debug => rippope.debug.draw(s.debug, s.world, s.look, mut v),
                 }
             }
-            draw_prefs(s, pal, mut v)
+            rippope.prefs.draw(s.prefs, s.edit.ed.lang, s.look, mut v)
         }
     }
 
     fn on(mut s: AppState, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let was = s.view
         match msg {
-            .PointerDown { x, y, clicks, shift, vh } => {
-                s.fit_viewport(vh)
-                let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
-                s.editor_focused = true
-                if clicks >= 3u32 {
-                    select_line_at(mut s.ed, pos)
-                    s.pointer_dragging = false
-                } else if clicks == 2u32 {
-                    select_word_at(mut s.ed, pos)
-                    s.pointer_dragging = false
-                } else {
-                    s.ed.buf.set_cursor(pos, shift)
-                    s.pointer_dragging = true
-                }
-                s.sync_snapshot(false)
-            },
-            .PointerMove { x, y, vh } => {
-                s.fit_viewport(vh)
-                if s.pointer_dragging {
-                    let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, s.char_w)
-                    s.ed.buf.set_cursor(pos, true)
-                    s.sync_snapshot(false)
+            .Map { msg } => {
+                if rippope.map.update(mut s.map, msg, s.world.campaign, mut s.out) is .Some(idx) {
+                    s.enter(idx)
                 }
             },
-            .PointerUp => {
-                s.pointer_dragging = false
-            },
-            .Scroll { dy, vh } => {
-                s.fit_viewport(vh)
-                let cap = max_scroll_y(s.ed.buf.line_count(), s.viewport_h)
-                let next = s.scroll_y + dy
-                s.scroll_y = if next < 0.0 { 0.0 } else if next > cap { cap } else { next }
-                s.sync_snapshot(false)
-            },
-            .EditorKey { key, mods, vh } => {
-                s.fit_viewport(vh)
-                if s.prefs_open {
-                    let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
-                    if key == ui.KeyIn.Escape || shortcut {
-                        s.show_prefs(false, mut cmds)
-                    }
+            .Edit { msg } => {
+                if rippope.edit.update(mut s.edit, msg, s.look, mut s.out) is .Some(next) {
+                    s.on(next, mut cmds)
                     return
                 }
-                s.handle_editor_key(key, mods, mut cmds)
-            },
-            .EditorText { text, vh } => {
-                s.fit_viewport(vh)
-                if !text.is_empty() && !s.prefs_open {
-                    let dec = std.text.decode_char(text, 0)
-                    s.after_edit(if dec.len == text.len() { s.ed.type_char(dec.c) } else { s.ed.paste_text(.Some(text.clone())) })
+                if !(msg is .Format) {
+                    return
                 }
             },
-            .EditorFocusChanged { focused } => {
-                s.editor_focused = focused
-                if focused {
-                    s.cursor_blink_on = true
-                    s.cursor_blink_reset = true
+            .Run { msg } => {
+                rippope.run.update(mut s.run, msg, s.world.room, s.look.now_ns, mut s.out)
+                if msg is .CardHover { .. } | .CardLeave {
+                    return
                 }
             },
-            .SetLanguage { lang } => {
-                s.change_language(lang)
-                s.status_banner = "Language: ${lang.label()}"
-                s.queue_sound(.UiClick, 0.60, 1.0)
-                s.dirty_save = true
-            },
-            .SetTheme { id } => {
-                s.theme = id
-                s.status_banner = "Code colors: ${id.label()}"
-                s.queue_sound(.UiClick, 0.60, 1.06)
-                s.dirty_save = true
-                s.refresh_panes()
-                s.pending_haptic = true
-            },
-            .ShowPrefs { open } => {
-                s.show_prefs(open, mut cmds)
-            },
-            .ToggleRelativeLines => {
-                s.ed.config.relative_line_numbers = !s.ed.config.relative_line_numbers
-                s.queue_sound(.UiClick, 0.55, 1.0)
-                s.dirty_save = true
-                s.top_bar_rev += 1
-                s.status_banner = if s.ed.config.relative_line_numbers {
-                    "Relative line numbers on"
-                } else {
-                    "Relative line numbers off"
-                }
-                if s.view_mode == .Editor && !s.prefs_open {
-                    cmds.focus(editor_viewport_id())
+            .Debug { msg } => {
+                if rippope.debug.update(mut s.debug, msg, s.look.now_ns, mut s.out) {
+                    s.record()
                 }
             },
-            .ToggleMute => {
-                s.muted = !s.muted
-                if !s.muted {
-                    s.queue_sound(.UiClick, 0.65, 1.08)
+            .Prefs { msg } => {
+                if rippope.prefs.update(mut s.prefs, msg, mut s.out) {
+                    s.keep_progress()
                 }
-                s.dirty_save = true
-                s.top_bar_rev += 1
-                s.status_banner = if s.muted { "Sound effects off" } else { "Sound effects on" }
-                if s.view_mode == .Editor && !s.prefs_open {
-                    cmds.focus(editor_viewport_id())
-                }
+                s.dress()
+                s.edit.release()
             },
-            .FormatCode => {
-                s.format_code()
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
+            .ToggleMap => s.toggle_map(),
+            .ToggleDebug => s.toggle_debug(),
+            .Enter { idx } => {
+                if s.world.campaign.status(idx) != .Locked {
+                    s.enter(idx)
                 }
             },
-            .RunJudge => {
-                s.start_judge()
-                if s.view_mode == .Editor {
-                    cmds.focus(editor_viewport_id())
-                }
+            .MarkCleared { idx } => s.mark_cleared(idx),
+            .OpenStatement { idx } => s.out.ask(.OpenUrl { url: s.world.lib.url(s.world.lib.problems[idx]) }),
+            .RunCode => s.run_code(),
+            .Save => s.save_now(),
+            .LoadSolution { lang: l } => s.load_solution(l),
+            .UseLanguage { lang: l } => {
+                s.use_language(l)
+                s.out.say("Language: ${l.label()}")
+                s.out.play(.UiClick, 0.60, 1.0)
             },
-            .ToggleMap => s.toggle_map(mut cmds),
-            .MapHover { x, y, w, h } => {
-                s.hovered_node = hit_test_map_room(s.floors[s.view_floor], x, y, w, h)
-            },
-            .MapLeave => {
-                s.hovered_node = .None
-            },
-            .MapClick { x, y, w, h } => {
-                if hit_test_map_room(s.floors[s.view_floor], x, y, w, h) is .Some(idx) {
-                    // The first click walks the hero over; clicking her room again enters it.
-                    let entering = idx == s.selected_map_node && node_status(s.floors, s.solved, idx) != .Locked
-                    s.selected_map_node = idx
-                    s.queue_sound(.UiClick, 0.55, 1.0)
-                    if entering {
-                        s.switch_to_problem(idx)
-                        cmds.focus(editor_viewport_id())
-                    }
-                }
-            },
-            .ViewFloor { idx } => {
-                if idx < s.floors.len() {
-                    s.view_floor = idx
-                    s.hovered_node = .None
-                    let f = s.floors[idx]
-                    s.selected_map_node = for i in f.first..f.first + f.count {
-                        if node_status(s.floors, s.solved, i) == .Available {
-                            break i
-                        }
-                    } else {
-                        f.first
-                    }
-                    s.queue_sound(.UiClick, 0.60, 1.0)
-                }
-            },
-            .StepRoom { forward } => {
-                let f = s.floors[s.view_floor]
-                if forward && s.selected_map_node + 1 < f.first + f.count {
-                    s.selected_map_node += 1
-                } else if !forward && s.selected_map_node > f.first {
-                    s.selected_map_node -= 1
-                }
-                s.queue_sound(.UiClick, 0.45, 1.0)
-            },
-            .OpenStatement { idx } => {
-                if idx < s.problems.len() {
-                    s.pending_url = .Some(s.problems[idx].url())
-                }
-            },
-            .SelectProblem { idx } => {
-                let st = node_status(s.floors, s.solved, idx)
-                if st != .Locked {
-                    s.switch_to_problem(idx)
-                    cmds.focus(editor_viewport_id())
-                }
-            },
-            .LoadSolution { lang } => {
-                s.load_solution(lang)
-                cmds.focus(editor_viewport_id())
-            },
-            .CardHover { i, x, y } => s.card_hover = .Some((i, x, y)),
-            .CardLeave => s.card_hover = .None,
-            .CardPick { i } => {
-                if s.case_progress(i) > 0.0 {
-                    s.picked_card = .Some(i)
-                } else {
-                    s.status_banner = "Run your code to turn this card over"
-                }
-                s.queue_sound(.UiClick, 0.55, 1.1)
-                cmds.focus(editor_viewport_id())
-            },
-            .ToggleCardMotion => {
-                s.still_cards = !s.still_cards
-                s.queue_sound(.UiClick, 0.55, 1.0)
-                s.dirty_save = true
-            },
-            .ToggleProblemSolved { idx } => {
-                if idx < s.solved.len() {
-                    if s.solved[idx] {
-                        s.solved[idx] = false
-                    } else {
-                        s.keep_claimed_solution(idx)
-                        let _ = s.clear_room(idx)
-                        s.fx.spawn_ac_celebration(340.0, 260.0)
-                    }
-                    s.dirty_save = true
-                    s.queue_sound(if s.solved[idx] { .MapUnlock } else { .UiClick }, 0.70, 1.0)
-                    s.refresh_panes()
-                    s.pending_haptic = true
-                }
-            },
-            .ToggleDebug => s.toggle_debug(mut cmds),
-            .DebugPlay => s.debug_play(),
-            .DebugStep { forward } => {
-                if forward {
-                    s.debug_seek(s.dbg.pos + 1)
-                } else if s.dbg.pos > 0 {
-                    s.debug_seek(s.dbg.pos - 1)
-                }
-            },
-            .DebugSeek { step } => s.debug_seek(step),
-            .DebugLine { line } => {
-                if s.dbg.next_visit(line) is .Some(step) {
-                    s.debug_seek(step)
-                } else {
-                    s.queue_sound(.Backspace, 0.4, 1.0)
-                }
-            },
-            .DebugSpeed { speed } => {
-                s.dbg.speed = speed
-                s.queue_sound(.UiClick, 0.5, 0.9 + speed.to_f32() * 0.06)
-            },
-            .DebugWatch { name } => {
-                s.dbg.toggle_watch(name)
-                s.queue_sound(.BracketSnap, 0.5, if s.dbg.is_watched(name) { 1.2 } else { 0.9 })
-            },
-            .DebugChange { watch, forward } => {
-                if s.dbg.next_change(watch, forward) is .Some(step) {
-                    s.debug_seek(step)
-                }
-            },
-            .DebugStopOnWatch => {
-                s.dbg.stop_on_watch = !s.dbg.stop_on_watch
-                s.queue_sound(.UiClick, 0.55, 1.0)
-            },
-            .DebugHover { name } => s.dbg.hovered = name.clone(),
-            .DebugInput { sample } => s.debug_input(sample, .None),
-            .DebugPaste => s.pending_clipboard_paste = true,
-            .DebugScroll { dy } => s.dbg.code_nudge += dy,
-            .DebugFloorScroll { dy } => s.dbg.floor_nudge += dy,
-            .Quit => {
-                cmds.quit()
-            },
+            .Quit => cmds.quit(),
+        }
+        // Whatever was clicked, the keyboard goes back to the code.
+        if s.view == .Editor && !s.prefs.open {
+            if was != .Editor {
+                s.edit.sync(false)
+            }
+            cmds.focus(editor_viewport_id())
         }
     }
 }

@@ -81,8 +81,10 @@ pub enum Ending {
 }
 
 pub struct TraceRequest {
+    /// Counts up from 1, so recordings can be given up.
+    pub run: u64,
     pub problem_idx: u64,
-    pub lang: editor.Language,
+    pub lang: lang.Language,
     pub source: str,
     pub input: str,
     /// Directory with the recording helpers.
@@ -90,6 +92,7 @@ pub struct TraceRequest {
 }
 
 pub struct Trace {
+    pub run: u64,
     pub problem_idx: u64,
     pub source: str,
     pub input: str,
@@ -99,12 +102,12 @@ pub struct Trace {
     pub ending: Ending,
     pub end_line: u64,
     pub message: str,
-    pub diagnostics: Vec<editor.Diagnostic>,
+    pub diagnostics: Vec<lang.Diagnostic>,
 }
 
 priv fn failed_trace(req: TraceRequest, message: str) -> Trace {
     Trace {
-        problem_idx: req.problem_idx, source: req.source.clone(), input: req.input.clone(), output: "", values: [], steps: [],
+        run: req.run, problem_idx: req.problem_idx, source: req.source.clone(), input: req.input.clone(), output: "", values: [], steps: [],
         ending: .Failed, end_line: 0, message: truncate_preview(message, MAX_CAPTURED_PREVIEW), diagnostics: [],
     }
 }
@@ -237,80 +240,87 @@ priv fn command(program: str, move args: Vec<str>, cwd: str, timeout_ns: u64) ->
     std.sys.Command { program: program.clone(), args: move args, cwd: cwd.clone(), stdout: .Capture, stderr: .Capture, timeout_ns }
 }
 
-/// Runs `req.source` on `req.input` and records it. Needs the same services as the judge's worker.
-pub fn run_trace_with_env(req: TraceRequest, env: Env) -> Trace needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    if req.lang != .Cpp && req.lang != .Python {
-        return failed_trace(req, "The debugger follows C++ and Python. Pick one of them in Preferences.")
+/// Runs `req.source` on `req.input` and records it, or returns nothing once `stop` gives the recording up.
+pub fn run_trace(req: TraceRequest, env: Env, stop: Stop) -> Option<Trace> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Meter } {
+    let spec = req.lang.spec()
+    let helpers: Vec<str> = match spec.tracer {
+        .None => return .Some(failed_trace(req, "The debugger follows ${lang.list_labels({ s => s.tracer != .None })}. Pick one of them in Preferences.")),
+        .Instrumented => ["trace.hpp", "instrument.py"],
+        .Interpreted => ["trace_py.py"],
     }
     let work_dir = "${env.tmp_dir}/rippope_trace_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
     if !make_dir_quiet(work_dir) {
-        return failed_trace(req, "Could not create a scratch directory: ${work_dir}")
+        return .Some(failed_trace(req, "Could not create a scratch directory: ${work_dir}"))
     }
     defer {
         let _ = remove_tree_quiet(work_dir)
     }
-    let cpp = req.lang == .Cpp
-    let src_name = if cpp { "solution.cpp" } else { "solution.py" }
-    let helpers: Vec<str> = if cpp { ["trace.hpp", "instrument.py"] } else { ["trace_py.py"] }
     for name in helpers {
         let .Some(text) = read_text_file("${req.helpers}/${name}") else {
-            return failed_trace(req, "The debugger's ${name} is missing from ${req.helpers}.")
+            return .Some(failed_trace(req, "The debugger's ${name} is missing from ${req.helpers}."))
         }
         let _ = write_text_file("${work_dir}/${name}", text)
     }
-    if !write_text_file("${work_dir}/${src_name}", req.source) || !write_text_file("${work_dir}/input.txt", req.input) {
-        return failed_trace(req, "Could not write the program to ${work_dir}.")
+    if !write_source(spec, work_dir, req.lang.source_name(), req.source) || !write_text_file("${work_dir}/input.txt", req.input) {
+        return .Some(failed_trace(req, "Could not write the program to ${work_dir}."))
     }
 
-    let py = pick_python_bin()
-    let run = "exec ${py} trace_py.py < input.txt > output.txt 2> errors.txt"
-    if cpp {
-        let _ = make_dir_quiet("${work_dir}/bits")
-        let _ = write_text_file("${work_dir}/bits/stdc++.h", BITS_STDCPP_SHIM)
-        if build_traced(req, work_dir, py) is .Some(failure) {
-            return failure
-        }
-        run = "exec ./traced < input.txt > output.txt 2> errors.txt"
-    } else {
-        match run_command_status(command(py, ["-m", "py_compile", src_name.clone()], work_dir, 10_000_000_000u64)) {
-            .Ok(out) => {
-                if !is_zero_exit(out.status) {
-                    return compile_failure(req, combine_err_text(out.stdout, out.stderr, work_dir), src_name)
-                }
-            },
-            .Err(err) => return failed_trace(req, "Failed to invoke the Python interpreter (${err.path})"),
-        }
+    let py = pick_program(lang.Language.Python.spec().run.programs, env)
+    let ready = if spec.tracer == .Instrumented { build_traced(req, spec, env, work_dir, py, stop) } else { check_source(req, spec, env, work_dir, stop) }
+    match move ready {
+        .Ready => {},
+        .Stopped => return .None,
+        .Failed { trace } => return .Some(move trace),
     }
+    let run = if spec.tracer == .Instrumented { "exec ./traced" } else { "exec ${py} trace_py.py" }
     // Output goes to a file rather than a pipe, so the program can tell how much it has printed.
-    match run_command_status(command("/bin/sh", ["-c", run], work_dir, TRACE_TIMEOUT_NS)) {
-        .Ok(_) => {},
-        .Err(err) => {
-            if !(err.kind is .TimedOut) {
-                return failed_trace(req, "Failed to start the program (${err.path})")
-            }
-        },
+    match watch(command("/bin/sh", ["-c", "${run} < input.txt > output.txt 2> errors.txt"], work_dir, TRACE_TIMEOUT_NS), "", req.run, stop, 0).end {
+        .Stopped => return .None,
+        .Lost => return .Some(failed_trace(req, "Failed to start the program")),
+        _ => {},
     }
     let raw = read_text_file("${work_dir}/trace.txt") ?? ""
     let t = read_trace(req, raw, read_text_file("${work_dir}/output.txt") ?? "")
     if t.ending == .Failed && raw.is_empty() {
         t.message = truncate_preview(read_text_file("${work_dir}/errors.txt") ?? "The program did not start.", MAX_CAPTURED_PREVIEW)
     }
-    t
+    .Some(move t)
 }
 
-priv fn compile_failure(req: TraceRequest, text: str, src_name: str) -> Trace {
+priv fn compile_failure(req: TraceRequest, text: str) -> Trace {
     let t = failed_trace(req, text)
-    t.diagnostics = parse_compiler_diagnostics(req.lang, text, src_name)
+    t.diagnostics = read_errors(req.lang.spec().errors, text, req.lang.source_name())
     t
 }
 
-/// Instruments and compiles a C++ program. Returns a report only if that did not work.
-priv fn build_traced(req: TraceRequest, work_dir: str, py: str) -> Option<Trace> needs { std.sys.Fs, std.sys.Process } {
+/// What came of getting a program ready to be recorded.
+priv enum Prepared {
+    Ready,
+    Stopped,
+    Failed { trace: Trace },
+}
+
+/// Has the language's own tools look for mistakes.
+priv fn check_source(req: TraceRequest, spec: lang.Spec, env: Env, work_dir: str, stop: Stop) -> Prepared needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Meter } {
+    let .Some(tool) = spec.build else { return .Ready }
+    let cmd = tool_command(tool, env, work_dir, req.lang.source_name(), tool.limit_ms)
+    let built = watch(cmd, "", req.run, stop, 0)
+    match built.end {
+        .Exited { code } => if code == 0 { .Ready } else { .Failed { trace: compile_failure(req, combine_err_text(built.stdout, built.stderr, work_dir)) } },
+        .Stopped => .Stopped,
+        _ => .Failed { trace: failed_trace(req, "Could not start ${cmd.program}, which builds ${spec.label} programs") },
+    }
+}
+
+/// Instruments and compiles a C++ program.
+priv fn build_traced(req: TraceRequest, spec: lang.Spec, env: Env, work_dir: str, py: str, stop: Stop) -> Prepared needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Meter } {
+    let .Some(tool) = spec.build else { return .Ready }
+    let cxx = pick_program(tool.programs, env)
     let steps: [Vec<str>; 2] = [
         [py.clone(), "instrument.py", "solution.cpp", "traced.cpp", work_dir.clone()],
         [
             // Checks turn mistakes that would silently corrupt memory into a stop on the right line.
-            pick_cpp_compiler(), "-std=c++20", "-O0", "-w", "-I", work_dir.clone(), "-ftrivial-auto-var-init=pattern",
+            cxx.clone(), "-std=c++20", "-O0", "-w", "-I", work_dir.clone(), "-ftrivial-auto-var-init=pattern",
             "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE",
             "-fsanitize=bounds,signed-integer-overflow,integer-divide-by-zero",
             "-fsanitize-trap=bounds,signed-integer-overflow,integer-divide-by-zero",
@@ -318,24 +328,16 @@ priv fn build_traced(req: TraceRequest, work_dir: str, py: str) -> Option<Trace>
         ],
     ]
     for step in steps {
-        let args = step.slice(1, step.len())
-        let ok = match run_command_status(command(step[0], move args, work_dir, 20_000_000_000u64)) {
-            .Ok(out) => is_zero_exit(out.status),
-            .Err(_) => false,
-        }
-        if ok {
-            continue
+        match watch(command(step[0], step.slice(1, step.len()), work_dir, 20_000_000_000u64), "", req.run, stop, 0).end {
+            .Exited { code: 0 } => continue,
+            .Stopped => return .Stopped,
+            _ => {},
         }
         // Errors in the instrumented copy would only confuse, so the original is checked for its own.
-        match run_command_status(command(pick_cpp_compiler(), ["-std=c++20", "-fsyntax-only", "-fdiagnostics-color=never", "-I", work_dir.clone(), "solution.cpp"], work_dir, 20_000_000_000u64)) {
-            .Ok(out) => {
-                if !is_zero_exit(out.status) {
-                    return .Some(compile_failure(req, combine_err_text(out.stdout, out.stderr, work_dir), "solution.cpp"))
-                }
-            },
-            .Err(err) => return .Some(failed_trace(req, "Failed to invoke the C++ compiler (${err.path})")),
+        return match check_source(req, spec, env, work_dir, stop) {
+            .Ready => .Failed { trace: failed_trace(req, "This program compiles, but the debugger could not follow it.") },
+            other => move other,
         }
-        return .Some(failed_trace(req, "This program compiles, but the debugger could not follow it."))
     }
-    .None
+    .Ready
 }

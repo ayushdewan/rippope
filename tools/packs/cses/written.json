@@ -1,0 +1,572 @@
+{
+  "1068": {
+    "title": "Weird Algorithm",
+    "brief": "Simulate the Collatz sequence from n down to 1.",
+    "story": [
+      "Consider an algorithm that takes as input a positive integer n. If n is even, the algorithm divides it by two, and if n is odd, the algorithm multiplies it by three and adds one.",
+      "The algorithm repeats this until n is one. Your task is to simulate the execution of the algorithm for a given value of n."
+    ],
+    "input": "The only input line contains an integer n.",
+    "output": "Print a line that contains all values of n during the algorithm, separated by spaces.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁶",
+        "use 64-bit integers; intermediate values exceed 32-bit"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "3",
+        "3 10 5 16 8 4 2 1"
+      ],
+      [
+        "1",
+        "1"
+      ],
+      [
+        "7",
+        "7 22 11 34 17 52 26 13 40 20 10 5 16 8 4 2 1"
+      ],
+      [
+        "15",
+        "15 46 23 70 35 106 53 160 80 40 20 10 5 16 8 4 2 1"
+      ]
+    ],
+    "starters": {
+      "cpp": "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n;\n    cin >> n;\n    while (true) {\n        cout << n;\n        if (n == 1) break;\n        cout << ' ';\n        n = (n % 2 == 0) ? (n / 2) : (3 * n + 1);\n    }\n    cout << '\\n';\n    return 0;\n}",
+      "python": "import sys\ninput = sys.stdin.readline\n\ndef solve():\n    n = int(input())\n    out = [str(n)]\n    while n != 1:\n        n = n // 2 if n % 2 == 0 else 3 * n + 1\n        out.append(str(n))\n    print(\" \".join(out))\n\nif __name__ == \"__main__\":\n    solve()",
+      "blood": "namespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let raw = (buf.to_str() ?? \"\").trim()\n        let n = std.num.parse_u64(raw) ?? 1\n        let out = std.bytes.Bytes.new()\n        while true {\n            out.push_u64(n)\n            if n == 1 { break }\n            out.push_byte(32u8)\n            n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }\n        }\n        out.push_byte(10u8)\n        let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => () }\n        0u8\n    }\n}",
+      "rust": "use std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let mut n: u64 = s.trim().parse().unwrap();\n    let mut out = Vec::new();\n    loop {\n        out.push(n.to_string());\n        if n == 1 { break; }\n        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };\n    }\n    println!(\"{}\", out.join(\" \"));\n}"
+    }
+  },
+  "1083": {
+    "title": "Missing Number",
+    "brief": "Find the single absent integer from 1..n in O(n) time.",
+    "story": [
+      "You are given all numbers between 1, 2, …, n except one. Your task is to find the missing number."
+    ],
+    "input": "The first input line contains an integer n. The second line contains n − 1 distinct integers, each between 1 and n.",
+    "output": "Print the missing number.",
+    "limits": [
+      [
+        "2 ≤ n ≤ 2·10⁵",
+        "n(n+1)/2 requires 64-bit arithmetic"
+      ],
+      [
+        "1 ≤ aᵢ ≤ n",
+        "all n − 1 values are distinct"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5\n2 3 1 5",
+        "4"
+      ],
+      [
+        "2\n2",
+        "1"
+      ],
+      [
+        "10\n1 2 3 4 5 6 7 8 9",
+        "10"
+      ]
+    ]
+  },
+  "1069": {
+    "title": "Repetitions",
+    "brief": "Find the longest contiguous run of identical DNA characters.",
+    "story": [
+      "You are given a DNA sequence: a string consisting of characters A, C, G, and T. Your task is to find the longest repetition in the sequence.",
+      "A repetition is a maximum-length substring containing only one type of character."
+    ],
+    "input": "The only input line contains a string of n characters.",
+    "output": "Print one integer: the length of the longest repetition.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁶",
+        "linear single pass required"
+      ],
+      [
+        "sᵢ ∈ {A, C, G, T}",
+        "uppercase DNA alphabet"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "ATTCGGGA",
+        "3"
+      ],
+      [
+        "A",
+        "1"
+      ],
+      [
+        "AAAACCCCCGG",
+        "5"
+      ]
+    ]
+  },
+  "1094": {
+    "title": "Increasing Array",
+    "brief": "Minimum single-element increments to make an array non-decreasing.",
+    "story": [
+      "You are given an array of n integers. You want to modify the array so that it is increasing, i.e., every element is at least as large as the previous element.",
+      "On each move, you may increase the value of any element by one. What is the minimum number of moves required?"
+    ],
+    "input": "The first input line contains an integer n. The second line contains n integers x₁, x₂, …, xₙ.",
+    "output": "Print the minimum number of moves.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "array length"
+      ],
+      [
+        "1 ≤ xᵢ ≤ 10⁹",
+        "total moves can exceed 2³¹ − 1"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5\n3 2 5 1 7",
+        "5"
+      ],
+      [
+        "1\n10",
+        "0"
+      ],
+      [
+        "4\n1000000000 1 1 1",
+        "2999999997",
+        "Hidden #3 (64-bit)"
+      ]
+    ]
+  },
+  "1621": {
+    "title": "Distinct Numbers",
+    "brief": "Count how many distinct values appear in a list of n integers.",
+    "story": [
+      "You are given a list of n integers, and your task is to calculate the number of distinct values in the list."
+    ],
+    "input": "The first input line has an integer n. The second line has n integers x₁, x₂, …, xₙ.",
+    "output": "Print one integer: the number of distinct values.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "prefer O(n log n) sort over unseeded hash sets"
+      ],
+      [
+        "1 ≤ xᵢ ≤ 10⁹",
+        "value range"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5\n2 3 2 2 3",
+        "2"
+      ],
+      [
+        "1\n999999999",
+        "1"
+      ],
+      [
+        "6\n5 1 5 2 3 1",
+        "4"
+      ]
+    ]
+  },
+  "1640": {
+    "title": "Sum of Two Values",
+    "brief": "Find two distinct 1-based positions whose values sum to x.",
+    "story": [
+      "You are given an array of n integers, and your task is to find two values (at distinct positions) whose sum is x."
+    ],
+    "input": "The first input line has two integers n and x: the array size and the target sum. The second line has n integers a₁, a₂, …, aₙ.",
+    "output": "Print two integers: the 1-based positions of the values (in ascending order). If there are no solutions, print IMPOSSIBLE.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "O(n log n) two pointers or map"
+      ],
+      [
+        "1 ≤ x, aᵢ ≤ 10⁹",
+        "positive integer inputs"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "4 8\n2 7 5 1",
+        "2 4"
+      ],
+      [
+        "3 10\n1 2 3",
+        "IMPOSSIBLE"
+      ],
+      [
+        "2 6\n3 3",
+        "1 2"
+      ]
+    ]
+  },
+  "1617": {
+    "title": "Bit Strings",
+    "brief": "Calculate 2ⁿ modulo 10⁹ + 7.",
+    "story": [
+      "Your task is to calculate the number of bit strings of length n.",
+      "For example, if n = 3, the correct answer is 8, because the possible bit strings are 000, 001, 010, 011, 100, 101, 110, and 111."
+    ],
+    "input": "The only input line has an integer n.",
+    "output": "Print the result modulo 10⁹ + 7.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁶",
+        "bit string length"
+      ],
+      [
+        "MOD = 10⁹ + 7",
+        "prime modulus 1000000007"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "3",
+        "8"
+      ],
+      [
+        "1",
+        "2"
+      ],
+      [
+        "100",
+        "976371285",
+        "Hidden #3 (MOD)"
+      ]
+    ]
+  },
+  "1643": {
+    "title": "Maximum Subarray Sum",
+    "brief": "Classic Kadane's algorithm for maximum non-empty contiguous sum.",
+    "story": [
+      "Given an array of n integers, your task is to find the maximum sum of values in a contiguous, nonempty subarray."
+    ],
+    "input": "The first input line has an integer n. The second line has n integers x₁, x₂, …, xₙ.",
+    "output": "Print one integer: the maximum subarray sum.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "non-empty subarray required"
+      ],
+      [
+        "−10⁹ ≤ xᵢ ≤ 10⁹",
+        "all elements may be negative"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "8\n-1 3 -2 5 3 -5 2 2",
+        "9"
+      ],
+      [
+        "4\n-5 -2 -8 -3",
+        "-2",
+        "Hidden #2 (all neg)"
+      ],
+      [
+        "3\n1000000000 1000000000 1000000000",
+        "3000000000",
+        "Hidden #3 (64-bit)"
+      ]
+    ]
+  },
+  "1633": {
+    "title": "Dice Combinations",
+    "brief": "Count ordered ways to construct sum n by rolling a 6-sided die.",
+    "story": [
+      "Your task is to count the number of ways to construct sum n by throwing a dice one or more times. Each throw produces an outcome between 1 and 6.",
+      "For example, if n = 3, there are 4 ways: 1+1+1, 1+2, 2+1, and 3."
+    ],
+    "input": "The only input line has an integer n.",
+    "output": "Print the number of ways modulo 10⁹ + 7.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁶",
+        "1D DP state dp[0..n]"
+      ],
+      [
+        "MOD = 10⁹ + 7",
+        "reduce after each transition"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "3",
+        "4"
+      ],
+      [
+        "6",
+        "32"
+      ],
+      [
+        "50",
+        "660641036",
+        "Hidden #3 (MOD)"
+      ]
+    ]
+  },
+  "1192": {
+    "title": "Counting Rooms",
+    "brief": "Count connected floor components on an n × m building grid.",
+    "story": [
+      "You are given a map of a building, and your task is to count the number of its rooms. The size of the map is n × m squares, and each square is either floor (.) or wall (#).",
+      "You can walk left, right, up, and down through the floor squares."
+    ],
+    "input": "The first input line has two integers n and m: the height and width of the map. Then there are n lines of m characters describing the map.",
+    "output": "Print one integer: the number of rooms.",
+    "limits": [
+      [
+        "1 ≤ n, m ≤ 1000",
+        "up to 10⁶ grid cells; prefer iterative BFS/DFS"
+      ],
+      [
+        "cell ∈ { '.', '#' }",
+        "4-directional connectivity"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5 8\n########\n#..#...#\n####.#.#\n#..#...#\n########",
+        "3"
+      ],
+      [
+        "2 2\n..\n..",
+        "1"
+      ],
+      [
+        "3 3\n.#.\n#.#\n.#.",
+        "4"
+      ]
+    ]
+  },
+  "1095": {
+    "title": "Exponentiation",
+    "brief": "Compute aᵇ mod (10⁹ + 7) via binary exponentiation for n queries.",
+    "story": [
+      "Your task is to efficiently calculate values aᵇ modulo 10⁹ + 7.",
+      "Note that in this task we assume that 0⁰ = 1."
+    ],
+    "input": "The first input line contains an integer n: the number of calculations. After this, there are n lines, each containing two integers a and b.",
+    "output": "Print each value aᵇ modulo 10⁹ + 7 on its own line.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "O(log b) per query"
+      ],
+      [
+        "0 ≤ a, b ≤ 10⁹",
+        "remember 0⁰ = 1"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "3\n3 4\n2 8\n123 123",
+        "81\n256\n921450052"
+      ],
+      [
+        "3\n0 0\n0 5\n7 0",
+        "1\n0\n1",
+        "Hidden #2 (0^0)"
+      ]
+    ]
+  },
+  "1634": {
+    "title": "Minimizing Coins",
+    "brief": "Find the minimum number of coins required to make exact sum x.",
+    "story": [
+      "Consider a money system consisting of n coins. Each coin has a positive integer value. Your task is to produce a sum of money x using the available coins in such a way that the number of coins is minimal.",
+      "For example, if the coins are {1, 5, 7} and the desired sum is 11, an optimal solution is 5 + 5 + 1 which requires 3 coins."
+    ],
+    "input": "The first input line has two integers n and x. The second line has n distinct integers c₁, c₂, …, cₙ.",
+    "output": "Print one integer: the minimum number of coins. If it is not possible to produce the desired sum, print −1.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 100",
+        "number of coin denominations"
+      ],
+      [
+        "1 ≤ x ≤ 10⁶",
+        "target sum; O(n·x) DP fits comfortably"
+      ],
+      [
+        "1 ≤ cᵢ ≤ 10⁶",
+        "each coin may be used arbitrarily many times"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "3 11\n1 5 7",
+        "3"
+      ],
+      [
+        "2 7\n2 4",
+        "-1",
+        "Hidden #2 (-1)"
+      ],
+      [
+        "3 12\n1 4 6",
+        "2"
+      ]
+    ]
+  },
+  "1646": {
+    "title": "Static Range Sum",
+    "brief": "Answer q range sum queries [a, b] in O(1) using prefix sums.",
+    "story": [
+      "Given an array of n integers, your task is to process q queries of the form: what is the sum of values in range [a, b]?"
+    ],
+    "input": "The first input line has two integers n and q. The second line has n integers x₁, …, xₙ. Finally, there are q lines each containing two integers a and b.",
+    "output": "Print the result of each query on its own line.",
+    "limits": [
+      [
+        "1 ≤ n, q ≤ 2·10⁵",
+        "O(n + q) total time"
+      ],
+      [
+        "1 ≤ xᵢ ≤ 10⁹",
+        "prefix sums need 64-bit integers"
+      ],
+      [
+        "1 ≤ a ≤ b ≤ n",
+        "1-based inclusive query bounds"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "8 4\n3 2 4 5 1 1 5 3\n2 4\n5 6\n1 8\n3 3",
+        "11\n2\n24\n4"
+      ],
+      [
+        "3 2\n1000000000 1000000000 1000000000\n1 3\n2 3",
+        "3000000000\n2000000000",
+        "Hidden #2 (64-bit)"
+      ]
+    ]
+  },
+  "1193": {
+    "title": "Labyrinth",
+    "brief": "Reconstruct the shortest L/R/U/D path from A to B in a maze.",
+    "story": [
+      "You are given a map of a labyrinth, and your task is to find a path from start (A) to end (B). You can walk left, right, up, and down."
+    ],
+    "input": "The first input line has two integers n and m. Then there are n lines of m characters: '.' floor, '#' wall, 'A' start, 'B' end.",
+    "output": "First print YES if there is a path, and NO otherwise. If YES, print the length of the shortest path and its description as a string of L, R, U, D.",
+    "limits": [
+      [
+        "1 ≤ n, m ≤ 1000",
+        "BFS guarantees shortest unweighted path"
+      ],
+      [
+        "exactly one A and B",
+        "store parent direction per cell"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5 8\n########\n#.A#...#\n#.##.#B#\n#......#\n########",
+        "YES\n9\nLDDRRRRRU"
+      ],
+      [
+        "3 3\nA#.\n##.\n..B",
+        "NO",
+        "Hidden #2 (NO)"
+      ],
+      [
+        "1 4\nA..B",
+        "YES\n3\nRRR"
+      ]
+    ]
+  },
+  "1674": {
+    "title": "Subordinates",
+    "brief": "Compute the subtree size minus 1 for every node in a rooted tree.",
+    "story": [
+      "Given the structure of a company, your task is to calculate for each employee the number of their subordinates."
+    ],
+    "input": "The first input line has an integer n: the number of employees (numbered 1..n, where 1 is the general director). The next line has n − 1 integers: for each employee 2..n, their direct boss.",
+    "output": "Print n integers: for each employee 1..n, the number of their subordinates.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 2·10⁵",
+        "use iterative post-order on deep chains"
+      ],
+      [
+        "1 ≤ bossᵢ ≤ n",
+        "forms a rooted tree at node 1"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "5\n1 1 2 3",
+        "4 1 1 0 0"
+      ],
+      [
+        "4\n1 2 3",
+        "3 2 1 0",
+        "Hidden #2 (chain)"
+      ],
+      [
+        "4\n1 1 1",
+        "3 0 0 0",
+        "Hidden #3 (star)"
+      ]
+    ]
+  },
+  "1671": {
+    "title": "Shortest Routes I",
+    "brief": "Single-source shortest flight distances from city 1 via Dijkstra.",
+    "story": [
+      "There are n cities and m flight connections between them. Your task is to determine the length of the shortest route from Syrjälä (city 1) to every city."
+    ],
+    "input": "The first input line has two integers n and m. After this, there are m lines describing the one-way flights: three integers a, b, and c (from a to b with length c).",
+    "output": "Print n integers: the shortest route lengths from city 1 to cities 1, 2, …, n.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁵",
+        "cities numbered 1..n"
+      ],
+      [
+        "1 ≤ m ≤ 2·10⁵",
+        "O((n + m) log n) min-heap Dijkstra"
+      ],
+      [
+        "1 ≤ c ≤ 10⁹",
+        "distances up to 10¹⁴; use 64-bit ints"
+      ]
+    ],
+    "samples": 1,
+    "tests": [
+      [
+        "3 4\n1 2 6\n1 3 2\n3 2 3\n1 3 4",
+        "0 5 2"
+      ],
+      [
+        "4 3\n1 2 1000000000\n2 3 1000000000\n3 4 1000000000",
+        "0 1000000000 2000000000 3000000000",
+        "Hidden #2 (64-bit)"
+      ]
+    ]
+  }
+}

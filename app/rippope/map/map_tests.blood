@@ -1,0 +1,35 @@
+/// Tests for getting around on the map.
+namespace rippope.map
+
+test "every room on every floor can be clicked at its own center" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    for f in app.world.campaign.floors {
+        for room in 0..f.count {
+            let (x, y) = map_room_xy(f, room, 1010.0, 604.0)
+            assert hit_test_map_room(f, x, y, 1010.0, 604.0) == .Some(f.first + room)
+        }
+    }
+}
+
+test "the first click walks over, the second enters, and sealed rooms stay shut" {
+    let lib = content.load()
+    let c = campaign.State.new(lib)
+    let _ = c.clear(0)
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let f = c.floors[0]
+    let (x, y) = map_room_xy(f, 1, 1010.0, 604.0)
+    assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.selected == 1
+    assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .Some(1)
+    let (x, y) = map_room_xy(f, 5, 1010.0, 604.0)
+    for _ in 0..2u64 {
+        assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    }
+    // Steps stay on the floor.
+    s.selected = f.first
+    assert update(mut s, .Step { forward: false }, c, mut out) == .None
+    assert s.selected == f.first
+    assert update(mut s, .View { floor: 999 }, c, mut out) == .None && s.view_floor == 0
+    assert update(mut s, .View { floor: 1 }, c, mut out) == .None && s.selected == c.floors[1].first
+}

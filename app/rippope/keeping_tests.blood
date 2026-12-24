@@ -1,0 +1,154 @@
+/// Tests that no code or progress is lost, whatever the disk does.
+namespace rippope
+
+priv fn opened() -> (AppState, ui.Scene<Msg>, ui.FakeShell, ui.OutlineText) {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
+    (move app, move w, move sh, text)
+}
+
+/// What the app has asked to have written since last time.
+priv fn asked(mut app: AppState) -> Vec<vault.Parcel> {
+    let out: Vec<vault.Parcel> = []
+    for e in move app.take_effects() {
+        if move e is .Keep { parcel } {
+            out.push(move parcel)
+        }
+    }
+    out
+}
+
+const DRAFT: str = "drafts/cses/1068.cpp"
+
+test "code that has not passed survives quitting" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.edit.ed.set_text("// unfinished")
+    app.enter(1)
+    app.edit.ed.set_text("// also unfinished")
+    let next = reopened(mut app)
+    assert next.world.room == 0
+    assert next.edit.ed.buf.text() == "// unfinished"
+    let _ = next.world.campaign.clear(0)
+    next.enter(1)
+    assert next.edit.ed.buf.text() == "// also unfinished"
+}
+
+test "a draft wins over the code that passed before it" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.restore([found(DRAFT, "// better idea"), found("solutions/1068.cpp", "// passed")])
+    assert app.edit.ed.buf.text() == "// better idea"
+    assert app.solution(0, .Cpp) == .Some("// passed")
+}
+
+test "typing is saved a moment after it stops, and untouched rooms leave no files" {
+    let (app, w, _, _) = opened()
+    let _ = app.advance(2_000_000_000u64)
+    assert asked(mut app).is_empty()
+    assert app.vault.status(DRAFT) == .Untouched
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 120u32 } })
+    let _ = app.advance(2_100_000_000u64)
+    assert asked(mut app).is_empty()
+    assert app.vault.status(DRAFT) == .Unsaved
+    assert app.ms_until_frame(false, 2_100_000_000u64) <= 700
+    let _ = app.advance(3_000_000_000u64)
+    let files = asked(mut app)
+    assert files.len() == 1
+    assert files[0].key == DRAFT
+    assert files[0].text == app.edit.ed.buf.text()
+    assert app.vault.status(DRAFT) == .Saving
+    app.kept(DRAFT, files[0].rev, .None)
+    assert app.vault.status(DRAFT) == .Saved
+}
+
+test "the save button and Cmd+S write at once, and a failure keeps the code unsaved" {
+    let (app, w, sh, text) = opened()
+    let button = ui.key("root").child("page").child("workspace").child("center_pane").child("file_bar").child("save")
+    w.input(mut app, ui.Input.Activate { id: button })
+    let first = asked(mut app)
+    assert first.len() == 1
+    app.kept(DRAFT, first[0].rev, .None)
+
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 120u32 } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 115u32 }, mods: ui.Mods { cmd: true } })
+    let files = asked(mut app)
+    assert files.len() == 1
+    assert files[0].text == app.edit.ed.buf.text()
+    app.kept(DRAFT, files[0].rev, .Some("the disk is full"))
+    assert app.vault.status(DRAFT) == .Failed { why: "the disk is full" }
+    // The control above the code says so, not the status bar.
+    assert app.save_warning() == ""
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+
+    // Away from the editor the same keys work, and what is stuck is named.
+    app.enter(1)
+    assert app.save_warning().contains(DRAFT)
+    app.toggle_map()
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 115u32 }, mods: ui.Mods { cmd: true } })
+    let again: Vec<str> = []
+    for p in asked(mut app) {
+        again.push(p.key.clone())
+    }
+    assert again.contains(DRAFT)
+}
+
+test "progress that cannot be read is never written over" {
+    let files: Vec<vault.Found> = [found(vault.PROGRESS, "\u{1}\u{2} not a save"), found(vault.PROGRESS, "version=99\nsolved=a/b\n"), vault.Found { key: vault.PROGRESS, text: .Err("the system does not allow it") }]
+    for bad in move files {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.restore([move bad])
+        app.edit.ed.set_text("// still safe")
+        app.leave()
+        let files = asked(mut app)
+        assert files.len() == 1
+        assert files[0].key == DRAFT
+        assert app.save_warning().contains("could not be read")
+    }
+}
+
+test "a save from before ids is copied aside before it is replaced" {
+    let old = "version=2\ntheme=1\nlanguage=C++20\nactive_problem=1083\nsolved=1068\nbest_ms=1068:133\n"
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.restore([found(vault.PROGRESS, old)])
+    assert app.world.room == 1
+    assert app.world.campaign.best_ms(0) == .Some(133)
+    app.leave()
+    let copies: u64 = 0
+    for p in asked(mut app) {
+        if p.key == "backup/progress" || p.key == "backup/progress-v2" {
+            assert p.text == old
+            copies += 1
+        } else if p.key == vault.PROGRESS {
+            assert copies == 2
+            assert p.text.contains("solved=cses/1068\n")
+        }
+    }
+}
+
+test "files are written, read back and named by problem, and trouble is told apart from absence" {
+    provide { std.sys.Host, judge.Meter } {
+        let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_keeping_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+        assert read_kept(dir).is_empty()
+        assert write_kept(dir, DRAFT, "// draft").is_none()
+        assert write_kept(dir, "solutions/1068.cpp", "// old layout").is_none()
+        assert write_kept(dir, vault.PROGRESS, "version=3\nsolved=\n").is_none()
+        assert std.sys.Fs.exists("${dir}/progress.txt")?
+        std.sys.Fs.write("${dir}/drafts/cses/1083.cpp", [0xFFu8, 0xFEu8, 0x00u8])?
+        let seen: Vec<str> = []
+        for f in read_kept(dir) {
+            seen.push("${f.key}${if f.text.is_err() { " unreadable" } else { "" }}")
+        }
+        seen.sort()
+        assert seen == ["drafts/cses/1068.cpp", "drafts/cses/1083.cpp unreadable", "progress", "solutions/1068.cpp"]
+        // A file where a folder should be.
+        assert write_kept("${dir}/progress.txt", DRAFT, "x").is_some()
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

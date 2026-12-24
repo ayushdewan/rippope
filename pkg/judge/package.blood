@@ -1,9 +1,9 @@
 /// Local competitive programming judge: multi-language compilation & execution,
-/// strict timeout enforcement, `pkg/diff` output comparison, and compiler diagnostics.
+/// strict time and memory limits, `pkg/diff` output comparison, and compiler diagnostics.
 Package {
     name: "judge"
     deps: [
-        Dep { name: "editor" },
+        Dep { name: "lang" },
         Dep {
             name: "diff",
             source: .Blood,
@@ -22,6 +22,10 @@ Package {
             ],
         },
     ]
+    ffi: Ffi {
+        symbols: ["rippope_judge_*"]
+        macos: Link { c_sources: ["meter_macos.c"] }
+    }
     batches: [
         Batch { name: "judge", include: ["pkg/judge/*.blood"], exclude: ["pkg/judge/*_tests.blood"] }
         Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/judge/*_tests.blood"] }

@@ -1,0 +1,139 @@
+/// Reads and writes the progress file: cleared rooms, best runtimes, typing records and settings.
+namespace vault
+
+/// The format written today. Version 1 stored list positions, version 2 CSES numbers, version 3 problem ids.
+pub const SAVE_VERSION: u64 = 3
+
+@derive(Eq)
+pub struct SaveData {
+    /// The format it was read from.
+    pub version: u64 = SAVE_VERSION,
+    /// Problem that was open, or nothing.
+    pub active: str = "",
+    pub total_keystrokes: u64 = 0,
+    pub best_wpm: u64 = 0,
+    pub best_streak: u64 = 0,
+    pub solved: Vec<str> = [],
+    /// Best accepted runtimes in milliseconds, by problem.
+    pub best_times: Vec<(str, u64)> = [],
+    /// Every other line, by name. Ones this version does not know stay as they are.
+    pub settings: Vec<(str, str)> = [],
+}
+
+/// Why a file cannot be used as a save. It must then be left alone.
+@derive(Eq, Show)
+pub enum Unreadable {
+    /// None of it looks like a save.
+    NotASave,
+    /// A later version of the app wrote it.
+    TooNew { version: u64 },
+}
+
+pub fn SaveData.setting(d: SaveData, name: str) -> Option<str> {
+    for (key, value) in d.settings {
+        if key == name {
+            return .Some(value.clone())
+        }
+    }
+    .None
+}
+
+/// Problems of the original 16-room map, in the order version 1 saves counted them.
+const VERSION_1_ROOMS: [u64; 16] = [
+    1068, 1083, 1069, 1094, 1621, 1640, 1617, 1643,
+    1633, 1192, 1095, 1634, 1646, 1193, 1674, 1671,
+]
+
+priv fn number(text: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(text.trim())?) } catch { _ => .None }
+}
+
+/// What `saved` means in a save of `version`, as a problem id.
+priv fn problem_id(version: u64, saved: str) -> Option<str> {
+    let text = saved.trim()
+    if version >= 3 {
+        return if text.contains("/") { .Some(text) } else { .None }
+    }
+    let .Some(n) = number(text) else { return .None }
+    if version == 2 {
+        .Some(id_of_number(n))
+    } else if n < 16 {
+        .Some(id_of_number(VERSION_1_ROOMS[n]))
+    } else {
+        .None
+    }
+}
+
+pub fn encode_save(data: SaveData) -> str {
+    let times: Vec<str> = []
+    for (id, ms) in data.best_times {
+        times.push("${id}:${ms}")
+    }
+    let lines: Vec<str> = ["version=${SAVE_VERSION}"]
+    for (key, value) in data.settings {
+        lines.push("${key}=${value}")
+    }
+    lines.push("active_problem=${data.active}")
+    lines.push("total_keystrokes=${data.total_keystrokes}")
+    lines.push("best_wpm=${data.best_wpm}")
+    lines.push("best_streak=${data.best_streak}")
+    lines.push("solved=${std.text.join(data.solved, ",")}")
+    lines.push("best_ms=${std.text.join(times, ",")}")
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Reads a save of any version up to today's. Single lines that make no sense are skipped.
+pub fn decode_save(raw: str) -> Result<SaveData, Unreadable> {
+    let fields: Vec<(str, str)> = []
+    let version: u64 = 1
+    let known = false
+    for line in raw.split("\n") {
+        let eq = std.text.find(line, "=") ?? continue
+        let key = line[0..eq].trim()
+        let value = line[eq + 1..line.len()].trim()
+        if key == "version" {
+            version = std.num.parse_u64(value) ?? 1
+        }
+        known = known || key == "version" || key == "solved"
+        fields.push((move key, move value))
+    }
+    if !known {
+        return .Err(.NotASave)
+    }
+    if version > SAVE_VERSION {
+        return .Err(.TooNew { version })
+    }
+    let data = SaveData { version }
+    for (key, value) in move fields {
+        match key {
+            "version" => {},
+            "active_problem" => data.active = problem_id(version, value) ?? "",
+            "total_keystrokes" => data.total_keystrokes = std.num.parse_u64(value) ?? 0,
+            "best_wpm" => data.best_wpm = std.num.parse_u64(value) ?? 0,
+            "best_streak" => data.best_streak = std.num.parse_u64(value) ?? 0,
+            "solved" => {
+                for part in value.split(",") {
+                    if problem_id(version, part) is .Some(id) {
+                        data.solved.push(id)
+                    }
+                }
+            },
+            "best_ms" => {
+                for part in value.split(",") {
+                    let pair = part.split(":")
+                    if pair.len() == 2 {
+                        if problem_id(version, pair[0]) is .Some(id) {
+                            if number(pair[1]) is .Some(ms) {
+                                data.best_times.push((id, ms))
+                            }
+                        }
+                    }
+                }
+            },
+            // Theme 0 was the untouched default before Lantern Vault existed.
+            "theme" => if !(version < 2 && value == "0") { data.settings.push((move key, move value)) },
+            _ => data.settings.push((move key, move value)),
+        }
+    }
+    .Ok(move data)
+}

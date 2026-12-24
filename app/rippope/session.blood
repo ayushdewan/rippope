@@ -3,31 +3,48 @@
 namespace rippope
 
 /// Milliseconds the app can sleep at `now_ns` if nothing happens. `wants_frame` is what the scene says.
-pub fn AppState.ms_until_frame(mut s: AppState, wants_frame: bool, now_ns: u64) -> u64 {
-    let debugging = s.step_debug()
-    if wants_frame || s.battle_animating() || s.dealing() || s.fx.is_animating() || debugging {
+pub fn AppState.ms_until_frame(s: AppState, wants_frame: bool, now_ns: u64) -> u64 {
+    // Answers about saving arrive between frames.
+    let saving = if s.vault.is_sending() { 16u64 } else { s.vault.ms_until_due(now_ns) ?? 250u64 }
+    let moving = if wants_frame || !s.out.effects.is_empty() || s.is_moving() {
         4u64
-    } else if s.view_mode == .Map || !s.still_cards {
+    } else if s.view == .Map || !s.look.still {
         // Torches, creatures and test cards drift at about 30 fps.
         32u64
-    } else if s.editor_focused {
-        s.ms_until_next_blink(now_ns)
+    } else if s.edit.focused {
+        s.edit.ms_until_blink(now_ns)
     } else {
         250u64
     }
+    std.num.min(moving, std.num.max(saving, 4u64))
+}
+
+/// Whether something is being acted out that needs every frame.
+priv fn AppState.is_moving(s: AppState) -> bool {
+    let now_ns = s.look.now_ns
+    s.edit.fx.is_animating() || s.run.is_moving(s.world.room, now_ns) || s.gear.up_age(now_ns).is_some()
+        || (!s.look.still && s.run.dealing(now_ns)) || (s.view == .Debug && s.debug.is_moving(now_ns))
 }
 
 /// Moves everything that runs by the clock on to `now_ns`. Returns whether it has to be drawn again.
 pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
-    // Particles, the small shake of the screen, and the typing pace.
-    let moved = s.step_juice(now_ns) || s.view_mode == .Map || !s.still_cards
-    let debugging = s.step_debug()
-    // The caret shows again at once after any key, click or focus.
-    let blinked = s.update_cursor_blink(now_ns)
-    moved || debugging || blinked
+    let was_moving = s.is_moving() || s.view == .Map || !s.look.still
+    let sparks = s.edit.step(s.look.now_ns, now_ns)
+    s.look.now_ns = now_ns
+    if s.run.step(s.world, s.look.char_w, now_ns, mut s.out) is .Some(won) {
+        s.edit.celebrate(won, s.look.char_w)
+    }
+    if s.view == .Debug {
+        s.debug.step(now_ns, mut s.out)
+    }
+    s.gear.follow(s.world.room, s.edit.ed, now_ns, mut s.out)
+    s.look.tier = s.gear.tier
+    let blinked = s.edit.blink(now_ns, s.view == .Editor)
+    s.save_due(false)
+    was_moving || sparks || blinked || s.is_moving() || !s.out.effects.is_empty()
 }
 
 /// The time that torches flicker by, in seconds. It stands still when motion is turned off.
 pub fn AppState.fire_time(s: AppState) -> f32 {
-    if s.still_cards && s.view_mode != .Map { 0.7 } else { (s.now_ns / 1_000_000u64 % 3_600_000u64).to_f32() / 1000.0 }
+    if s.look.still && s.view != .Map { 0.7 } else { (s.look.now_ns / 1_000_000u64 % 3_600_000u64).to_f32() / 1000.0 }
 }

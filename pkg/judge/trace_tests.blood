@@ -1,9 +1,9 @@
 /// Tests for recording programs step by step.
 namespace judge
 
-priv fn trace(lang: editor.Language, source: str, input: str) -> Trace needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let env = Env.capture()
-    run_trace_with_env(TraceRequest { problem_idx: 0, lang, source: source.clone(), input: input.clone() }, env)
+priv fn trace(lang: lang.Language, source: str, input: str) -> Trace needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Meter } {
+    let req = TraceRequest { run: 1, problem_idx: 0, lang, source: source.clone(), input: input.clone() }
+    run_trace(req, Env.capture(), Stop.new()) ?? failed_trace(req, "stopped")
 }
 
 /// Every different text a variable showed, in order.
@@ -27,7 +27,7 @@ priv fn kind(t: Trace, name: str) -> ValueKind {
 }
 
 test "recordings are read back with every kind of value" {
-    let req = TraceRequest { problem_idx: 3, lang: .Cpp, source: "", input: "" }
+    let req = TraceRequest { run: 1, problem_idx: 3, lang: .Cpp, source: "", input: "" }
     let raw = "N\t0\tn\tunset\t0\t\nS\t2\t1\t0\tmain\t0\nN\t1\tn\tint\t1\t5\nN\t2\tg\tgrid\t2\t1\u{1f}2\u{1e}3\nN\t3\tm\tmap\t1\tk\u{1d}v\nN\t4\ts\tstr\t3\ta\\né\nS\t3\t2\t4\tmain>f\t1,2,3,4\nE\tcrash\t3\t4\tboom\nS\t9"
     let t = read_trace(req, raw, "out\n")
     assert t.steps.len() == 2 && t.values.len() == 5
@@ -41,7 +41,7 @@ test "recordings are read back with every kind of value" {
 }
 
 test "C++ is recorded line by line with its containers" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Meter } {
         let src = "#include <bits/stdc++.h>\nusing namespace std;\n#define rep(i, n) for (int i = 0; i < n; i++)\nstruct P { int x, y; };\nint main() {\n    int n;\n    cin >> n;\n    vector<int> v;\n    rep(i, n) v.push_back(i * i);\n    stack<int> st; queue<int> q; priority_queue<int> pq; set<int> s; map<string, int> m;\n    for (int x : v) st.push(x), q.push(x), pq.push(x), s.insert(x);\n    m[\"a\"] = 1;\n    P p{1, 2};\n    vector<vector<int>> g(2, vector<int>(2));\n    auto [a, b] = pair{n, 7};\n    while (n > 0) n--;\n    cout << v.size() << endl;\n}\n"
         let t = trace(.Cpp, src, "3\n")
         assert t.ending == .Finished
@@ -58,7 +58,7 @@ test "C++ is recorded line by line with its containers" {
 }
 
 test "C++ mistakes stop on their own line, and endless loops still end" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Meter } {
         let head = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<int> v(3);\n"
         let out = trace(.Cpp, "${head}    for (int i = 0; i <= 3; i++)\n        v[i] = i;\n}\n", "")
         assert out.ending == .Crashed && out.end_line == 5
@@ -70,7 +70,7 @@ test "C++ mistakes stop on their own line, and endless loops still end" {
 }
 
 test "Python is recorded, with the line of an exception" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Meter } {
         let src = "from collections import deque\ndef solve():\n    n = int(input())\n    q = deque([1, 2])\n    q.append(n)\n    seen = {n: 1}\n    print(n)\n    return n // 0\nsolve()\n"
         let t = trace(.Python, src, "4\n")
         assert history(t, "q") == ["1 2", "1 2 4"]

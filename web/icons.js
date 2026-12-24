@@ -22,6 +22,29 @@ const toEnd = (c) => { right(c, 4, 12); bar(c, 17.2, 3); };
 const oneOn = (c) => { bar(c, 4, 3); right(c, 9, 12); };
 
 export const ICONS = {
+    'circle.fill': (c) => dot(c, 12, 12, 7),
+    'checkmark.circle.fill': (c) => {
+        dot(c, 12, 12, 10);
+        cut(c, () => {
+            c.beginPath();
+            c.moveTo(7.4, 12.4);
+            c.lineTo(10.8, 15.8);
+            c.lineTo(16.6, 8.6);
+            c.lineWidth = 2.4;
+            c.lineCap = c.lineJoin = 'round';
+            c.stroke();
+        });
+    },
+    'exclamationmark.triangle.fill': (c) => {
+        polygon(c, 12, 3.4, 21.6, 20, 2.4, 20);
+        cut(c, () => {
+            c.beginPath();
+            c.roundRect(10.9, 8.6, 2.2, 6.4, 1.1);
+            c.fill();
+            dot(c, 12, 17.4, 1.3);
+        });
+    },
+    'doc.fill': (c) => polygon(c, 6, 3.4, 13.6, 3.4, 18, 7.8, 18, 20.6, 6, 20.6),
     'play.fill': (c) => right(c, 6, 14),
     'pause.fill': (c) => { bar(c, 5.5, 4.6); bar(c, 13.9, 4.6); },
     'forward.end.fill': toEnd,

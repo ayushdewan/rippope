@@ -69,27 +69,25 @@ priv fn FoeKind.file(k: FoeKind) -> str {
     }
 }
 
-/// The two creatures that share a realm, the commoner one first.
-priv fn natives(d: CsesDomain) -> (FoeKind, FoeKind) {
-    match d {
-        .Introductory | .Counting | .AdditionalOne => (.Inkling, .Beetle),
-        .SortingSearching | .BitwiseOperations => (.Beetle, .Serpent),
-        .SlidingWindow | .AdditionalTwo => (.Serpent, .Inkling),
-        .DynamicProgramming | .StringAlgorithms | .AdvancedTechniques => (.Mimic, .Inkling),
-        .GraphAlgorithms | .TreeAlgorithms | .AdvancedGraphs => (.Spider, .Serpent),
-        .RangeQueries | .Geometry | .Construction => (.Golem, .Beetle),
-        .Mathematics | .Interactive => (.Mimic, .Golem),
+/// The creature a content pack calls `name`.
+priv fn FoeKind.named(name: str) -> FoeKind {
+    for k in FOE_KINDS {
+        if k.file() == name {
+            return k
+        }
     }
+    .Inkling
 }
 
-/// Who guards problem `idx`, a room on floor `f`.
-pub fn foe_for(f: Floor, idx: u64) -> FoeKind {
+/// Who guards problem `idx`.
+pub fn foe_for(w: World, idx: u64) -> FoeKind {
+    let f = w.campaign.floors[w.campaign.floor_of(idx)]
     let room = idx - f.first
     if room + 1 == f.count {
-        return FOE_KINDS[6 + (f.first / ROOMS_PER_FLOOR + f.depth) % 3]
+        return FOE_KINDS[6 + (f.first / campaign.ROOMS_PER_FLOOR + f.depth) % 3]
     }
-    let (common, other) = natives(f.domain)
-    if room % 3 == 1 { other } else { common }
+    let natives = w.lib.chapters[f.chapter].foes
+    FoeKind.named(natives[if room % 3 == 1 { natives.len() - 1 } else { 0 }])
 }
 
 /// Uploaded creatures, indexed by kind. Missing ones stay empty.

@@ -1,0 +1,207 @@
+/// Which texts are safe. A text counts as saved only once the host has said that writing it worked.
+namespace vault
+
+/// How long after the last change a text is written.
+pub const QUIET_NS: u64 = 700_000_000u64
+/// The longest that steady typing can put that off.
+const LONGEST_NS: u64 = 5_000_000_000u64
+/// How long after a failure it is tried again.
+const RETRY_NS: u64 = 10_000_000_000u64
+
+/// What the app can say about one text.
+@derive(Eq, Show)
+pub enum Status {
+    /// Never kept, and nothing has been written that would need it.
+    Untouched,
+    Unsaved,
+    Saving,
+    Saved,
+    Failed { why: str },
+}
+
+/// One text and how far it has got.
+struct Entry {
+    text: str,
+    /// Raised by every change.
+    rev: u64,
+    /// The revision that is safe, if any is. Revision 0 is what was read at launch.
+    saved: Option<u64>,
+    /// The newest revision on its way to the disk.
+    sent: Option<u64>,
+    since_ns: u64,
+    touched_ns: u64,
+    /// Why the last try did not work, and when that was.
+    trouble: Option<str>,
+    tried_ns: u64,
+}
+
+/// A text for the host to write.
+@derive(Eq)
+pub struct Parcel {
+    pub key: str,
+    pub text: str,
+    /// Which revision this is, for `settle`.
+    pub rev: u64,
+}
+
+/// Something the host found at launch: its text, or why it could not be read.
+pub struct Found {
+    pub key: str,
+    pub text: Result<str, str>,
+}
+
+pub struct State {
+    priv entries: Map<str, Entry>,
+    /// Things that exist but could not be read, and why. They are never written over.
+    priv locked: Map<str, str>,
+    /// Keys with a change that is not yet safe.
+    priv waiting: Vec<str>,
+}
+
+pub fn State.new() -> State {
+    State { entries: Map.new(), locked: Map.new(), waiting: [] }
+}
+
+/// Takes in what was found under `key` at launch.
+pub fn State.take_in(mut s: State, key: str, text: str) {
+    s.entries.insert(key.clone(), Entry { text: text.clone(), rev: 0, saved: .Some(0), sent: .None, since_ns: 0, touched_ns: 0, trouble: .None, tried_ns: 0 })
+}
+
+/// Marks something that exists but could not be read: one key, or a whole shelf by its folder.
+pub fn State.lock(mut s: State, key: str, why: str) {
+    s.locked.insert(key.clone(), why.clone())
+}
+
+pub fn State.lock_reason(s: State, key: str) -> Option<str> {
+    if s.locked.lookup(key) is .Some(why) { .Some(why) } else { s.locked.lookup(key.split("/")[0]) }
+}
+
+pub fn State.text(s: State, key: str) -> Option<str> {
+    if s.entries.get_view(key) is .Some(e) { .Some(e.text.clone()) } else { .None }
+}
+
+pub fn State.has(s: State, key: str) -> bool {
+    s.entries.contains(key)
+}
+
+/// Gives `key` its newest text, to be written once changes stop for a moment.
+pub fn State.put(mut s: State, key: str, text: str, now_ns: u64) {
+    let fresh = !s.entries.contains(key)
+    let e = s.entries.remove(key) ?? Entry { text: "", rev: 0, saved: .None, sent: .None, since_ns: now_ns, touched_ns: now_ns, trouble: .None, tried_ns: 0 }
+    if !fresh && e.text == text {
+        s.entries.insert(key.clone(), move e)
+        return
+    }
+    if e.saved == .Some(e.rev) {
+        e.since_ns = now_ns
+    }
+    e.text = text.clone()
+    e.rev += 1
+    e.touched_ns = now_ns
+    s.entries.insert(key.clone(), move e)
+    if !s.waiting.contains(key) {
+        s.waiting.push(key.clone())
+    }
+}
+
+/// The texts that should be written now: those left alone for a moment, or all of them if `now_or_never`.
+pub fn State.collect(mut s: State, now_ns: u64, now_or_never: bool) -> Vec<Parcel> {
+    let out: Vec<Parcel> = []
+    for key in s.waiting.clone() {
+        let .Some(e) = s.entries.remove(key) else { continue }
+        let quiet = now_ns >= e.touched_ns + QUIET_NS
+        let due = if e.trouble.is_some() {
+            now_ns >= e.tried_ns + RETRY_NS || (e.touched_ns > e.tried_ns && quiet)
+        } else {
+            quiet || now_ns >= e.since_ns + LONGEST_NS
+        }
+        let go = if now_or_never { e.sent != .Some(e.rev) } else { e.sent.is_none() && due }
+        let barred = s.lock_reason(key)
+        if go && barred.is_none() {
+            e.sent = .Some(e.rev)
+            out.push(Parcel { key: key.clone(), text: e.text.clone(), rev: e.rev })
+        }
+        let rev = e.rev
+        s.entries.insert(key.clone(), move e)
+        if go && barred is .Some(why) {
+            let alone = s.locked.contains(key)
+            s.settle(key, rev, .Some(if alone { "what is there could not be read (${why}), so it is not written over" } else { why }), now_ns)
+        }
+    }
+    out
+}
+
+/// Takes the host's answer for a parcel: nothing if it was written, otherwise why not.
+pub fn State.settle(mut s: State, key: str, rev: u64, trouble: Option<str>, now_ns: u64) {
+    let .Some(e) = s.entries.remove(key) else { return }
+    if trouble.is_none() {
+        e.saved = .Some(rev)
+        e.since_ns = now_ns
+    }
+    // A newer revision may be on its way already; its own answer will tell.
+    if e.sent.is_none() || e.sent == .Some(rev) {
+        e.sent = .None
+        e.trouble = trouble.clone()
+        e.tried_ns = now_ns
+    }
+    let safe = e.saved == .Some(e.rev)
+    s.entries.insert(key.clone(), move e)
+    if safe {
+        s.waiting.retain({ k => k != key })
+    }
+}
+
+pub fn State.status(s: State, key: str) -> Status {
+    let .Some(e) = s.entries.get_view(key) else { return .Untouched }
+    if e.saved == .Some(e.rev) {
+        return if e.rev == 0 { .Untouched } else { .Saved }
+    }
+    if e.sent.is_some() {
+        return .Saving
+    }
+    if e.trouble is .Some(why) { .Failed { why: why.clone() } } else { .Unsaved }
+}
+
+/// Keys that could not be written, and why.
+pub fn State.failures(s: State) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for key in s.waiting {
+        if s.status(key) is .Failed { why } {
+            out.push((key.clone(), why))
+        }
+    }
+    out
+}
+
+/// Whether any text is on its way and not answered for.
+pub fn State.is_sending(s: State) -> bool {
+    for key in s.waiting {
+        if s.entries.get_view(key) is .Some(e) {
+            if e.sent.is_some() {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Keys that are not safe yet.
+pub fn State.unsaved(s: State) -> Vec<str> {
+    s.waiting.clone()
+}
+
+/// Milliseconds until `collect` has something to do, if anything is waiting to be written.
+pub fn State.ms_until_due(s: State, now_ns: u64) -> Option<u64> {
+    let soonest: Option<u64> = .None
+    for key in s.waiting {
+        if s.entries.get_view(key) is .Some(e) {
+            if e.sent.is_some() {
+                continue
+            }
+            let at = if e.trouble.is_some() && e.touched_ns <= e.tried_ns { e.tried_ns + RETRY_NS } else { e.touched_ns + QUIET_NS }
+            let ms = if at > now_ns { (at - now_ns) / 1_000_000u64 + 1 } else { 0 }
+            soonest = .Some(if soonest is .Some(best) { std.num.min(best, ms) } else { ms })
+        }
+    }
+    soonest
+}

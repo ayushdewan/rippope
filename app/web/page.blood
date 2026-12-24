@@ -7,12 +7,14 @@ extern service Page {
     /// Has the picture called `name` answer to `id`. Returns 0 if there is no such picture.
     fn art(id: u32, name: [u8], burns: u32) -> u32 = "rippope_web_art"
     /// Reads what was kept under `key` and returns its length, which can be more than fits in `out`, or
-    /// `NOTHING_KEPT`.
+    /// `NOTHING_KEPT`. An empty key reads the list of keys, one to a line.
     fn load(key: [u8], mut out: [u8]) -> u64 = "rippope_web_load"
-    /// Returns 0 if the browser would not keep it.
+    /// Returns 1 if the browser kept it, 2 if there is no room for it and 0 if it may not.
     fn save(key: [u8], value: [u8]) -> u32 = "rippope_web_save"
-    /// Starts building and running a `Job`. The answer comes to `judged` or `traced`.
+    /// Starts building and running a `Job`. The answers come to `judged`, one for each step, or to `traced`.
     fn run(job: [u8]) = "rippope_web_run"
+    /// Stops the judge, or the debugger if `which` is 1.
+    fn stop(which: u32) = "rippope_web_stop"
     fn open_url(url: [u8]) = "rippope_web_open_url"
     /// Asks for the clipboard. If the visitor allows it, the text comes to `paste`.
     fn ask_paste() = "rippope_web_ask_paste"
@@ -32,7 +34,9 @@ const NOTHING_KEPT: u64 = 0xFFFF_FFFF
 struct Job {
     /// "judge" or "trace".
     kind: str,
-    /// "cpp" or "python".
+    /// Comes back with every answer.
+    run: u64,
+    /// `lang.Spec.id`.
     lang: str,
     source: str,
     /// `<bits/stdc++.h>`, which the browser's compiler comes without.
@@ -48,19 +52,30 @@ struct RunAnswer {
     exit_code: i32,
     timed_out: bool,
     elapsed_ms: u64,
+    /// The most memory it had, or 0 if that cannot be told.
+    peak_kb: u64,
 }
 
 @derive(std.Json)
-struct JudgeAnswer {
-    trouble: str,
-    compiled: bool,
+struct BuildAnswer {
+    ok: bool,
     log: str,
-    compile_ms: u64,
-    runs: Vec<RunAnswer>,
+    ms: u64,
+}
+
+/// One step of a run: why it could not go on, how the build went, or what the next test left behind. With none of
+/// these, it is over.
+@derive(std.Json)
+struct JudgeAnswer {
+    run: u64,
+    trouble: str = "",
+    built: Option<BuildAnswer> = .None,
+    ran: Option<RunAnswer> = .None,
 }
 
 @derive(std.Json)
 struct TraceAnswer {
+    run: u64,
     trouble: str,
     log: str,
     raw: str,

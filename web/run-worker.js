@@ -1,5 +1,7 @@
 // Runs a compiled program once: standard input, output and errors, a clock and random numbers, and no files.
 const MOST_OUTPUT = 32 << 20;
+// The stack is set aside whole, however little of it a program uses. `clang-worker.js` asks for as much.
+const STACK = 256 << 20;
 const OK = 0;
 const BAD_FD = 8;
 const NOT_THERE = 44;
@@ -105,7 +107,8 @@ function start(module, input) {
         if (exit_code === 153) why = 'Stopped: the program wrote more than 32 MB.';
     }
     const elapsed_ms = Math.round(performance.now() - from);
-    return { stdout: text(1), stderr: text(2) + why, exit_code, elapsed_ms };
+    const peak_kb = Math.max(0, memory.buffer.byteLength - STACK) >> 10;
+    return { stdout: text(1), stderr: text(2) + why, exit_code, elapsed_ms, peak_kb };
 }
 
 onmessage = ({ data: { module, input } }) => postMessage(start(module, new TextEncoder().encode(input)));

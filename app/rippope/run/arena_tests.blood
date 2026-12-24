@@ -1,0 +1,67 @@
+/// Tests for the arena's replay of a judge report.
+namespace rippope.run
+
+priv fn report(app: rippope.AppState, verdicts: Vec<judge.Verdict>) -> judge.Report {
+    let cases: Vec<judge.TestCaseResult> = []
+    let passed: u64 = 0
+    for i in 0..verdicts.len() {
+        if verdicts[i] == .Accepted {
+            passed += 1
+        }
+        cases.push(judge.TestCaseResult {
+            index: i, label: "case", is_hidden: false, verdict: verdicts[i], runtime_ms: 1,
+            exit_code: 0i32, actual: "", stderr: "", diff_lines: [],
+        })
+    }
+    judge.Report {
+        problem_idx: 0, lang: .Cpp,
+        overall: if passed == verdicts.len() { .Accepted } else { .WrongAnswer },
+        compile_ms: 1, max_runtime_ms: 1, passed, total: verdicts.len(),
+        compile_stderr: "", diagnostics: [], cases: move cases,
+    }
+}
+
+test "the arena replays one exchange per test and lands a hit for each pass" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let rep = report(app, [.Accepted, .WrongAnswer])
+    rippope.conclude(mut app, move rep)
+    let each = strike_ns(2)
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, passed: true }
+    assert app.run.enemy_health(app.world, app.look) == 1.0
+    app.look.now_ns += each * 3 / 4
+    assert app.run.enemy_health(app.world, app.look) == 0.5
+    app.look.now_ns += each
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 1, passed: false }
+    assert app.run.hero_mood(app.world, app.look) == .Hurt
+    app.look.now_ns += each
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Finale { won: false }
+    app.look.now_ns += 2_000_000_000u64
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Rest
+    assert !app.run.is_moving(app.world.room, app.look.now_ns)
+    assert app.run.enemy_health(app.world, app.look) == 0.5
+}
+
+test "a replay stays in its own room and a compile error fizzles" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let rep = report(app, [])
+    rep.overall = .CompileError
+    rippope.conclude(mut app, move rep)
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, passed: false }
+    app.enter(1)
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Rest
+}
+
+test "a compile error never claims a test ran, even when the report counts the tests" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let rep = report(app, [])
+    rep.overall = .CompileError
+    rep.total = 4
+    rippope.conclude(mut app, move rep)
+    assert app.run.beat(app.world.room, app.look.now_ns).total == 0
+    assert headline(app.run, app.world, app.look, app.run.beat(app.world.room, app.look.now_ns)) == "The spell fizzled!"
+    assert app.run.enemy_health(app.world, app.look) == 1.0
+}
+

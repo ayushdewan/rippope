@@ -1,0 +1,12 @@
+/// How far the player has come: floors, cleared rooms and best times. Nothing else can change them.
+Package {
+    name: "campaign"
+    caps: []
+    deps: [
+        Dep { name: "content", allow_ffi: true },
+    ]
+    batches: [
+        Batch { name: "campaign", include: ["pkg/campaign/*.blood"], exclude: ["pkg/campaign/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/campaign/*_tests.blood"] }
+    ]
+}

@@ -1,0 +1,148 @@
+/// Keyboard and pointer editing for the code viewport.
+namespace rippope.edit
+
+fn select_word_at(mut ed: editor.Editor, pos: u64) {
+    let n = ed.buf.len()
+    if n == 0 {
+        return
+    }
+    let lo = if pos >= n { ed.buf.prev_char_boundary(n) } else { ed.buf.floor_char_boundary(pos) }
+    let hi = lo
+    while lo > 0 && editor.is_ident_byte(ed.buf.byte_at(lo - 1) ?? 0u8) {
+        lo -= 1
+    }
+    while hi < n && editor.is_ident_byte(ed.buf.byte_at(hi) ?? 0u8) {
+        hi += 1
+    }
+    ed.buf.cursor = piece_table.Cursor { anchor: lo, head: hi, preferred_col: .None }
+}
+
+fn select_line_at(mut ed: editor.Editor, pos: u64) {
+    let lc = ed.buf.byte_to_line_col(pos)
+    let (start, end) = ed.buf.line_range(lc.line)
+    ed.buf.cursor = piece_table.Cursor { anchor: start, head: end, preferred_col: .None }
+}
+
+/// Moves the cursor a screenful up or down.
+priv fn page(mut s: State, down: bool, extend: bool) {
+    let jump = (s.viewport_h / CODE_LINE_H).to_u64()
+    let lc = s.ed.buf.cursor_line_col()
+    let last = s.ed.buf.line_count() - 1
+    let line = if down {
+        if lc.line + jump > last { last } else { lc.line + jump }
+    } else {
+        if lc.line > jump { lc.line - jump } else { 0 }
+    }
+    s.ed.buf.set_cursor(s.ed.buf.line_col_to_byte(line, lc.col), extend)
+}
+
+/// Handles a key held with Cmd. Returns what it asks of the rest of the app.
+fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Look, mut out: rippope.Outbox) -> Option<rippope.Msg> {
+    match key {
+        .Enter => return .Some(.RunCode),
+        .Left => {
+            s.ed.buf.move_line_start(shift)
+            s.sync(true)
+        },
+        .Right => {
+            s.ed.buf.move_line_end(shift)
+            s.sync(true)
+        },
+        .Up => {
+            s.ed.buf.set_cursor(0, shift)
+            s.sync(true)
+        },
+        .Down => {
+            s.ed.buf.set_cursor(s.ed.buf.len(), shift)
+            s.sync(true)
+        },
+        .Char { ch } => {
+            // Shift and Caps Lock report capitals.
+            let c = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
+            if c == 'm' {
+                return .Some(.ToggleMap)
+            } else if c == ',' {
+                return .Some(.Prefs { msg: .Show { open: true } })
+            } else if c == 's' {
+                return .Some(.Save)
+            } else if c == '.' {
+                return .Some(.Run { msg: .Stop })
+            } else if c == 'q' {
+                return .Some(.Quit)
+            } else if c == 'd' && shift {
+                return .Some(.ToggleDebug)
+            } else if c == 'a' {
+                s.ed.buf.select_all()
+                s.sync(false)
+            } else if c == 'z' {
+                let ev = if shift { s.ed.redo() } else { s.ed.undo() }
+                out.say(if shift { "Redo" } else { "Undo" })
+                s.after_edit(ev, look, mut out)
+            } else if c == 'f' && shift {
+                s.format(look, mut out)
+            } else if c == '/' {
+                let _ = s.ed.toggle_line_comment()
+                s.sync(true)
+            } else if c == 'd' {
+                let _ = s.ed.duplicate_line()
+                s.sync(true)
+            } else if c == 'k' && shift {
+                let _ = s.ed.delete_line()
+                s.sync(true)
+            } else if c == 'c' {
+                out.ask(.Copy { text: s.ed.copy_text() })
+                out.say("Copied to clipboard")
+            } else if c == 'x' {
+                let _ = s.ed.cut_text()
+                out.ask(.Copy { text: s.ed.clipboard.clone() })
+                out.say("Cut to clipboard")
+                s.sync(true)
+            } else if c == 'v' {
+                out.ask(.AskPaste)
+            }
+        },
+        _ => {},
+    }
+    .None
+}
+
+/// Handles a key that is not a command.
+fn State.type_key(mut s: State, key: ui.KeyIn, mods: ui.Mods, look: rippope.Look, mut out: rippope.Outbox) {
+    match key {
+        .Enter => s.after_edit(s.ed.insert_newline(), look, mut out),
+        .Backspace => s.after_edit(s.ed.backspace(), look, mut out),
+        .Delete => s.after_edit(s.ed.delete_forward(), look, mut out),
+        .Tab => s.after_edit(if mods.shift { s.ed.outdent_lines() } else { s.ed.tab() }, look, mut out),
+        .Space => s.after_edit(s.ed.type_char(32u32), look, mut out),
+        .Char { ch } if !mods.ctrl => s.after_edit(s.ed.type_char(ch), look, mut out),
+        .Left => {
+            if mods.opt { s.ed.buf.move_word_left(mods.shift) } else { s.ed.buf.move_left(mods.shift) }
+            s.sync(true)
+        },
+        .Right => {
+            if mods.opt { s.ed.buf.move_word_right(mods.shift) } else { s.ed.buf.move_right(mods.shift) }
+            s.sync(true)
+        },
+        .Up => {
+            if mods.opt { let _ = s.ed.move_line_up() } else { s.ed.buf.move_up(mods.shift) }
+            s.sync(true)
+        },
+        .Down => {
+            if mods.opt { let _ = s.ed.move_line_down() } else { s.ed.buf.move_down(mods.shift) }
+            s.sync(true)
+        },
+        .Home => {
+            s.ed.buf.move_line_start(mods.shift)
+            s.sync(true)
+        },
+        .End => {
+            s.ed.buf.move_line_end(mods.shift)
+            s.sync(true)
+        },
+        .PageUp | .PageDown => {
+            page(mut s, key == ui.KeyIn.PageDown, mods.shift)
+            s.sync(true)
+        },
+        _ => {},
+    }
+}

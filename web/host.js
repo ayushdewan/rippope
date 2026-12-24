@@ -8,6 +8,8 @@ import { loadFonts, metricsOf, Text, widthOf } from './text.js';
 // The smallest window the layout is made for. A smaller page shows it reduced.
 const MIN_W = 960;
 const MIN_H = 600;
+// Everything kept in the browser's storage starts with this.
+const SHELF = 'rippope/';
 const NOTHING_KEPT = 0xffffffffn;
 const CAN_DRAW = 1n | 2n | 512n; // CAP_TRIS, CAP_ICONS, CAP_LAYER_OVERLAY
 const EV = { resize: 2, move: 3, down: 4, up: 5, scroll: 6, key: 7, text: 8, blur: 12, focus: 13 };
@@ -36,6 +38,7 @@ let renderer;
 let events = [];
 let due = 0;
 let mustDraw = true;
+let stopped = false;
 let size = { w: 0, h: 0, scale: 1, zoom: 1 };
 const text = new Text();
 const mixer = new Mixer();
@@ -55,6 +58,8 @@ function send(name, string) {
     app.blood_free(at, from.length || 1);
     due = 0;
 }
+
+const keptKeys = () => Object.keys(localStorage).filter((key) => key.startsWith(SHELF)).map((key) => key.slice(SHELF.length));
 
 const judge = new Judge({
     judged: (answer) => send('rippope_web_judged', JSON.stringify(answer)),
@@ -107,8 +112,9 @@ const hosts = {
     rippope_web_shaders: (...at) => renderer.setShaders(...[0, 2, 4, 6].map((i) => read(at[i], at[i + 1]))),
     rippope_web_art: (id, at, n) => renderer.nameArt(id, read(at, n)),
     rippope_web_load: (at, n, out, room) => {
+        const key = read(at, n);
         let kept = null;
-        try { kept = localStorage.getItem(`rippope/${read(at, n)}`); } catch { /* storage is blocked */ }
+        try { kept = key ? localStorage.getItem(SHELF + key) : keptKeys().join('\n'); } catch { /* storage is blocked */ }
         if (kept === null) return NOTHING_KEPT;
         const from = bytesOf(kept);
         if (from.length <= room) bytes(out, from.length).set(from);
@@ -116,13 +122,14 @@ const hosts = {
     },
     rippope_web_save: (at, n, from, length) => {
         try {
-            localStorage.setItem(`rippope/${read(at, n)}`, read(from, length));
+            localStorage.setItem(SHELF + read(at, n), read(from, length));
             return 1;
-        } catch {
-            return 0;
+        } catch (e) {
+            return e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ? 2 : 0;
         }
     },
     rippope_web_run: (at, n) => { judge.run(JSON.parse(read(at, n))); },
+    rippope_web_stop: (which) => judge.stop(which),
     rippope_web_open_url: (at, n) => { open(read(at, n), '_blank', 'noopener'); },
     rippope_web_ask_paste: () => {
         navigator.clipboard?.readText().then(
@@ -217,6 +224,15 @@ function listen() {
     });
     addEventListener('blur', () => push(EV.blur));
     addEventListener('focus', () => push(EV.focus));
+    // Pages are often closed without another chance to save.
+    const leave = () => {
+        if (stopped) return;
+        // Keys that were pressed since the last turn count too.
+        app.rippope_web_frame(session, size.w, now(), 0);
+        app.rippope_web_leave(session);
+    };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+    addEventListener('pagehide', leave);
     addEventListener('resize', () => {
         measure();
         push(EV.resize, size.w * 16, size.h * 16);
@@ -233,8 +249,9 @@ function turn() {
         }
         requestAnimationFrame(turn);
     } catch (e) {
+        stopped = true;
         console.error(e);
-        say('rippope stopped because of an error. Your solved rooms are kept; reload the page to go on.');
+        say('rippope stopped because of an error. Your code was saved a moment ago; reload the page to go on.');
     }
 }
 

@@ -1,0 +1,13 @@
+/// The problems: packs of them read from `tools/packs`, with their chapters, tests and checkers.
+Package {
+    name: "content"
+    caps: []
+    deps: [
+        Dep { name: "lang" },
+        Dep { name: "judge", allow_ffi: true },
+    ]
+    batches: [
+        Batch { name: "content", include: ["pkg/content/*.blood"], exclude: ["pkg/content/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/content/*_tests.blood"] }
+    ]
+}

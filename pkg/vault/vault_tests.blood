@@ -1,0 +1,150 @@
+namespace vault
+
+const S: u64 = 1_000_000_000u64
+
+priv fn sent(mut s: State, now_ns: u64, all: bool = false) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.collect(now_ns, all) {
+        out.push("${p.key}=${p.text}")
+    }
+    out
+}
+
+test "a text is written once typing stops and is saved only when the host says so" {
+    let s = State.new()
+    assert s.status("a") == .Untouched
+    s.put("a", "1", 1 * S)
+    s.put("a", "2", 1 * S + QUIET_NS / 2)
+    assert s.status("a") == .Unsaved
+    assert sent(mut s, 1 * S + QUIET_NS).is_empty()
+    assert sent(mut s, 3 * S) == ["a=2"]
+    assert s.status("a") == .Saving
+    assert sent(mut s, 9 * S).is_empty()
+    s.settle("a", 2, .None, 3 * S)
+    assert s.status("a") == .Saved
+    // The same text again is not a change.
+    s.put("a", "2", 4 * S)
+    assert s.status("a") == .Saved
+    assert s.unsaved().is_empty()
+}
+
+test "steady typing cannot put saving off forever" {
+    let s = State.new()
+    let t = 1 * S
+    let wrote = false
+    for i in 0..40u64 {
+        s.put("a", "${i}", t)
+        t += QUIET_NS / 2
+        wrote = wrote || !sent(mut s, t).is_empty()
+    }
+    assert wrote
+}
+
+test "a change made while an older text is being written still has to be saved" {
+    let s = State.new()
+    s.put("a", "old", 1 * S)
+    assert sent(mut s, 1 * S, true) == ["a=old"]
+    s.put("a", "new", 1 * S)
+    s.settle("a", 1, .None, 1 * S)
+    assert s.status("a") == .Unsaved
+    assert sent(mut s, 2 * S) == ["a=new"]
+    s.settle("a", 2, .None, 2 * S)
+    assert s.status("a") == .Saved
+}
+
+test "a failed write keeps the text unsaved, says why and is tried again" {
+    let s = State.new()
+    s.put("a", "1", 1 * S)
+    let _ = sent(mut s, 2 * S)
+    s.settle("a", 1, .Some("the disk is full"), 2 * S)
+    assert s.status("a") == .Failed { why: "the disk is full" }
+    assert s.unsaved() == ["a"]
+    assert sent(mut s, 3 * S).is_empty()
+    // At once when asked, and by itself after a while.
+    assert sent(mut s, 3 * S, true) == ["a=1"]
+    s.settle("a", 1, .Some("the disk is full"), 3 * S)
+    assert sent(mut s, 14 * S) == ["a=1"]
+    s.settle("a", 1, .None, 14 * S)
+    assert s.status("a") == .Saved
+}
+
+test "quitting while an older text is being written still sends the newest" {
+    let s = State.new()
+    s.put("a", "old", 1 * S)
+    let _ = sent(mut s, 2 * S)
+    s.put("a", "new", 2 * S)
+    assert sent(mut s, 2 * S, true) == ["a=new"]
+    assert sent(mut s, 2 * S, true).is_empty()
+    // The old one landing says nothing about the new one.
+    s.settle("a", 1, .None, 2 * S)
+    assert s.status("a") == .Saving
+    s.settle("a", 2, .Some("no"), 2 * S)
+    assert s.status("a") == .Failed { why: "no" }
+}
+
+test "something that could not be read is never written over" {
+    let s = State.new()
+    s.lock("a", "it is not text")
+    s.put("a", "1", 1 * S)
+    assert sent(mut s, 1 * S, true).is_empty()
+    assert s.status("a") is .Failed { .. }
+    assert sent(mut s, 60 * S).is_empty()
+    s.lock("drafts", "permission denied")
+    s.put("drafts/x/1.py", "1", 1 * S)
+    assert sent(mut s, 60 * S).is_empty()
+    assert s.failures().len() == 2
+}
+
+test "what was read at launch needs no saving until it changes" {
+    let s = State.new()
+    s.take_in("a", "kept")
+    assert s.text("a") == .Some("kept")
+    assert s.status("a") == .Untouched
+    s.put("a", "kept", 1 * S)
+    assert s.unsaved().is_empty()
+    s.put("a", "changed", 1 * S)
+    assert s.status("a") == .Unsaved
+    assert s.ms_until_due(1 * S) == .Some(701)
+}
+
+priv fn read(raw: str) -> SaveData {
+    if decode_save(raw).ok() is .Some(d) { return d }
+    assert false
+    SaveData {}
+}
+
+test "a save comes back as it was, with settings it does not know" {
+    let d = SaveData {
+        active: "cses/1621", total_keystrokes: 987, best_wpm: 112, best_streak: 64,
+        solved: ["cses/1068", "other/a-b"],
+        best_times: [("cses/1068", 2), ("other/a-b", 18)],
+        settings: [("muted", "1"), ("language", "Python 3"), ("from_the_future", "7")],
+    }
+    assert read(encode_save(d)) == d
+}
+
+test "older saves turn their numbers into ids" {
+    let one = read("version=1\ntheme=0\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n")
+    assert one.active == "cses/1094"
+    assert one.solved == ["cses/1068", "cses/1083"]
+    assert one.setting("theme").is_none()
+    let two = read("version=2\ntheme=1\nmuted=0\nlanguage=C++20\nactive_problem=1071\nsolved=1068,1083\nbest_ms=1068:133,1083:30\n")
+    assert two.active == "cses/1071"
+    assert two.solved == ["cses/1068", "cses/1083"]
+    assert two.best_times == [("cses/1068", 133), ("cses/1083", 30)]
+    assert two.setting("theme") == .Some("1")
+    assert two.setting("language") == .Some("C++20")
+}
+
+test "a damaged or newer file is not taken for an empty save" {
+    assert decode_save("").is_err()
+    assert decode_save("PK\u{3}\u{4}garbage").is_err()
+    assert decode_save("version=9\nsolved=x\n") is .Err(.TooNew { version: 9 })
+}
+
+test "solutions from before packs are found under their pack" {
+    assert current_key("solutions/1068.cpp") == "solutions/cses/1068.cpp"
+    assert current_key("solutions/cses/1068.cpp") == "solutions/cses/1068.cpp"
+    assert current_key("progress") == "progress"
+    assert code_key(.Drafts, "cses/1068", "py") == "drafts/cses/1068.py"
+}

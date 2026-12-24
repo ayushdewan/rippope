@@ -1,0 +1,242 @@
+/// Dungeon progression: each chapter is a realm, split into floors of up to eight rooms, one room for each problem.
+/// Rooms follow the chapter's own order, so topics and difficulty build from room to room.
+namespace campaign
+
+pub const ROOMS_PER_FLOOR: u64 = 8
+
+/// Progression state of a room.
+@derive(Copy, Eq, Show)
+pub enum Room {
+    Solved,
+    Available,
+    Locked,
+}
+
+/// A contiguous run of rooms: problems `first .. first + count`.
+@derive(Copy, Eq, Show)
+pub struct Floor {
+    pub chapter: u64,
+    /// Zero-based depth within the realm.
+    pub depth: u64,
+    pub first: u64,
+    pub count: u64,
+}
+
+/// Rooms that must be cleared before the stairs down unseal: three quarters, rounded up.
+pub fn Floor.quota(f: Floor) -> u64 {
+    (f.count * 3 + 3) / 4
+}
+
+pub struct State {
+    pub floors: Vec<Floor>,
+    /// Ids by position, as in `content.Library.problems`.
+    priv ids: Vec<str>,
+    /// For each chapter, the one that has to be passed first.
+    priv after: Vec<Option<u64>>,
+    priv solved: Vec<bool>,
+    priv best: Vec<Option<u64>>,
+    /// Progress on problems that are not in the library now. It stays in the save.
+    priv elsewhere: Vec<str>,
+    priv best_elsewhere: Vec<(str, u64)>,
+}
+
+pub fn State.new(lib: content.Library) -> State {
+    let s = State { floors: [], ids: [], after: [], solved: [], best: [], elsewhere: [], best_elsewhere: [] }
+    for c in lib.chapters {
+        s.after.push(c.after)
+    }
+    let chapters: Vec<u64> = []
+    for p in lib.problems {
+        s.ids.push(p.id.clone())
+        s.solved.push(false)
+        s.best.push(.None)
+        chapters.push(p.chapter)
+    }
+    s.floors = build_floors(chapters)
+    s
+}
+
+/// Splits rooms, already grouped by chapter, into evenly sized floors.
+priv fn build_floors(chapters: Vec<u64>) -> Vec<Floor> {
+    let floors: Vec<Floor> = []
+    let start: u64 = 0
+    while start < chapters.len() {
+        let end = start
+        while end < chapters.len() && chapters[end] == chapters[start] {
+            end += 1
+        }
+        let total = end - start
+        let levels = (total + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR
+        let first = start
+        for depth in 0..levels {
+            let count = total / levels + (if depth < total % levels { 1u64 } else { 0u64 })
+            floors.push(Floor { chapter: chapters[start], depth, first, count })
+            first += count
+        }
+        start = end
+    }
+    floors
+}
+
+// What is cleared
+
+pub fn State.is_solved(s: State, idx: u64) -> bool {
+    idx < s.solved.len() && s.solved[idx]
+}
+
+pub fn State.solved_count(s: State) -> u64 {
+    let n: u64 = 0
+    for ok in s.solved {
+        n += if ok { 1u64 } else { 0u64 }
+    }
+    n
+}
+
+pub fn State.best_ms(s: State, idx: u64) -> Option<u64> {
+    s.best[idx]
+}
+
+/// Marks room `idx` cleared and returns how many sealed rooms that opened.
+pub fn State.clear(mut s: State, idx: u64) -> u64 {
+    if s.solved[idx] {
+        return 0
+    }
+    let sealed: Vec<u64> = []
+    for i in 0..s.solved.len() {
+        if s.status(i) == .Locked {
+            sealed.push(i)
+        }
+    }
+    s.solved[idx] = true
+    let opened: u64 = 0
+    for i in sealed {
+        opened += if s.status(i) == .Available { 1u64 } else { 0u64 }
+    }
+    opened
+}
+
+pub fn State.unclear(mut s: State, idx: u64) {
+    s.solved[idx] = false
+}
+
+/// Keeps `ms` if it is the best time for room `idx`.
+pub fn State.record(mut s: State, idx: u64, ms: u64) {
+    s.best[idx] = .Some(if s.best[idx] is .Some(old) { std.num.min(old, ms) } else { ms })
+}
+
+// Floors and realms
+
+pub fn State.cleared_on(s: State, f: Floor) -> u64 {
+    let n: u64 = 0
+    for i in f.first..f.first + f.count {
+        n += if s.solved[i] { 1u64 } else { 0u64 }
+    }
+    n
+}
+
+pub fn State.passed(s: State, f: Floor) -> bool {
+    s.cleared_on(f) >= f.quota()
+}
+
+/// Position of the floor that room `idx` is on.
+pub fn State.floor_of(s: State, idx: u64) -> u64 {
+    for i in 0..s.floors.len() {
+        if idx < s.floors[i].first + s.floors[i].count {
+            return i
+        }
+    }
+    0
+}
+
+pub fn State.chapter_passed(s: State, chapter: u64) -> bool {
+    for f in s.floors {
+        if f.chapter == chapter && !s.passed(f) {
+            return false
+        }
+    }
+    true
+}
+
+/// A floor opens when the floor above it, or for a first floor the realm before, is passed.
+pub fn State.floor_open(s: State, i: u64) -> bool {
+    if i >= s.floors.len() {
+        return false
+    }
+    let f = s.floors[i]
+    if f.depth > 0 {
+        return s.passed(s.floors[i - 1]) && s.floor_open(i - 1)
+    }
+    if s.after[f.chapter] is .Some(before) { s.chapter_passed(before) } else { true }
+}
+
+/// Whether room `idx` is cleared, open to challenge, or still sealed.
+/// Either of the two rooms before it opens a room, so one hard problem never blocks the way.
+pub fn State.status(s: State, idx: u64) -> Room {
+    if idx >= s.solved.len() {
+        return .Locked
+    }
+    if s.solved[idx] {
+        return .Solved
+    }
+    let i = s.floor_of(idx)
+    if !s.floor_open(i) {
+        return .Locked
+    }
+    let room = idx - s.floors[i].first
+    if room == 0 || s.solved[idx - 1] || (room >= 2 && s.solved[idx - 2]) { .Available } else { .Locked }
+}
+
+/// The first room of floor `i` that is open to challenge, else its first room.
+pub fn State.next_room(s: State, i: u64) -> u64 {
+    let f = s.floors[i]
+    for idx in f.first..f.first + f.count {
+        if s.status(idx) == .Available {
+            return idx
+        }
+    }
+    f.first
+}
+
+// Saving
+
+/// Ids of every cleared problem.
+pub fn State.solved_ids(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..s.ids.len() {
+        if s.solved[i] {
+            out.push(s.ids[i].clone())
+        }
+    }
+    for id in s.elsewhere {
+        out.push(id.clone())
+    }
+    out
+}
+
+/// Best times by id.
+pub fn State.best_times(s: State) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for i in 0..s.ids.len() {
+        if s.best[i] is .Some(ms) {
+            out.push((s.ids[i].clone(), ms))
+        }
+    }
+    for (id, ms) in s.best_elsewhere {
+        out.push((id.clone(), ms))
+    }
+    out
+}
+
+/// Takes in saved progress.
+pub fn State.restore(mut s: State, solved: Vec<str>, best: Vec<(str, u64)>) {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..s.ids.len() {
+        at.insert(s.ids[i].clone(), i)
+    }
+    for id in solved {
+        if at.lookup(id) is .Some(i) { s.solved[i] = true } else { s.elsewhere.push(id.clone()) }
+    }
+    for (id, ms) in best {
+        if at.lookup(id) is .Some(i) { s.best[i] = .Some(ms) } else { s.best_elsewhere.push((id.clone(), ms)) }
+    }
+}

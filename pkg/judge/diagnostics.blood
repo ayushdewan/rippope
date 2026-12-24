@@ -1,5 +1,5 @@
 /// Parses compiler & runtime stderr from C++ (`clang++`/`g++`), Python (`python3`),
-/// Rust (`rustc`), and Blood (`blood`) into 0-based `editor.Diagnostic` markers.
+/// Rust (`rustc`), and Blood (`blood`) into 0-based `lang.Diagnostic` markers.
 namespace judge
 
 priv fn find_substr(hay: str, needle: str, from: u64) -> Option<u64> {
@@ -88,10 +88,10 @@ priv fn split_err_lines(s: str) -> Vec<str> {
 }
 
 priv fn push_unique_diag(
-    mut diags: Vec<editor.Diagnostic>,
+    mut diags: Vec<lang.Diagnostic>,
     line_1: u64,
     col_1: u64,
-    severity: editor.DiagnosticSeverity,
+    severity: lang.DiagnosticSeverity,
     message: str,
 ) {
     if diags.len() >= 32 {
@@ -108,11 +108,11 @@ priv fn push_unique_diag(
             return
         }
     }
-    diags.push(editor.Diagnostic { line, col, severity, message: move msg })
+    diags.push(lang.Diagnostic { line, col, severity, message: move msg })
 }
 
 /// Parses `<filename>:<line>:<col>: error|warning|note: <msg>` (used by clang++, g++, blood).
-priv fn parse_colon_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
+priv fn parse_colon_style(lines: Vec<str>, filename: str, mut out: Vec<lang.Diagnostic>) {
     let marker = "${filename}:"
     for raw_line in lines {
         let .Some(idx) = find_substr(raw_line, marker, 0) else { continue }
@@ -145,8 +145,8 @@ priv fn parse_colon_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Di
 }
 
 /// Parses Rust/Blood `error[...]: <msg>` followed by `--> <filename>:<line>:<col>`.
-priv fn parse_arrow_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
-    let pending_sev = editor.DiagnosticSeverity.Error
+priv fn parse_arrow_style(lines: Vec<str>, filename: str, mut out: Vec<lang.Diagnostic>) {
+    let pending_sev = lang.DiagnosticSeverity.Error
     let pending_msg = ""
     let marker = "${filename}:"
 
@@ -182,7 +182,7 @@ priv fn parse_arrow_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Di
 }
 
 /// Parses Python syntax and runtime tracebacks (`File "...solution.py", line <N>` + error line).
-priv fn parse_python_style(lines: Vec<str>, filename: str, mut out: Vec<editor.Diagnostic>) {
+priv fn parse_python_style(lines: Vec<str>, filename: str, mut out: Vec<lang.Diagnostic>) {
     let last_line: u64 = 0
     let found_file = false
     for raw_line in lines {
@@ -218,29 +218,21 @@ priv fn parse_python_style(lines: Vec<str>, filename: str, mut out: Vec<editor.D
     }
 }
 
-/// Parses compiler/interpreter stderr into structured 0-based `editor.Diagnostic` items.
-pub fn parse_compiler_diagnostics(
-    lang: editor.Language,
-    stderr: str,
-    source_filename: str,
-) -> Vec<editor.Diagnostic> {
-    let out: Vec<editor.Diagnostic> = []
-    if stderr.is_empty() {
-        return out
-    }
-    let lines = split_err_lines(stderr)
-    match lang {
-        .Cpp => parse_colon_style(lines, source_filename, mut out),
-        .Python => parse_python_style(lines, source_filename, mut out),
-        .Rust => {
-            parse_arrow_style(lines, source_filename, mut out)
-            parse_colon_style(lines, source_filename, mut out)
+/// What a compiler or a crashed program said about lines of `source_name`.
+pub fn read_errors(style: lang.ErrorStyle, text: str, source_name: str) -> Vec<lang.Diagnostic> {
+    let out: Vec<lang.Diagnostic> = []
+    let lines = split_err_lines(text)
+    match style {
+        .Colons => parse_colon_style(lines, source_name, mut out),
+        .Traceback => parse_python_style(lines, source_name, mut out),
+        .ArrowsThenColons => {
+            parse_arrow_style(lines, source_name, mut out)
+            parse_colon_style(lines, source_name, mut out)
         },
-        .Blood => {
-            parse_colon_style(lines, source_filename, mut out)
-            parse_arrow_style(lines, source_filename, mut out)
+        .ColonsThenArrows => {
+            parse_colon_style(lines, source_name, mut out)
+            parse_arrow_style(lines, source_name, mut out)
         },
-        .Plain => {},
     }
     out
 }

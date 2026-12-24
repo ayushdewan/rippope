@@ -24,21 +24,21 @@ test "clicking code viewport focuses editor and places cursor at hit-tested coor
         assert false
         return
     }
-    let click_x = vp_rect.x + GUTTER_WIDTH + CODE_PAD_X + 4.0 * 9.0
-    let click_y = vp_rect.y + CODE_PAD_TOP + 8.0
+    let click_x = vp_rect.x + rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + 4.0 * 9.0
+    let click_y = vp_rect.y + rippope.edit.CODE_PAD_TOP + 8.0
     w.input(mut app, ui.Input.Down { x: click_x, y: click_y })
     w.input(mut app, ui.Input.Up { x: click_x, y: click_y })
 
-    assert app.editor_focused
-    assert app.snap.cursor_line == 0
-    assert app.snap.cursor_col == 4
+    assert app.edit.focused
+    assert app.edit.snap.cursor_line == 0
+    assert app.edit.snap.cursor_col == 4
 }
 
 test "typing, Enter auto-indent, Tab snippet expansion, and Cmd+Shift+F work end-to-end via ui.Scene" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.ed.set_text("void f() ")
-    app.ed.buf.set_cursor(app.ed.buf.len(), false)
-    app.sync_snapshot(false)
+    app.edit.ed.set_text("void f() ")
+    app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+    app.edit.sync(false)
 
     let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -48,20 +48,20 @@ test "typing, Enter auto-indent, Tab snippet expansion, and Cmd+Shift+F work end
 
     w.input(mut app, ui.Input.Key { key: .Char { ch: 123u32 } })
     w.input(mut app, ui.Input.Key { key: .Enter })
-    assert app.ed.buf.text() == "void f() {\n    \n}"
+    assert app.edit.ed.buf.text() == "void f() {\n    \n}"
 
     w.input(mut app, ui.Input.Key { key: .Char { ch: 102u32 } })
     w.input(mut app, ui.Input.Key { key: .Char { ch: 111u32 } })
     w.input(mut app, ui.Input.Key { key: .Char { ch: 114u32 } })
     w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 } })
     w.input(mut app, ui.Input.Key { key: .Tab })
-    assert app.ed.buf.text().contains("for (int i = 0; i < n; i++)")
+    assert app.edit.ed.buf.text().contains("for (int i = 0; i < n; i++)")
 
     w.input(mut app, ui.Input.Key {
         key: .Char { ch: 102u32 },
         mods: ui.Mods { cmd: true, shift: true },
     })
-    assert app.status_banner == "Formatted document"
+    assert app.out.banner == "Formatted document"
 }
 
 test "preferences window changes theme, line numbers, sound and language, then closes with Escape" {
@@ -76,41 +76,47 @@ test "preferences window changes theme, line numbers, sound and language, then c
     }
 
     w.input(mut app, ui.Input.Activate { id: ui.key("root").child("page").child("top_bar").child("actions_group").child("prefs_btn") })
-    assert app.prefs_open
+    assert app.prefs.open
     let _ = w.step(app, mut sh, text)
     // Opening the window must not push the editor around.
     assert w.rect_of(editor_viewport_id()) == .Some(before)
 
     let panel = ui.key("root").child("prefs").child("center").child("panel")
-    w.input(mut app, ui.Input.Activate { id: panel.child("lines").child("toggle") })
-    assert app.ed.config.relative_line_numbers
-    w.input(mut app, ui.Input.Activate { id: panel.child("sound").child("toggle") })
-    assert app.muted
-    w.input(mut app, ui.Input.Activate { id: panel.child("language").child("choices").child("lang_1") })
-    assert app.ed.lang == .Python
-    assert app.ed.buf.text().contains("def solve():")
-    assert app.prefs_open
+    w.input(mut app, ui.Input.Activate { id: panel.child("relative_lines").child("toggle") })
+    assert app.prefs.is_on(.RelativeLines)
+    w.input(mut app, ui.Input.Activate { id: panel.child("muted").child("toggle") })
+    assert !app.prefs.is_on(.Sound)
+    w.input(mut app, ui.Input.Activate { id: panel.child("language").child("choices").child("lang_python") })
+    assert app.edit.ed.lang == .Python
+    assert app.edit.ed.buf.text().contains("def solve():")
+    assert app.prefs.open
 
     w.input(mut app, ui.Input.Key { key: .Escape })
-    assert !app.prefs_open
+    assert !app.prefs.open
 }
 
 test "switching language keeps the code written in each one and is remembered" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.ed.set_text("// my C++ attempt")
-    app.change_language(.Python)
-    assert app.ed.buf.text().contains("def solve():")
-    app.ed.set_text("# my Python attempt")
-    app.change_language(.Cpp)
-    assert app.ed.buf.text() == "// my C++ attempt"
-    app.change_language(.Python)
-    assert app.ed.buf.text() == "# my Python attempt"
-    app.switch_to_problem(1)
-    assert app.ed.buf.text().contains("def solve():")
+    app.edit.ed.set_text("// my C++ attempt")
+    app.use_language(.Python)
+    assert app.edit.ed.buf.text().contains("def solve():")
+    app.edit.ed.set_text("# my Python attempt")
+    app.use_language(.Cpp)
+    assert app.edit.ed.buf.text() == "// my C++ attempt"
+    app.use_language(.Python)
+    assert app.edit.ed.buf.text() == "# my Python attempt"
+    app.enter(1)
+    assert app.edit.ed.buf.text().contains("def solve():")
 
-    let restored = AppState.new(ui.FACE_MONO, 9.0)
-    restored.apply_save_data(game.decode_save(game.encode_save(app.to_save_data())))
-    assert restored.ed.lang == .Python
+    // The room stays open only if the one before it is cleared.
+    let _ = app.world.campaign.clear(0)
+    let restored = reopened(mut app)
+    assert restored.edit.ed.lang == .Python
+    assert restored.edit.ed.buf.text().contains("def solve():")
+    restored.enter(0)
+    assert restored.edit.ed.buf.text() == "# my Python attempt"
+    restored.use_language(.Cpp)
+    assert restored.edit.ed.buf.text() == "// my C++ attempt"
 }
 
 test "typing behind the open preferences window never reaches the code" {
@@ -120,92 +126,37 @@ test "typing behind the open preferences window never reaches the code" {
     let text = ui.OutlineText { advance: 9.0 }
     let _ = w.step(app, mut sh, text)
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
-    let code = app.ed.buf.text()
+    let code = app.edit.ed.buf.text()
     w.input(mut app, ui.Input.Key { key: .Char { ch: 44u32 }, mods: ui.Mods { cmd: true } })
-    assert app.prefs_open
+    assert app.prefs.open
     let _ = w.step(app, mut sh, text)
     w.input(mut app, ui.Input.Key { key: .Char { ch: 120u32 } })
-    assert app.ed.buf.text() == code
-}
-
-test "catalog holds all 400 rooms in floors of at most eight" {
-    let app = AppState.new(ui.FACE_MONO, 9.0)
-    assert app.problems.len() == 400
-    let next: u64 = 0
-    for f in app.floors {
-        assert f.first == next
-        assert f.count >= 1 && f.count <= ROOMS_PER_FLOOR
-        next += f.count
-    }
-    assert next == 400
-    let seen = Set.new<u64>()
-    for p in app.problems {
-        assert !p.title.is_empty()
-        assert seen.insert(p.cses_id)
-    }
-}
-
-test "stairs unseal at three quarters of a floor and realms wait for the topic they build on" {
-    let app = AppState.new(ui.FACE_MONO, 9.0)
-    for i in 0..5u64 {
-        app.solved[i] = true
-    }
-    assert !floor_open(app.floors, app.solved, 1)
-    app.solved[5] = true
-    assert floor_open(app.floors, app.solved, 1)
-    assert node_status(app.floors, app.solved, 8) == .Available
-
-    let sorting = floor_of(app.floors, 24)
-    assert app.floors[sorting].domain == .SortingSearching
-    assert !floor_open(app.floors, app.solved, sorting)
-    for i in 0..24u64 {
-        app.solved[i] = true
-    }
-    assert floor_open(app.floors, app.solved, sorting)
-    assert node_status(app.floors, app.solved, 399) == .Locked
+    assert app.edit.ed.buf.text() == code
 }
 
 test "a room without local trials cannot be judged into a clear" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    let idx: u64 = for i in 0..app.problems.len() {
-        if !app.problems[i].has_trials() {
+    let idx: u64 = for i in 0..app.world.lib.problems.len() {
+        if !app.world.lib.problems[i].has_trials() {
             break i
         }
     } else {
         0
     }
-    app.switch_to_problem(idx)
-    app.start_judge()
-    assert !app.is_judging
-    assert !app.solved[idx]
-}
-
-test "every room in the first nine realms that has trials has a sample and a hidden one" {
-    let app = AppState.new(ui.FACE_MONO, 9.0)
-    let with_trials: u64 = 0
-    for p in app.problems {
-        if p.has_trials() {
-            with_trials += 1
-            assert !p.samples.is_empty()
-            assert !p.hidden_cases.is_empty()
-            assert !p.input_desc.is_empty()
-        }
-    }
-    assert with_trials > 200
-    // The whole opening realm is playable offline.
-    for i in 0..24u64 {
-        assert app.problems[i].has_trials()
-    }
+    app.enter(idx)
+    app.run_code()
+    assert !app.run.busy.is_some()
+    assert !app.world.campaign.is_solved(idx)
 }
 
 test "dungeon rooms open past a skipped neighbor and the map renders" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    assert node_status(app.floors, app.solved, 0) == .Available
-    assert node_status(app.floors, app.solved, 1) == .Locked
-    app.solved[0] = true
-    assert node_status(app.floors, app.solved, 1) == .Available
-    assert node_status(app.floors, app.solved, 2) == .Available
-    assert node_status(app.floors, app.solved, 3) == .Locked
+    assert app.world.campaign.status(0) == .Available
+    assert app.world.campaign.status(1) == .Locked
+    let _ = app.world.campaign.clear(0)
+    assert app.world.campaign.status(1) == .Available
+    assert app.world.campaign.status(2) == .Available
+    assert app.world.campaign.status(3) == .Locked
 
     let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -214,22 +165,22 @@ test "dungeon rooms open past a skipped neighbor and the map renders" {
 
     let map_btn = ui.key("root").child("page").child("top_bar").child("left_group").child("map_btn")
     w.input(mut app, ui.Input.Activate { id: map_btn })
-    assert app.view_mode == .Map
+    assert app.view == .Map
 
     let k = w.step(app, mut sh, text)
     assert !(k is ui.engine.FrameKind.Idle)
     assert sh.strokes > 10
 
-    app.ed.set_text("// my custom weird algo draft")
-    app.switch_to_problem(4)
-    assert app.view_mode == .Editor
-    assert app.active_problem == 4
-    assert app.problems[app.active_problem].cses_id == 1070
-    assert app.drafts[0] == "// my custom weird algo draft"
+    app.edit.ed.set_text("// my custom weird algo draft")
+    app.enter(4)
+    assert app.view == .Editor
+    assert app.world.room == 4
+    assert app.world.problem().id == "cses/1070"
+    assert app.draft(0, .Cpp) == "// my custom weird algo draft"
 }
 
 test "Run button executes local judge on Weird Algorithm, clears the room, and opens the next two" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, judge.Meter } {
         let app = AppState.new(ui.FACE_MONO, 9.0)
         let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
         let sh = ui.FakeShell {}
@@ -239,9 +190,9 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and o
         // Click Run ⌘↵ button in the top bar
         let run_btn = ui.key("root").child("page").child("top_bar").child("actions_group").child("run_btn")
         w.input(mut app, ui.Input.Activate { id: run_btn })
-        assert app.is_judging
+        assert app.run.busy.is_some()
 
-        let .Some(req) = app.take_pending_judge_request() else {
+        let .Some(req) = asked_judge(mut app) else {
             assert false
             return
         }
@@ -250,12 +201,12 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and o
         assert report.overall == .Accepted
         assert report.passed == 4
 
-        app.apply_judge_report(move report)
-        assert !app.is_judging
-        assert app.solved[0]
-        assert node_status(app.floors, app.solved, 1) == .Available
-        assert node_status(app.floors, app.solved, 2) == .Available
-        assert node_status(app.floors, app.solved, 3) == .Locked
+        conclude(mut app, move report)
+        assert !app.run.busy.is_some()
+        assert app.world.campaign.is_solved(0)
+        assert app.world.campaign.status(1) == .Available
+        assert app.world.campaign.status(2) == .Available
+        assert app.world.campaign.status(3) == .Locked
 
         // Re-render scene with AC verdict card & per-test badges
         w.invalidate()
@@ -265,12 +216,12 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and o
 }
 
 test "CompileError report populates inline diagnostics and renders diagnostic strip cleanly" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, judge.Meter } {
         let app = AppState.new(ui.FACE_MONO, 9.0)
-        app.ed.set_text("#include <bits/stdc++.h>\nint main() {\n    bad_symbol();\n}\n")
-        app.sync_snapshot(false)
-        app.start_judge()
-        let .Some(req) = app.take_pending_judge_request() else {
+        app.edit.ed.set_text("#include <bits/stdc++.h>\nint main() {\n    bad_symbol();\n}\n")
+        app.edit.sync(false)
+        app.run_code()
+        let .Some(req) = asked_judge(mut app) else {
             assert false
             return
         }
@@ -278,9 +229,9 @@ test "CompileError report populates inline diagnostics and renders diagnostic st
         assert report.overall == .CompileError
         assert !report.diagnostics.is_empty()
 
-        app.apply_judge_report(move report)
-        assert !app.ed.diagnostics.is_empty()
-        assert !app.solved[0]
+        conclude(mut app, move report)
+        assert !app.edit.ed.diagnostics.is_empty()
+        assert !app.world.campaign.is_solved(0)
 
         let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
         let sh = ui.FakeShell {}
@@ -290,38 +241,14 @@ test "CompileError report populates inline diagnostics and renders diagnostic st
     }
 }
 
-test "cursor blinks at 530ms half-period when idle and resets solid ON on typing" {
-    let app = AppState.new(ui.FACE_MONO, 9.0)
-    // Anchor epoch at t = 1_000_000_000 ns (1.0s)
-    let _ = app.update_cursor_blink(1_000_000_000u64)
-    assert app.cursor_blink_on
-
-    // Still solid ON at +400ms
-    assert !app.update_cursor_blink(1_400_000_000u64)
-    assert app.cursor_blink_on
-
-    // Blinks OFF at +530ms
-    assert app.update_cursor_blink(1_530_000_000u64)
-    assert !app.cursor_blink_on
-
-    // Blinks back ON at +1060ms
-    assert app.update_cursor_blink(2_060_000_000u64)
-    assert app.cursor_blink_on
-
-    // Blinks OFF again at +1590ms
-    assert app.update_cursor_blink(2_590_000_000u64)
-    assert !app.cursor_blink_on
-
-    // Typing resets cursor immediately to solid ON and restarts the 530ms timer
-    let _ = app.ed.type_char(120u32)
-    app.sync_snapshot(true)
-    assert app.cursor_blink_on
-    let _ = app.update_cursor_blink(2_600_000_000u64)
-    assert app.cursor_blink_on
-    assert !app.update_cursor_blink(3_000_000_000u64)
-    assert app.cursor_blink_on
-    assert app.update_cursor_blink(3_130_000_000u64)
-    assert !app.cursor_blink_on
+priv fn heard(mut app: AppState) -> Vec<sfx.SoundId> {
+    let out: Vec<sfx.SoundId> = []
+    for e in move app.take_effects() {
+        if e is .Play { cue } {
+            out.push(cue.id)
+        }
+    }
+    out
 }
 
 test "Phase 5 juice: typing emits sparks and SFX cues, mute button toggles, and save state round-trips" {
@@ -333,57 +260,39 @@ test "Phase 5 juice: typing emits sparks and SFX cues, mute button toggles, and 
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
 
     // Typing emits caret sparks and queues a KeyClick sound cue
-    app.now_ns = 1_000_000_000u64
+    app.look.now_ns = 1_000_000_000u64
     w.input(mut app, ui.Input.Key { key: .Char { ch: 120u32 } })
-    assert !app.fx.particles.is_empty()
-    assert !app.pending_sounds.is_empty()
-    assert app.pending_sounds[0].id == .KeyClick
+    assert !app.edit.fx.particles.is_empty()
+    assert heard(mut app) == [sfx.SoundId.KeyClick]
 
     // Muting suppresses further cues
-    app.pending_sounds.clear()
-    app.on(Msg.ToggleMute, mut ui.Cmds.new<Msg>())
-    assert app.muted
-    assert app.dirty_save
+    app.on(Msg.Prefs { msg: .Flip { which: .Sound } }, mut ui.Cmds.new<rippope.Msg>())
+    assert !app.prefs.is_on(.Sound)
+    assert app.vault.status(vault.PROGRESS) == .Unsaved
     w.input(mut app, ui.Input.Key { key: .Char { ch: 121u32 } })
-    assert app.pending_sounds.is_empty()
+    assert heard(mut app).is_empty()
 
     // Save/load round-trip restores solved nodes, best runtime, theme, and mute state
-    app.solved[0] = true
-    app.best_times[0] = .Some(7)
-    app.theme = .CatppuccinMocha
-    let encoded = game.encode_save(app.to_save_data())
-
-    let restored = AppState.new(ui.FACE_MONO, 9.0)
-    restored.apply_save_data(game.decode_save(encoded))
-    assert restored.solved[0]
-    assert restored.best_times[0] == .Some(7)
-    assert restored.theme == .CatppuccinMocha
-    assert restored.muted
+    let _ = app.world.campaign.clear(0)
+    app.world.campaign.record(0, 7)
+    app.prefs.theme = .CatppuccinMocha
+    let restored = reopened(mut app)
+    assert restored.world.campaign.is_solved(0)
+    assert restored.world.campaign.best_ms(0) == .Some(7)
+    assert restored.prefs.theme == .CatppuccinMocha
+    assert !restored.prefs.is_on(.Sound)
 }
 
 test "version 1 saves keep their solved problems after the catalog is reordered" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.apply_save_data(game.decode_save("version=1\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n"))
-    let solved_ids = app.to_save_data().solved_ids
-    assert solved_ids.len() == 2
-    assert solved_ids.contains(1068)
-    assert solved_ids.contains(1083)
-    assert app.problems[app.active_problem].cses_id == 1094
+    app.restore([vault.Found { key: vault.PROGRESS, text: .Ok("version=1\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n") }])
+    assert app.to_save_data().solved == ["cses/1068", "cses/1083"]
+    assert app.world.problem().id == "cses/1094"
 }
 
 test "limits carry their units" {
     assert format_time_limit(1000) == "1 s"
     assert format_time_limit(1500) == "1.5 s"
-}
-
-test "every room on every floor can be clicked at its own center" {
-    let app = AppState.new(ui.FACE_MONO, 9.0)
-    for f in app.floors {
-        for room in 0..f.count {
-            let (x, y) = map_room_xy(f, room, 1010.0, 604.0)
-            assert hit_test_map_room(f, x, y, 1010.0, 604.0) == .Some(f.first + room)
-        }
-    }
 }
 
 test "math in sentences is told apart from words" {
@@ -413,13 +322,53 @@ test "Cmd+V pastes once, from the system clipboard" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     let cmds = ui.Cmds.new<Msg>()
     let cmd = ui.Mods { cmd: true }
-    app.ed.set_text("ab")
-    app.ed.buf.select_all()
-    app.on(Msg.EditorKey { key: ui.KeyIn.Char { ch: 99u32 }, mods: cmd, vh: 700.0 }, mut cmds)
-    app.ed.buf.set_cursor(2, false)
-    app.on(Msg.EditorKey { key: ui.KeyIn.Char { ch: 118u32 }, mods: cmd, vh: 700.0 }, mut cmds)
-    assert app.ed.buf.text() == "ab"
-    assert app.pending_clipboard_paste
-    app.apply_os_paste(.Some("cd"))
-    assert app.ed.buf.text() == "abcd"
+    app.edit.ed.set_text("ab")
+    app.edit.ed.buf.select_all()
+    app.on(Msg.Edit { msg: .Key { key: ui.KeyIn.Char { ch: 99u32 }, mods: cmd, vh: 700.0 } }, mut cmds)
+    app.edit.ed.buf.set_cursor(2, false)
+    app.on(Msg.Edit { msg: .Key { key: ui.KeyIn.Char { ch: 118u32 }, mods: cmd, vh: 700.0 } }, mut cmds)
+    assert app.edit.ed.buf.text() == "ab"
+    let asks: u64 = 0
+    for e in move app.take_effects() {
+        if e is .AskPaste {
+            asks += 1
+        } else if e is .Copy { text } {
+            assert text == "ab"
+        }
+    }
+    assert asks == 1
+    app.pasted(.Some("cd"))
+    assert app.edit.ed.buf.text() == "abcd"
+}
+
+test "panes that are kept from frame to frame change with what they show" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    let actions = ui.key("root").child("page").child("top_bar").child("actions_group")
+    w.input(mut app, ui.Input.Activate { id: actions.child("run_btn") })
+    let run = app.run.run
+    let _ = w.step(app, mut sh, text)
+    // The same button now stops the run.
+    w.input(mut app, ui.Input.Activate { id: actions.child("run_btn") })
+    assert app.run.busy.is_none() && app.run.run == run
+    let solved = ui.key("root").child("page").child("workspace").child("left_pane").child("prob_header").child("name").child("tags_row").child("solved")
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(solved).is_none()
+    app.on(Msg.MarkCleared { idx: 0 }, mut ui.Cmds.new<Msg>())
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(solved).is_some()
+}
+
+test "settings and progress this version does not know are saved again as they were" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.restore([found(vault.PROGRESS, "version=3\ntheme=1\nmuted=1\nlater_setting=7\nsolved=cses/1068,other/9\nbest_ms=other/9:4\n")])
+    assert app.prefs.theme == .TokyoNight && !app.prefs.is_on(.Sound) && app.prefs.is_on(.FloatingCards)
+    let next = reopened(mut app)
+    let data = next.to_save_data()
+    assert data.setting("later_setting") == .Some("7") && data.setting("muted") == .Some("1")
+    assert data.solved == ["cses/1068", "other/9"] && data.best_times == [("other/9", 4)]
 }

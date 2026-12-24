@@ -1,0 +1,232 @@
+/// Runs of the player's code: the one under way, the verdicts so far, and how the last one is played out on the cards
+/// and in the arena.
+namespace rippope.run
+
+/// The run under way.
+struct Busy {
+    room: u64,
+    lang: lang.Language,
+    /// Exactly what was sent, since the editor can change before the verdict lands.
+    source: str,
+    /// What the room's cards showed before.
+    before: Option<judge.Report>,
+}
+
+pub struct State {
+    /// Number of the newest run. Answers about older ones are dropped.
+    pub run: u64,
+    pub busy: Option<Busy>,
+    /// The last report for each problem. While a run is under way, its own so far.
+    pub reports: Vec<Option<judge.Report>>,
+    /// When the replay began, or began again after waiting for a test.
+    pub replay_ns: u64,
+    /// Room the replay belongs to, so it never plays somewhere else.
+    pub replay_room: u64,
+    pub won: bool,
+    /// How many exchanges of the replay have already made their sound.
+    strikes_heard: u64,
+    /// How many numbers of the samples have already ticked as they were scored.
+    numbers_heard: u64,
+    /// The verdict's message and fanfare are held back until the last card has been scored.
+    pub finale_due: bool,
+    verdict: str,
+    /// Test card under the pointer, and the hidden test clicked open.
+    pub card_hover: Option<(u64, f32, f32)>,
+    pub picked_card: Option<u64>,
+    /// When the open problem's cards were dealt.
+    pub dealt_ns: u64,
+}
+
+@derive(Eq)
+pub enum Msg {
+    /// Pointer over test card `i`, from -1 to 1 across it.
+    CardHover { i: u64, x: f32, y: f32 },
+    CardLeave,
+    CardPick { i: u64 },
+    /// Gives up the run under way.
+    Stop,
+}
+
+/// A run that reached its verdict.
+pub struct Finished {
+    pub room: u64,
+    pub lang: lang.Language,
+    pub source: str,
+    pub overall: judge.Verdict,
+    pub passed: u64,
+    pub total: u64,
+    pub max_ms: u64,
+    pub diagnostics: Vec<lang.Diagnostic>,
+}
+
+pub fn State.new(rooms: u64) -> State {
+    let reports: Vec<Option<judge.Report>> = Vec.with_capacity(rooms)
+    for _ in 0..rooms {
+        reports.push(.None)
+    }
+    State {
+        run: 0, busy: .None, reports: move reports, replay_ns: 0, replay_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
+        finale_due: false, verdict: "", card_hover: .None, picked_card: .None, dealt_ns: 0,
+    }
+}
+
+pub fn update(mut s: State, msg: Msg, room: u64, now_ns: u64, mut out: rippope.Outbox) {
+    match msg {
+        .CardHover { i, x, y } => s.card_hover = .Some((i, x, y)),
+        .CardLeave => s.card_hover = .None,
+        .CardPick { i } => {
+            if s.case_progress(room, now_ns, i) > 0.0 {
+                s.picked_card = .Some(i)
+            } else {
+                out.say("Run your code to turn this card over")
+            }
+            out.play(.UiClick, 0.55, 1.1)
+        },
+        .Stop => {
+            if s.busy.is_some() {
+                s.give_up(mut out)
+                out.say("Stopped the run")
+                out.play(.UiClick, 0.60, 0.92)
+            }
+        },
+    }
+}
+
+/// Lays out the cards of a room that was just entered.
+pub fn State.deal(mut s: State, now_ns: u64) {
+    s.dealt_ns = now_ns
+    s.picked_card = .None
+    s.card_hover = .None
+}
+
+/// True while cards are still flying in after a room is entered.
+pub fn State.dealing(s: State, now_ns: u64) -> bool {
+    s.dealt_ns > 0 && now_ns < s.dealt_ns + 1_200_000_000u64
+}
+
+/// Whether the code of `room` is being built or tested.
+pub fn State.is_running(s: State, room: u64) -> bool {
+    if s.busy is .Some(b) { b.room == room } else { false }
+}
+
+/// Whether test `i` of `room` has yet to come back from the run under way.
+fn State.is_waiting(s: State, room: u64, i: u64) -> bool {
+    s.is_running(room) && (if s.reports[room] is .Some(rep) { i >= rep.cases.len() } else { true })
+}
+
+fn State.language(s: State) -> str {
+    if s.busy is .Some(b) { b.lang.label() } else { "code" }
+}
+
+/// Sends a program off to be judged.
+pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, mut out: rippope.Outbox) {
+    s.run += 1
+    s.busy = .Some(Busy { room, lang: l, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None) })
+    s.picked_card = .None
+    s.finale_due = false
+    let cases = p.cases()
+    out.say("Compiling & running ${l.label()} against ${cases.len()} tests…")
+    out.play(.JudgeStart, 0.65, 1.0)
+    out.ask(.Judge { req: judge.Request {
+        run: s.run, problem_idx: room, lang: l, source: source.clone(), time_limit_ms: p.time_limit_ms, memory_limit_mb: p.memory_limit_mb,
+        checker: p.checker, cases: move cases,
+    } })
+}
+
+/// Stops the run under way, as if it had never been started.
+pub fn State.give_up(mut s: State, mut out: rippope.Outbox) {
+    if move std.mem.replace(mut s.busy, .None) is .Some(b) {
+        s.reports[b.room] = b.before.clone()
+        out.ask(.StopJudge { run: s.run })
+        s.replay_ns = 0
+    }
+}
+
+/// Takes in how run `run` is getting on. Returns it once it is finished.
+pub fn State.follow(mut s: State, run: u64, move e: judge.Event, tests: u64, now_ns: u64) -> Option<Finished> {
+    let .Some(b) = s.busy else { return .None }
+    if run != s.run {
+        return .None
+    }
+    let room = b.room
+    match move e {
+        .Built { ms } => {
+            s.reports[room] = .Some(judge.Report {
+                problem_idx: room, lang: b.lang, overall: .Accepted, compile_ms: ms, max_runtime_ms: 0, passed: 0, total: tests,
+                compile_stderr: "", diagnostics: [], cases: [],
+            })
+            .None
+        },
+        .Tested { result } => {
+            if move std.mem.replace(mut s.reports[room], .None) is .Some(rep) {
+                if rep.cases.is_empty() {
+                    s.begin_replay(room, now_ns)
+                }
+                rep.passed += if result.verdict == .Accepted { 1u64 } else { 0u64 }
+                rep.cases.push(move result)
+                s.reports[room] = .Some(move rep)
+            }
+            .None
+        },
+        .Done { report } => {
+            let done = Finished {
+                room, lang: b.lang, source: b.source.clone(), overall: report.overall, passed: report.passed, total: report.total,
+                max_ms: report.max_runtime_ms, diagnostics: report.diagnostics.clone(),
+            }
+            let had_any = if s.reports[room] is .Some(rep) { !rep.cases.is_empty() } else { false }
+            if !had_any {
+                s.begin_replay(room, now_ns)
+            }
+            s.won = report.overall == .Accepted
+            s.finale_due = true
+            s.reports[room] = .Some(move report)
+            s.busy = .None
+            .Some(move done)
+        },
+    }
+}
+
+priv fn State.begin_replay(mut s: State, room: u64, now_ns: u64) {
+    s.replay_ns = now_ns
+    s.replay_room = room
+    s.strikes_heard = 0
+    s.numbers_heard = 0
+}
+
+/// Sets what is said about the last run when its replay ends.
+pub fn State.announce(mut s: State, verdict: str) {
+    s.verdict = verdict.clone()
+}
+
+/// Moves the replay on to `now_ns` with its sounds. Returns whether the run was won, at the moment that is revealed.
+pub fn State.step(mut s: State, w: rippope.World, char_w: f32, now_ns: u64, mut out: rippope.Outbox) -> Option<bool> {
+    // The replay waits for tests that are still running.
+    if s.is_running(s.replay_room) && s.replay_ns > 0 {
+        if s.reports[s.replay_room] is .Some(rep) {
+            let played = strike_ns(rep.total) * rep.cases.len()
+            if now_ns > s.replay_ns + played {
+                s.replay_ns = now_ns - played
+            }
+        }
+    }
+    let b = s.beat(w.room, now_ns)
+    if b.phase is .Strike { case_no, passed } {
+        if case_no >= s.strikes_heard && b.t >= 0.5 {
+            s.strikes_heard = case_no + 1
+            out.play(if passed { .BracketSnap } else { .Backspace }, 0.45, 1.0 + case_no.to_f32() * 0.06)
+        }
+        let lit = s.numbers_lit(w.room, w.problem(), now_ns, char_w)
+        if lit > s.numbers_heard {
+            s.numbers_heard = lit
+            // The pitch climbs as the numbers come in.
+            out.play(.KeyClick, 0.50, 0.95 + (if lit > 14 { 14.0 } else { lit.to_f32() }) * 0.05)
+        }
+    } else if s.finale_due && s.busy.is_none() {
+        s.finale_due = false
+        out.say(s.verdict)
+        out.play(if s.won { .VerdictAc } else { .VerdictFail }, if s.won { 0.85 } else { 0.78 }, 1.0)
+        out.ask(.Haptic)
+        return .Some(s.won)
+    }
+    .None
+}

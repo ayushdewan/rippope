@@ -1,0 +1,86 @@
+/// What the app asks of whatever is running it. Everything that reaches outside goes through this one queue, and
+/// each host (the desktop in `main.blood`, the browser in `app/web`, headless runs below) has one `match` over it.
+namespace rippope
+
+pub enum Effect {
+    /// Builds and tests a program. Answered with `AppState.judged`, step by step.
+    Judge { req: judge.Request },
+    /// Gives up every program up to this run. Nothing more is heard of them.
+    StopJudge { run: u64 },
+    /// Records a run for the debugger. Answered with `AppState.traced`.
+    Trace { req: judge.TraceRequest },
+    StopTrace { run: u64 },
+    Play { cue: sfx.PlayCue },
+    /// Turns sound off or on.
+    Mute { on: bool },
+    /// Writes a text down for good. Answered with `AppState.kept`.
+    Keep { parcel: vault.Parcel },
+    /// Puts text on the system's clipboard.
+    Copy { text: str },
+    /// Asks what is on it. Answered with `AppState.pasted`.
+    AskPaste,
+    OpenUrl { url: str },
+    Haptic,
+}
+
+/// Most sounds worth starting in one frame.
+const MOST_CUES: u64 = 16
+
+/// What the parts of the app have to say: requests for the host, and the line in the status bar.
+pub struct Outbox {
+    pub effects: Vec<Effect>,
+    pub banner: str,
+}
+
+pub fn Outbox.new() -> Outbox {
+    Outbox { effects: [], banner: "" }
+}
+
+pub fn Outbox.ask(mut o: Outbox, move e: Effect) {
+    o.effects.push(move e)
+}
+
+/// Asks for a sound.
+pub fn Outbox.play(mut o: Outbox, id: sfx.SoundId, gain: f32 = 0.72, pitch: f32 = 1.0) {
+    o.effects.push(.Play { cue: sfx.PlayCue { id, gain, pitch, pan: 0.0 } })
+}
+
+/// Shows `text` in the status bar.
+pub fn Outbox.say(mut o: Outbox, text: str) {
+    o.banner = text.clone()
+}
+
+/// Hands over what was asked for since last time.
+pub fn AppState.take_effects(mut s: AppState) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    let cues: u64 = 0
+    for e in move std.mem.replace(mut s.out.effects, []) {
+        if e is .Play { .. } {
+            cues += 1
+            if !s.prefs.is_on(.Sound) || cues > MOST_CUES {
+                continue
+            }
+        }
+        out.push(move e)
+    }
+    out
+}
+
+/// Runs the app's programs right here and lets everything else go: nothing is heard, opened or written. For
+/// screenshots and tests.
+pub fn AppState.perform_headless(mut s: AppState) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
+    for e in move s.take_effects() {
+        match move e {
+            .Judge { req } => {
+                let run = req.run
+                let _ = judge.run_job(move req, judge.Env.capture(), judge.Stop.new()) { move step => s.judged(run, move step) }
+            },
+            .Trace { req } => {
+                if move judge.run_trace(req, judge.Env.capture(), judge.Stop.new()) is .Some(t) {
+                    s.traced(move t)
+                }
+            },
+            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .Haptic => {},
+        }
+    }
+}

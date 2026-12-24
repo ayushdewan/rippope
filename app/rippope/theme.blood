@@ -22,6 +22,22 @@ pub fn ThemeId.label(id: ThemeId) -> str {
     }
 }
 
+/// Number the save file knows a theme by.
+const NUMBERED: [ThemeId; 5] = [.ObsidianNeon, .TokyoNight, .CatppuccinMocha, .ArcadeCrt, .LanternVault]
+
+fn ThemeId.number(id: ThemeId) -> u64 {
+    for i in 0..NUMBERED.len() {
+        if NUMBERED[i] == id {
+            return i
+        }
+    }
+    4
+}
+
+fn ThemeId.numbered(n: u64) -> ThemeId {
+    if n < NUMBERED.len() { NUMBERED[n] } else { .LanternVault }
+}
+
 /// Colors for the interface, code viewport and syntax highlighter.
 pub struct Palette {
     /// Near-black plum of the characters' outlines.

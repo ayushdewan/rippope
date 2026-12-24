@@ -1,0 +1,68 @@
+/// The dungeon map: which floor is on show and where Tavi stands on it.
+namespace rippope.map
+
+pub struct State {
+    /// Floor on show, whichever room is open.
+    pub view_floor: u64,
+    pub hovered: Option<u64>,
+    /// Room she stands in.
+    pub selected: u64,
+}
+
+@derive(Eq)
+pub enum Msg {
+    /// Pointer over a canvas `w` by `h` points large.
+    Hover { x: f32, y: f32, w: f32, h: f32 },
+    Leave,
+    Click { x: f32, y: f32, w: f32, h: f32 },
+    View { floor: u64 },
+    Step { forward: bool },
+}
+
+pub fn State.new() -> State {
+    State { view_floor: 0, hovered: .None, selected: 0 }
+}
+
+/// Puts Tavi in room `idx` and shows its floor.
+pub fn State.show(mut s: State, idx: u64, c: campaign.State) {
+    s.hovered = .None
+    s.selected = idx
+    s.view_floor = c.floor_of(idx)
+}
+
+/// Returns the room to enter, if the message asks for that.
+pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox) -> Option<u64> {
+    match msg {
+        .Hover { x, y, w, h } => s.hovered = hit_test_map_room(c.floors[s.view_floor], x, y, w, h),
+        .Leave => s.hovered = .None,
+        .Click { x, y, w, h } => {
+            if hit_test_map_room(c.floors[s.view_floor], x, y, w, h) is .Some(idx) {
+                // The first click walks her over; clicking her room again enters it.
+                let is_here = idx == s.selected
+                s.selected = idx
+                out.play(.UiClick, 0.55, 1.0)
+                if is_here && c.status(idx) != .Locked {
+                    return .Some(idx)
+                }
+            }
+        },
+        .View { floor } => {
+            if floor < c.floors.len() {
+                s.view_floor = floor
+                s.hovered = .None
+                s.selected = c.next_room(floor)
+                out.play(.UiClick, 0.60, 1.0)
+            }
+        },
+        .Step { forward } => {
+            let f = c.floors[s.view_floor]
+            if forward && s.selected + 1 < f.first + f.count {
+                s.selected += 1
+            } else if !forward && s.selected > f.first {
+                s.selected -= 1
+            }
+            out.play(.UiClick, 0.45, 1.0)
+        },
+    }
+    .None
+}

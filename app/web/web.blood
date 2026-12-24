@@ -1,8 +1,6 @@
 /// The browser's side of `rippope.main`: JavaScript keeps the loop and calls in here for each turn of it.
 namespace web
 
-const NEEDS_DESKTOP: str = "The browser can judge C++ and Python. Pick one of them in Preferences, or use the desktop app."
-const TRACES_PYTHON: str = "In the browser the debugger follows Python only. Pick it in Preferences, or use the desktop app."
 
 /// The running app, kept between calls behind the number that `open` returns.
 struct Session {
@@ -13,7 +11,8 @@ struct Session {
     events: buf<ui.engine.HostEvent>,
     sound: sfx.Engine,
     fires: Set<u32>,
-    judging: Option<judge.Request>,
+    /// The run under way.
+    judging: Option<judge.Grader>,
     tracing: Option<judge.TraceRequest>,
     order: Vec<u32>,
     batches: Vec<render.Batch>,
@@ -56,17 +55,23 @@ priv fn pictures(names: Vec<str>, mut next: u32, mut fires: Set<u32>) -> Vec<ui.
     ids
 }
 
-priv fn restore(mut app: rippope.AppState) needs { Page } {
-    if load("progress") is .Some(raw) {
-        app.apply_save_data(game.decode_save(raw))
+/// Everything the browser kept, or a lock on all of it if storage cannot be read.
+priv fn kept() -> Vec<vault.Found> needs { Page } {
+    let out: Vec<vault.Found> = []
+    let .Some(keys) = load("") else {
+        for key in [vault.PROGRESS, "drafts", "solutions", "backup"] {
+            out.push(vault.Found { key: key.clone(), text: .Err("the browser does not let this page read its storage") })
+        }
+        return out
     }
-    for idx in 0..app.problems.len() {
-        for lang in rippope.LANGUAGES {
-            if load("solutions/${rippope.solution_name(app.problems[idx].cses_id, lang)}") is .Some(code) {
-                app.restore_solution(idx, lang, code)
+    for key in keys.split("\n") {
+        if !key.is_empty() {
+            if load(key) is .Some(text) {
+                out.push(vault.Found { key: key.clone(), text: .Ok(text) })
             }
         }
     }
+    out
 }
 
 /// How far `face` puts its baseline below the center of a line, per point of size.
@@ -79,103 +84,97 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     let sh = ui.Window.open(w, h, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 0.0, min_h_pt: 0.0 })
     let char_w = sh.measure_text("MMMMMMMMMM", rippope.CODE_FONT_SIZE, ui.FACE_USER, "") / 10.0
     let app = rippope.AppState.new(ui.FACE_USER, char_w)
-    app.output_face = rippope.FACE_OUTPUT
-    app.math_faces = rippope.MathFaces {
+    app.look.output_face = rippope.FACE_OUTPUT
+    app.look.math_faces = rippope.MathFaces {
         upright: rippope.FACE_MATH, italic: rippope.FACE_MATH_ITALIC, scale: rippope.MATH_SCALE,
         math_rise: baseline_rise(sh, rippope.FACE_MATH), prose_rise: baseline_rise(sh, ui.FACE_REGULAR),
     }
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
-    app.hero_art = rippope.HeroArt { images: pictures(rippope.hero_names(), mut next, mut fires) }
-    app.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
+    app.look.hero_art = rippope.HeroArt { images: pictures(rippope.hero_names(), mut next, mut fires) }
+    app.look.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
     let names = rippope.prop_names()
     let ids = pictures(names, mut next, mut fires)
     for i in 0..names.len() {
         if !ids[i].is_none() {
-            app.props.images.insert(names[i].clone(), ids[i])
+            app.look.props.images.insert(names[i].clone(), ids[i])
         }
     }
-    restore(mut app)
-    app.now_ns = now_ns
-    app.dealt_ns = now_ns
+    app.look.now_ns = now_ns
+    app.restore(kept())
+    app.run.deal(now_ns)
     let scene = ui.Scene.open<rippope.Msg>(512, w, h)
     let _ = scene.step_host(app, mut sh)
     scene.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
     Session {
-        sound: sfx.Engine.open(app.muted), app: move app, w: move scene, sh: move sh, text: ui.OutlineText { advance: char_w },
+        sound: sfx.Engine.open(!app.prefs.is_on(.Sound)), app: move app, w: move scene, sh: move sh, text: ui.OutlineText { advance: char_w },
         events: std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }),
         fires: move fires, judging: .None, tracing: .None, order: [], batches: [], lights: [],
     }
 }
 
-priv fn send(kind: str, lang: editor.Language, source: str, move inputs: Vec<str>, limit_ms: u64) needs { Page } {
-    let job = Job { kind: kind.clone(), lang: if lang == .Python { "python" } else { "cpp" }, source: source.clone(), shim: judge.BITS_STDCPP_SHIM, inputs: move inputs, limit_ms }
+/// Starts a program on the page's compilers.
+priv fn send(kind: str, run: u64, l: lang.Language, source: str, move inputs: Vec<str>, limit_ms: u64) needs { Page } {
+    let spec = l.spec()
+    // The browser's compiler comes without this header too.
+    let shim = if spec.files.is_empty() { "" } else { spec.files[0].1.clone() }
+    let job = Job { kind: kind.clone(), run, lang: spec.id.clone(), source: source.clone(), shim: move shim, inputs: move inputs, limit_ms }
     Page.run(std.bytes.of_str(std.json.encode(job)))
 }
 
-/// Hands out what the app asked for since the last frame. The same as in `rippope.run_interactive`.
-priv fn serve(mut s: Session) needs { Hosts } {
-    if s.app.take_pending_judge_request() is .Some(req) {
-        if req.lang == .Cpp || req.lang == .Python {
-            let inputs: Vec<str> = []
-            for c in req.cases {
-                inputs.push(c.input.clone())
-            }
-            send("judge", req.lang, req.source, move inputs, req.time_limit_ms)
-            s.judging = .Some(req)
-        } else {
-            s.app.apply_judge_report(judge.grade(req, judge.Outcome { trouble: NEEDS_DESKTOP, compiled: false, log: "", compile_ms: 0, runs: [] }))
-        }
+/// Does what the app asked for since the last frame.
+priv fn perform(mut s: Session) needs { Hosts } {
+    for e in move s.app.take_effects() {
         s.w.invalidate()
-    }
-    if s.app.take_pending_trace_request() is .Some(req) {
-        if req.lang == .Python {
-            send("trace", req.lang, req.source, [req.input.clone()], judge.TRACE_TIMEOUT_NS / 1_000_000)
-            s.tracing = .Some(req)
-        } else {
-            s.app.apply_trace(judge.trace_from(req, TRACES_PYTHON, "", "", ""))
+        match move e {
+            .Judge { req } => {
+                let run = req.run
+                let g = judge.Grader.new(move req)
+                if g.req.lang.spec().in_browser {
+                    let inputs: Vec<str> = []
+                    for c in g.req.cases {
+                        inputs.push(c.input.clone())
+                    }
+                    send("judge", run, g.req.lang, g.req.source, move inputs, g.req.time_limit_ms)
+                    s.judging = .Some(move g)
+                } else {
+                    s.app.judged(run, g.refuse("The browser can judge ${lang.list_labels({ spec => spec.in_browser })}. Pick one of them in Preferences, or use the desktop app."))
+                }
+            },
+            .StopJudge { .. } => {
+                s.judging = .None
+                Page.stop(0)
+            },
+            .Trace { req } => {
+                if req.lang.spec().traces_in_browser {
+                    send("trace", req.run, req.lang, req.source, [req.input.clone()], judge.TRACE_TIMEOUT_NS / 1_000_000)
+                    s.tracing = .Some(move req)
+                } else {
+                    s.app.traced(judge.trace_from(req, "In the browser the debugger follows ${lang.list_labels({ spec => spec.traces_in_browser })} only. Pick it in Preferences, or use the desktop app.", "", "", ""))
+                }
+            },
+            .StopTrace { .. } => {
+                s.tracing = .None
+                Page.stop(1)
+            },
+            .Play { cue } => s.sound.play(cue),
+            .Mute { on } => s.sound.set_muted(on),
+            .Keep { parcel } => {
+                let trouble: Option<str> = match Page.save(std.bytes.of_str(parcel.key), std.bytes.of_str(parcel.text)) {
+                    1 => .None,
+                    2 => .Some("the browser's storage for this page is full"),
+                    _ => .Some("the browser does not let this page store anything"),
+                }
+                s.app.kept(parcel.key, parcel.rev, trouble)
+            },
+            .Copy { text } => {
+                let _ = s.sh.clipboard_write(text)
+            },
+            .AskPaste => Page.ask_paste(),
+            .OpenUrl { url } => Page.open_url(std.bytes.of_str(url)),
+            .Haptic => {},
         }
-        s.w.invalidate()
     }
-    if s.sound.muted != s.app.muted {
-        s.sound.set_muted(s.app.muted)
-    }
-    for cue in s.app.pending_sounds {
-        s.sound.play(cue)
-    }
-    s.app.pending_sounds.clear()
-    if s.app.dirty_save {
-        save(mut s.app)
-        s.app.dirty_save = false
-    }
-    if s.app.pending_clipboard_write is .Some(copied) {
-        let _ = s.sh.clipboard_write(copied)
-        s.app.pending_clipboard_write = .None
-    }
-    if s.app.pending_clipboard_paste {
-        s.app.pending_clipboard_paste = false
-        Page.ask_paste()
-    }
-    if s.app.pending_url is .Some(url) {
-        Page.open_url(std.bytes.of_str(url))
-        s.app.pending_url = .None
-    }
-    s.app.pending_haptic = false
-}
-
-/// Keeps progress, and the solutions that are new. Any that do not fit stay queued for the next time.
-priv fn save(mut app: rippope.AppState) needs { Page } {
-    let _ = Page.save(std.bytes.of_str("progress"), std.bytes.of_str(game.encode_save(app.to_save_data())))
-    let failed: Vec<str> = []
-    for name in app.unsaved_solutions {
-        if Page.save(std.bytes.of_str("solutions/${name}"), std.bytes.of_str(app.solutions.lookup(name) ?? "")) == 0 {
-            failed.push(name.clone())
-        }
-    }
-    if !failed.is_empty() {
-        app.status_banner = "The browser has no room left to keep your solution"
-    }
-    app.unsaved_solutions = move failed
 }
 
 /// Sends the frame that was last encoded to the page, in the same order and light as `render.Renderer` would.
@@ -226,7 +225,7 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
         if s.app.advance(now_ns) {
             s.w.invalidate()
         }
-        serve(mut s)
+        perform(mut s)
         let kind = s.w.step_host(s.app, mut s.sh)
         if !(kind is ui.engine.FrameKind.Idle) || must_draw != 0 {
             draw(mut s, w)
@@ -237,11 +236,22 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
     }
 }
 
+/// Keeps everything, because the page may be about to go away.
+@export("rippope_web_leave")
+pub fn leave(raw: u64) {
+    provide { ui.WindowHost, sfx.AudioHost, Page } {
+        let s = std.hot.box_take<Session>(raw)
+        s.app.leave()
+        perform(mut s)
+        std.hot.box_put(raw, move s)
+    }
+}
+
 @export("rippope_web_paste")
 pub fn paste(raw: u64, text: [u8]) {
     let s = std.hot.box_take<Session>(raw)
     let read: Option<str> = try { .Some(std.text.from_utf8_slice(text)?) } catch { std.Malformed { .. } => .None }
-    s.app.apply_os_paste(read)
+    s.app.pasted(read)
     s.w.invalidate()
     std.hot.box_put(raw, move s)
 }
@@ -250,43 +260,68 @@ pub fn paste(raw: u64, text: [u8]) {
 @export("rippope_web_note")
 pub fn note(raw: u64, text: [u8]) {
     let s = std.hot.box_take<Session>(raw)
-    s.app.status_banner = std.text.from_utf8_lossy(text)
-    s.app.refresh_panes()
+    s.app.out.say(std.text.from_utf8_lossy(text))
     s.w.invalidate()
     std.hot.box_put(raw, move s)
 }
 
-/// Takes a `JudgeAnswer`.
+/// Takes a `JudgeAnswer`: the next step of the run under way.
 @export("rippope_web_judged")
 pub fn judged(raw: u64, answer: [u8]) {
     let s = std.hot.box_take<Session>(raw)
-    if std.mem.replace(mut s.judging, .None) is .Some(req) {
-        let out = try { outcome(std.json.decode_bytes<JudgeAnswer>(answer)?) } catch {
-            std.json.Bad { .. } => judge.Outcome { trouble: "The browser's judge gave an answer that makes no sense", compiled: false, log: "", compile_ms: 0, runs: [] },
+    if move std.mem.replace(mut s.judging, .None) is .Some(g) {
+        let run = g.req.run
+        let a: Option<JudgeAnswer> = try { .Some(std.json.decode_bytes<JudgeAnswer>(answer)?) } catch { std.json.Bad { .. } => .None }
+        if a is .None {
+            s.app.judged(run, g.refuse("The browser's judge gave an answer that makes no sense"))
+        } else if a is .Some(a) {
+            if a.run != run {
+                // It is about a run that was given up.
+                s.judging = .Some(move g)
+            } else {
+                let is_over = tell(mut s.app, mut g, a)
+                if !is_over {
+                    s.judging = .Some(move g)
+                }
+            }
         }
-        s.app.apply_judge_report(judge.grade(req, out))
         s.w.invalidate()
     }
     std.hot.box_put(raw, move s)
 }
 
-priv fn outcome(a: JudgeAnswer) -> judge.Outcome {
-    let runs: Vec<judge.Run> = []
-    for r in a.runs {
-        runs.push(judge.Run { stdout: r.stdout.clone(), stderr: r.stderr.clone(), exit_code: r.exit_code, timed_out: r.timed_out, elapsed_ms: r.elapsed_ms })
+/// Grades one step and tells the app. Returns whether that was the last.
+priv fn tell(mut app: rippope.AppState, mut g: judge.Grader, a: JudgeAnswer) -> bool {
+    let run = g.req.run
+    if !a.trouble.is_empty() {
+        app.judged(run, g.refuse(a.trouble))
+        return true
     }
-    judge.Outcome { trouble: a.trouble.clone(), compiled: a.compiled, log: a.log.clone(), compile_ms: a.compile_ms, runs: move runs }
+    if a.built is .Some(b) {
+        app.judged(run, g.built(b.ok, b.log, b.ms))
+        return !b.ok
+    }
+    if a.ran is .Some(r) {
+        app.judged(run, g.tested(judge.Run { stdout: r.stdout.clone(), stderr: r.stderr.clone(), exit_code: r.exit_code, timed_out: r.timed_out, elapsed_ms: r.elapsed_ms, peak_kb: r.peak_kb }))
+        return false
+    }
+    app.judged(run, g.finish())
+    true
 }
 
 /// Takes a `TraceAnswer`.
 @export("rippope_web_traced")
 pub fn traced(raw: u64, answer: [u8]) {
     let s = std.hot.box_take<Session>(raw)
-    if std.mem.replace(mut s.tracing, .None) is .Some(req) {
+    if move std.mem.replace(mut s.tracing, .None) is .Some(req) {
         let a = try { std.json.decode_bytes<TraceAnswer>(answer)? } catch {
-            std.json.Bad { .. } => TraceAnswer { trouble: "The browser's debugger gave an answer that makes no sense", log: "", raw: "", output: "" },
+            std.json.Bad { .. } => TraceAnswer { run: req.run, trouble: "The browser's debugger gave an answer that makes no sense", log: "", raw: "", output: "" },
         }
-        s.app.apply_trace(judge.trace_from(req, a.trouble, a.log, a.raw, a.output))
+        if a.run == req.run {
+            s.app.traced(judge.trace_from(req, a.trouble, a.log, a.raw, a.output))
+        } else {
+            s.tracing = .Some(move req)
+        }
         s.w.invalidate()
     }
     std.hot.box_put(raw, move s)

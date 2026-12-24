@@ -1,0 +1,66 @@
+/// What every part of the interface draws with, and what it may read. The shell alone changes either.
+namespace rippope
+
+/// The problems, how far the player has come, and the room that is open.
+pub struct World {
+    pub lib: content.Library,
+    pub campaign: campaign.State,
+    /// Position of the open problem.
+    pub room: u64,
+}
+
+pub fn World.problem(w: World) -> view content.Problem from { w } {
+    w.lib.problems[w.room]
+}
+
+/// Name of the open problem's site, such as "cses.fi".
+pub fn World.site(w: World, idx: u64) -> str {
+    w.lib.pack_of(w.lib.problems[idx]).site.clone()
+}
+
+/// The color a chapter's rooms are lit in.
+pub fn World.hue(w: World, chapter: u64) -> ui.Color {
+    rgb(w.lib.chapters[chapter].hue)
+}
+
+/// Art, faces, colors and the moment being drawn.
+pub struct Look {
+    pub pal: Palette,
+    pub hero_art: HeroArt,
+    pub foe_art: FoeArt,
+    pub props: PropArt,
+    pub code_face: u8,
+    /// Code face without ligatures, so program output is shown exactly as printed.
+    pub output_face: u8,
+    pub math_faces: MathFaces,
+    /// Width of one character of code.
+    pub char_w: f32,
+    pub now_ns: u64,
+    /// Nothing drifts or sways.
+    pub still: bool,
+    /// A window lies over everything, so keys are not for what is under it.
+    pub covered: bool,
+    /// What Tavi wears.
+    pub tier: GearTier,
+}
+
+pub fn Look.new(code_face: u8, char_w: f32) -> Look {
+    Look {
+        pal: palette_for(.LanternVault), hero_art: HeroArt.none(), foe_art: FoeArt.none(), props: PropArt.none(),
+        code_face, output_face: code_face, math_faces: MathFaces {}, char_w, now_ns: 0, still: false, covered: false, tier: .Scribe,
+    }
+}
+
+/// Rises 0 to 1 and falls back, peaking halfway.
+fn swell(t: f32) -> f32 {
+    4.0 * t * (1.0 - t)
+}
+
+/// Cached visual snapshot of one visible line prepared before `draw` (so `draw` only borrows `AppState`).
+pub struct VisibleLine {
+    pub line_idx: u64,
+    pub text: str,
+    pub spans: Vec<syntax.Span>,
+    pub has_error: bool,
+    pub has_warning: bool,
+}

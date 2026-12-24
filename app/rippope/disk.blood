@@ -1,0 +1,84 @@
+/// The desktop's side of keeping things: every key is a plain file under one folder.
+namespace rippope
+
+/// Where everything is kept, if the system says whose home this is.
+pub fn kept_dir() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() {
+            return .Some("${home}/.config/rippope")
+        }
+    }
+    .None
+}
+
+/// Programs keep their own endings, everything else is a `.txt`.
+priv fn kept_path(dir: str, key: str) -> str {
+    if key.starts_with("drafts/") || key.starts_with("solutions/") { "${dir}/${key}" } else { "${dir}/${key}.txt" }
+}
+
+/// Why a file could not be used, in words that fit after "because".
+priv fn io_reason(e: std.sys.IoError) -> str {
+    match e.kind {
+        .Denied => "the system does not allow it",
+        .TimedOut => "the disk did not answer",
+        .NotDir | .IsDir | .Exists => "something else is in the way at ${e.path}",
+        .Other { code } => if code == 28 || code == 69 { "the disk is full" } else if code == 30 { "the disk is read-only" } else { "of disk error ${code}" },
+        _ => "the disk refused it",
+    }
+}
+
+/// Writes `text` for good, replacing what was there in one step. Returns why not if that failed.
+pub fn write_kept(dir: str, key: str, text: str) -> Option<str> needs { std.sys.Fs } {
+    let path = kept_path(dir, key)
+    let folder = path[0..std.text.rfind(path, "/") ?? 0]
+    let bytes: [u8] = text
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write_atomic(path, bytes)?
+        .None
+    } catch {
+        e => .Some(io_reason(e)),
+    }
+}
+
+priv fn read_one(dir: str, key: str, mut out: Vec<vault.Found>) needs { std.sys.Fs } {
+    let text: Result<str, str> = try { .Ok(std.sys.Fs.read_text(kept_path(dir, key))?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return,
+        std.sys.IoError { kind, path } => .Err(io_reason(std.sys.IoError { kind, path })),
+        std.Malformed { .. } => .Err("it is not text"),
+    }
+    out.push(vault.Found { key: key.clone(), text: move text })
+}
+
+/// Reads every program on a shelf, in the shelf's own folder and in one for each pack.
+priv fn read_shelf(dir: str, shelf: str, depth: u64, mut out: Vec<vault.Found>) needs { std.sys.Fs } {
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list("${dir}/${shelf}")? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return,
+        e => {
+            out.push(vault.Found { key: shelf.clone(), text: .Err(io_reason(e)) })
+            return
+        },
+    }
+    for e in entries {
+        if e.name.starts_with(".") {
+            continue
+        }
+        if e.kind == .Dir {
+            if depth == 0 {
+                read_shelf(dir, "${shelf}/${e.name}", 1, mut out)
+            }
+        } else {
+            read_one(dir, "${shelf}/${e.name}", mut out)
+        }
+    }
+}
+
+/// Everything that was kept, and what is there but cannot be read.
+pub fn read_kept(dir: str) -> Vec<vault.Found> needs { std.sys.Fs } {
+    let out: Vec<vault.Found> = []
+    read_one(dir, vault.PROGRESS, mut out)
+    read_one(dir, BACKUP, mut out)
+    read_shelf(dir, vault.Shelf.Solutions.folder(), 0, mut out)
+    read_shelf(dir, vault.Shelf.Drafts.folder(), 0, mut out)
+    out
+}

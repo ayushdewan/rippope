@@ -1,0 +1,268 @@
+/// The workspace: the code being written, the view of it, and the sparks that typing throws.
+namespace rippope.edit
+
+/// Half-period of the idle cursor blink cycle (530 ms ON, 530 ms OFF).
+pub const CURSOR_BLINK_HALF_NS: u64 = 530_000_000u64
+
+pub struct State {
+    pub ed: editor.Editor,
+    pub snap: RenderSnapshot,
+    pub scroll_y: f32,
+    pub viewport_h: f32,
+    pub focused: bool,
+    dragging: bool,
+    pub blink_on: bool,
+    blink_from_ns: u64,
+    /// The caret shows again at once, and the blinking starts over.
+    blink_reset: bool,
+    pub fx: game.JuiceState,
+}
+
+@derive(Eq)
+pub enum Msg {
+    /// `vh` is the height of the view, which only its events know.
+    Down { x: f32, y: f32, clicks: u32, shift: bool, vh: f32 },
+    Move { x: f32, y: f32, vh: f32 },
+    Up,
+    Scroll { dy: f32, vh: f32 },
+    Key { key: ui.KeyIn, mods: ui.Mods, vh: f32 },
+    Text { text: str, vh: f32 },
+    Focus { focused: bool },
+    Format,
+}
+
+pub fn State.new(code: str, l: lang.Language) -> State {
+    let ed = editor.Editor.new(code, l)
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(8, 4), false)
+    let viewport_h: f32 = 680.0
+    let snap = build_render_snapshot(mut ed, 0.0, viewport_h)
+    State {
+        ed: move ed, snap: move snap, scroll_y: 0.0, viewport_h, focused: true, dragging: false,
+        blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(),
+    }
+}
+
+/// Returns what a key asks of the rest of the app, if it does.
+pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Option<rippope.Msg> {
+    match msg {
+        .Down { x, y, clicks, shift, vh } => {
+            s.fit(vh)
+            let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, look.char_w)
+            s.focused = true
+            s.dragging = clicks < 2u32
+            if clicks >= 3u32 {
+                select_line_at(mut s.ed, pos)
+            } else if clicks == 2u32 {
+                select_word_at(mut s.ed, pos)
+            } else {
+                s.ed.buf.set_cursor(pos, shift)
+            }
+            s.sync(false)
+        },
+        .Move { x, y, vh } => {
+            s.fit(vh)
+            if s.dragging {
+                let pos = point_to_byte(mut s.ed, x, y, s.scroll_y, look.char_w)
+                s.ed.buf.set_cursor(pos, true)
+                s.sync(false)
+            }
+        },
+        .Up => s.dragging = false,
+        .Scroll { dy, vh } => {
+            s.fit(vh)
+            s.scroll_y = std.num.clamp(s.scroll_y + dy, 0.0, max_scroll_y(s.ed.buf.line_count(), s.viewport_h))
+            s.sync(false)
+        },
+        .Key { key, mods, vh } => {
+            s.fit(vh)
+            if look.covered {
+                // The window that lies over the code has the keys, but the code may still have the focus.
+                let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
+                return if key == ui.KeyIn.Escape || shortcut { .Some(.Prefs { msg: .Show { open: false } }) } else { .None }
+            }
+            if mods.cmd {
+                return s.command_key(key, mods.shift, look, mut out)
+            }
+            s.type_key(key, mods, look, mut out)
+        },
+        .Text { text, vh } => {
+            s.fit(vh)
+            if !text.is_empty() && !look.covered {
+                let dec = std.text.decode_char(text, 0)
+                s.after_edit(if dec.len == text.len() { s.ed.type_char(dec.c) } else { s.ed.paste_text(.Some(text.clone())) }, look, mut out)
+            }
+        },
+        .Focus { focused } => {
+            s.focused = focused
+            if focused {
+                s.blink_on = true
+                s.blink_reset = true
+            }
+        },
+        .Format => s.format(look, mut out),
+    }
+    .None
+}
+
+/// Remembers the height reported with an event, ignoring collapsed layouts.
+priv fn State.fit(mut s: State, h: f32) {
+    if h > 40.0 {
+        s.viewport_h = h
+    }
+}
+
+/// Puts other code on show, from its top.
+pub fn State.open(mut s: State, code: str, l: lang.Language) {
+    s.ed.set_language(l)
+    s.ed.set_text(code)
+    s.scroll_y = 0.0
+    s.sync(false)
+}
+
+/// Puts `code` in place of what is there. Undo brings the old code back.
+pub fn State.replace(mut s: State, code: str) {
+    if s.ed.buf.text() != code {
+        s.ed.buf.select_all()
+        let _ = s.ed.paste_text(.Some(code.clone()))
+        s.ed.buf.set_cursor(0, false)
+        s.ed.clear_diagnostics()
+    }
+    s.scroll_y = 0.0
+    s.sync(false)
+}
+
+/// Marks lines that a compiler complained about.
+pub fn State.mark(mut s: State, diagnostics: Vec<lang.Diagnostic>) {
+    s.ed.set_diagnostics(diagnostics.clone())
+    s.sync(false)
+}
+
+pub fn State.paste(mut s: State, text: Option<str>, mut out: rippope.Outbox) {
+    let _ = s.ed.paste_text(text)
+    out.say("Pasted from clipboard")
+    s.sync(true)
+}
+
+fn State.format(mut s: State, look: rippope.Look, mut out: rippope.Outbox) {
+    let ev = s.ed.format_document()
+    out.say("Formatted document")
+    out.ask(.Haptic)
+    s.after_edit(ev, look, mut out)
+}
+
+/// Lets go of a selection that is still being dragged.
+pub fn State.release(mut s: State) {
+    s.dragging = false
+}
+
+/// Refreshes what is on show, scrolling the caret into view if asked to.
+pub fn State.sync(mut s: State, keep_caret_visible: bool) {
+    s.blink_on = true
+    s.blink_reset = true
+    if keep_caret_visible {
+        let lc = s.ed.buf.cursor_line_col()
+        let total = s.ed.buf.line_count()
+        s.scroll_y = scroll_to_keep_cursor_visible(s.scroll_y, lc.line, total, s.viewport_h)
+    }
+    s.snap = build_render_snapshot(mut s.ed, s.scroll_y, s.viewport_h)
+}
+
+/// Refreshes the view after an edit, then plays its sparks and sound.
+pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, mut out: rippope.Outbox) {
+    s.sync(true)
+    let (cx, cy) = s.caret_xy(look.char_w)
+    match ev {
+        .None => {},
+        .TypedChar { ch, .. } => {
+            s.fx.record_keystroke(look.now_ns)
+            let pitch = game.pitch_for_streak(s.fx.flow_streak)
+            // Sparks thicken and turn gold as the typing streak builds.
+            let heat = if s.fx.flow_streak > 60 { 3u64 } else { s.fx.flow_streak / 20 }
+            s.fx.spawn_keystroke_sparks(cx, cy, 3 + heat, if heat >= 2 { .Warning } else { .Accent })
+            if s.fx.flow_streak % 25 == 0 {
+                s.fx.spawn_stars(cx, cy, 5)
+            }
+            if ch == 32u32 {
+                out.play(.SpaceReturn, 0.58, pitch)
+            } else {
+                out.play(.KeyClick, 0.52, pitch)
+            }
+        },
+        .AutoPaired { .. } => {
+            s.fx.record_keystroke(look.now_ns)
+            s.fx.spawn_keystroke_sparks(cx, cy, 5, .Keyword)
+            s.fx.spawn_ring(cx, cy, .Keyword, 5.0, 0.24)
+            out.play(.BracketSnap, 0.65, 1.0)
+        },
+        .BracketClosed { .. } => {
+            s.fx.record_keystroke(look.now_ns)
+            s.fx.spawn_keystroke_sparks(cx, cy, 6, .Warning)
+            s.fx.spawn_ring(cx, cy, .Warning, 6.0, 0.26)
+            out.play(.BracketSnap, 0.70, 1.08)
+        },
+        .Newline { .. } => {
+            s.fx.record_keystroke(look.now_ns)
+            s.fx.spawn_keystroke_sparks(cx, cy, 4, .Accent)
+            out.play(.SpaceReturn, 0.64, 0.98)
+        },
+        .Deleted { .. } => {
+            s.fx.spawn_keystroke_sparks(cx, cy, 2, .Danger)
+            out.play(.Backspace, 0.50, 1.0)
+        },
+        .SnippetExpanded { .. } => {
+            s.fx.spawn_keystroke_sparks(cx, cy, 10, .Accent)
+            s.fx.spawn_ring(cx, cy, .Accent, 8.0, 0.30)
+            out.play(.FormatWhoosh, 0.68, 1.04)
+        },
+        .Formatted => {
+            s.fx.spawn_keystroke_sparks(cx, cy, 8, .Accent)
+            s.fx.spawn_ring(cx, cy, .Accent, 10.0, 0.30)
+            out.play(.FormatWhoosh, 0.68, 1.0)
+        },
+        .UndoRedo => {
+            out.play(.UiClick, 0.55, 0.92)
+        },
+    }
+}
+
+/// Sparks for a verdict: a shower over the code, or a jolt at the caret.
+pub fn State.celebrate(mut s: State, won: bool, char_w: f32) {
+    if won {
+        s.fx.spawn_ac_celebration(340.0, 260.0)
+    } else {
+        let (cx, cy) = s.caret_xy(char_w)
+        s.fx.spawn_error_feedback(cx, cy)
+    }
+}
+
+/// Moves particles, the small shake and the typing pace on to `now_ns`. Returns whether any of it shows.
+pub fn State.step(mut s: State, last_ns: u64, now_ns: u64) -> bool {
+    let was_moving = s.fx.is_animating()
+    s.fx.step(if last_ns > 0 && now_ns > last_ns { (now_ns - last_ns).to_f32() / 1_000_000_000.0 } else { 0.016 }, now_ns)
+    was_moving || s.fx.is_animating()
+}
+
+/// Updates the cursor blink phase. Returns whether the caret came or went.
+pub fn State.blink(mut s: State, now_ns: u64, is_shown: bool) -> bool {
+    let was_on = s.blink_on
+    if !s.focused || !is_shown {
+        s.blink_on = false
+        s.blink_reset = true
+    } else if s.blink_reset {
+        s.blink_from_ns = now_ns
+        s.blink_reset = false
+        s.blink_on = true
+    } else {
+        s.blink_on = (if now_ns > s.blink_from_ns { now_ns - s.blink_from_ns } else { 0 }) / CURSOR_BLINK_HALF_NS % 2 == 0
+    }
+    was_on != s.blink_on
+}
+
+/// Milliseconds until the caret comes or goes.
+pub fn State.ms_until_blink(s: State, now_ns: u64) -> u64 {
+    if s.blink_reset || now_ns < s.blink_from_ns {
+        return 16u64
+    }
+    let left = CURSOR_BLINK_HALF_NS - (now_ns - s.blink_from_ns) % CURSOR_BLINK_HALF_NS
+    std.num.clamp((left + 999_999u64) / 1_000_000u64, 4u64, 50u64)
+}

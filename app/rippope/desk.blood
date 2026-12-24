@@ -1,0 +1,144 @@
+/// The desktop's side of the effect queue: the workers that do what takes time, and what is done at once.
+namespace rippope
+
+/// What a worker has to say.
+enum Answer {
+    Judged { run: u64, event: judge.Event },
+    Traced { trace: judge.Trace },
+    Kept { key: str, rev: u64, trouble: Option<str> },
+}
+
+/// The workers' queues, and the one for their answers.
+pub struct Desk {
+    priv judge: std.sync.Channel<judge.Request>,
+    priv trace: std.sync.Channel<judge.TraceRequest>,
+    priv keep: std.sync.Channel<vault.Parcel>,
+    priv answers: std.sync.Channel<Answer>,
+    priv stop_judge: judge.Stop,
+    priv stop_trace: judge.Stop,
+}
+
+pub fn Desk.open() -> Desk {
+    Desk {
+        judge: std.sync.Channel.unbounded<judge.Request>(), trace: std.sync.Channel.unbounded<judge.TraceRequest>(),
+        keep: std.sync.Channel.unbounded<vault.Parcel>(), answers: std.sync.Channel.unbounded<Answer>(),
+        stop_judge: judge.Stop.new(), stop_trace: judge.Stop.new(),
+    }
+}
+
+pub fn judge_worker(d: Desk, env: judge.Env) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, judge.Meter } {
+    while true {
+        let req = try { d.judge.recv()? } catch { std.sync.ChannelClosed { .. } => return }
+        let run = req.run
+        if !d.stop_judge.wants(run) {
+            continue
+        }
+        let _ = judge.run_job(move req, env, d.stop_judge) { move event =>
+            let _ = d.answers.try_send(Answer.Judged { run, event: move event })
+        }
+    }
+}
+
+pub fn trace_worker(d: Desk, env: judge.Env) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, judge.Meter } {
+    while true {
+        let req = try { d.trace.recv()? } catch { std.sync.ChannelClosed { .. } => return }
+        if !d.stop_trace.wants(req.run) {
+            continue
+        }
+        if move judge.run_trace(req, env, d.stop_trace) is .Some(trace) {
+            let _ = d.answers.try_send(Answer.Traced { trace: move trace })
+        }
+    }
+}
+
+pub fn keep_worker(d: Desk, dir: str) needs { std.sys.Fs } {
+    while true {
+        let p = try { d.keep.recv()? } catch { std.sync.ChannelClosed { .. } => return }
+        let trouble: Option<str> = if dir.is_empty() { .Some("there is no home folder to keep it in") } else { write_kept(dir, p.key, p.text) }
+        let _ = d.answers.try_send(Answer.Kept { key: p.key.clone(), rev: p.rev, trouble: move trouble })
+    }
+}
+
+/// Lets the keeper write what it still has and then leave.
+pub fn Desk.finish_keeping(d: Desk) {
+    std.sync.Channel.close(d.keep)
+}
+
+/// Gives up everything under way and sends the other workers home.
+pub fn Desk.finish(d: Desk) {
+    d.stop_judge.give_up(std.u64.MAX)
+    d.stop_trace.give_up(std.u64.MAX)
+    std.sync.Channel.close(d.judge)
+    std.sync.Channel.close(d.trace)
+    std.sync.Channel.close(d.answers)
+}
+
+pub fn Desk.release(move d: Desk) {
+    let Desk { judge: a, trace: b, keep: c, answers: e, stop_judge: _, stop_trace: _ } = move d
+    std.sync.Channel.release(move a)
+    std.sync.Channel.release(move b)
+    std.sync.Channel.release(move c)
+    std.sync.Channel.release(move e)
+}
+
+/// Tells the app what the workers have to say. Returns whether there was anything.
+pub fn Desk.take_answers(d: Desk, mut app: AppState) -> bool {
+    let any = false
+    while true {
+        match d.answers.try_recv() {
+            .Ok(.Judged { run, event }) => app.judged(run, move event),
+            .Ok(.Traced { trace }) => app.traced(move trace),
+            .Ok(.Kept { key, rev, trouble }) => app.kept(key, rev, trouble),
+            .Err(_) => break,
+        }
+        any = true
+    }
+    any
+}
+
+/// Does what the app asked for since the last frame. Returns whether there was anything.
+pub fn perform(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: Desk) -> bool needs { ui.WindowHost, sfx.AudioHost, std.sys.Process } {
+    let effects = app.take_effects()
+    let any = !effects.is_empty()
+    for e in move effects {
+        match move e {
+            .Judge { req } => {
+                let _ = d.judge.try_send(move req)
+            },
+            .StopJudge { run } => d.stop_judge.give_up(run),
+            .Trace { req } => {
+                let _ = d.trace.try_send(move req)
+            },
+            .StopTrace { run } => d.stop_trace.give_up(run),
+            .Play { cue } => sound.play(cue),
+            .Mute { on } => sound.set_muted(on),
+            .Keep { parcel } => {
+                let _ = d.keep.try_send(move parcel)
+            },
+            .Copy { text } => {
+                let _ = sh.clipboard_write(text)
+            },
+            .AskPaste => app.pasted(sh.clipboard_read()),
+            .OpenUrl { url } => {
+                let _ = try {
+                    let _ = std.sys.Process.run_status(std.sys.Command {
+                        program: "/usr/bin/open",
+                        args: [url.clone()],
+                        cwd: "/",
+                        stdout: .Capture,
+                        stderr: .Capture,
+                        timeout_ns: 3_000_000_000u64,
+                    })?
+                } catch {
+                    std.sys.IoError { .. } => app.out.say("Could not open ${url}"),
+                }
+            },
+            .Haptic => {
+                if sh.has_cap(ui.CAP_HAPTICS) {
+                    let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
+                }
+            },
+        }
+    }
+    any
+}

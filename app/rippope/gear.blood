@@ -326,10 +326,10 @@ priv fn python_defs(toks: Vec<Tok>) -> Vec<Def> {
     defs
 }
 
-priv fn brace_defs(toks: Vec<Tok>, cpp: bool) -> Vec<Def> {
+priv fn brace_defs(toks: Vec<Tok>, wordless: bool) -> Vec<Def> {
     let defs: Vec<Def> = []
     for i in 0..toks.len() {
-        if !cpp {
+        if !wordless {
             if toks[i].text == "fn" && i + 1 < toks.len() {
                 for j in i + 2..toks.len() {
                     if toks[j].text == "{" {
@@ -375,11 +375,12 @@ priv fn brace_defs(toks: Vec<Tok>, cpp: bool) -> Vec<Def> {
 }
 
 /// Structural score of `source`.
-pub fn complexity(source: str, lang: editor.Language) -> u64 {
-    if lang == .Plain {
+pub fn complexity(source: str, l: lang.Language) -> u64 {
+    if l == .Plain {
         return 0
     }
-    let python = lang == .Python
+    let spec = l.spec()
+    let python = !spec.braces
     let toks = lex(source, python)
     let loops: u64 = 0
     let branches: u64 = 0
@@ -401,7 +402,7 @@ pub fn complexity(source: str, lang: editor.Language) -> u64 {
         }
     }
 
-    let defs = if python { python_defs(toks) } else { brace_defs(toks, lang == .Cpp) }
+    let defs = if python { python_defs(toks) } else { brace_defs(toks, !spec.keyword_defs) }
     let functions: u64 = 0
     let recursive: u64 = 0
     for d in defs {
@@ -420,4 +421,54 @@ pub fn complexity(source: str, lang: editor.Language) -> u64 {
     let depth = if python { indent_loop_depth(toks) } else { brace_loop_depth(toks) }
     let nesting = if depth > 1 { depth - 1 } else { 0 }
     loops * 3 + nesting * 4 + branches + functions * 3 + recursive * 5 + containers.len() * 3 + algorithms.len() * 2 + tables * 3
+}
+
+/// How long the flourish for reaching a new tier lasts.
+pub const TIER_UP_NS: u64 = 1_200_000_000u64
+
+/// What the code in the editor has earned Tavi.
+pub struct Gear {
+    pub score: u64,
+    pub tier: GearTier,
+    /// Room and language it was last scored for, and the version of the code it saw.
+    priv key: Option<(u64, lang.Language)>,
+    priv version: (u64, u64),
+    /// When she last reached a new tier.
+    priv up_ns: u64,
+}
+
+pub fn Gear.new() -> Gear {
+    Gear { score: 0, tier: .Scribe, key: .None, version: (0, 0), up_ns: 0 }
+}
+
+/// Rescores the code if it changed since last time. Only edits can trigger the tier-up flourish: opening another room or
+/// language puts on that code's gear quietly.
+pub fn Gear.follow(mut g: Gear, room: u64, ed: editor.Editor, now_ns: u64, mut out: Outbox) {
+    let key: Option<(u64, lang.Language)> = .Some((room, ed.lang))
+    let is_edit = key == g.key
+    if is_edit && ed.version() == g.version {
+        return
+    }
+    let score = complexity(ed.buf.text(), ed.lang)
+    let tier = if is_edit { tier_after(g.tier, score) } else { tier_for(score) }
+    if !is_edit {
+        g.up_ns = 0
+    } else if tier.index() > g.tier.index() {
+        g.up_ns = now_ns
+        out.play(.MapUnlock, 0.6, 1.12)
+    }
+    g.key = key
+    g.version = ed.version()
+    g.score = score
+    g.tier = tier
+}
+
+/// The next change of the code is not an edit, so it changes her gear quietly.
+pub fn Gear.settle(mut g: Gear) {
+    g.key = .None
+}
+
+/// Time since Tavi last reached a new tier, while the flourish is still playing.
+pub fn Gear.up_age(g: Gear, now_ns: u64) -> Option<u64> {
+    if g.up_ns > 0 && now_ns >= g.up_ns && now_ns - g.up_ns < TIER_UP_NS { .Some(now_ns - g.up_ns) } else { .None }
 }

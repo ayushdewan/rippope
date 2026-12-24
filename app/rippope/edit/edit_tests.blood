@@ -1,0 +1,36 @@
+/// Tests for the caret.
+namespace rippope.edit
+
+test "cursor blinks at 530ms half-period when idle and resets solid ON on typing" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    // Anchor epoch at t = 1_000_000_000 ns (1.0s)
+    let _ = app.edit.blink(1_000_000_000u64, true)
+    assert app.edit.blink_on
+
+    // Still solid ON at +400ms
+    assert !app.edit.blink(1_400_000_000u64, true)
+    assert app.edit.blink_on
+
+    // Blinks OFF at +530ms
+    assert app.edit.blink(1_530_000_000u64, true)
+    assert !app.edit.blink_on
+
+    // Blinks back ON at +1060ms
+    assert app.edit.blink(2_060_000_000u64, true)
+    assert app.edit.blink_on
+
+    // Blinks OFF again at +1590ms
+    assert app.edit.blink(2_590_000_000u64, true)
+    assert !app.edit.blink_on
+
+    // Typing resets cursor immediately to solid ON and restarts the 530ms timer
+    let _ = app.edit.ed.type_char(120u32)
+    app.edit.sync(true)
+    assert app.edit.blink_on
+    let _ = app.edit.blink(2_600_000_000u64, true)
+    assert app.edit.blink_on
+    assert !app.edit.blink(3_000_000_000u64, true)
+    assert app.edit.blink_on
+    assert app.edit.blink(3_130_000_000u64, true)
+    assert !app.edit.blink_on
+}

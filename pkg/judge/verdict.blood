@@ -7,6 +7,7 @@ pub enum Verdict {
     Accepted,
     WrongAnswer,
     TimeLimitExceeded,
+    MemoryLimitExceeded,
     RuntimeError,
     CompileError,
     JudgeError,
@@ -18,6 +19,7 @@ pub fn Verdict.short_code(v: Verdict) -> str {
         .Accepted => "AC",
         .WrongAnswer => "WA",
         .TimeLimitExceeded => "TLE",
+        .MemoryLimitExceeded => "MLE",
         .RuntimeError => "RE",
         .CompileError => "CE",
         .JudgeError => "ERR",
@@ -30,6 +32,7 @@ pub fn Verdict.label(v: Verdict) -> str {
         .Accepted => "Accepted",
         .WrongAnswer => "Wrong Answer",
         .TimeLimitExceeded => "Time Limit Exceeded",
+        .MemoryLimitExceeded => "Memory Limit Exceeded",
         .RuntimeError => "Runtime Error",
         .CompileError => "Compilation Error",
         .JudgeError => "Judge Error",
@@ -74,25 +77,36 @@ pub struct TestCaseResult {
 
 /// Full input payload sent from the UI to a background judge worker.
 pub struct Request {
+    /// Counts up from 1, so answers can be told apart and runs given up.
+    pub run: u64,
     pub problem_idx: u64,
-    pub cses_id: u64,
-    pub lang: editor.Language,
+    pub lang: lang.Language,
     pub source: str,
     pub time_limit_ms: u64,
+    pub memory_limit_mb: u64,
+    pub checker: Checker,
     pub cases: Vec<TestCaseInput>,
 }
 
 /// Complete verdict report returned from the judge worker to the UI.
 pub struct Report {
     pub problem_idx: u64,
-    pub cses_id: u64,
-    pub lang: editor.Language,
+    pub lang: lang.Language,
     pub overall: Verdict,
     pub compile_ms: u64,
     pub max_runtime_ms: u64,
     pub passed: u64,
     pub total: u64,
     pub compile_stderr: str,
-    pub diagnostics: Vec<editor.Diagnostic>,
+    pub diagnostics: Vec<lang.Diagnostic>,
     pub cases: Vec<TestCaseResult>,
+}
+
+/// How a run is getting on.
+pub enum Event {
+    /// It compiled, and testing starts.
+    Built { ms: u64 },
+    /// The next test finished.
+    Tested { result: TestCaseResult },
+    Done { report: Report },
 }

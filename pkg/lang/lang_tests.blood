@@ -1,0 +1,18 @@
+namespace lang
+
+test "every language is told apart and can start a problem" {
+    let seen = Set.new<str>()
+    for l in ALL {
+        let spec = l.spec()
+        assert seen.insert(spec.id.clone())
+        assert seen.insert(spec.ext.clone()) || spec.ext == spec.id
+        assert labelled(spec.label) == .Some(l)
+        assert l.starter("CSES #1 — A").contains("CSES #1 — A")
+        assert !l.starter("x").contains("{head}")
+        assert spec.build.is_some() && !spec.run.programs.is_empty()
+        // What the browser can trace it can also run.
+        assert spec.in_browser || !spec.traces_in_browser
+        assert spec.tracer != .None || !spec.traces_in_browser
+    }
+    assert list_labels({ s => s.in_browser }) == "C++20 and Python 3"
+}

@@ -1,112 +1,37 @@
-/// Translates between `AppState` and the save file.
+/// Translates between the app and the save file.
 namespace rippope
 
-fn theme_to_u64(t: ThemeId) -> u64 {
-    match t {
-        .ObsidianNeon => 0,
-        .TokyoNight => 1,
-        .CatppuccinMocha => 2,
-        .ArcadeCrt => 3,
-        .LanternVault => 4,
+/// Progress, best runtimes and preferences, as they are saved.
+pub fn AppState.to_save_data(s: AppState) -> vault.SaveData {
+    let settings = s.prefs.lines()
+    settings.push(("language", s.edit.ed.lang.label()))
+    let fx = s.edit.fx
+    vault.SaveData {
+        active: s.world.problem().id.clone(), total_keystrokes: fx.total_keystrokes, best_wpm: fx.best_wpm, best_streak: fx.best_streak,
+        solved: s.world.campaign.solved_ids(), best_times: s.world.campaign.best_times(), settings: move settings,
     }
 }
 
-priv fn theme_from_u64(v: u64) -> ThemeId {
-    match v {
-        0 => .ObsidianNeon,
-        1 => .TokyoNight,
-        2 => .CatppuccinMocha,
-        3 => .ArcadeCrt,
-        _ => .LanternVault,
-    }
-}
-
-/// Extracts persistent CSES progression, best runtimes, and user preferences for local saving.
-pub fn AppState.to_save_data(s: AppState) -> game.SaveData {
-    let solved_ids: Vec<u64> = []
-    let best_times: Vec<game.BestTime> = []
-    for i in 0..s.solved.len() {
-        if s.solved[i] {
-            solved_ids.push(s.problems[i].cses_id)
-        }
-        if i < s.best_times.len() {
-            if s.best_times[i] is .Some(ms) {
-                best_times.push(game.BestTime { cses_id: s.problems[i].cses_id, ms })
-            }
+/// Restores saved progress, best runtimes and preferences. The open problem's code is left to the caller.
+fn AppState.apply_save_data(mut s: AppState, data: vault.SaveData) {
+    let settings: Vec<(str, str)> = []
+    for (key, value) in data.settings {
+        if key != "language" {
+            settings.push((key.clone(), value.clone()))
+        } else if lang.labelled(value) is .Some(l) {
+            s.edit.ed.set_language(l)
         }
     }
-    game.SaveData {
-        theme_idx: theme_to_u64(s.theme),
-        muted: s.muted,
-        language: s.ed.lang.label(),
-        relative_lines: s.ed.config.relative_line_numbers,
-        still_cards: s.still_cards,
-        active_problem: s.problems[s.active_problem].cses_id,
-        total_keystrokes: s.fx.total_keystrokes,
-        best_wpm: s.fx.best_wpm,
-        best_streak: s.fx.best_streak,
-        solved_ids: move solved_ids,
-        best_times: move best_times,
-    }
-}
-
-/// CSES task IDs of the original 16-node map, in the order version 1 saves indexed them.
-const LEGACY_SAVE_IDS: [u64; 16] = [
-    1068, 1083, 1069, 1094, 1621, 1640, 1617, 1643,
-    1633, 1192, 1095, 1634, 1646, 1193, 1674, 1671,
-]
-
-/// Resolves a problem reference from a save file to its index in `problems`.
-priv fn saved_problem_index(problems: Vec<CsesProblem>, version: u64, saved: u64) -> Option<u64> {
-    let cses_id = if version >= 2 {
-        saved
-    } else if saved < 16 {
-        LEGACY_SAVE_IDS[saved]
-    } else {
-        return .None
-    }
-    for i in 0..problems.len() {
-        if problems[i].cses_id == cses_id {
-            return .Some(i)
+    s.prefs.restore(settings)
+    s.edit.fx.total_keystrokes = data.total_keystrokes
+    s.edit.fx.best_wpm = data.best_wpm
+    s.edit.fx.best_streak = data.best_streak
+    s.world.campaign.restore(data.solved, data.best_times)
+    if s.world.lib.find(data.active) is .Some(idx) {
+        if s.world.campaign.status(idx) != .Locked {
+            s.world.room = idx
         }
     }
-    .None
-}
-
-/// Restores saved CSES progression, best runtimes, and preferences into `AppState`.
-pub fn AppState.apply_save_data(mut s: AppState, data: game.SaveData) {
-    // Theme 0 was the untouched default before Lantern Vault existed.
-    s.theme = if data.version < 2 && data.theme_idx == 0 { .LanternVault } else { theme_from_u64(data.theme_idx) }
-    s.muted = data.muted
-    for lang in LANGUAGES {
-        if lang.label() == data.language {
-            s.change_language(lang)
-        }
-    }
-    s.ed.config.relative_line_numbers = data.relative_lines
-    s.still_cards = data.still_cards
-    s.fx.total_keystrokes = data.total_keystrokes
-    s.fx.best_wpm = data.best_wpm
-    s.fx.best_streak = data.best_streak
-    for id in data.solved_ids {
-        if saved_problem_index(s.problems, data.version, id) is .Some(idx) {
-            s.solved[idx] = true
-        }
-    }
-    for bt in data.best_times {
-        if saved_problem_index(s.problems, data.version, bt.cses_id) is .Some(idx) {
-            s.best_times[idx] = .Some(bt.ms)
-        }
-    }
-    if saved_problem_index(s.problems, data.version, data.active_problem) is .Some(idx) {
-        if idx != s.active_problem && node_status(s.floors, s.solved, idx) != .Locked {
-            s.active_problem = idx
-            s.selected_map_node = idx
-            s.view_floor = floor_of(s.floors, idx)
-            s.ed.set_text(s.drafts[idx])
-            s.scroll_y = 0.0
-            s.sync_snapshot(false)
-        }
-    }
-    s.refresh_panes()
+    s.map.show(s.world.room, s.world.campaign)
+    s.dress()
 }

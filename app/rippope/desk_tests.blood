@@ -1,0 +1,83 @@
+/// Tests that run the desktop's workers for real: files on disk, programs in processes.
+namespace rippope
+
+/// Hands over what the app asks for, as `perform` does, and leaves out what needs a window.
+priv fn pass_on(mut app: AppState, d: Desk) {
+    for e in move app.take_effects() {
+        match move e {
+            .Judge { req } => { let _ = d.judge.try_send(move req) },
+            .StopJudge { run } => d.stop_judge.give_up(run),
+            .Trace { req } => { let _ = d.trace.try_send(move req) },
+            .StopTrace { run } => d.stop_trace.give_up(run),
+            .Keep { parcel } => { let _ = d.keep.try_send(move parcel) },
+            _ => {},
+        }
+    }
+}
+
+test "code, verdicts and progress go through the workers to disk, and quitting mid-run is quick" {
+    provide { std.sys.Host, judge.Meter, std.tasks.PoolTasks } {
+        let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_desk_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
+        let env = judge.Env.capture()
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = std.sys.Clock.now()
+        app.restore(read_kept(dir))
+        let d = Desk.open()
+        let quit_took: u64 = 0
+        scope {
+            let judging = fork { judge_worker(d, env) }
+            let tracing = fork { trace_worker(d, env) }
+            let keeping = fork { keep_worker(d, dir) }
+
+            // The starter code of the first room solves it.
+            app.run_code()
+            let until = std.sys.Clock.now() + 30_000_000_000u64
+            let most_seen: u64 = 0
+            while (app.run.busy.is_some() || app.vault.is_sending() || !app.vault.unsaved().is_empty()) && std.sys.Clock.now() < until {
+                let _ = app.advance(std.sys.Clock.now())
+                pass_on(mut app, d)
+                let _ = d.take_answers(mut app)
+                if app.run.reports[0] is .Some(rep) {
+                    most_seen = std.num.max(most_seen, rep.cases.len())
+                }
+                let _ = try { std.tasks.sleep(std.time.millis(5))? } catch { _ => {} }
+            }
+            assert app.world.campaign.is_solved(0)
+            assert most_seen == 4
+            assert app.vault.unsaved().is_empty()
+
+            // Now something endless, abandoned half way, with code that was never saved.
+            app.edit.open("int main() { while (true) {} }", .Cpp)
+            app.run_code()
+            for _ in 0..300u64 {
+                pass_on(mut app, d)
+                let _ = d.take_answers(mut app)
+                if app.run.reports[0].is_some() {
+                    break
+                }
+                let _ = try { std.tasks.sleep(std.time.millis(10))? } catch { _ => {} }
+            }
+            let from = std.sys.Clock.now()
+            app.leave()
+            pass_on(mut app, d)
+            d.finish_keeping()
+            keeping.join_ok()
+            let _ = d.take_answers(mut app)
+            assert app.vault.failures().is_empty() && app.vault.unsaved().is_empty()
+            d.finish()
+            judging.join_ok()
+            tracing.join_ok()
+            quit_took = std.sys.Clock.now() - from
+        }
+        d.release()
+        // Four tests of a second each were still to come.
+        assert quit_took < 1_500_000_000u64
+
+        let next = AppState.new(ui.FACE_MONO, 9.0)
+        next.restore(read_kept(dir))
+        assert next.world.campaign.is_solved(0) && next.world.campaign.best_ms(0).is_some()
+        assert next.edit.ed.buf.text() == "int main() { while (true) {} }"
+        assert next.solution(0, .Cpp) == .Some(app.world.lib.starter(app.world.lib.problems[0], .Cpp))
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

@@ -1,0 +1,9 @@
+/// The languages, one spec each, and what a compiler says about code.
+Package {
+    name: "lang"
+    caps: []
+    batches: [
+        Batch { name: "lang", include: ["pkg/lang/*.blood"], exclude: ["pkg/lang/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/lang/*_tests.blood"] }
+    ]
+}

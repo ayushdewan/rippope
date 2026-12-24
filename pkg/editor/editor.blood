@@ -2,22 +2,6 @@
 /// incremental `pkg/syntax` highlighting, smart editing, formatting, snippets, and diagnostics.
 namespace editor
 
-/// Severity of an inline editor diagnostic (from compiler or runtime judge output).
-@derive(Copy, Eq, Show)
-pub enum DiagnosticSeverity {
-    Error,
-    Warning,
-    Info,
-}
-
-/// Inline diagnostic attached to a 0-based line and column.
-pub struct Diagnostic {
-    pub line: u64,
-    pub col: u64,
-    pub severity: DiagnosticSeverity,
-    pub message: str,
-}
-
 /// Semantic editing event emitted by `Editor` actions to drive game VFX, combo meter, and SFX.
 @derive(Copy, Eq, Show)
 pub enum EditEvent {
@@ -44,18 +28,18 @@ pub struct Config {
 /// Complete editor session state over a `piece_table.PieceTable`.
 pub struct Editor {
     pub buf: piece_table.PieceTable,
-    pub lang: Language,
+    pub lang: lang.Language,
     pub config: Config,
     pub highlight: HighlightCache,
-    pub diagnostics: Vec<Diagnostic>,
+    pub diagnostics: Vec<lang.Diagnostic>,
     pub clipboard: str,
     /// Whole-buffer replacements so far; each one restarts the buffer's own revision.
     priv loads: u64,
 }
 
 /// Creates a new editor initialized with `source` and `lang`.
-pub fn Editor.new(source: str, lang: Language) -> Editor {
-    let cfg = Config { indent_width: lang.default_indent() }
+pub fn Editor.new(source: str, lang: lang.Language) -> Editor {
+    let cfg = Config { indent_width: lang.spec().indent }
     Editor {
         buf: piece_table.PieceTable.from_str(source),
         lang,
@@ -81,17 +65,17 @@ pub fn Editor.version(ed: Editor) -> (u64, u64) {
 }
 
 /// Switches the active language and invalidates the syntax cache.
-pub fn Editor.set_language(mut ed: Editor, lang: Language) {
+pub fn Editor.set_language(mut ed: Editor, lang: lang.Language) {
     if ed.lang == lang {
         return
     }
     ed.lang = lang
-    ed.config.indent_width = lang.default_indent()
+    ed.config.indent_width = lang.spec().indent
     ed.highlight.invalidate_all(lang)
 }
 
 /// Replaces inline diagnostics (e.g., after a compile/judge pass).
-pub fn Editor.set_diagnostics(mut ed: Editor, move diags: Vec<Diagnostic>) {
+pub fn Editor.set_diagnostics(mut ed: Editor, move diags: Vec<lang.Diagnostic>) {
     ed.diagnostics = move diags
 }
 
@@ -509,7 +493,7 @@ pub fn Editor.outdent_lines(mut ed: Editor) -> EditEvent {
 
 /// Toggles single-line comments (`// ` or `# `) across the current line or selected lines.
 pub fn Editor.toggle_line_comment(mut ed: Editor) -> EditEvent {
-    let prefix = ed.lang.comment_prefix()
+    let prefix = ed.lang.spec().comment
     let (sel_lo, sel_hi) = ed.buf.cursor.selection_range()
     let start_line = ed.buf.byte_to_line_col(sel_lo).line
     let end_lc = ed.buf.byte_to_line_col(sel_hi)

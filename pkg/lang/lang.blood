@@ -1,0 +1,128 @@
+/// What the app needs to know about a programming language, as data: how it is written, built, run and complained about.
+namespace lang
+
+/// Severity of an inline editor diagnostic (from compiler or runtime judge output).
+@derive(Copy, Eq, Show)
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
+    Info,
+}
+
+/// Inline diagnostic attached to a 0-based line and column.
+@derive(Eq)
+pub struct Diagnostic {
+    pub line: u64,
+    pub col: u64,
+    pub severity: DiagnosticSeverity,
+    pub message: str,
+}
+
+/// Something the editor types out for a short word and Tab. `$0` is where the caret goes.
+pub struct Snippet {
+    pub trigger: str,
+    pub title: str,
+    pub body: str,
+}
+
+/// A program to start. In its arguments `{src}` stands for the source file, `{bin}` for the built program and `{dir}`
+/// for the folder they are in.
+pub struct Tool {
+    /// Places to look, best first. `~` is the home folder, and the last is taken if none of them is there.
+    pub programs: Vec<str>,
+    pub args: Vec<str>,
+    pub limit_ms: u64 = 0,
+    /// Environment variables naming a file, set if they are not set yet and the file is there.
+    pub defaults: Vec<(str, str)> = [],
+}
+
+/// How a compiler points at a line.
+@derive(Copy, Eq, Show)
+pub enum ErrorStyle {
+    /// `file:line:column: error: message`
+    Colons,
+    /// `error: message` and then `--> file:line:column`
+    ArrowsThenColons,
+    ColonsThenArrows,
+    /// `File "file", line n` and then the error. Runs that fail say it the same way.
+    Traceback,
+}
+
+/// How the debugger records a run.
+@derive(Copy, Eq, Show)
+pub enum Tracer {
+    None,
+    /// The source is rewritten to report on itself.
+    Instrumented,
+    /// The interpreter reports.
+    Interpreted,
+}
+
+pub struct Spec {
+    /// Name for the highlighter, the browser's judge and content packs.
+    pub id: str,
+    pub label: str,
+    /// Ending of its files.
+    pub ext: str,
+    /// Starts a comment that runs to the end of the line.
+    pub comment: str,
+    pub indent: u64,
+    /// Blocks are in braces, so code can be laid out again from them.
+    pub braces: bool,
+    /// Functions are announced by a word such as `fn` or `def`.
+    pub keyword_defs: bool,
+    /// Lines that start with `#` are for the preprocessor and stay at the margin.
+    pub directives: bool,
+    /// What an empty problem starts with. `{head}` is replaced by the problem's name.
+    pub starter: str,
+    pub snippets: Vec<Snippet>,
+    /// Files put next to the source before building.
+    pub files: Vec<(str, str)>,
+    /// Builds or checks the source.
+    pub build: Option<Tool>,
+    pub run: Tool,
+    pub errors: ErrorStyle,
+    pub tracer: Tracer,
+    pub in_browser: bool,
+    pub traces_in_browser: bool,
+}
+
+pub fn Language.label(l: Language) -> str {
+    l.spec().label
+}
+
+pub fn Language.ext(l: Language) -> str {
+    l.spec().ext
+}
+
+/// The name compilers see, which their messages repeat.
+pub fn Language.source_name(l: Language) -> str {
+    "solution.${l.ext()}"
+}
+
+/// Starter code headed by `head`.
+pub fn Language.starter(l: Language, head: str) -> str {
+    l.spec().starter.replace("{head}", head)
+}
+
+/// The language called `label` in the menu.
+pub fn labelled(label: str) -> Option<Language> {
+    for l in ALL {
+        if l.label() == label {
+            return .Some(l)
+        }
+    }
+    .None
+}
+
+/// Labels of the languages that `fits`, as in "C++20 and Python 3".
+pub fn list_labels(fits: |Spec| -> bool) -> str {
+    let out: Vec<str> = []
+    for l in ALL {
+        let spec = l.spec()
+        if fits(spec) {
+            out.push(spec.label.clone())
+        }
+    }
+    std.text.join(out, " and ")
+}

@@ -9,12 +9,26 @@ pub struct Run {
     pub exit_code: i32,
     pub timed_out: bool,
     pub elapsed_ms: u64,
+    /// The most memory it took, or 0 if nobody could tell.
+    pub peak_kb: u64 = 0,
 }
 
-/// Grades one test case.
-pub fn grade_run(cses_id: u64, idx: u64, tc: TestCaseInput, limit_ms: u64, run: Run) -> TestCaseResult {
+/// The shortest time limit a program is held to, since starting one takes a while.
+fn time_limit(req: Request) -> u64 {
+    std.num.max(req.time_limit_ms, 200)
+}
+
+/// Grades test `idx` of a request.
+fn grade_run(req: Request, idx: u64, run: Run) -> TestCaseResult {
+    let tc = req.cases[idx]
+    let limit_ms = time_limit(req)
     let r = failed_case(idx, tc, .Accepted, run.elapsed_ms, run.exit_code, "")
     r.actual = truncate_preview(run.stdout, MAX_CAPTURED_PREVIEW)
+    if req.memory_limit_mb > 0 && run.peak_kb > req.memory_limit_mb * 1024 {
+        r.verdict = .MemoryLimitExceeded
+        r.stderr = "Took more than the ${req.memory_limit_mb} MB of memory allowed"
+        return r
+    }
     if run.timed_out {
         r.verdict = .TimeLimitExceeded
         r.runtime_ms = if run.elapsed_ms > 0 { run.elapsed_ms } else { limit_ms }
@@ -34,7 +48,7 @@ pub fn grade_run(cses_id: u64, idx: u64, tc: TestCaseInput, limit_ms: u64, run: 
     }
     r.stderr = truncate_preview(run.stderr, MAX_CAPTURED_PREVIEW)
     // Ask the checker first: a diff against one of many valid answers is wasted work.
-    if !check_answer(cses_id, tc.input, tc.expected, run.stdout) {
+    if !check_answer(req.checker, tc.input, tc.expected, run.stdout) {
         let (matched, diff_lines) = compare_outputs(tc.expected, run.stdout)
         if !matched {
             r.verdict = .WrongAnswer
@@ -45,7 +59,8 @@ pub fn grade_run(cses_id: u64, idx: u64, tc: TestCaseInput, limit_ms: u64, run: 
 }
 
 /// Adds up the cases of a program that compiled.
-priv fn total_up(req: Request, compile_ms: u64, compile_stderr: str, move diagnostics: Vec<editor.Diagnostic>, move results: Vec<TestCaseResult>, src_name: str) -> Report {
+priv fn total_up(req: Request, compile_ms: u64, compile_stderr: str, move diagnostics: Vec<lang.Diagnostic>, move results: Vec<TestCaseResult>) -> Report {
+    let style = req.lang.spec().errors
     let passed: u64 = 0
     let max_runtime_ms: u64 = 0
     let overall = Verdict.Accepted
@@ -60,62 +75,76 @@ priv fn total_up(req: Request, compile_ms: u64, compile_stderr: str, move diagno
         if overall == .Accepted {
             overall = res.verdict
         }
-        // Capture Python runtime traceback line markers into editor diagnostics.
-        if req.lang == .Python && res.verdict == .RuntimeError && diagnostics.is_empty() {
-            diagnostics = parse_compiler_diagnostics(.Python, res.stderr, src_name)
+        // A traceback names the line that failed.
+        if style == .Traceback && res.verdict == .RuntimeError && diagnostics.is_empty() {
+            diagnostics = read_errors(style, res.stderr, req.lang.source_name())
         }
     }
     Report {
-        problem_idx: req.problem_idx, cses_id: req.cses_id, lang: req.lang, overall, compile_ms, max_runtime_ms, passed,
+        problem_idx: req.problem_idx, lang: req.lang, overall, compile_ms, max_runtime_ms, passed,
         total: req.cases.len(), compile_stderr: compile_stderr.clone(), diagnostics: move diagnostics, cases: move results,
     }
 }
 
-/// What came of building and running a request somewhere else.
-pub struct Outcome {
-    /// Why the program could not be tried at all, or nothing.
-    pub trouble: str,
-    pub compiled: bool,
-    /// Everything the compiler said.
-    pub log: str,
-    pub compile_ms: u64,
-    pub runs: Vec<Run>,
+/// Follows one request from its build to its verdict, whoever builds and runs it.
+pub struct Grader {
+    pub req: Request,
+    priv compile_ms: u64,
+    priv said: str,
+    priv diagnostics: Vec<lang.Diagnostic>,
+    priv results: Vec<TestCaseResult>,
 }
 
-/// The file name compilers see, which their messages repeat.
-pub fn source_name(lang: editor.Language) -> str {
-    if lang == .Python { "solution.py" } else { "solution.cpp" }
+pub fn Grader.new(move req: Request) -> Grader {
+    Grader { req: move req, compile_ms: 0, said: "", diagnostics: [], results: [] }
 }
 
-/// The report for a request that was built and run elsewhere.
-pub fn grade(req: Request, out: Outcome) -> Report {
-    if !out.trouble.is_empty() {
-        return error_report(req, .JudgeError, out.trouble)
+/// Takes in what the compiler said. The run is over if it did not succeed.
+pub fn Grader.built(mut g: Grader, is_ok: bool, said: str, ms: u64) -> Event {
+    g.compile_ms = ms
+    g.diagnostics = read_errors(g.req.lang.spec().errors, said, g.req.lang.source_name())
+    if is_ok {
+        g.said = truncate_preview(said, MAX_CAPTURED_PREVIEW)
+        return .Built { ms }
     }
-    let name = source_name(req.lang)
-    let diagnostics = parse_compiler_diagnostics(req.lang, out.log, name)
-    if !out.compiled {
-        let failed = error_report(req, .CompileError, out.log, out.compile_ms)
-        failed.diagnostics = move diagnostics
-        return failed
+    let failed = error_report(g.req, .CompileError, said, ms)
+    failed.diagnostics = g.diagnostics.clone()
+    .Done { report: move failed }
+}
+
+/// Grades the next test.
+pub fn Grader.tested(mut g: Grader, run: Run) -> Event {
+    let result = grade_run(g.req, g.results.len(), run)
+    g.results.push(result.clone())
+    .Tested { result: move result }
+}
+
+/// The next test could not be run at all.
+pub fn Grader.missed(mut g: Grader, why: str) -> Event {
+    let i = g.results.len()
+    let result = failed_case(i, g.req.cases[i], .JudgeError, 0, -1, why)
+    g.results.push(result.clone())
+    .Tested { result: move result }
+}
+
+/// Ends the run without a verdict, because the judge itself could not do its work.
+pub fn Grader.refuse(g: Grader, why: str) -> Event {
+    .Done { report: error_report(g.req, .JudgeError, why, g.compile_ms) }
+}
+
+/// The verdict. Tests that never ran are no pass.
+pub fn Grader.finish(mut g: Grader) -> Event {
+    while g.results.len() < g.req.cases.len() {
+        let _ = g.missed("This test did not run")
     }
-    let results: Vec<TestCaseResult> = []
-    let limit_ms = if req.time_limit_ms < 200 { 200u64 } else { req.time_limit_ms }
-    for i in 0..req.cases.len() {
-        results.push(if i < out.runs.len() {
-            grade_run(req.cses_id, i, req.cases[i], limit_ms, out.runs[i])
-        } else {
-            failed_case(i, req.cases[i], .JudgeError, 0, -1, "This test did not run")
-        })
-    }
-    total_up(req, out.compile_ms, truncate_preview(out.log, MAX_CAPTURED_PREVIEW), move diagnostics, move results, name)
+    .Done { report: total_up(g.req, g.compile_ms, g.said, g.diagnostics.clone(), g.results.clone()) }
 }
 
 /// The recording of a program that was run elsewhere by the same helpers. `trouble` says why there is none, and
 /// `log` what the compiler had against it.
 pub fn trace_from(req: TraceRequest, trouble: str, log: str, raw: str, output: str) -> Trace {
     if !log.is_empty() {
-        return compile_failure(req, log, source_name(req.lang))
+        return compile_failure(req, log)
     }
     if !trouble.is_empty() {
         return failed_trace(req, trouble)

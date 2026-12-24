@@ -397,13 +397,14 @@ priv fn analyze_line_braces(line: str, in_block_comment: bool) -> BraceDelta {
 ///   collapses runs of 3+ consecutive blank lines down to 1 blank line.
 /// - For Python / Plain: converts leading tabs to `indent_width` spaces, strips trailing
 ///   whitespace, and collapses excessive consecutive blank lines.
-pub fn format_source(source: str, lang: Language, indent_width: u64) -> str {
+pub fn format_source(source: str, lang: lang.Language, indent_width: u64) -> str {
     let lines = source.lines()
     let out = std.bytes.Bytes.with_capacity(source.len() + 32)
     let indent_level: u64 = 0
     let in_block_comment = false
     let pending_blank = false
     let emitted_any = false
+    let spec = lang.spec()
 
     for idx in 0..lines.len() {
         let raw_line = lines[idx]
@@ -426,9 +427,9 @@ pub fn format_source(source: str, lang: Language, indent_width: u64) -> str {
         pending_blank = false
         emitted_any = true
 
-        if lang.is_brace_based() {
+        if spec.braces {
             // Keep C/C++ preprocessor directives (`#include`, `#define`) flush left.
-            if lang == .Cpp && content.byte(0) == 35u8 {
+            if spec.directives && content.byte(0) == 35u8 {
                 out.push_str(content)
             } else {
                 let delta = analyze_line_braces(content, in_block_comment)

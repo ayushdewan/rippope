@@ -1,0 +1,55 @@
+namespace campaign
+
+test "all rooms lie on floors of at most eight" {
+    let lib = content.load()
+    let s = State.new(lib)
+    let next: u64 = 0
+    for f in s.floors {
+        assert f.first == next
+        assert f.count >= 1 && f.count <= ROOMS_PER_FLOOR
+        for i in f.first..f.first + f.count {
+            assert lib.problems[i].chapter == f.chapter
+        }
+        next += f.count
+    }
+    assert next == lib.problems.len()
+}
+
+test "rooms open past a skipped neighbor" {
+    let s = State.new(content.load())
+    assert s.status(0) == .Available && s.status(1) == .Locked
+    assert s.clear(0) == 2
+    assert s.status(1) == .Available && s.status(2) == .Available && s.status(3) == .Locked
+    assert s.clear(0) == 0
+    s.unclear(0)
+    assert s.status(1) == .Locked && s.solved_count() == 0
+}
+
+test "stairs unseal at three quarters of a floor and realms wait for the topic they build on" {
+    let s = State.new(content.load())
+    for i in 0..5u64 {
+        let _ = s.clear(i)
+    }
+    assert !s.floor_open(1)
+    let _ = s.clear(5)
+    assert s.floor_open(1)
+    assert s.status(8) == .Available
+    let sorting = s.floor_of(24)
+    assert s.floors[sorting].chapter == 1 && !s.floor_open(sorting)
+    for i in 0..24u64 {
+        let _ = s.clear(i)
+    }
+    assert s.floor_open(sorting) && s.next_room(sorting) == 24
+    assert s.status(399) == .Locked
+}
+
+test "progress is saved by id, and a pack that is missing keeps its own" {
+    let lib = content.load()
+    let s = State.new(lib)
+    s.restore(["cses/1083", "other/x"], [("cses/1083", 30), ("other/x", 5)])
+    assert s.is_solved(1) && s.best_ms(1) == .Some(30)
+    s.record(1, 40)
+    s.record(0, 9)
+    assert s.solved_ids() == ["cses/1083", "other/x"]
+    assert s.best_times() == [("cses/1068", 9), ("cses/1083", 30), ("other/x", 5)]
+}

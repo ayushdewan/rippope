@@ -1,0 +1,10 @@
+/// Everything the app keeps between runs: progress, drafts and passing solutions, each a text under a
+/// key. It knows which of them have reached the disk or the browser's storage, and does no writing itself.
+Package {
+    name: "vault"
+    caps: []
+    batches: [
+        Batch { name: "vault", include: ["pkg/vault/*.blood"], exclude: ["pkg/vault/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/vault/*_tests.blood"] }
+    ]
+}

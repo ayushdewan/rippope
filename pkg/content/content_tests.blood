@@ -1,0 +1,57 @@
+namespace content
+
+test "the packs that come with the app can be read, and every test has what it needs" {
+    let lib = load()
+    assert lib.packs.len() == 1 && lib.problems.len() == 400 && lib.chapters.len() == 18
+    let with_trials: u64 = 0
+    let checked: u64 = 0
+    let seen = Set.new<str>()
+    let chapter: u64 = 0
+    for p in lib.problems {
+        assert seen.insert(p.id.clone())
+        assert p.id == "cses/${p.number}" && !p.title.is_empty()
+        // Chapters come in order, which the floors are cut from.
+        assert p.chapter >= chapter
+        chapter = p.chapter
+        with_trials += if p.has_trials() { 1u64 } else { 0u64 }
+        checked += if p.checker != .Exact { 1u64 } else { 0u64 }
+        assert p.has_trials() == !p.input_desc.is_empty()
+        if p.has_trials() {
+            assert !p.samples.is_empty() && !p.hidden_cases.is_empty()
+        }
+    }
+    assert with_trials == 203 && checked == 18
+}
+
+test "stored answers pass their own checkers" {
+    for p in load().problems {
+        if p.checker != .Exact {
+            for c in p.cases() {
+                // When there is no answer, only the word for that is compared, which is not a checker's job.
+                assert judge.check_answer(p.checker, c.input, c.expected, c.expected)
+            }
+        }
+    }
+}
+
+test "a problem has its own starter or one made for its language" {
+    let lib = load()
+    let .Some(first) = lib.find("cses/1068") else { assert false; return }
+    assert lib.starter(lib.problems[first], .Cpp).contains("long long n;")
+    let .Some(other) = lib.find("cses/1083") else { assert false; return }
+    assert lib.starter(lib.problems[other], .Cpp).starts_with("// CSES #1083 — Missing Number\n")
+    assert lib.url(lib.problems[other]) == "https://cses.fi/problemset/task/1083"
+    assert lib.tag(lib.problems[other]) == "CSES 1083"
+}
+
+test "a second pack follows the first with chapters and labels of its own" {
+    let one = r#"{"id":"a","name":"A","site":"a.org","address":"https://a.org/{id}","chapters":[{"title":"t","realm":"r","hue":1,"foes":["x"]},{"title":"u","realm":"r","hue":1,"foes":["x"],"after":0}],"problems":[{"id":"p-1","chapter":1,"title":"P","ms":1000,"mb":64,"checker":"rooms","samples":1,"tests":[["1","2"],["3","4"],["5","6","odd one"]]}]}"#
+    let .Some(lib) = read("[${one},${one.replace("\"id\":\"a\"", "\"id\":\"b\"")}]") else { assert false; return }
+    let p = lib.problems[1]
+    assert p.id == "b/p-1" && p.chapter == 3 && p.pack == 1
+    assert lib.chapters[3].after == .Some(2)
+    assert p.checker == .Rooms && p.memory_limit_mb == 64
+    assert p.samples[0].label == "Sample #1" && p.hidden_cases[0].label == "Hidden #2" && p.hidden_cases[1].label == "odd one"
+    assert read(one).is_none()
+    assert read("[${one.replace("rooms", "no such checker")}]").is_none()
+}

@@ -21,9 +21,9 @@ test "compare_outputs produces structured pkg/diff expected vs actual lines on W
     assert saw_act
 }
 
-test "parse_compiler_diagnostics extracts C++, Python, and Rust error lines accurately" {
+test "read_errors extracts C++, Python, and Rust error lines accurately" {
     let cpp_err = "/tmp/x/solution.cpp:9:12: error: expected ';' after expression\n/tmp/x/solution.cpp:4:9: warning: unused variable 'k'\n"
-    let cpp_diags = parse_compiler_diagnostics(.Cpp, cpp_err, "solution.cpp")
+    let cpp_diags = read_errors(.Colons, cpp_err, "solution.cpp")
     assert cpp_diags.len() == 2
     assert cpp_diags[0].line == 8
     assert cpp_diags[0].col == 11
@@ -32,13 +32,13 @@ test "parse_compiler_diagnostics extracts C++, Python, and Rust error lines accu
     assert cpp_diags[1].severity == .Warning
 
     let py_err = "  File \"/tmp/x/solution.py\", line 5\n    if n == 1\n             ^\nSyntaxError: expected ':'\n"
-    let py_diags = parse_compiler_diagnostics(.Python, py_err, "solution.py")
+    let py_diags = read_errors(.Traceback, py_err, "solution.py")
     assert py_diags.len() == 1
     assert py_diags[0].line == 4
     assert py_diags[0].severity == .Error
 
     let rs_err = "error[E0425]: cannot find value `x` in this scope\n --> solution.rs:6:15\n  |\n6 |     println!(\"{}\", x);\n"
-    let rs_diags = parse_compiler_diagnostics(.Rust, rs_err, "solution.rs")
+    let rs_diags = read_errors(.ArrowsThenColons, rs_err, "solution.rs")
     assert rs_diags.len() == 1
     assert rs_diags[0].line == 5
     assert rs_diags[0].col == 14
@@ -46,7 +46,7 @@ test "parse_compiler_diagnostics extracts C++, Python, and Rust error lines accu
 }
 
 test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim for AC, WA, CE, and TLE" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Meter } {
         let cases: Vec<TestCaseInput> = [
             TestCaseInput { label: "Sample #1", input: "3", expected: "3 10 5 16 8 4 2 1" },
             TestCaseInput { label: "Edge #2", input: "1", expected: "1" },
@@ -55,8 +55,7 @@ test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim 
         // 1. AC
         let ac_cpp = "#include <bits/stdc++.h>\nusing namespace std;\nint main(){\n    long long n; cin >> n;\n    while (true) { cout << n; if (n == 1) break; cout << ' '; n = (n % 2 == 0) ? n / 2 : 3 * n + 1; }\n    cout << '\\n';\n}\n"
         let r_ac = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Cpp,
             source: ac_cpp,
             time_limit_ms: 1000,
@@ -71,8 +70,7 @@ test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim 
         // 2. WA with diff
         let wa_cpp = "#include <bits/stdc++.h>\nusing namespace std;\nint main(){ cout << \"42\\n\"; }\n"
         let r_wa = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Cpp,
             source: wa_cpp,
             time_limit_ms: 1000,
@@ -85,8 +83,7 @@ test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim 
         // 3. CE with inline diagnostic
         let ce_cpp = "#include <bits/stdc++.h>\nint main() {\n    int x = \n}\n"
         let r_ce = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Cpp,
             source: ce_cpp,
             time_limit_ms: 1000,
@@ -98,8 +95,7 @@ test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim 
         // 4. TLE with tight 250ms timeout
         let tle_cpp = "#include <bits/stdc++.h>\nint main() { volatile long long x = 0; while (true) { x++; } }\n"
         let r_tle = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Cpp,
             source: tle_cpp,
             time_limit_ms: 250,
@@ -112,11 +108,10 @@ test "local judge compiles and runs C++ Weird Algorithm with bits/stdc++.h shim 
 }
 
 test "local judge runs Python solution for AC and RuntimeError" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Meter } {
         let py_ac = "n = int(input())\nout = [str(n)]\nwhile n != 1:\n    n = n // 2 if n % 2 == 0 else 3 * n + 1\n    out.append(str(n))\nprint(' '.join(out))\n"
         let r_ac = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Python,
             source: py_ac,
             time_limit_ms: 1000,
@@ -127,8 +122,7 @@ test "local judge runs Python solution for AC and RuntimeError" {
 
         let py_re = "n = int(input())\nprint(n // 0)\n"
         let r_re = run_judge(Request {
-            problem_idx: 0,
-            cses_id: 1068,
+            run: 1, problem_idx: 0, memory_limit_mb: 512, checker: .Exact,
             lang: .Python,
             source: py_re,
             time_limit_ms: 1000,
@@ -140,41 +134,104 @@ test "local judge runs Python solution for AC and RuntimeError" {
     }
 }
 
+priv fn quick(lang: lang.Language, source: str, inputs: Vec<str>) -> Request {
+    let cases: Vec<TestCaseInput> = []
+    for i in inputs {
+        cases.push(TestCaseInput { label: "t", input: i.clone(), expected: i.clone() })
+    }
+    Request { run: 7, problem_idx: 0, lang, source: source.clone(), time_limit_ms: 5000, memory_limit_mb: 64, checker: .Exact, cases: move cases }
+}
+
+test "a program that takes too much memory is stopped, and one that takes less is not" {
+    provide { std.sys.Host, Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() { size_t mb; cin >> mb; vector<char> v; for (size_t i = 0; i < mb; i++) { v.resize(v.size() + (1 << 20)); fill(v.end() - (1 << 20), v.end(), char(rand())); usleep(1000); } cout << mb; }\n"
+        let r = run_judge(quick(.Cpp, "#include <unistd.h>\n${src}", ["8", "2000"]))
+        assert r.cases[0].verdict == .Accepted
+        assert r.cases[1].verdict == .MemoryLimitExceeded
+        assert r.cases[1].runtime_ms < 4000
+        assert r.overall == .MemoryLimitExceeded
+    }
+}
+
+test "large inputs and outputs pass through without getting stuck" {
+    provide { std.sys.Host, Meter } {
+        let big = "0123456789 ".repeat(60_000)
+        let r = run_judge(quick(.Python, "import sys\nfor line in sys.stdin: sys.stdout.write(line)\n", [big.clone()]))
+        assert r.overall == .Accepted
+        // It may also leave its input unread.
+        let deaf = run_judge(quick(.Python, "print(1)\n", [big, "1"]))
+        assert deaf.cases[0].verdict == .WrongAnswer && deaf.cases[1].verdict == .Accepted
+    }
+}
+
+test "a run is told step by step, and giving it up stops the program at once" {
+    provide { std.sys.Host, Meter } {
+        let req = quick(.Python, "import time\nx = input()\nif x == 'wait': time.sleep(4)\nprint(x)\n", ["a", "b", "wait", "c"])
+        let stop = Stop.new()
+        let seen: Vec<str> = []
+        let from = std.sys.Clock.now()
+        // The second answer gives up the run, so the test that would sleep never ends by itself.
+        let finished = run_job(move req, Env.capture(), stop) { move e =>
+            match move e {
+                .Built { .. } => seen.push("built"),
+                .Tested { result } => {
+                    seen.push("test ${result.index}")
+                    if result.index == 1 {
+                        stop.give_up(7)
+                    }
+                },
+                .Done { .. } => seen.push("done"),
+            }
+        }
+        assert !finished
+        assert seen == ["built", "test 0", "test 1"]
+        assert std.sys.Clock.now() - from < 3_500_000_000u64
+        // Later runs are not affected.
+        assert stop.wants(8) && !stop.wants(7)
+    }
+}
+
+test "checkers have names, and an unknown one is noticed" {
+    assert Checker.named("") == .Some(.Exact)
+    assert Checker.named("maze_walk") == .Some(.MazeWalk)
+    assert Checker.named("maze") == .None
+}
+
 test "checkers accept other valid answers and reject broken ones" {
-    assert check_answer(1070, "4", "2 4 1 3", "3 1 4 2")
-    assert !check_answer(1070, "4", "2 4 1 3", "1 2 3 4")
-    assert !check_answer(1070, "3", "NO SOLUTION", "1 3 2")
-    assert check_answer(1092, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n2 1\n1\n3")
-    assert !check_answer(1092, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n3 1\n1\n2")
-    assert check_answer(1755, "AABBC", "ABCBA", "BACAB")
-    assert !check_answer(1755, "AABBC", "ABCBA", "AACAA")
-    assert check_answer(2205, "2", "00\n01\n11\n10", "11\n10\n00\n01")
-    assert !check_answer(2205, "2", "00\n01\n11\n10", "00\n11\n01\n10")
-    assert check_answer(3311, "1 2\nAA", "CB", "BD")
-    assert !check_answer(3311, "1 2\nAA", "CB", "BB")
-    assert check_answer(1641, "4 6\n1 2 3 1", "1 2 3", "4 3 2")
-    assert !check_answer(1641, "4 6\n1 2 3 1", "1 2 3", "1 1 3")
-    assert check_answer(1164, "2\n1 2\n2 3", "2\n1 2", "2\n2 1")
-    assert !check_answer(1164, "2\n1 2\n2 3", "2\n1 2", "2\n1 1")
-    assert check_answer(3403, "2 2\n1 2\n2 1", "1\n1", "1\n2")
-    assert !check_answer(3403, "2 2\n1 2\n2 1", "1\n1", "1\n3")
-    assert check_answer(3399, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n2 1\n1 2")
-    assert !check_answer(3399, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n1 2\n1 2")
+    assert check_answer(.SpreadOut, "4", "2 4 1 3", "3 1 4 2")
+    assert !check_answer(.SpreadOut, "4", "2 4 1 3", "1 2 3 4")
+    assert !check_answer(.SpreadOut, "3", "NO SOLUTION", "1 3 2")
+    assert check_answer(.EqualSplit, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n2 1\n1\n3")
+    assert !check_answer(.EqualSplit, "3", "YES\n1\n3\n2\n1 2", "YES\n2\n3 1\n1\n2")
+    assert check_answer(.Palindrome, "AABBC", "ABCBA", "BACAB")
+    assert !check_answer(.Palindrome, "AABBC", "ABCBA", "AACAA")
+    assert check_answer(.GrayCode, "2", "00\n01\n11\n10", "11\n10\n00\n01")
+    assert !check_answer(.GrayCode, "2", "00\n01\n11\n10", "00\n11\n01\n10")
+    assert check_answer(.Recolored, "1 2\nAA", "CB", "BD")
+    assert !check_answer(.Recolored, "1 2\nAA", "CB", "BB")
+    assert check_answer(.PositionsSum, "4 6\n1 2 3 1", "1 2 3", "4 3 2")
+    assert !check_answer(.PositionsSum, "4 6\n1 2 3 1", "1 2 3", "1 1 3")
+    assert check_answer(.Rooms, "2\n1 2\n2 3", "2\n1 2", "2\n2 1")
+    assert !check_answer(.Rooms, "2\n1 2\n2 3", "2\n1 2", "2\n1 1")
+    assert check_answer(.CommonSubsequence, "2 2\n1 2\n2 1", "1\n1", "1\n2")
+    assert !check_answer(.CommonSubsequence, "2 2\n1 2\n2 1", "1\n1", "1\n3")
+    assert check_answer(.CardGames, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n2 1\n1 2")
+    assert !check_answer(.CardGames, "1\n2 1 1", "YES\n1 2\n2 1", "YES\n1 2\n1 2")
 }
 
 test "graph checkers follow real links" {
-    assert check_answer(1193, "2 2\nA.\n.B", "YES\n2\nDR", "YES\n2\nRD")
-    assert !check_answer(1193, "2 2\nA.\n#B", "YES\n2\nRD", "YES\n2\nDR")
-    assert check_answer(1666, "3 1\n1 2", "1\n1 3", "1\n3 2")
-    assert !check_answer(1666, "3 1\n1 2", "1\n1 3", "1\n2 1")
-    assert check_answer(1667, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 3 4")
-    assert !check_answer(1667, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 4 4")
-    assert check_answer(1668, "2 1\n1 2", "1 2", "2 1")
-    assert !check_answer(1668, "2 1\n1 2", "1 2", "1 1")
-    assert check_answer(1669, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 1 2 3")
-    assert !check_answer(1669, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "3\n1 2 1")
-    assert check_answer(1678, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n2 3 1 2")
-    assert !check_answer(1678, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 2 1 3")
-    assert check_answer(1679, "3 1\n1 2", "1 3 2", "3 1 2")
-    assert !check_answer(1679, "3 1\n1 2", "1 3 2", "2 1 3")
+    assert check_answer(.MazeWalk, "2 2\nA.\n.B", "YES\n2\nDR", "YES\n2\nRD")
+    assert !check_answer(.MazeWalk, "2 2\nA.\n#B", "YES\n2\nRD", "YES\n2\nDR")
+    assert check_answer(.NewLinks, "3 1\n1 2", "1\n1 3", "1\n3 2")
+    assert !check_answer(.NewLinks, "3 1\n1 2", "1\n1 3", "1\n2 1")
+    assert check_answer(.ShortestPath, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 3 4")
+    assert !check_answer(.ShortestPath, "4 4\n1 2\n2 4\n1 3\n3 4", "3\n1 2 4", "3\n1 4 4")
+    assert check_answer(.TwoTeams, "2 1\n1 2", "1 2", "2 1")
+    assert !check_answer(.TwoTeams, "2 1\n1 2", "1 2", "1 1")
+    assert check_answer(.RoundTrip, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 1 2 3")
+    assert !check_answer(.RoundTrip, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "3\n1 2 1")
+    assert check_answer(.OneWayTrip, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n2 3 1 2")
+    assert !check_answer(.OneWayTrip, "3 3\n1 2\n2 3\n3 1", "4\n1 2 3 1", "4\n3 2 1 3")
+    assert check_answer(.ForwardOrder, "3 1\n1 2", "1 3 2", "3 1 2")
+    assert !check_answer(.ForwardOrder, "3 1\n1 2", "1 3 2", "2 1 3")
 }

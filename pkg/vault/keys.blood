@@ -1,0 +1,39 @@
+/// Names of the things that are kept. A problem's id is text such as `cses/1068`, the pack it belongs to and
+/// its name there. A key is also a path: `drafts/cses/1068.cpp` is a file on the desktop.
+namespace vault
+
+pub const PROGRESS: str = "progress"
+/// The pack that every save from before packs existed is about.
+const FIRST_PACK: str = "cses"
+
+/// Which shelf a program is kept on.
+@derive(Copy, Eq, Show)
+pub enum Shelf {
+    /// The newest code, passing or not.
+    Drafts,
+    /// Code that passed.
+    Solutions,
+}
+
+pub fn Shelf.folder(s: Shelf) -> str {
+    match s {
+        .Drafts => "drafts",
+        .Solutions => "solutions",
+    }
+}
+
+/// Key of the program for problem `id` in the language whose files end in `ext`.
+pub fn code_key(shelf: Shelf, id: str, ext: str) -> str {
+    "${shelf.folder()}/${id}.${ext}"
+}
+
+/// The key `key` goes by today. Solutions from before packs, such as `solutions/1068.cpp`, get their pack.
+pub fn current_key(key: str) -> str {
+    let parts = key.split("/")
+    if parts.len() == 2 && parts[0] == "solutions" { "solutions/${FIRST_PACK}/${parts[1]}" } else { key.clone() }
+}
+
+/// The id of a problem that older saves call by its number alone.
+fn id_of_number(n: u64) -> str {
+    "${FIRST_PACK}/${n}"
+}

@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Everything that has to hold before a change is kept. CI runs the same, and `--hook` makes git do it too.
+
+usage: tools/check.py [types] [deps] [tests] [desktop] [web]    all of them if none is named
+       tools/check.py --hook                                    check types and dependencies before every commit
+"""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ENV = {**os.environ, "PATH": os.pathsep.join(["/usr/bin", os.environ["PATH"], str(pathlib.Path.home() / ".blood" / "bin")])}
+
+# What each part may use. `blood check` does not refuse a package that is used without being declared, so this is
+# the only thing that keeps the layers apart. Think twice before adding to it.
+ALLOWED = {
+    "pkg/piece_table": [],
+    "pkg/lang": [],
+    "pkg/vault": [],
+    "pkg/game": [],
+    "pkg/sfx": ["audio"],
+    "pkg/render": ["ui", "bgpu", "bgpu_core", "bgpu_types"],
+    "pkg/editor": ["pkg/lang", "pkg/piece_table", "syntax"],
+    "pkg/judge": ["pkg/lang", "diff"],
+    "pkg/content": ["pkg/lang", "pkg/judge"],
+    "pkg/campaign": ["pkg/content"],
+    # The features may use the shell's shared looks and names, but never one another.
+    "app/rippope/map": ["app/rippope", "pkg/campaign", "pkg/content", "pkg/render", "ui"],
+    "app/rippope/prefs": ["app/rippope", "pkg/lang", "pkg/render", "ui"],
+    "app/rippope/debug": ["app/rippope", "pkg/content", "pkg/judge", "pkg/lang", "pkg/editor", "pkg/piece_table", "pkg/render", "ui"],
+    "app/rippope/run": ["app/rippope", "pkg/campaign", "pkg/content", "pkg/judge", "pkg/lang", "pkg/render", "ui"],
+    "app/rippope/edit": ["app/rippope", "pkg/vault", "pkg/game", "pkg/lang", "pkg/editor", "pkg/piece_table", "syntax", "ui"],
+    "app/rippope": ["app/rippope/map", "app/rippope/prefs", "app/rippope/debug", "app/rippope/run", "app/rippope/edit", "pkg/vault", "pkg/campaign",
+                    "pkg/content", "pkg/judge", "pkg/lang", "pkg/editor", "pkg/piece_table", "pkg/game", "pkg/sfx", "pkg/render", "syntax", "image", "ui", "bgpu"],
+    "app/web": ["app/rippope", "app/rippope/edit", "app/rippope/run", "app/rippope/prefs", "pkg/vault", "pkg/sfx", "pkg/render", "pkg/lang", "pkg/judge", "ui"],
+}
+
+
+def blood(*args, **more):
+    return subprocess.run(["blood", *args], cwd=ROOT, env=ENV, **more)
+
+
+def types():
+    return blood("check").returncode == 0
+
+
+def tests():
+    return blood("test").returncode == 0
+
+
+def desktop():
+    with tempfile.TemporaryDirectory() as out:
+        return blood("build", "app/rippope", "-o", f"{out}/rippope").returncode == 0
+
+
+def web():
+    return subprocess.run([ROOT / "tools" / "build_web.py"], cwd=ROOT, env=ENV).returncode == 0
+
+
+def deps():
+    """Compares what the code really uses, and what the manifests say, with ALLOWED."""
+    names = {}
+    for name, digest in re.findall(r'name: "([^"]+)".*?hash: "blake3:(\w+)"', (ROOT / "package.lock").read_text(), re.S):
+        # `ui.tokens` comes with `ui`, and `audio.sfx` with `audio`.
+        names[f".blood/pkgs/{digest}"] = name.split(".")[0]
+    for manifest in ROOT.glob("vendor/bgpu/pkg/*/package.blood"):
+        names[str(manifest.parent.relative_to(ROOT))] = re.search(r'name: "([^"]+)"', manifest.read_text()).group(1)
+
+    def part(path):
+        """The entry of ALLOWED a folder belongs to, or the name of the package from elsewhere."""
+        inside = [p for p in ALLOWED if path == p or path.startswith(p + "/")]
+        if inside:
+            return max(inside, key=len)
+        outside = [p for p in names if path == p or path.startswith(p + "/")]
+        return names[max(outside, key=len)] if outside else path
+
+    found = blood("map", "--deps", "--json", "--limit", "1000000", capture_output=True, text=True)
+    used = {}
+    for edge in json.loads(found.stdout)["deps"]:
+        a, b = part(edge["from"]), part(edge["to"])
+        if a in ALLOWED and a != b:
+            used.setdefault(a, set()).add(b)
+    good = len(used) > 3
+    if not good:
+        print("blood map listed almost no dependencies; has its output changed?")
+    for a in sorted(ALLOWED):
+        for b in sorted(used.get(a, set()) - set(ALLOWED[a])):
+            good = False
+            print(f"{a} uses {b}, which is not allowed. See ALLOWED in tools/check.py.")
+    for manifest in [*ROOT.glob("pkg/*/package.blood"), *ROOT.glob("app/*/package.blood")]:
+        a = str(manifest.parent.relative_to(ROOT))
+        if a not in ALLOWED:
+            good = False
+            print(f"{a} is missing from ALLOWED in tools/check.py.")
+            continue
+        declared = {f"pkg/{n}" if (ROOT / "pkg" / n).is_dir() else f"app/{n}" if (ROOT / "app" / n).is_dir() else n.split(".")[0]
+                    for n in re.findall(r'Dep \{\s*name: "([^"]+)"', manifest.read_text())}
+        # A folder inside a package comes with it.
+        needed = {"/".join(b.split("/")[:2]) for p in ALLOWED if p == a or p.startswith(a + "/") for b in used.get(p, set())} - {a}
+        for b in sorted(needed - declared):
+            good = False
+            print(f"{a} uses {b} without declaring it in its package.blood.")
+        for b in sorted(declared - needed):
+            good = False
+            print(f"{a} declares {b} and never uses it.")
+    return good
+
+
+STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web}
+
+
+def main():
+    if sys.argv[1:] == ["--hook"]:
+        hook = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--git-path", "hooks/pre-commit"], cwd=ROOT, text=True).strip())
+        hook = hook if hook.is_absolute() else ROOT / hook
+        if hook.exists():
+            sys.exit(f"{hook} is there already")
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\nexec python3 tools/check.py types deps\n")
+        hook.chmod(0o755)
+        return
+    wanted = sys.argv[1:] or list(STEPS)
+    if unknown := set(wanted) - set(STEPS):
+        sys.exit(f"no such check: {', '.join(sorted(unknown))}\n\n{__doc__}")
+    failed = []
+    for name in wanted:
+        start = time.monotonic()
+        good = STEPS[name]()
+        print(f"{'ok  ' if good else 'FAIL'} {name}, {time.monotonic() - start:.0f} s", flush=True)
+        if not good:
+            failed.append(name)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

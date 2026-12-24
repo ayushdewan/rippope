@@ -1,0 +1,192 @@
+/// Every problem there is, from every pack. A problem is known for good by its id, such as `cses/1068`; its position in
+/// `Library.problems` only holds while the app runs.
+namespace content
+
+pub struct Pack {
+    pub id: str,
+    pub name: str,
+    /// The site's name, as people say it.
+    pub site: str,
+    priv address: str,
+}
+
+/// A run of problems that belong together, and how the dungeon presents it.
+pub struct Chapter {
+    pub title: str,
+    pub realm: str,
+    /// Position of the chapter that has to be passed first.
+    pub after: Option<u64>,
+    pub hue: u32,
+    /// The kinds of creature that live there, the commoner one first.
+    pub foes: Vec<str>,
+}
+
+/// One rule about the input, and why it matters.
+pub struct Limit {
+    pub expr: str,
+    pub note: str,
+}
+
+/// One problem. `samples` and `hidden_cases` are empty when it has no local trials yet.
+pub struct Problem {
+    pub id: str,
+    /// What its own site calls it.
+    pub number: str,
+    pub pack: u64,
+    pub chapter: u64,
+    pub title: str,
+    pub time_limit_ms: u64,
+    pub memory_limit_mb: u64,
+    pub summary: str,
+    pub statement_paras: Vec<str>,
+    pub input_desc: str,
+    pub output_desc: str,
+    pub constraints: Vec<Limit>,
+    pub checker: judge.Checker,
+    pub samples: Vec<judge.TestCaseInput>,
+    pub hidden_cases: Vec<judge.TestCaseInput>,
+    /// Starter code of its own, by language.
+    pub starters: Vec<(str, str)>,
+}
+
+pub struct Library {
+    pub packs: Vec<Pack>,
+    /// In the order they are played, so each pack's follow one another.
+    pub chapters: Vec<Chapter>,
+    pub problems: Vec<Problem>,
+}
+
+/// A pack as `tools/build_pack.py` writes it.
+@derive(std.Json)
+struct PackData {
+    id: str,
+    name: str,
+    site: str,
+    address: str,
+    chapters: Vec<ChapterData>,
+    problems: Vec<ProblemData>,
+}
+
+@derive(std.Json)
+struct ChapterData {
+    title: str,
+    realm: str,
+    hue: u32,
+    foes: Vec<str>,
+    after: Option<u64> = .None,
+}
+
+@derive(std.Json)
+struct ProblemData {
+    id: str,
+    chapter: u64,
+    title: str,
+    ms: u64,
+    mb: u64,
+    brief: str = "",
+    story: Vec<str> = [],
+    input: str = "",
+    output: str = "",
+    /// Pairs of a rule and a note.
+    limits: Vec<Vec<str>> = [],
+    /// A name that `judge.Checker` knows, or nothing.
+    checker: str = "",
+    /// How many of the tests are shown.
+    samples: u64 = 0,
+    /// An input, its answer and sometimes a label.
+    tests: Vec<Vec<str>> = [],
+    starters: Map<str, str> = Map.new(),
+}
+
+/// Reads every pack that comes with the app.
+pub fn load() -> Library {
+    // The data is part of the program, and a test reads it all.
+    read(PACKS_DATA) ?? Library { packs: [], chapters: [], problems: [] }
+}
+
+/// Reads packs from JSON. Nothing if any of it makes no sense.
+fn read(json: str) -> Option<Library> {
+    let packs: Vec<PackData> = try { std.json.decode<Vec<PackData>>(json)? } catch { _ => return .None }
+    let lib = Library { packs: [], chapters: [], problems: [] }
+    for p in packs {
+        let first = lib.chapters.len()
+        for c in p.chapters {
+            lib.chapters.push(Chapter {
+                title: c.title.clone(), realm: c.realm.clone(), hue: c.hue, foes: c.foes.clone(),
+                after: if c.after is .Some(i) { .Some(first + i) } else { .None },
+            })
+        }
+        for d in p.problems {
+            let .Some(checker) = judge.Checker.named(d.checker) else { return .None }
+            if d.chapter >= p.chapters.len() {
+                return .None
+            }
+            let problem = Problem {
+                id: "${p.id}/${d.id}", number: d.id.clone(), pack: lib.packs.len(), chapter: first + d.chapter, title: d.title.clone(),
+                time_limit_ms: d.ms, memory_limit_mb: d.mb, summary: d.brief.clone(), statement_paras: d.story.clone(),
+                input_desc: d.input.clone(), output_desc: d.output.clone(), constraints: [], checker,
+                samples: [], hidden_cases: [], starters: d.starters.entries(),
+            }
+            for rule in d.limits {
+                problem.constraints.push(Limit { expr: rule[0].clone(), note: rule[1].clone() })
+            }
+            for i in 0..d.tests.len() {
+                let is_hidden = i >= d.samples
+                let label = if d.tests[i].len() > 2 { d.tests[i][2].clone() } else { "${if is_hidden { "Hidden" } else { "Sample" }} #${i + 1}" }
+                let case = judge.TestCaseInput { label: move label, input: d.tests[i][0].clone(), expected: d.tests[i][1].clone(), is_hidden }
+                if is_hidden { problem.hidden_cases.push(move case) } else { problem.samples.push(move case) }
+            }
+            lib.problems.push(move problem)
+        }
+        lib.packs.push(Pack { id: p.id.clone(), name: p.name.clone(), site: p.site.clone(), address: p.address.clone() })
+    }
+    .Some(move lib)
+}
+
+pub fn Problem.has_trials(p: Problem) -> bool {
+    !p.samples.is_empty() || !p.hidden_cases.is_empty()
+}
+
+/// Every test in the order they are run, the samples first.
+pub fn Problem.cases(p: Problem) -> Vec<judge.TestCaseInput> {
+    let out = p.samples.clone()
+    for c in p.hidden_cases {
+        out.push(c.clone())
+    }
+    out
+}
+
+pub fn Library.pack_of(lib: Library, p: Problem) -> view Pack from { lib } {
+    lib.packs[p.pack]
+}
+
+/// Name with its pack in front, as in "CSES 1068".
+pub fn Library.tag(lib: Library, p: Problem) -> str {
+    "${lib.packs[p.pack].name} ${p.number}"
+}
+
+/// Where the official statement is.
+pub fn Library.url(lib: Library, p: Problem) -> str {
+    lib.packs[p.pack].address.replace("{id}", p.number)
+}
+
+/// Position of the problem called `id`.
+pub fn Library.find(lib: Library, id: str) -> Option<u64> {
+    for i in 0..lib.problems.len() {
+        if lib.problems[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// What the editor holds before anything is written.
+pub fn Library.starter(lib: Library, p: Problem, l: lang.Language) -> str {
+    let name = l.spec().id
+    for (known, code) in p.starters {
+        if known == name {
+            return code.clone()
+        }
+    }
+    l.starter("${lib.packs[p.pack].name} #${p.number} — ${p.title}")
+}

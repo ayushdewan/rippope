@@ -1,0 +1,192 @@
+/// Preferences: the settings, what they are called in the save file, and the window that changes them.
+namespace rippope.prefs
+
+const PREFS_W: f32 = 460.0
+
+/// Settings that are either on or off. A new one needs a name here, a line in `SWITCHES`, and whoever asks `is_on`.
+@derive(Copy, Eq, Show)
+pub enum Switch {
+    Sound,
+    FloatingCards,
+    RelativeLines,
+}
+
+struct SwitchInfo {
+    which: Switch,
+    /// Name in the save file.
+    key: str,
+    /// How it is until the player changes it. Only the other way is saved as "1".
+    starts_on: bool,
+    name: str,
+    note: str,
+}
+
+const SWITCHES: [SwitchInfo; 3] = [
+    SwitchInfo { which: .Sound, key: "muted", starts_on: true, name: "Sound effects", note: "Typing, verdicts and map sounds" },
+    SwitchInfo { which: .FloatingCards, key: "still_cards", starts_on: true, name: "Floating cards", note: "Test cards sway and lean toward the pointer" },
+    SwitchInfo { which: .RelativeLines, key: "relative_lines", starts_on: false, name: "Relative line numbers", note: "Count lines from the cursor" },
+]
+
+pub struct State {
+    pub open: bool,
+    pub theme: rippope.ThemeId,
+    /// Switches that are not as they start.
+    priv flipped: Vec<Switch>,
+    /// Settings from the save file that this version does not know. They are saved again as they were.
+    priv unknown: Vec<(str, str)>,
+}
+
+@derive(Eq)
+pub enum Msg {
+    Show { open: bool },
+    UseTheme { id: rippope.ThemeId },
+    Flip { which: Switch },
+}
+
+pub fn State.new() -> State {
+    State { open: false, theme: .LanternVault, flipped: [], unknown: [] }
+}
+
+pub fn State.is_on(s: State, which: Switch) -> bool {
+    for info in SWITCHES {
+        if info.which == which {
+            return info.starts_on != s.flipped.contains(which)
+        }
+    }
+    false
+}
+
+/// Returns whether a setting changed, which then has to be saved.
+pub fn update(mut s: State, msg: Msg, mut out: rippope.Outbox) -> bool {
+    match msg {
+        .Show { open } => {
+            s.open = open
+            out.play(.UiClick, 0.60, if open { 1.04 } else { 0.96 })
+            false
+        },
+        .UseTheme { id } => {
+            s.theme = id
+            out.say("Code colors: ${id.label()}")
+            out.play(.UiClick, 0.60, 1.06)
+            out.ask(.Haptic)
+            true
+        },
+        .Flip { which } => {
+            if s.flipped.contains(which) { s.flipped.retain({ w => w != which }) } else { s.flipped.push(which) }
+            for info in SWITCHES {
+                if info.which == which {
+                    out.say("${info.name} ${if s.is_on(which) { "on" } else { "off" }}")
+                }
+            }
+            if which == .Sound {
+                out.ask(.Mute { on: !s.is_on(.Sound) })
+            }
+            out.play(.UiClick, 0.60, 1.0)
+            true
+        },
+    }
+}
+
+/// The settings as lines of the save file.
+pub fn State.lines(s: State) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("theme", "${s.theme.number()}")]
+    for info in SWITCHES {
+        out.push((info.key.clone(), if s.flipped.contains(info.which) { "1" } else { "0" }))
+    }
+    for (key, value) in s.unknown {
+        out.push((key.clone(), value.clone()))
+    }
+    out
+}
+
+/// Takes in the settings of a save file.
+pub fn State.restore(mut s: State, lines: Vec<(str, str)>) {
+    for (key, value) in lines {
+        let known = key == "theme"
+        if known {
+            s.theme = rippope.ThemeId.numbered(std.num.parse_u64(value) ?? 4)
+        }
+        for info in SWITCHES {
+            if info.key == key {
+                known = true
+                if value == "1" && !s.flipped.contains(info.which) {
+                    s.flipped.push(info.which)
+                }
+            }
+        }
+        if !known {
+            s.unknown.push((key.clone(), value.clone()))
+        }
+    }
+}
+
+/// Draws the window over everything else; declares nothing while closed. `current` is the language in use.
+pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    if !s.open {
+        return
+    }
+    let pal = look.pal
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.with_alpha(rippope.rgb(0x05070Cu32), 0.66)) })
+    let backdrop = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+    let panel = v.style(ui.Style {
+        overlay: true, blocks_input: true, ..rippope.box_style(render.made_of(pal.bg_panel, .Plaque), pal.trim, ui.Insets.all(24.0))
+    })
+    let title = v.style(rippope.title_style(pal))
+    let head = v.style(rippope.heading_style(pal))
+    let name = v.style(rippope.text_style(pal.text_primary, rippope.TYPE_BODY, ui.FACE_SEMIBOLD))
+    let hint = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_REGULAR))
+    let line = v.style(ui.Style { bg: .Some(pal.trim) })
+    let off = v.style(rippope.button_style(pal))
+    let on = v.style(rippope.button_on_style(pal))
+
+    v.stack("prefs", ui.Box { w: .Fill, h: .Fill, style: scrim }) { v =>
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: backdrop })
+        v.on_click(.Prefs { msg: .Show { open: false } })
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { v =>
+            v.col("panel", ui.Box { w: .Fixed { pt: PREFS_W }, h: .Hug, gap: 16.0, style: panel }) { v =>
+                rippope.trim_corners(mut v, pal)
+                v.describe_dialog()
+                v.key(ui.KeyIn.Escape, ui.Mods {}, .Prefs { msg: .Show { open: false } })
+                v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                    v.text("title", "Preferences", title)
+                    v.button_styled("done", "Done", off, .Prefs { msg: .Show { open: false } })
+                }
+
+                v.col("language", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { v =>
+                    v.text("h", "Language", head)
+                    v.row("choices", ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+                        for l in lang.ALL {
+                            v.button_styled("lang_${l.spec().id}", l.label(), if l == current { on } else { off }, .UseLanguage { lang: l })
+                        }
+                    }
+                    v.text("note", "Used for every problem. Your code is kept separately for each language.", hint)
+                }
+
+                v.col("theme", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { v =>
+                    v.text("h", "Code colors", head)
+                    let themes: Vec<rippope.ThemeId> = [.LanternVault, .ObsidianNeon, .TokyoNight, .CatppuccinMocha, .ArcadeCrt]
+                    for r in 0..2u64 {
+                        v.row_ix(r, ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+                            for i in r * 3..(if r == 0 { 3u64 } else { themes.len() }) {
+                                v.button_styled("theme_${i}", themes[i].label(), if s.theme == themes[i] { on } else { off }, .Prefs { msg: .UseTheme { id: themes[i] } })
+                            }
+                        }
+                    }
+                }
+
+                v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+
+                for info in SWITCHES {
+                    v.row(info.key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                        v.col("text", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                            v.text("n", info.name, name)
+                            v.text("d", info.note, hint)
+                        }
+                        v.button_styled("toggle", if s.is_on(info.which) { "On" } else { "Off" }, if s.is_on(info.which) { on } else { off }, .Prefs { msg: .Flip { which: info.which } })
+                    }
+                }
+            }
+        }
+    }
+}

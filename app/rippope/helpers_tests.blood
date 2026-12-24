@@ -1,0 +1,49 @@
+/// What several tests do.
+namespace rippope
+
+/// Has the run under way, or a new one, end with `rep`.
+fn conclude(mut app: AppState, move rep: judge.Report) {
+    if app.run.busy.is_none() {
+        app.run_code()
+    }
+    let run = app.run.run
+    app.judged(run, judge.Event.Done { report: move rep })
+}
+
+fn found(key: str, text: str) -> vault.Found {
+    vault.Found { key: key.clone(), text: .Ok(text.clone()) }
+}
+
+/// Quits `app` on a disk that works and opens it again.
+fn reopened(mut app: AppState) -> AppState {
+    app.leave()
+    let files: Vec<vault.Found> = []
+    for e in move app.take_effects() {
+        if e is .Keep { parcel } {
+            files.push(found(parcel.key, parcel.text))
+        }
+    }
+    let next = AppState.new(ui.FACE_MONO, 9.0)
+    next.restore(files)
+    next
+}
+
+/// The program the app has asked to have judged, if any.
+fn asked_judge(mut app: AppState) -> Option<judge.Request> {
+    for e in move app.take_effects() {
+        if move e is .Judge { req } {
+            return .Some(move req)
+        }
+    }
+    .None
+}
+
+/// The run the app has asked to have recorded, if any.
+fn asked_trace(mut app: AppState) -> Option<judge.TraceRequest> {
+    for e in move app.take_effects() {
+        if move e is .Trace { req } {
+            return .Some(move req)
+        }
+    }
+    .None
+}

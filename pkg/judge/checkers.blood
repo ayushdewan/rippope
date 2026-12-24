@@ -1,6 +1,49 @@
 /// Answer checkers for problems where more than one output is correct.
 namespace judge
 
+/// How answers to a problem are judged. Content packs name these.
+@derive(Copy, Eq, Show)
+pub enum Checker {
+    /// Only the stored answer is right.
+    Exact,
+    SpreadOut,
+    EqualSplit,
+    Palindrome,
+    GrayCode,
+    CardGames,
+    Recolored,
+    PositionsSum,
+    Rooms,
+    CommonSubsequence,
+    MazeWalk,
+    NewLinks,
+    ShortestPath,
+    TwoTeams,
+    RoundTrip,
+    OneWayTrip,
+    ForwardOrder,
+}
+
+const NAMES: [(str, Checker); 16] = [
+    ("spread_out", .SpreadOut), ("equal_split", .EqualSplit), ("palindrome", .Palindrome), ("gray_code", .GrayCode),
+    ("card_games", .CardGames), ("recolored", .Recolored), ("positions_sum", .PositionsSum), ("rooms", .Rooms),
+    ("common_subsequence", .CommonSubsequence), ("maze_walk", .MazeWalk), ("new_links", .NewLinks), ("shortest_path", .ShortestPath),
+    ("two_teams", .TwoTeams), ("round_trip", .RoundTrip), ("one_way_trip", .OneWayTrip), ("forward_order", .ForwardOrder),
+]
+
+/// The checker a content pack calls `name`. No name means that only the stored answer is right.
+pub fn Checker.named(name: str) -> Option<Checker> {
+    if name.is_empty() {
+        return .Some(.Exact)
+    }
+    for (known, checker) in NAMES {
+        if known == name {
+            return .Some(checker)
+        }
+    }
+    .None
+}
+
 /// Whitespace-separated tokens of `s`.
 pub fn tokens(s: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -241,19 +284,178 @@ priv fn maze_walk(input: Vec<str>, want: Vec<str>, out: Vec<str>) -> bool {
     input[2 + y].byte(x) == 66u8
 }
 
-/// Whether `cses_id` accepts answers other than the stored one.
-pub fn has_checker(cses_id: u64) -> bool {
-    let ids: Vec<u64> = [
-        1070, 1092, 1755, 2205, 3399, 3311, 1640, 1641, 1642, 1164,
-        3403, 1193, 1666, 1667, 1668, 1669, 1678, 1679,
-    ]
-    ids.contains(cses_id)
+/// All of 1..n with no two neighbors one apart.
+priv fn spread_out(outs: Vec<u64>, n: u64) -> bool {
+    if outs.len() != n || !is_permutation(outs, 0, n) {
+        return false
+    }
+    for i in 1..n {
+        if outs[i] == outs[i - 1] + 1 || outs[i] + 1 == outs[i - 1] {
+            return false
+        }
+    }
+    true
+}
+
+/// 1..n in two groups of the same sum, each after its size.
+priv fn equal_split(out: Vec<str>, outs: Vec<u64>, n: u64) -> bool {
+    if out[0] != "YES" || out.len() != n + 3 || outs[1] > n || outs[2 + outs[1]] != n - outs[1] {
+        return false
+    }
+    let all: Vec<u64> = []
+    let first: u64 = 0
+    let second: u64 = 0
+    for i in 2..outs.len() {
+        if i < 2 + outs[1] {
+            first += outs[i]
+            all.push(outs[i])
+        } else if i > 2 + outs[1] {
+            second += outs[i]
+            all.push(outs[i])
+        }
+    }
+    first == second && is_permutation(all, 0, n)
+}
+
+/// The same letters, reading the same both ways.
+priv fn palindrome(word: str, out: Vec<str>) -> bool {
+    let s = out[0]
+    if out.len() != 1 || s.len() != word.len() {
+        return false
+    }
+    for i in 0..s.len() {
+        if s.byte(i) != s.byte(s.len() - 1 - i) || letter_count(s, s.byte(i)) != letter_count(word, s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Every string of n bits once, each one bit from the last.
+priv fn gray_code(want: Vec<str>, out: Vec<str>, n: u64) -> bool {
+    if out.len() != want.len() {
+        return false
+    }
+    let seen = Set.new<str>()
+    for i in 0..out.len() {
+        if out[i].len() != n || letter_count(out[i], 48u8) + letter_count(out[i], 49u8) != n || !seen.insert(out[i].clone()) {
+            return false
+        }
+        if i > 0 {
+            let changed: u64 = 0
+            for k in 0..n {
+                if out[i].byte(k) != out[i - 1].byte(k) {
+                    changed += 1
+                }
+            }
+            if changed != 1 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Stays that overlap get different rooms, and no more rooms than needed.
+priv fn rooms(ins: Vec<u64>, want: Vec<str>, out: Vec<str>, outs: Vec<u64>, n: u64) -> bool {
+    if outs.len() != n + 1 || out[0] != want[0] {
+        return false
+    }
+    for i in 0..n {
+        if outs[i + 1] == 0 || outs[i + 1] > outs[0] {
+            return false
+        }
+        for j in 0..i {
+            let overlap = ins[1 + i * 2] <= ins[2 + j * 2] && ins[1 + j * 2] <= ins[2 + i * 2]
+            if overlap && outs[i + 1] == outs[j + 1] {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// A list of the best length that both lists hold in order.
+priv fn common_subsequence(ins: Vec<u64>, want: Vec<str>, out: Vec<str>, outs: Vec<u64>, n: u64) -> bool {
+    out[0] == want[0] && outs.len() == outs[0] + 1
+        && is_subsequence(outs, 1, ins, 2, 2 + n)
+        && is_subsequence(outs, 1, ins, 2 + n, 2 + n + ins[1])
+}
+
+/// As few new links as possible that connect everything.
+priv fn new_links(mut g: Links, want: Vec<str>, out: Vec<str>, outs: Vec<u64>, n: u64) -> bool {
+    if out[0] != want[0] || outs.len() != 1 + outs[0] * 2 {
+        return false
+    }
+    for i in 1..outs.len() {
+        if outs[i] == 0 || outs[i] > n {
+            return false
+        }
+    }
+    for i in 0..outs[0] {
+        g.on[outs[1 + i * 2] * (n + 1) + outs[2 + i * 2]] = true
+        g.on[outs[2 + i * 2] * (n + 1) + outs[1 + i * 2]] = true
+    }
+    connected(g)
+}
+
+/// A path of the best length from 1 to n.
+priv fn shortest_path(g: Links, want: Vec<str>, out: Vec<str>, outs: Vec<u64>, n: u64) -> bool {
+    out[0] == want[0] && outs.len() == outs[0] + 1 && outs[1] == 1 && outs[outs.len() - 1] == n && follows(g, outs, 1)
+}
+
+/// Teams 1 and 2 with every link between them.
+priv fn two_teams(ins: Vec<u64>, outs: Vec<u64>, n: u64, m: u64) -> bool {
+    if outs.len() != n {
+        return false
+    }
+    for v in outs {
+        if v != 1 && v != 2 {
+            return false
+        }
+    }
+    for i in 0..m {
+        if outs[ins[2 + i * 2] - 1] == outs[ins[3 + i * 2] - 1] {
+            return false
+        }
+    }
+    true
+}
+
+/// All of 1..n with every link pointing forward.
+priv fn forward_order(g: Links, outs: Vec<u64>, n: u64) -> bool {
+    if outs.len() != n || !is_permutation(outs, 0, n) {
+        return false
+    }
+    for i in 0..n {
+        for j in 0..i {
+            if g.has(outs[i], outs[j]) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// A walk back to where it began, with no other repeats and at least `shortest` stops.
+priv fn round_trip(g: Links, outs: Vec<u64>, shortest: u64) -> bool {
+    if outs.len() != outs[0] + 1 || outs[0] < shortest || outs[1] != outs[outs.len() - 1] || !follows(g, outs, 1) {
+        return false
+    }
+    for i in 1..outs.len() - 1 {
+        for j in 1..i {
+            if outs[i] == outs[j] {
+                return false
+            }
+        }
+    }
+    true
 }
 
 /// Verifies `actual` against the problem's rules. `expected` supplies the optimal count, or the
 /// word for "no answer exists", in which case only that word is right.
-pub fn check_answer(cses_id: u64, input: str, expected: str, actual: str) -> bool {
-    if !has_checker(cses_id) {
+pub fn check_answer(checker: Checker, input: str, expected: str, actual: str) -> bool {
+    if checker == .Exact {
         return false
     }
     let want = tokens(expected)
@@ -268,155 +470,24 @@ pub fn check_answer(cses_id: u64, input: str, expected: str, actual: str) -> boo
     let ins = numbers(words, 0)
     let outs = numbers(out, 0)
     let n = ins[0]
-
-    if cses_id == 1070 {
-        if outs.len() != n || !is_permutation(outs, 0, n) {
-            return false
-        }
-        for i in 1..n {
-            if outs[i] == outs[i - 1] + 1 || outs[i] + 1 == outs[i - 1] {
-                return false
-            }
-        }
-        true
-    } else if cses_id == 1092 {
-        if out[0] != "YES" || out.len() != n + 3 || outs[1] > n || outs[2 + outs[1]] != n - outs[1] {
-            return false
-        }
-        let all: Vec<u64> = []
-        let first: u64 = 0
-        let second: u64 = 0
-        for i in 2..outs.len() {
-            if i < 2 + outs[1] {
-                first += outs[i]
-                all.push(outs[i])
-            } else if i > 2 + outs[1] {
-                second += outs[i]
-                all.push(outs[i])
-            }
-        }
-        first == second && is_permutation(all, 0, n)
-    } else if cses_id == 1755 {
-        let s = out[0]
-        if out.len() != 1 || s.len() != words[0].len() {
-            return false
-        }
-        for i in 0..s.len() {
-            if s.byte(i) != s.byte(s.len() - 1 - i) || letter_count(s, s.byte(i)) != letter_count(words[0], s.byte(i)) {
-                return false
-            }
-        }
-        true
-    } else if cses_id == 2205 {
-        if out.len() != want.len() {
-            return false
-        }
-        let seen = Set.new<str>()
-        for i in 0..out.len() {
-            if out[i].len() != n || letter_count(out[i], 48u8) + letter_count(out[i], 49u8) != n || !seen.insert(out[i].clone()) {
-                return false
-            }
-            if i > 0 {
-                let changed: u64 = 0
-                for k in 0..n {
-                    if out[i].byte(k) != out[i - 1].byte(k) {
-                        changed += 1
-                    }
-                }
-                if changed != 1 {
-                    return false
-                }
-            }
-        }
-        true
-    } else if cses_id == 3399 {
-        card_games(ins, want, out)
-    } else if cses_id == 3311 {
-        no_equal_neighbors(words, out)
-    } else if cses_id >= 1640 && cses_id <= 1642 {
-        positions_sum(ins, outs, cses_id - 1638)
-    } else if cses_id == 1164 {
-        if outs.len() != n + 1 || out[0] != want[0] {
-            return false
-        }
-        for i in 0..n {
-            if outs[i + 1] == 0 || outs[i + 1] > outs[0] {
-                return false
-            }
-            for j in 0..i {
-                let overlap = ins[1 + i * 2] <= ins[2 + j * 2] && ins[1 + j * 2] <= ins[2 + i * 2]
-                if overlap && outs[i + 1] == outs[j + 1] {
-                    return false
-                }
-            }
-        }
-        true
-    } else if cses_id == 3403 {
-        out[0] == want[0] && outs.len() == outs[0] + 1
-            && is_subsequence(outs, 1, ins, 2, 2 + n)
-            && is_subsequence(outs, 1, ins, 2 + n, 2 + n + ins[1])
-    } else if cses_id == 1193 {
-        maze_walk(words, want, out)
-    } else {
-        let m = ins[1]
-        let g = links(n, ins, 2, m, cses_id != 1678 && cses_id != 1679)
-        if cses_id == 1666 {
-            if out[0] != want[0] || outs.len() != 1 + outs[0] * 2 {
-                return false
-            }
-            for i in 1..outs.len() {
-                if outs[i] == 0 || outs[i] > n {
-                    return false
-                }
-            }
-            for i in 0..outs[0] {
-                g.on[outs[1 + i * 2] * (n + 1) + outs[2 + i * 2]] = true
-                g.on[outs[2 + i * 2] * (n + 1) + outs[1 + i * 2]] = true
-            }
-            connected(g)
-        } else if cses_id == 1667 {
-            out[0] == want[0] && outs.len() == outs[0] + 1 && outs[1] == 1 && outs[outs.len() - 1] == n && follows(g, outs, 1)
-        } else if cses_id == 1668 {
-            if outs.len() != n {
-                return false
-            }
-            for v in outs {
-                if v != 1 && v != 2 {
-                    return false
-                }
-            }
-            for i in 0..m {
-                if outs[ins[2 + i * 2] - 1] == outs[ins[3 + i * 2] - 1] {
-                    return false
-                }
-            }
-            true
-        } else if cses_id == 1679 {
-            if outs.len() != n || !is_permutation(outs, 0, n) {
-                return false
-            }
-            for i in 0..n {
-                for j in 0..i {
-                    if g.has(outs[i], outs[j]) {
-                        return false
-                    }
-                }
-            }
-            true
-        } else {
-            // Round trips: back to the start, no other repeats, and at least 3 cities (2 one-way).
-            let shortest: u64 = if cses_id == 1669 { 4 } else { 3 }
-            if outs.len() != outs[0] + 1 || outs[0] < shortest || outs[1] != outs[outs.len() - 1] || !follows(g, outs, 1) {
-                return false
-            }
-            for i in 1..outs.len() - 1 {
-                for j in 1..i {
-                    if outs[i] == outs[j] {
-                        return false
-                    }
-                }
-            }
-            true
-        }
+    match checker {
+        .Exact => false,
+        .SpreadOut => spread_out(outs, n),
+        .EqualSplit => equal_split(out, outs, n),
+        .Palindrome => palindrome(words[0], out),
+        .GrayCode => gray_code(want, out, n),
+        .CardGames => card_games(ins, want, out),
+        .Recolored => no_equal_neighbors(words, out),
+        .PositionsSum => positions_sum(ins, outs, want.len()),
+        .Rooms => rooms(ins, want, out, outs, n),
+        .CommonSubsequence => common_subsequence(ins, want, out, outs, n),
+        .MazeWalk => maze_walk(words, want, out),
+        .NewLinks => new_links(mut links(n, ins, 2, ins[1], true), want, out, outs, n),
+        .ShortestPath => shortest_path(links(n, ins, 2, ins[1], true), want, out, outs, n),
+        .TwoTeams => two_teams(ins, outs, n, ins[1]),
+        // Back to the start by way of at least two other places, or one if links go one way.
+        .RoundTrip => round_trip(links(n, ins, 2, ins[1], true), outs, 4),
+        .OneWayTrip => round_trip(links(n, ins, 2, ins[1], false), outs, 3),
+        .ForwardOrder => forward_order(links(n, ins, 2, ins[1], false), outs, n),
     }
 }

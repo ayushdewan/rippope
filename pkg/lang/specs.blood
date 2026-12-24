@@ -1,0 +1,223 @@
+/// One spec for each language. A new one needs its entry in `Language`, `ALL` and `Language.spec`, a spec here, and a
+/// tracer in `judge` if the debugger is to follow it.
+namespace lang
+
+@derive(Copy, Eq, Show)
+pub enum Language {
+    Cpp,
+    Python,
+    Blood,
+    Rust,
+    /// Text that is not a program.
+    Plain,
+}
+
+/// Every language programs can be written in, in menu order.
+pub const ALL: [Language; 4] = [.Cpp, .Python, .Blood, .Rust]
+
+pub fn Language.spec(l: Language) -> Spec {
+    match l {
+        .Cpp => CPP.clone(),
+        .Python => PYTHON.clone(),
+        .Blood => BLOOD.clone(),
+        .Rust => RUST.clone(),
+        .Plain => PLAIN.clone(),
+    }
+}
+
+/// `<bits/stdc++.h>` for compilers that come without it.
+const BITS_STDCPP: str = "#pragma once\n#include <algorithm>\n#include <array>\n#include <bitset>\n#include <cassert>\n#include <chrono>\n#include <climits>\n#include <cmath>\n#include <complex>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <deque>\n#include <functional>\n#include <iomanip>\n#include <iostream>\n#include <limits>\n#include <list>\n#include <map>\n#include <numeric>\n#include <queue>\n#include <random>\n#include <set>\n#include <sstream>\n#include <stack>\n#include <string>\n#include <tuple>\n#include <unordered_map>\n#include <unordered_set>\n#include <utility>\n#include <vector>\n"
+
+const PYTHONS: Vec<str> = ["/opt/homebrew/bin/python3", "/usr/bin/python3", "python3"]
+
+const CPP: Spec = Spec {
+    id: "cpp",
+    label: "C++20",
+    ext: "cpp",
+    comment: "//",
+    indent: 4,
+    braces: true,
+    keyword_defs: false,
+    directives: true,
+    starter: "// {head}\n#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    \n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    solve();\n    return 0;\n}",
+    snippets: [
+        Snippet {
+            trigger: "cp",
+            title: "C++20 Fast I/O Template",
+            body: "#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    $0\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    int t = 1;\n    // cin >> t;\n    while (t--) solve();\n    return 0;\n}",
+        },
+        Snippet {
+            trigger: "fastio",
+            title: "Fast I/O Setup",
+            body: "ios::sync_with_stdio(false);\ncin.tie(nullptr);$0",
+        },
+        Snippet {
+            trigger: "fori",
+            title: "For Loop 0..n",
+            body: "for (int i = 0; i < n; i++) {\n    $0\n}",
+        },
+        Snippet {
+            trigger: "dsu",
+            title: "Disjoint Set Union (Union-Find)",
+            body: "struct DSU {\n    vector<int> p, sz;\n    DSU(int n) : p(n), sz(n, 1) { iota(p.begin(), p.end(), 0); }\n    int find(int x) { return p[x] == x ? x : p[x] = find(p[x]); }\n    bool unite(int a, int b) {\n        a = find(a); b = find(b);\n        if (a == b) return false;\n        if (sz[a] < sz[b]) swap(a, b);\n        p[b] = a; sz[a] += sz[b];\n        return true;\n    }\n};$0",
+        },
+        Snippet {
+            trigger: "segtree",
+            title: "Iterative Segment Tree",
+            body: "struct SegTree {\n    int n;\n    vector<long long> t;\n    SegTree(int n) : n(n), t(2 * n, 0) {}\n    void set(int p, long long v) {\n        for (t[p += n] = v; p > 1; p >>= 1) t[p >> 1] = t[p] + t[p ^ 1];\n    }\n    long long query(int l, int r) {\n        long long res = 0;\n        for (l += n, r += n; l < r; l >>= 1, r >>= 1) {\n            if (l & 1) res += t[l++];\n            if (r & 1) res += t[--r];\n        }\n        return res;\n    }\n};$0",
+        },
+        Snippet {
+            trigger: "modint",
+            title: "Modular Exponentiation",
+            body: "constexpr long long MOD = 1'000'000'007LL;\nlong long modpow(long long a, long long e) {\n    long long r = 1;\n    for (a %= MOD; e > 0; e >>= 1, a = a * a % MOD) {\n        if (e & 1) r = r * a % MOD;\n    }\n    return r;\n}$0",
+        },
+        Snippet {
+            trigger: "bfs",
+            title: "Breadth-First Search",
+            body: "vector<int> dist(n, -1);\nqueue<int> q;\ndist[start] = 0;\nq.push(start);\nwhile (!q.empty()) {\n    int u = q.front(); q.pop();\n    for (int v : adj[u]) {\n        if (dist[v] == -1) {\n            dist[v] = dist[u] + 1;\n            q.push(v);\n        }\n    }\n}$0",
+        },
+        Snippet {
+            trigger: "dijkstra",
+            title: "Dijkstra Shortest Path",
+            body: "const long long INF = (1LL << 60);\nvector<long long> dist(n, INF);\npriority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;\ndist[start] = 0;\npq.push({0, start});\nwhile (!pq.empty()) {\n    auto [d, u] = pq.top(); pq.pop();\n    if (d != dist[u]) continue;\n    for (auto [v, w] : adj[u]) {\n        if (d + w < dist[v]) {\n            dist[v] = d + w;\n            pq.push({dist[v], v});\n        }\n    }\n}$0",
+        },
+    ],
+    files: [("bits/stdc++.h", BITS_STDCPP)],
+    build: .Some(Tool {
+        programs: ["/usr/bin/clang++", "/usr/bin/g++", "clang++"],
+        args: ["-std=c++20", "-O2", "-Wall", "-Wextra", "-fdiagnostics-color=never", "-I", "{dir}", "{src}", "-o", "{bin}"],
+        limit_ms: 15_000,
+    }),
+    run: Tool { programs: ["{bin}"], args: [] },
+    errors: .Colons,
+    tracer: .Instrumented,
+    in_browser: true,
+    traces_in_browser: false,
+}
+
+const PYTHON: Spec = Spec {
+    id: "python",
+    label: "Python 3",
+    ext: "py",
+    comment: "#",
+    indent: 4,
+    braces: false,
+    keyword_defs: true,
+    directives: false,
+    starter: "# {head}\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+    snippets: [
+        Snippet {
+            trigger: "cp",
+            title: "Python 3 Fast I/O Template",
+            body: "import sys\ninput = sys.stdin.readline\n\ndef solve():\n    $0\n\nif __name__ == \"__main__\":\n    solve()",
+        },
+        Snippet {
+            trigger: "fori",
+            title: "For Loop range(n)",
+            body: "for i in range(n):\n    $0",
+        },
+        Snippet {
+            trigger: "bfs",
+            title: "Breadth-First Search",
+            body: "from collections import deque\ndist = [-1] * n\ndist[start] = 0\nq = deque([start])\nwhile q:\n    u = q.popleft()\n    for v in adj[u]:\n        if dist[v] == -1:\n            dist[v] = dist[u] + 1\n            q.append(v)$0",
+        },
+        Snippet {
+            trigger: "dijkstra",
+            title: "Dijkstra Shortest Path",
+            body: "import heapq\nINF = 10**18\ndist = [INF] * n\ndist[start] = 0\npq = [(0, start)]\nwhile pq:\n    d, u = heapq.heappop(pq)\n    if d != dist[u]:\n        continue\n    for v, w in adj[u]:\n        if d + w < dist[v]:\n            dist[v] = d + w\n            heapq.heappush(pq, (dist[v], v))$0",
+        },
+    ],
+    files: [],
+    build: .Some(Tool { programs: PYTHONS, args: ["-m", "py_compile", "{src}"], limit_ms: 10_000 }),
+    run: Tool { programs: PYTHONS, args: ["{src}"] },
+    errors: .Traceback,
+    tracer: .Interpreted,
+    in_browser: true,
+    traces_in_browser: true,
+}
+
+const BLOOD: Spec = Spec {
+    id: "blood",
+    label: "Blood",
+    ext: "blood",
+    comment: "//",
+    indent: 4,
+    braces: true,
+    keyword_defs: true,
+    directives: false,
+    starter: "// {head}\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _input = buf.to_str() ?? \"\"\n        0u8\n    }\n}",
+    snippets: [
+        Snippet {
+            trigger: "cp",
+            title: "Blood Stdin/Stdout CP Template",
+            body: "namespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let input = buf.to_str() ?? \"\"\n        $0\n        0u8\n    }\n}",
+        },
+        Snippet {
+            trigger: "fori",
+            title: "For Loop 0..n",
+            body: "for i in 0..n {\n    $0\n}",
+        },
+    ],
+    files: [("package.blood", "Package {\n    name: \"solution\"\n    entry: \"solution.main\"\n}\n")],
+    build: .Some(Tool {
+        programs: ["~/.blood/bin/blood", "blood"], args: ["build", "solution.main", "-o", "{bin}"], limit_ms: 30_000,
+        // An older clang earlier on the path cannot build what Blood emits.
+        defaults: [("BLOOD_CC", "/usr/bin/clang")],
+    }),
+    run: Tool { programs: ["{bin}"], args: [] },
+    errors: .ColonsThenArrows,
+    tracer: .None,
+    in_browser: false,
+    traces_in_browser: false,
+}
+
+const RUST: Spec = Spec {
+    id: "rust",
+    label: "Rust",
+    ext: "rs",
+    comment: "//",
+    indent: 4,
+    braces: true,
+    keyword_defs: true,
+    directives: false,
+    starter: "// {head}\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let mut _it = s.split_whitespace();\n}",
+    snippets: [
+        Snippet {
+            trigger: "cp",
+            title: "Rust Fast I/O Template",
+            body: "use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    let mut it = input.split_whitespace();\n    $0\n}",
+        },
+        Snippet {
+            trigger: "fori",
+            title: "For Loop 0..n",
+            body: "for i in 0..n {\n    $0\n}",
+        },
+    ],
+    files: [],
+    build: .Some(Tool { programs: ["~/.cargo/bin/rustc", "rustc"], args: ["-O", "--color=never", "{src}", "-o", "{bin}"], limit_ms: 20_000 }),
+    run: Tool { programs: ["{bin}"], args: [] },
+    errors: .ArrowsThenColons,
+    tracer: .None,
+    in_browser: false,
+    traces_in_browser: false,
+}
+
+const PLAIN: Spec = Spec {
+    id: "plain",
+    label: "Plain",
+    ext: "txt",
+    comment: "//",
+    indent: 2,
+    braces: false,
+    keyword_defs: true,
+    directives: false,
+    starter: "{head}",
+    snippets: [],
+    files: [],
+    build: .None,
+    run: Tool { programs: [], args: [] },
+    errors: .Colons,
+    tracer: .None,
+    in_browser: false,
+    traces_in_browser: false,
+}

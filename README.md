@@ -11,7 +11,7 @@ runeblade, and every room is a problem from the [CSES Problem Set](https://cses.
 - Each realm waits for the topic it builds on, for example trees after graphs.
 
 203 rooms have local trials that run with Cmd+Enter, including the whole opening realm. Problems with
-several correct answers are verified by a checker. The trials are small, so a slow solution can pass
+several correct answers are verified by a checker, and both the time and the memory limit are enforced. The trials are small, so a slow solution can pass
 here and still time out on cses.fi. For the other rooms, submit on cses.fi and mark the room cleared
 once it is accepted.
 
@@ -19,7 +19,8 @@ once it is accepted.
 |---|---|
 | Cmd+M | Dungeon map |
 | Left / Right, Enter | Walk between rooms, enter one (map) |
-| Cmd+Enter | Run local trials |
+| Cmd+Enter, Cmd+. | Run local trials, stop them |
+| Cmd+S | Save now |
 | Cmd+Shift+D | Open or close the debugger |
 | Cmd+Shift+F | Format code |
 | Cmd+, | Preferences: language, code colors, sound, card motion, line numbers |
@@ -29,7 +30,7 @@ once it is accepted.
 Tests are playing cards. Samples lie face up; hidden tests are a fanned hand, face down. A run scores
 them one at a time in step with the arena: matching numbers turn green, the rest get a red cross, and
 each hidden card turns over. Hidden answers are scored the same way with their numbers smudged, and long
-ones show only their beginning. The rail above the cards holds a gem for every test, which lights when its
+ones show only their beginning. Cards turn over as their tests finish, so a slow test holds up only itself. The rail above the cards holds a gem for every test, which lights when its
 card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
 that holds the cards still, which also lets the app idle.
 
@@ -89,9 +90,22 @@ Headings and buttons are set in [Grenze](https://github.com/Omnibus-Type/Grenze)
 see `resources/fonts/Grenze-OFL.txt`). Themes change the code colors only; the rest of the interface
 keeps the game's palette, defined in `app/rippope/theme.blood`.
 
-Progress is stored in `~/.config/rippope/progress.txt`. Code that passes is kept in
-`~/.config/rippope/solutions` as plain files such as `1068.cpp`, one per problem and language, and can
-be loaded back from the right-hand panel. Marking a room cleared by hand keeps its code too.
+## Saving
+
+Everything is kept in `~/.config/rippope` as plain files, named by problem and language:
+
+| | |
+|---|---|
+| `drafts/cses/1068.cpp` | The newest code, passing or not |
+| `solutions/cses/1068.cpp` | Code that passed, which the right-hand panel can load back. Marking a room cleared by hand keeps its code too |
+| `progress.txt` | Cleared rooms, best times and preferences |
+| `backup/` | `progress.txt` as it was at the last launch, and as an older version left it |
+
+Code is saved a moment after you stop typing, when you switch rooms and when you quit. The button above the code
+says where it stands, and saves at once when clicked. It says "Saved" only after the file was written; if that fails
+it says why, keeps the code marked as unsaved and tries again. A file that cannot be read is never written over.
+
+Files from before packs, such as `solutions/1068.cpp`, are still read and stay where they are.
 
 ## Drawing
 
@@ -122,7 +136,8 @@ shaders. Change one and the other has to follow; the same goes for the text rule
 
 Programs are built and run on the visitor's machine, and nothing is sent anywhere. The first C++ run downloads
 [Clang](https://www.npmjs.com/package/@yowasp/clang) (20 MB) and the first Python run
-[Pyodide](https://pyodide.org) (6 MB), both from jsDelivr. Progress and solutions are kept in the browser's storage.
+[Pyodide](https://pyodide.org) (6 MB), both from jsDelivr. Drafts, progress and solutions are kept in the browser's storage,
+and the save button says so if that is full or blocked.
 
 What the browser cannot do:
 
@@ -130,6 +145,7 @@ What the browser cannot do:
 - Catch C++ exceptions. A program that throws one ends with a runtime error.
 - Recurse deeply. C++ gets somewhere between 5,000 and 20,000 nested calls.
 - Hold 64 bits in a C++ `long`, which has 32 there, as on Windows. `long long` is the same everywhere.
+- Hold Python to the memory limit.
 - Read the interface to a screen reader.
 
 ## Building
@@ -143,6 +159,9 @@ blood build app/rippope -o build/rippope
 blood test
 ```
 
+`tools/check.py` runs everything that has to hold: types, tests, both builds, and which part of the code may use which.
+CI runs the same, and `tools/check.py --hook` has git run the quick ones before each commit.
+
 Run it from the repository root so it finds `resources`. Math is set in STIX Two, which ships with
 macOS. If the build reports
 `ptr type is only supported in -opaque-pointers mode` or cannot find `AudioToolbox.h`, an older
@@ -152,14 +171,31 @@ clang is shadowing Apple's. Put the system one first:
 export PATH="/usr/bin:$PATH" SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
-## Problem catalog
+## How it is put together
 
-`tools/build_catalog.py` regenerates `app/rippope/catalog_data.blood` from the public task index
-(IDs, titles, chapters and limits). The quest briefs in `tools/quest_briefs.tsv` are written for this
-game; each room links to its official statement.
+Calls go down this list only. What has to reach the outside goes up as an `Effect`, and its answer comes back down.
 
-`tools/build_trials.py` regenerates `app/rippope/trials_data.blood`. Its inputs are made for this game
-and its answers come from the reference solutions in that file.
+| | |
+|---|---|
+| Hosts | The desktop (`main.blood`, `desk.blood`, `disk.blood`), the browser (`app/web`, `web/`), and headless runs for tests and pictures (`effect.blood`). Each has one `match` over `Effect` |
+| Shell | `app.blood` owns the parts, passes messages on and does what takes several of them. What they share to draw with is beside it |
+| Features | `map/`, `edit/`, `run/`, `debug/` and `prefs/` in `app/rippope`: a namespace each, with its own state and messages. They never use one another |
+| State | `pkg/campaign` (cleared rooms, best times), `pkg/vault` (what is saved), `pkg/content` (problems), `pkg/lang` (languages) |
+| Engines | `pkg/editor`, `pkg/judge`, `pkg/game`, `pkg/render`, `pkg/sfx` |
+
+- A feature is a new folder and a few lines in `app.blood`.
+- An on/off preference is a line in `prefs/prefs.blood` and whoever asks for it.
+- A language is a spec in `pkg/lang/specs.blood`, and a tracer in `pkg/judge` if it can be debugged.
+
+## Problems
+
+Problems come in packs, one folder each in `tools/packs`, and are known by ids such as `cses/1068`.
+`tools/build_pack.py` turns them into `pkg/content/packs_data.blood`; its first lines say what a pack holds. Each problem
+names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`.
+
+`tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
+in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are
+made for this game too, and the answers come from the reference solutions in that file.
 
 The CSES Problem Set is by Antti Laaksonen and contributors, licensed under
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

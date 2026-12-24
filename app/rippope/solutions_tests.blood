@@ -3,81 +3,84 @@ namespace rippope
 
 priv fn verdict_for(req: judge.Request, overall: judge.Verdict) -> judge.Report {
     judge.Report {
-        problem_idx: req.problem_idx, cses_id: req.cses_id, lang: req.lang, overall,
+        problem_idx: req.problem_idx, lang: req.lang, overall,
         compile_ms: 1, max_runtime_ms: 1, passed: 0, total: 0,
         compile_stderr: "", diagnostics: [], cases: [],
     }
 }
 
 priv fn judge_as(mut app: AppState, code: str, overall: judge.Verdict, then: str) {
-    app.ed.set_text(code)
-    app.start_judge()
-    let .Some(req) = app.take_pending_judge_request() else {
+    app.edit.ed.set_text(code)
+    app.run_code()
+    let .Some(req) = asked_judge(mut app) else {
         assert false
         return
     }
-    app.ed.set_text(then)
-    app.apply_judge_report(verdict_for(req, overall))
+    app.edit.ed.set_text(then)
+    conclude(mut app, verdict_for(req, overall))
 }
 
 test "the code that was judged is kept, not later edits or failing attempts" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     judge_as(mut app, "// passes", .Accepted, "// typed while judging")
-    assert app.solutions.lookup("1068.cpp") == .Some("// passes")
-    assert app.unsaved_solutions == ["1068.cpp"]
+    assert app.solution(0, .Cpp) == .Some("// passes")
+    assert app.vault.unsaved().contains("solutions/cses/1068.cpp")
     judge_as(mut app, "// broken", .WrongAnswer, "// broken")
-    assert app.solutions.lookup("1068.cpp") == .Some("// passes")
+    assert app.solution(0, .Cpp) == .Some("// passes")
     judge_as(mut app, "// better", .Accepted, "// better")
-    assert app.solutions.lookup("1068.cpp") == .Some("// better")
-    assert app.unsaved_solutions.len() == 1
+    assert app.solution(0, .Cpp) == .Some("// better")
 }
 
 test "a kept solution loads back, across languages, and undo returns the attempt" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     judge_as(mut app, "// passes", .Accepted, "// new attempt")
     app.load_solution(.Cpp)
-    assert app.ed.buf.text() == "// passes"
-    let _ = app.ed.undo()
-    assert app.ed.buf.text() == "// new attempt"
+    assert app.edit.ed.buf.text() == "// passes"
+    let _ = app.edit.ed.undo()
+    assert app.edit.ed.buf.text() == "// new attempt"
 
-    app.change_language(.Python)
+    app.use_language(.Python)
     app.load_solution(.Cpp)
-    assert app.ed.lang == .Cpp
-    assert app.ed.buf.text() == "// passes"
+    assert app.edit.ed.lang == .Cpp
+    assert app.edit.ed.buf.text() == "// passes"
 }
 
-test "solutions read at launch become the drafts for their language" {
+test "solutions read at launch become the drafts for their language, whichever layout they are in" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.restore_solution(0, .Cpp, "// open room")
-    app.restore_solution(3, .Cpp, "// other room")
-    app.restore_solution(3, .Python, "# other room")
-    assert app.ed.buf.text() == "// open room"
-    assert app.unsaved_solutions.is_empty()
-    app.switch_to_problem(3)
-    assert app.ed.buf.text() == "// other room"
-    app.change_language(.Python)
-    assert app.ed.buf.text() == "# other room"
+    let there = app.world.lib.problems[3].id.clone()
+    app.restore([
+        found("solutions/cses/1068.cpp", "// open room"),
+        found("solutions/1068.cpp", "// what it replaced"),
+        found("solutions/${app.world.lib.problems[3].number}.cpp", "// other room"),
+        found("solutions/${there}.py", "# other room"),
+    ])
+    assert app.edit.ed.buf.text() == "// open room"
+    assert app.vault.unsaved().is_empty()
+    app.enter(3)
+    assert app.edit.ed.buf.text() == "// other room"
+    app.use_language(.Python)
+    assert app.edit.ed.buf.text() == "# other room"
 }
 
 test "clearing by hand keeps written code but not starter code or over checked code" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.on(Msg.ToggleProblemSolved { idx: 1 }, mut ui.Cmds.new<Msg>())
-    assert app.solutions.is_empty()
+    app.on(rippope.Msg.MarkCleared { idx: 1 }, mut ui.Cmds.new<rippope.Msg>())
+    assert app.solution(1, .Cpp).is_none()
     judge_as(mut app, "// checked", .Accepted, "// unchecked")
-    app.on(Msg.ToggleProblemSolved { idx: 0 }, mut ui.Cmds.new<Msg>())
-    assert !app.solved[0]
-    app.on(Msg.ToggleProblemSolved { idx: 0 }, mut ui.Cmds.new<Msg>())
-    assert app.solutions.lookup("1068.cpp") == .Some("// checked")
+    app.on(rippope.Msg.MarkCleared { idx: 0 }, mut ui.Cmds.new<rippope.Msg>())
+    assert !app.world.campaign.is_solved(0)
+    app.on(rippope.Msg.MarkCleared { idx: 0 }, mut ui.Cmds.new<rippope.Msg>())
+    assert app.solution(0, .Cpp) == .Some("// checked")
 
-    let hand: u64 = for i in 0..app.problems.len() {
-        if !app.problems[i].has_trials() {
+    let hand: u64 = for i in 0..app.world.lib.problems.len() {
+        if !app.world.lib.problems[i].has_trials() {
             break i
         }
     } else {
         0
     }
-    app.switch_to_problem(hand)
-    app.ed.set_text("// accepted on cses.fi")
-    app.on(Msg.ToggleProblemSolved { idx: hand }, mut ui.Cmds.new<Msg>())
-    assert app.solutions.lookup(solution_name(app.problems[hand].cses_id, .Cpp)) == .Some("// accepted on cses.fi")
+    app.enter(hand)
+    app.edit.ed.set_text("// accepted on cses.fi")
+    app.on(rippope.Msg.MarkCleared { idx: hand }, mut ui.Cmds.new<rippope.Msg>())
+    assert app.solution(hand, .Cpp) == .Some("// accepted on cses.fi")
 }

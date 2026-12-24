@@ -1,0 +1,100 @@
+/// Center pane around the code viewport.
+namespace rippope.edit
+
+priv fn active_diagnostic(diags: Vec<lang.Diagnostic>, cursor_line: u64) -> Option<lang.Diagnostic> {
+    if diags.is_empty() {
+        return .None
+    }
+    for d in diags {
+        if d.line == cursor_line {
+            return .Some(d.clone())
+        }
+    }
+    .Some(diags[0].clone())
+}
+
+/// What the workspace shows that it does not own.
+pub struct Around {
+    /// Name of the file the code is kept in, and whether it is up to date there.
+    pub file: str,
+    pub status: vault.Status,
+    pub banner: str,
+    /// Something else that is not being saved, shown instead of the banner.
+    pub warning: str,
+    pub relative_lines: bool,
+}
+
+/// Bar above the code: the file it is kept in, and whether what is on screen is in it.
+priv fn draw_file_bar(name: str, status: vault.Status, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    let pal = look.pal
+    let (symbol, label, ink) = match status {
+        .Untouched => ("doc.fill", "No changes", pal.text_muted),
+        .Unsaved => ("circle.fill", "Unsaved", pal.warning),
+        .Saving => ("circle.fill", "Saving…", pal.warning),
+        .Saved => ("checkmark.circle.fill", "Saved", pal.success),
+        .Failed { .. } => ("exclamationmark.triangle.fill", "Not saved, try again", pal.danger),
+    }
+    let bar = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 0.0) })
+    let quiet = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, look.code_face))
+    let button = v.style(ui.Style { pad: ui.Insets.xy(9.0, 2.0), border: .Some(rippope.tint(pal.bg_panel_elev, ink, 0.55)), shadow_alpha: 0.0, ..rippope.button_style(pal) })
+    v.row("file_bar", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: bar }) { v =>
+        rippope.rail(mut v, pal, 0.0, 0.0, 36.0, true)
+        rippope.rail(mut v, pal, 0.0, 0.0, 36.0, true, .End)
+        rippope.rail(mut v, pal, 0.0, 36.0 - rippope.RAIL_W * 0.5, 4000.0, false)
+        if status is .Failed { why } {
+            v.text("name", "Could not save: ${why}", v.style(rippope.text_style(pal.danger, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+        } else {
+            v.text("name", name, quiet)
+        }
+        v.row("save", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: button }) { v =>
+            v.on_click(.Save)
+            v.system_symbol("sym", symbol, 13.0, 10.0, 2u8, ui.IconTint.Color { color: ink })
+            v.text("lbl", label, v.style(rippope.text_style(ink, 13.5, rippope.FACE_DISPLAY)))
+            v.text("key", "⌘S", v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+        }
+    }
+}
+
+/// The file bar, the code, the diagnostic nearest the cursor, and the status bar.
+pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    let pal = look.pal
+    let strip = v.style(ui.Style { bg: .Some(pal.bg_panel), pad: ui.Insets.xy(14.0, 6.0) })
+    let muted = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
+    let quiet = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
+    let hot = v.style(rippope.text_style(pal.accent, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD))
+
+    v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { v =>
+        draw_file_bar(around.file, around.status, look, mut v)
+        draw_code_viewport(s, look, around.relative_lines, mut v)
+        if active_diagnostic(s.ed.diagnostics, s.snap.cursor_line) is .Some(d) {
+            let ink = match d.severity {
+                .Error => pal.danger,
+                .Warning => pal.warning,
+                .Info => pal.accent,
+            }
+            let bar = v.style(ui.Style { bg: .Some(rippope.tint(pal.bg_editor, ink, 0.14)), pad: ui.Insets.xy(14.0, 7.0) })
+            let others = s.ed.diagnostics.len() - 1
+            v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, style: bar }) { v =>
+                v.text("diag_msg", "Line ${d.line + 1}: ${d.message}${if others > 0 { "  (+${others} more)" } else { "" }}", v.style(rippope.text_style(ink, rippope.TYPE_SMALL, look.code_face)))
+            }
+        }
+        v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip }) { v =>
+            rippope.rail(mut v, pal, 0.0, 0.0 - rippope.RAIL_W * 0.5, 4000.0, false)
+            if around.warning.is_empty() {
+                v.text("banner", around.banner, muted)
+            } else {
+                v.text("banner", around.warning, v.style(rippope.text_style(pal.danger, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
+            }
+            v.row("metrics", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
+                if s.fx.current_wpm > 0 {
+                    v.text("wpm", "${s.fx.current_wpm} WPM", hot)
+                }
+                if s.snap.has_selection {
+                    v.text("sel", "${s.snap.selected_bytes} selected", hot)
+                }
+                v.text("pos", "Ln ${s.snap.cursor_line + 1}, Col ${s.snap.cursor_col + 1}", quiet)
+                v.text("lang", s.ed.lang.label(), quiet)
+            }
+        }
+    }
+}

@@ -50,30 +50,3 @@ test "typing cadence computes realistic WPM, flow streak, and idle reset" {
     assert st.best_wpm >= 70
 }
 
-test "save state round-trips solved CSES nodes, best runtimes, and preferences cleanly" {
-    let orig = SaveData {
-        theme_idx: 2,
-        muted: true,
-        language: "Python 3",
-        relative_lines: true,
-        active_problem: 1621,
-        total_keystrokes: 987,
-        best_wpm: 112,
-        best_streak: 64,
-        solved_ids: [1068, 1083, 1069, 1621],
-        best_times: [
-            BestTime { cses_id: 1068, ms: 2 },
-            BestTime { cses_id: 1621, ms: 18 },
-        ],
-    }
-    let encoded = encode_save(orig)
-    let decoded = decode_save(encoded)
-    assert decoded == orig
-}
-
-test "version 1 saves decode with their version so list positions can be migrated" {
-    let old = decode_save("version=1\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n")
-    assert old.version == 1
-    assert old.solved_ids.len() == 2
-    assert decode_save(encode_save(old)).version == 2
-}
