@@ -29,7 +29,8 @@ once it is accepted.
 Tests are playing cards. Samples lie face up; hidden tests are a fanned hand, face down. A run scores
 them one at a time in step with the arena: matching numbers turn green, the rest get a red cross, and
 each hidden card turns over. Hidden answers are scored the same way with their numbers smudged, and long
-ones show only their beginning. After the fight, click a hidden card to see its details. Preferences has a switch
+ones show only their beginning. The rail above the cards holds a gem for every test, which lights when its
+card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
 that holds the cards still, which also lets the app idle.
 
 ## Debugger
