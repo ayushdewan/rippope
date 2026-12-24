@@ -11,6 +11,7 @@ pub struct State {
     pub scroll_y: f32,
     pub viewport_w: f32,
     pub viewport_h: f32,
+    pub char_w: f32,
     pub focused: bool,
     dragging: bool,
     pub blink_on: bool,
@@ -23,12 +24,12 @@ pub struct State {
 @derive(Eq)
 pub enum Msg {
     /// `vh` is the height of the view, which only its events know.
-    Down { x: f32, y: f32, clicks: u32, shift: bool, vh: f32 },
-    Move { x: f32, y: f32, vh: f32 },
+    Down { x: f32, y: f32, clicks: u32, shift: bool, vw: f32 = 0.0, vh: f32 },
+    Move { x: f32, y: f32, vw: f32 = 0.0, vh: f32 },
     Up,
     Scroll { dx: f32, dy: f32, vw: f32, vh: f32 },
-    Key { key: ui.KeyIn, mods: ui.Mods, vh: f32 },
-    Text { text: str, vh: f32 },
+    Key { key: ui.KeyIn, mods: ui.Mods, vw: f32 = 0.0, vh: f32 },
+    Text { text: str, vw: f32 = 0.0, vh: f32 },
     Focus { focused: bool },
     Format,
 }
@@ -39,17 +40,21 @@ pub fn State.new(code: str, l: lang.Language) -> State {
     let viewport_h: f32 = 680.0
     let snap = build_render_snapshot(mut ed, 0.0, viewport_h)
     State {
-        ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 640.0, viewport_h, focused: true, dragging: false,
+        ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 696.0, viewport_h, char_w: 9.0, focused: true, dragging: false,
         blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(),
     }
 }
 
 /// Returns what a key asks of the rest of the app, if it does.
 pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Option<rippope.Msg> {
+    if look.char_w > 0.0 {
+        s.char_w = look.char_w
+    }
     match msg {
-        .Down { x, y, clicks, shift, vh } => {
-            s.fit(vh)
-            let pos = point_to_byte(mut s.ed, x + s.scroll_x, y, s.scroll_y, look.char_w)
+        .Down { x, y, clicks, shift, vw, vh } => {
+            s.fit_size(vw, vh)
+            let hit_x = if x < GUTTER_WIDTH { x } else { x + s.scroll_x }
+            let pos = point_to_byte(mut s.ed, hit_x, y, s.scroll_y, look.char_w)
             s.focused = true
             s.dragging = clicks < 2u32
             if clicks >= 3u32 {
@@ -61,20 +66,18 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             }
             s.sync(false)
         },
-        .Move { x, y, vh } => {
-            s.fit(vh)
+        .Move { x, y, vw, vh } => {
+            s.fit_size(vw, vh)
             if s.dragging {
-                let pos = point_to_byte(mut s.ed, x + s.scroll_x, y, s.scroll_y, look.char_w)
+                let hit_x = if x < GUTTER_WIDTH { GUTTER_WIDTH + s.scroll_x } else { x + s.scroll_x }
+                let pos = point_to_byte(mut s.ed, hit_x, y, s.scroll_y, look.char_w)
                 s.ed.buf.set_cursor(pos, true)
                 s.sync(false)
             }
         },
         .Up => s.dragging = false,
         .Scroll { dx, dy, vw, vh } => {
-            s.fit(vh)
-            if vw > 80.0 {
-                s.viewport_w = vw
-            }
+            s.fit_size(vw, vh)
             s.scroll_y = std.num.clamp(s.scroll_y + dy, 0.0, max_scroll_y(s.ed.buf.line_count(), s.viewport_h))
             let longest: u64 = 0
             for vl in s.snap.lines {
@@ -87,8 +90,8 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             s.scroll_x = std.num.clamp(s.scroll_x + dx, 0.0, max_x)
             s.sync(false)
         },
-        .Key { key, mods, vh } => {
-            s.fit(vh)
+        .Key { key, mods, vw, vh } => {
+            s.fit_size(vw, vh)
             if look.covered {
                 // The window that lies over the code has the keys, but the code may still have the focus.
                 let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
@@ -99,8 +102,8 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             }
             s.type_key(key, mods, look, mut out)
         },
-        .Text { text, vh } => {
-            s.fit(vh)
+        .Text { text, vw, vh } => {
+            s.fit_size(vw, vh)
             if !text.is_empty() && !look.covered {
                 let dec = std.text.decode_char(text, 0)
                 s.after_edit(if dec.len == text.len() { s.ed.type_char(dec.c) } else { s.ed.paste_text(.Some(text.clone())) }, look, mut out)
@@ -118,8 +121,10 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
     .None
 }
 
-/// Remembers the height reported with an event, ignoring collapsed layouts.
-priv fn State.fit(mut s: State, h: f32) {
+priv fn State.fit_size(mut s: State, w: f32, h: f32) {
+    if w > 80.0 {
+        s.viewport_w = w
+    }
     if h > 40.0 {
         s.viewport_h = h
     }
@@ -181,6 +186,9 @@ pub fn State.sync(mut s: State, keep_caret_visible: bool) {
         s.scroll_y = scroll_to_keep_cursor_visible(s.scroll_y, lc.line, total, s.viewport_h)
     }
     s.snap = build_render_snapshot(mut s.ed, s.scroll_y, s.viewport_h)
+    if keep_caret_visible {
+        s.scroll_x = scroll_x_to_keep_cursor_visible(s.scroll_x, s.snap.cursor_col, s.char_w, s.viewport_w)
+    }
 }
 
 /// Refreshes the view after an edit, then plays its sparks and sound.

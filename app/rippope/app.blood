@@ -147,6 +147,10 @@ pub fn AppState.use_language(mut s: AppState, l: lang.Language) {
     if l != s.edit.ed.lang {
         s.stash()
         s.open_draft(l)
+        s.look.hero_art.use_perry = l == .Python
+        if s.view == .Debug {
+            s.record()
+        }
         s.keep_progress()
     }
 }
@@ -376,6 +380,9 @@ impl ui.App<Msg> for AppState {
             },
             .ToggleRight => {
                 s.right_open = !s.right_open
+                if !s.right_open {
+                    s.run.blur_custom()
+                }
                 s.out.play(.UiClick, 0.55, 1.0)
             },
             .Enter { idx } => {

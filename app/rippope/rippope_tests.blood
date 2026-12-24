@@ -600,7 +600,7 @@ test "wave4_mathtext_closes_parenthesized_numbers_without_leaking_depth_and_form
         }
     }
     let joined = std.text.join(summary, " ")
-    assert !joined.contains("7):Ink.Prose") && !joined.contains("):Ink.Upright")
+    assert !joined.contains("7):Ink.Prose") && !joined.contains("n:Ink.Italic ):Ink.Upright")
     assert joined.contains("7:Ink.Upright ):Ink.Upright") && joined.contains("n:Ink.Italic ):Ink.Prose")
     assert math_outline("1 - n and 10 - 3") == "1 − _n_ and 10 − 3"
     assert math_outline("A, C, G, and T; L, R, U, D (city 1)") == "A, C, G, and T; L, R, U, D (city 1)"

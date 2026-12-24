@@ -111,12 +111,16 @@ pub fn State.has_focus(s: State) -> bool {
     s.composer_open && (s.custom_in.focused || s.custom_out.focused)
 }
 
-pub fn State.close_composer(mut s: State) {
-    s.composer_open = false
+pub fn State.blur_custom(mut s: State) {
     s.custom_in.focused = false
     s.custom_out.focused = false
     s.custom_in.release()
     s.custom_out.release()
+}
+
+pub fn State.close_composer(mut s: State) {
+    s.composer_open = false
+    s.blur_custom()
 }
 
 /// Inserts clipboard text into whichever custom-test box is focused. Returns true if handled.

@@ -52,12 +52,13 @@ variables that index an array, and a bright frame shows what the next line will 
 | Esc | Back to the code |
 
 Watched variables list every change, with buttons to jump between them; "Stop on change" pauses playback at
-each one. Besides the samples, the program can be fed whatever text is on the clipboard.
+each one. Besides the samples, the sidebar has an editable test input box for custom `stdin`.
 
 It follows C++ and Python, up to 3000 steps. The whole run is recorded first, so stepping back costs
 nothing. Python is traced by the interpreter. C++ is rewritten by `resources/debug/instrument.py`, which
 uses the libclang inside Xcode to add a recording call to each statement; it needs no special permissions.
-The first 48 items of a container are shown, and `sort` comparators are not stepped into.
+Nested containers, structs, pairs, and C++ iterators are tracked up to 511 elements per data structure (at 512
+elements the factory jams while keeping earlier steps playable), and `sort` comparators are not stepped into.
 
 ## Ca++erine, Perry Thornberg, and the arena
 

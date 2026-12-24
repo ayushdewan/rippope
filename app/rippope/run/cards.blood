@@ -638,11 +638,29 @@ priv fn hand_x(j: u64, n: u64) -> f32 {
     HAND_AREA_W * 0.5 + (j.to_f32() - (n - 1).to_f32() * 0.5) * step
 }
 
-/// The hand card under `x`. Later cards overlap earlier ones.
-pub fn hand_hit(x: f32, n: u64) -> Option<u64> {
+priv fn hand_part(j: u64, focus_j: Option<u64>) -> f32 {
+    if focus_j is .Some(fj) {
+        if j < fj { -9.0 } else if j > fj { 9.0 } else { 0.0 }
+    } else {
+        0.0
+    }
+}
+
+/// The hand card under `x`. A lifted focus card sits on top; otherwise later cards overlap earlier ones.
+pub fn hand_hit(x: f32, n: u64, focus_j: Option<u64> = .None) -> Option<u64> {
+    if focus_j is .Some(fj) && fj < n {
+        let dx = x - hand_x(fj, n)
+        let half = HAND_W * 0.535
+        if dx >= -half && dx <= half {
+            return .Some(fj)
+        }
+    }
     for back in 0..n {
         let j = n - 1 - back
-        let dx = x - hand_x(j, n)
+        if focus_j == .Some(j) {
+            continue
+        }
+        let dx = x - (hand_x(j, n) + hand_part(j, focus_j))
         if dx >= HAND_W * -0.5 && dx <= HAND_W * 0.5 {
             return .Some(j)
         }
@@ -658,12 +676,7 @@ priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wor
     let good = if result is .Some(r) { r.verdict == .Accepted } else { false }
     let over = if s.card_hover is .Some((card, _, _)) { card == i } else { false }
     let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.78 } else { 0.0 }, LIFT)
-    let part_goal: f32 = if focus_j is .Some(fj) {
-        if j < fj { -9.0 } else if j > fj { 9.0 } else { 0.0 }
-    } else {
-        0.0
-    }
-    let part = v.spring("part_${i}", part_goal, LIFT)
+    let part = v.spring("part_${i}", hand_part(j, focus_j), LIFT)
     let busy = v.spring("busy_${i}", if official && s.is_waiting(world.room, i) { 1.0 } else { 0.0 }, ui.motion.REFLOW)
     let from_mid = j.to_f32() - (n - 1).to_f32() * 0.5
     let turned = if t < 0.14 { 0.0 } else if t > 0.46 { 1.0 } else { (t - 0.14) / 0.32 }
@@ -882,7 +895,7 @@ pub fn draw_hand(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, lo
         }
     }
     v.on_input { move ev =>
-        let hit = hand_hit(ev.x, n)
+        let hit = hand_hit(ev.x, n, focus_j)
         match move ev.kind {
             .Move => if hit is .Some(j) { .Send(.Run { msg: .CardHover { i: first + j, x: 0.0, y: 0.0 } }) } else { .Send(.Run { msg: .CardLeave }) },
             .Down { .. } => if hit is .Some(j) { .Send(.Run { msg: .CardPick { i: first + j } }) } else { .Pass },

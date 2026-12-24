@@ -137,7 +137,7 @@ priv fn is_number(s: str) -> bool {
 
 /// Whether every part of `core` reads as mathematics. Ordinary words, capitals that name
 /// characters, and forms such as "64-bit" do not.
-priv fn reads_as_math(core: str) -> bool {
+priv fn reads_as_math(core: str, allow_plain_value: bool = false) -> bool {
     let xs = symbols(core)
     let n = xs.len()
     let value = false
@@ -184,7 +184,7 @@ priv fn reads_as_math(core: str) -> bool {
         }
         i += 1
     }
-    value && has_math_mark
+    value && (has_math_mark || allow_plain_value)
 }
 
 /// Tells the variable a from the article: "a and b" and "a ≤ b" against "a string" and "a 7 x 7 grid".
@@ -295,9 +295,11 @@ pub fn math_words(text: str) -> Vec<MathWord> {
         let name = bare(token)
         let runs: Vec<MathRun> = []
 
-        let prev_num = i > 0 && is_number(bare(tokens[i - 1]))
-        let times = token == "x" && (before_math || prev_num) && without_stop(tokens[i - 1]) == tokens[i - 1] && (reads_as_math(bare(next)) || is_number(bare(next)))
-        let operator = times || (is_operator(token) && (token != "-" || before_math))
+        let prev_num = i > 0 && is_number(bare(tokens[i - 1])) && without_stop(tokens[i - 1]) == tokens[i - 1]
+        let next_math_or_num = reads_as_math(bare(next)) || is_number(bare(next))
+        let times = token == "x" && (before_math || prev_num) && without_stop(tokens[i - 1]) == tokens[i - 1] && next_math_or_num
+        let minus_after_num = token == "-" && prev_num && next_math_or_num
+        let operator = times || minus_after_num || (is_operator(token) && (token != "-" || before_math))
         if operator {
             runs.push(MathRun { text: if times { "×" } else if token == "-" { "−" } else { token.clone() }, ink: .Upright })
             out.push(MathWord { runs: move runs, glued: true })
@@ -308,7 +310,7 @@ pub fn math_words(text: str) -> Vec<MathWord> {
 
         // "k-th" and "n-bit": a variable with an ordinary ending.
         let suffixed = name.len() > 3 && is_lower(name.byte(0).to_u32()) && name.byte(1) == 45u8 && is_letter(name.byte(2).to_u32())
-        let math = if suffixed { false } else if name == "a" { is_variable_a(token, next) } else { reads_as_math(core) }
+        let math = if suffixed { false } else if name == "a" { is_variable_a(token, next) } else { reads_as_math(core, depth > 0 || after_operator) }
         if suffixed && token.byte(0) == name.byte(0) {
             runs.push(MathRun { text: token[0..1].clone(), ink: .Italic })
             runs.push(MathRun { text: token[1..token.len()].clone(), ink: .Prose })
