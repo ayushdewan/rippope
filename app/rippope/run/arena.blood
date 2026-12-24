@@ -6,14 +6,16 @@ pub const ARENA_H: f32 = 252.0
 const ARENA_W: f32 = 304.0
 const STAGE_TOP: f32 = 42.0
 const STAGE_H: f32 = 164.0
-const FLOOR_Y: f32 = 148.0
-const HERO_X: f32 = 90.0
-const HERO_TALL: f32 = 108.0
+const FLOOR_Y: f32 = 155.0
+const HERO_X: f32 = 94.0
+/// Middle of the hero's body, where spells leave and blows land.
+const HERO_Y: f32 = 84.0
+const HERO_TALL: f32 = 150.0
 const FOE_X: f32 = 216.0
 /// Middle of the creature's body, where blows land.
 const FOE_Y: f32 = 104.0
-const FOE_SIDE: f32 = 94.0
-const BOSS_SIDE: f32 = 114.0
+const FOE_SIDE: f32 = 106.0
+const BOSS_SIDE: f32 = 126.0
 /// The painted wall's torch cups, this far in from each side and down from the top of the stage.
 const TORCH_X: f32 = 33.4
 const TORCH_Y: f32 = 63.0
@@ -175,7 +177,7 @@ priv fn foe_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat) ->
                 foe.x += rippope.wave(look.now_ns, 90, 0.0) * 6.0
             } else if !passed {
                 // It lunges across the arena and back.
-                foe.x -= rippope.swell(b.t) * 120.0
+                foe.x -= rippope.swell(b.t) * 116.0
                 foe.size += rippope.swell(b.t) * 0.12
             }
         },
@@ -198,7 +200,7 @@ priv fn foe_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat) ->
 priv fn hero_step(b: Beat) -> f32 {
     match b.phase {
         .Strike { passed, .. } => if passed {
-            rippope.swell(b.t) * 92.0
+            rippope.swell(b.t) * 88.0
         } else if b.t >= 0.45 {
             0.0 - rippope.swell((b.t - 0.45) / 0.55) * 20.0
         } else {
@@ -210,16 +212,16 @@ priv fn hero_step(b: Beat) -> f32 {
 
 /// Everything behind the hero: the casting circle and the tier-up pillar.
 priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palette, b: Beat, mut c: ui.canvas.Ctx) {
-    let center = pt(HERO_X, STAGE_TOP + 92.0)
+    let center = pt(HERO_X, STAGE_TOP + HERO_Y)
     let ink = gear_ink(pal, look.tier)
     if b.phase == .Casting {
         let rings = 2 + look.tier.index()
         for i in 0..rings {
             let a0 = i.to_f32() * 6.2831853 / rings.to_f32()
-            c.arc(center, 56.0, a0, a0 + 4.4 / rings.to_f32(), ui.canvas.StrokeStyle {
+            c.arc(center, 62.0, a0, a0 + 4.4 / rings.to_f32(), ui.canvas.StrokeStyle {
                 width: 3.0, ink: pal.accent, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: 2.6 },
             })
-            c.arc(center, 47.0, a0, a0 + 2.2 / rings.to_f32(), ui.canvas.StrokeStyle {
+            c.arc(center, 52.0, a0, a0 + 2.2 / rings.to_f32(), ui.canvas.StrokeStyle {
                 width: 2.0, ink: pal.warning, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: -3.4 },
             })
         }
@@ -271,7 +273,7 @@ priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rip
         .Casting => {
             for i in 0..3u64 {
                 let lift = STAGE_TOP + 30.0 + i.to_f32() * 34.0
-                c.quad_bezier(pt(HERO_X + 34.0, STAGE_TOP + 92.0), pt(ARENA_W * 0.55, lift), pt(home.x - 26.0, home.y), ui.canvas.StrokeStyle {
+                c.quad_bezier(pt(HERO_X + 40.0, STAGE_TOP + HERO_Y), pt(ARENA_W * 0.55, lift), pt(home.x - 26.0, home.y), ui.canvas.StrokeStyle {
                     width: 3.0 + power.to_f32(), ink: if i == 1 { pal.warning } else { pal.accent }, s0: 0.0, s1: 0.22, tail_feather_px: 34.0, caps: ui.CAP_ROUND,
                     drift: ui.canvas.Drift.Slide { period_ns: 620_000_000u64 + i * 140_000_000u64 },
                 })
@@ -292,7 +294,7 @@ priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rip
                     burst(mut c, home, u, 8, pal.warning)
                 }
             } else if !passed && b.t >= 0.45 {
-                burst(mut c, pt(HERO_X + 8.0, STAGE_TOP + 92.0), (b.t - 0.45) / 0.55, 8, pal.danger)
+                burst(mut c, pt(HERO_X + 8.0, STAGE_TOP + HERO_Y), (b.t - 0.45) / 0.55, 8, pal.danger)
             }
         },
         .Finale { won } => {
@@ -305,7 +307,7 @@ priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rip
         },
         .Rest => {
             if cleared {
-                rippope.paint_glints(mut c, home.x, STAGE_TOP + FLOOR_Y + 8.0, 1.1, clock, 0.0)
+                rippope.paint_glints(mut c, home.x, STAGE_TOP + FLOOR_Y + 1.0, 1.1, clock, 0.0)
             }
         },
     }
@@ -351,7 +353,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
             m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 + rippope.wave(clock, 620, 0.0) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
             m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 - rippope.wave(clock, 620, 0.4) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
             m.move_to(HERO_X + step, STAGE_TOP + FLOOR_Y - 3.0)
-            m.shadow(0.0, 0.0, 0.62)
+            m.shadow(0.0, 0.0, 0.76)
             if foe.alive {
                 m.move_to(foe.x, STAGE_TOP + FLOOR_Y - 2.0)
                 m.shadow(0.0, 0.0, side * 0.0066)
@@ -364,7 +366,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
                 if passed {
                     m.glow(foe.x, STAGE_TOP + FOE_Y, 96.0, ink, flash * 0.55)
                 } else {
-                    m.glow(HERO_X + step, STAGE_TOP + 92.0, 96.0, pal.danger, flash * 0.55)
+                    m.glow(HERO_X + step, STAGE_TOP + HERO_Y, 96.0, pal.danger, flash * 0.55)
                 }
             }
             v.tris(m.tris)
@@ -375,7 +377,7 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
         rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
         rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
         if !foe.alive && b.phase == .Rest {
-            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 8.0, 1.0)
+            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.0)
         }
         if foe.alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe.x, STAGE_TOP + FLOOR_Y, side, foe.opacity, clock, 0.1)
