@@ -466,19 +466,16 @@ test "wave4_editor_horizontal_scroll_keeps_caret_visible_clips_gutter_aligns_spa
         let .Some(vp_rect) = w.rect_of(vp_id) else { sh.close(); assert false; return }
         w.input(mut app, ui.Input.Focus { id: vp_id })
 
-        // 1. Pressing End auto-scrolls horizontally so the caret stays inside the viewport.
         w.input(mut app, ui.Input.Key { key: .End })
         let _ = w.step_host(app, mut sh)
         let end_caret_x = rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + app.edit.snap.cursor_col.to_f32() * 9.0 - app.edit.scroll_x
         assert app.edit.scroll_x > 0.0 && end_caret_x <= vp_rect.w
 
-        // 2. Pressing Home auto-scrolls back so column 0 is visible to the right of the gutter.
         w.input(mut app, ui.Input.Key { key: .Home })
         let _ = w.step_host(app, mut sh)
         let home_caret_x = rippope.edit.GUTTER_WIDTH + rippope.edit.CODE_PAD_X + app.edit.snap.cursor_col.to_f32() * 9.0 - app.edit.scroll_x
         assert home_caret_x >= rippope.edit.GUTTER_WIDTH
 
-        // 3. Scroll right by 150pt: code runs are hardware-clipped at >= GUTTER_WIDTH, and typing spawns sparks at the scrolled caret.
         app.edit.ed.buf.set_cursor(20, false)
         app.edit.sync(false)
         w.input(mut app, ui.Input.Wheel { x: vp_rect.x + 200.0, y: vp_rect.y + 30.0, dx: 150.0, dy: 0.0 })
@@ -510,7 +507,6 @@ test "wave4_editor_horizontal_scroll_keeps_caret_visible_clips_gutter_aligns_spa
         let spark_x = app.edit.fx.particles[0].x
         assert std.f32.abs(spark_x - rendered_caret_x) < 25.0
 
-        // 4. Clicking inside the line-number gutter while scrolled horizontally places the cursor at column 0.
         let gx = vp_rect.x + 20.0
         let gy = vp_rect.y + rippope.edit.CODE_PAD_TOP + 6.0
         w.input(mut app, ui.Input.Down { x: gx, y: gy })
@@ -572,7 +568,6 @@ test "wave4_hand_hit_respects_parted_neighbors_and_top_z_focus_card" {
         w.input(mut app, ui.Input.Up { x: hr.x + 206.0, y: hr.y + 50.0 })
         assert app.run.open_hidden(app.world, app.look) == .Some(3)
 
-        // Overlapping 8-card hand: lifted card j = 2 (case index 3) is drawn on top of parted card j = 3.
         while app.world.lib.problems[room].hidden_cases.len() < 8 {
             let k = app.world.lib.problems[room].hidden_cases.len() + 2
             app.world.lib.problems[room].hidden_cases.push(judge.TestCaseInput { label: "Hidden #${k}", input: "4\n1 2 3 4\n", expected: "0\n", is_hidden: true })

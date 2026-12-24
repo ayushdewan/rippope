@@ -425,7 +425,6 @@ test "factory_wave3_2d_grid_and_bays_transitions_render_cleanly_without_bounds_p
 
 test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters_and_show_jammed_machine" {
     provide { std.sys.Host, judge.Meter } {
-        // 1) Map and Rec holding flat structs use .Bays, and narrow .Bays pills stay inside bay bounds.
         let src_bays = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Edge { int u, v, w; };\nstruct Seg { Edge a, b; };\nint main() {\n    map<int, Edge> mp;\n    mp[1] = {10, 20, 30};\n    Seg seg{{1, 2, 3}, {4, 5, 6}};\n    map<string, vector<int>> groups;\n    groups[\"long_group\"] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};\n    cout << seg.b.w + groups.size() << '\\n';\n}\n"
         let .Some(tb) = judge.run_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: src_bays.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
         let app_b = rippope.AppState.new(ui.FACE_MONO, 9.0)
@@ -457,7 +456,6 @@ test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters
             }
         }
 
-        // 2) Tuple entries in Map and Rec keep their keys/field names, and 2D Grid iterators target [row, col].
         let src_tup_grid = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Span { pair<int, int> start_pt; pair<int, int> end_pt; };\nint main() {\n    map<string, pair<int, int>> coords;\n    coords[\"origin\"] = {1, 2};\n    coords[\"goal\"] = {8, 9};\n    Span sp{{3, 4}, {5, 6}};\n    vector<vector<int>> g = {{10, 20, 30}, {40, 50, 60}};\n    auto git = g[1].begin() + 2;\n    cout << sp.end_pt.second + *git << '\\n';\n}\n"
         let .Some(tt) = judge.run_trace(judge.TraceRequest { run: 2, problem_idx: 0, lang: .Cpp, source: src_tup_grid.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
         let app_t = rippope.AppState.new(ui.FACE_MONO, 9.0)
@@ -492,7 +490,6 @@ test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters
         }
         assert git_y > cell_20_y && std.f32.abs(git_x - cell_60_x) < 20.0
 
-        // 3) Newly declared jammed machine appears on the floor with a JAMMED badge.
         let src_jam = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n"
         let .Some(tj) = judge.run_trace(judge.TraceRequest { run: 3, problem_idx: 0, lang: .Cpp, source: src_jam.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
         let app_j = rippope.AppState.new(ui.FACE_MONO, 9.0)
