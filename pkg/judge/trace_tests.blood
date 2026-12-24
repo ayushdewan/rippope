@@ -174,3 +174,83 @@ test "factory overload breaks cleanly at 512 elements in C++ and Python while ke
         assert pinfo.name == "a" && pinfo.count >= MAX_ELEMENTS
     }
 }
+
+test "C++ C-style arrays, array-bearing structs, and uninitialized char fields trace cleanly" {
+    provide { std.sys.Host, Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Trie { int nxt[26]; bool end; };\nstruct Token { char kind; int val; };\nint main() {\n    int a[3] = {10, 20, 30};\n    int dp[2][3] = {{1, 2, 3}, {4, 5, 6}};\n    char s[10] = \"hello\";\n    set<int> buckets[2];\n    buckets[1].insert(99);\n    auto bit = buckets[1].begin();\n    Token tok;\n    tok.val = 42;\n    tok.kind = '+';\n    cout << a[0] + dp[1][2] + *bit << ' ' << s << tok.kind << tok.val << '\\n';\n}\n"
+        let t = trace(.Cpp, src, "")
+        assert t.ending == .Finished && t.steps.len() >= 6
+        let .Some(a) = latest(t, "a") else { assert false }
+        assert a.kind == .Seq && a.items == ["10", "20", "30"]
+        let .Some(dp) = latest(t, "dp") else { assert false }
+        assert dp.kind == .Grid && dp.rows == [3, 3] && dp.items == ["1", "2", "3", "4", "5", "6"]
+        let .Some(sv) = latest(t, "s") else { assert false }
+        assert sv.kind == .Str && sv.size == 5
+        let .Some(bit) = latest(t, "bit") else { assert false }
+        assert bit.kind == .Iter && bit.iter_state == .At && bit.iter_target == "buckets" && bit.iter_path == [1, 0]
+        let .Some(tok) = latest(t, "tok") else { assert false }
+        assert tok.kind == .Rec && tok.items == ["+", "42"]
+    }
+}
+
+test "C++ iterators resolve end on hash/empty containers, vector<bool>, const/pair/tuple containers, and caller frames" {
+    provide { std.sys.Host, Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nvoid inspect(set<int>::iterator pit) {\n    int sink = *pit;\n}\nint main() {\n    unordered_map<int, int> um = {{1, 10}, {2, 20}};\n    auto umit = um.find(999);\n    vector<int> ev;\n    auto evit = ev.end();\n    vector<bool> vb = {true, false, true};\n    auto vbit = vb.begin() + 1;\n    const set<int> cs = {10, 20, 30};\n    auto csit = cs.begin();\n    pair<set<int>, set<int>> lr;\n    lr.first.insert(42);\n    auto prit = lr.first.begin();\n    tuple<int, set<int>> tup{7, {55}};\n    auto tpit = get<1>(tup).begin();\n    set<int> live = {7, 8};\n    inspect(live.begin());\n    cout << *csit + *prit + *tpit + (int)*vbit << '\\n';\n}\n"
+        let t = trace(.Cpp, src, "")
+        assert t.ending == .Finished
+        let .Some(umit) = latest(t, "umit") else { assert false }
+        assert umit.iter_state == .End && umit.iter_target == "um"
+        let .Some(evit) = latest(t, "evit") else { assert false }
+        assert evit.iter_state == .End && evit.iter_target == "ev"
+        let .Some(vbit) = latest(t, "vbit") else { assert false }
+        assert vbit.iter_state == .At && vbit.iter_target == "vb" && vbit.iter_path == [1]
+        let .Some(csit) = latest(t, "csit") else { assert false }
+        assert csit.iter_state == .At && csit.iter_target == "cs" && csit.iter_path == [0]
+        let .Some(prit) = latest(t, "prit") else { assert false }
+        assert prit.iter_state == .At && prit.iter_target == "lr" && prit.iter_path == [0, 0]
+        let .Some(tpit) = latest(t, "tpit") else { assert false }
+        assert tpit.iter_state == .At && tpit.iter_target == "tup" && tpit.iter_path == [1, 0]
+        let .Some(pit) = latest(t, "pit") else { assert false }
+        assert pit.iter_state == .At && pit.iter_target == "live" && pit.iter_path == [0]
+    }
+}
+
+test "Python character grids emit unquoted single-character cells matching C++" {
+    provide { std.sys.Host, Meter } {
+        let cpp_t = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<string> g = {\"#..\", \"..#\"};\n    cout << g.size() << '\\n';\n}\n", "")
+        let py_t = trace(.Python, "g = ['#..', '..#']\nprint(len(g))\n", "")
+        let .Some(cg) = latest(cpp_t, "g") else { assert false }
+        let .Some(pg) = latest(py_t, "g") else { assert false }
+        assert pg.kind == .Grid && pg.items == cg.items && pg.items == ["#", ".", ".", ".", ".", "#"]
+    }
+}
+
+test "overload breaker catches nested string grids and map keys, tags bitsets as Seq, and points end_line at the offending line" {
+    provide { std.sys.Host, Meter } {
+        let cpp_grid = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nstruct Board { vector<string> g; };\nint main() {\n    int x = 1;\n    Board b{vector<string>(40, string(40, '.'))};\n    cout << b.g.size() << '\\n';\n}\n", "")
+        assert cpp_grid.ending == .Overload && !cpp_grid.steps.is_empty()
+        assert cpp_grid.end_line == cpp_grid.steps[cpp_grid.steps.len() - 1].line
+
+        let py_grid = trace(.Python, "class Board:\n    def __init__(self):\n        self.g = ['.' * 40 for _ in range(40)]\nx = 1\nb = Board()\nprint(len(b.g))\n", "")
+        assert py_grid.ending == .Overload && !py_grid.steps.is_empty()
+        assert py_grid.end_line == py_grid.steps[py_grid.steps.len() - 1].line
+
+        let cpp_key = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    map<vector<int>, int> m;\n    m[vector<int>(1000, 7)] = 1;\n    cout << m.size() << '\\n';\n}\n", "")
+        assert cpp_key.ending == .Overload
+
+        let py_key = trace(.Python, "x = 1\nd = {tuple(range(1000)): 1}\nprint(len(d))\n", "")
+        assert py_key.ending == .Overload
+
+        let bs = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    bitset<600> b;\n    cout << b.count() << '\\n';\n}\n", "")
+        let .Some(bs_info) = bs.overload else { assert false }
+        assert bs.ending == .Overload && bs_info.kind == .Seq && bs_info.count == 600
+
+        let vec_big = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n", "")
+        let .Some(v_info) = vec_big.overload else { assert false }
+        assert vec_big.ending == .Overload && v_info.count == 600 && vec_big.end_line == 4
+
+        let py_big = trace(.Python, "x = 1\nbig = list(range(600))\nprint(len(big))\n", "")
+        let .Some(p_info) = py_big.overload else { assert false }
+        assert py_big.ending == .Overload && p_info.count == 600 && py_big.end_line == 1
+    }
+}
