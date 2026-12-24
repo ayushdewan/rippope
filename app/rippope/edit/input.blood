@@ -71,6 +71,8 @@ fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Loo
                 return .Some(.Quit)
             } else if c == 'd' && shift {
                 return .Some(.ToggleDebug)
+            } else if c == 'i' && shift && look.dev {
+                return .Some(.Dev { msg: .Toggle })
             } else if c == 'a' {
                 s.ed.buf.select_all()
                 s.sync(false)

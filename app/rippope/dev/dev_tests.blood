@@ -1,0 +1,149 @@
+namespace rippope.dev
+
+priv fn arm_and_select(mut app: rippope.AppState, w: ui.Scene<rippope.Msg>) -> FrameMeta {
+    let .Some(seq) = app.dev.is_arming() else {
+        assert false
+        return FrameMeta { seq: 0, width_pt: 0.0, height_pt: 0.0, scale: 2.0 }
+    }
+    let vp = w.vp()
+    let meta = FrameMeta { seq, width_pt: vp.w, height_pt: vp.h, scale: 2.0 }
+    assert app.dev.begin_selecting(meta, .None)
+    app.look.covered = app.prefs.open || app.dev.is_overlay()
+    meta
+}
+
+test "Cmd+Shift+I does nothing without enable_dev and emits no overlay" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    assert app.dev.phase is .Disabled
+    assert w.rect_of(ui.key("root").child("dev_overlay")).is_none()
+    assert w.rect_of(ui.key("root").child("page").child("top_bar").child("actions_group").child("dev_btn")).is_none()
+}
+
+test "Cmd+Shift+I arms overlay across Editor, Map, Debug, and open Preferences" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.enable_dev()
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(ui.key("root").child("page").child("top_bar").child("actions_group").child("dev_btn")).is_some()
+
+    w.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 73u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    assert app.dev.is_arming().is_some()
+    let _ = arm_and_select(mut app, w)
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(ui.key("root").child("dev_overlay")).is_some()
+    w.input(mut app, ui.Input.Key { key: .Escape })
+    assert app.dev.phase is .Idle
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+
+    app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    assert app.dev.is_arming().is_some()
+    app.cancel_dev()
+
+    app.on(rippope.Msg.ToggleDebug, mut ui.Cmds.new<rippope.Msg>())
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    assert app.dev.is_arming().is_some()
+    app.cancel_dev()
+
+    app.on(rippope.Msg.ToggleDebug, mut ui.Cmds.new<rippope.Msg>())
+    app.on(rippope.Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<rippope.Msg>())
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    assert app.dev.is_arming().is_some()
+    assert app.prefs.open
+}
+
+test "region drag, comment typing, paste isolation, Escape reselect, and Cmd+Enter submit" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.enable_dev()
+    app.look.now_ns = 1_000_000_000u64
+    let initial_code = app.edit.ed.buf.text()
+
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 105u32 }, mods: ui.Mods { cmd: true, shift: true } })
+    let meta = arm_and_select(mut app, w)
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+
+    // Micro-drag below 6pt stays in Selecting.
+    w.input(mut app, ui.Input.Down { x: 200.0, y: 200.0 })
+    w.input(mut app, ui.Input.Move { x: 203.0, y: 202.0 })
+    w.input(mut app, ui.Input.Up { x: 203.0, y: 202.0 })
+    assert app.dev.phase is .Selecting { .. }
+
+    // Valid drag transitions to Commenting and focuses note_box_id().
+    w.input(mut app, ui.Input.Down { x: 300.0, y: 120.0 })
+    w.input(mut app, ui.Input.Move { x: 520.0, y: 260.0 })
+    w.input(mut app, ui.Input.Up { x: 520.0, y: 260.0 })
+    assert app.dev.is_commenting()
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(note_box_id()).is_some()
+
+    // Typing characters, Space, Enter, and Cmd+V paste reaches dev.note and never touches edit buffer.
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'H' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'i' } })
+    w.input(mut app, ui.Input.Key { key: .Space })
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+    let asked_paste = false
+    for e in move app.take_effects() {
+        if e is .AskPaste {
+            asked_paste = true
+        }
+    }
+    assert asked_paste
+    app.pasted(.Some("gutter"))
+    assert app.dev.note.text() == "Hi \ngutter"
+    assert app.edit.ed.buf.text() == initial_code
+
+    // Escape from Commenting steps back to Selecting on the same FrameMeta.
+    w.input(mut app, ui.Input.Key { key: .Escape })
+    assert app.dev.phase is .Selecting { meta: m, .. } && m == meta
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+
+    // Re-drag and submit with Cmd+Enter emits CommitDevNote and returns to Idle.
+    w.input(mut app, ui.Input.Down { x: 340.0, y: 140.0 })
+    w.input(mut app, ui.Input.Up { x: 540.0, y: 280.0 })
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+    assert app.dev.phase is .Idle
+    let submitted: Option<(u64, ui.Rect, str)> = .None
+    for e in move app.take_effects() {
+        if e is .CommitDevNote { seq, rect, comment } {
+            submitted = .Some((seq, rect, comment))
+        }
+    }
+    let .Some((seq, rect, comment)) = submitted else {
+        assert false
+        return
+    }
+    assert seq == meta.seq
+    assert rect.x == 340.0 && rect.y == 140.0 && rect.w == 200.0 && rect.h == 140.0
+    assert comment == "Hi \ngutter"
+    assert app.edit.ed.buf.text() == initial_code
+}

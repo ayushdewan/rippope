@@ -35,7 +35,8 @@ ALLOWED = {
     "app/rippope/debug": ["app/rippope", "pkg/content", "pkg/judge", "pkg/lang", "pkg/editor", "pkg/piece_table", "pkg/render", "ui"],
     "app/rippope/run": ["app/rippope", "pkg/campaign", "pkg/content", "pkg/judge", "pkg/lang", "pkg/render", "ui"],
     "app/rippope/edit": ["app/rippope", "pkg/vault", "pkg/game", "pkg/lang", "pkg/editor", "pkg/piece_table", "syntax", "ui"],
-    "app/rippope": ["app/rippope/map", "app/rippope/prefs", "app/rippope/debug", "app/rippope/run", "app/rippope/edit", "pkg/vault", "pkg/campaign",
+    "app/rippope/dev": ["app/rippope", "pkg/render", "ui"],
+    "app/rippope": ["app/rippope/map", "app/rippope/prefs", "app/rippope/debug", "app/rippope/run", "app/rippope/edit", "app/rippope/dev", "pkg/vault", "pkg/campaign",
                     "pkg/content", "pkg/judge", "pkg/lang", "pkg/editor", "pkg/piece_table", "pkg/game", "pkg/sfx", "pkg/render", "syntax", "image", "ui", "bgpu"],
     "app/web": ["app/rippope", "app/rippope/edit", "app/rippope/run", "app/rippope/prefs", "pkg/vault", "pkg/sfx", "pkg/render", "pkg/lang", "pkg/judge", "ui"],
 }

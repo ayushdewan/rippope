@@ -149,6 +149,10 @@ pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View
                 rippope.trim_corners(mut v, pal)
                 v.describe_dialog()
                 v.key(ui.KeyIn.Escape, ui.Mods {}, .Prefs { msg: .Show { open: false } })
+                if look.dev {
+                    v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+                    v.key(ui.KeyIn.Char { ch: 73u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+                }
                 v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                     v.text("title", "Preferences", title)
                     v.button_styled("done", "Done", ghost, .Prefs { msg: .Show { open: false } })

@@ -23,7 +23,7 @@ priv fn ghost_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, l
 /// Everything the bar shows. It is drawn again when this changes.
 priv fn bar_key(s: AppState) -> u64 {
     let key = mix_key(s.world.room, s.world.campaign.solved_count())
-    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.busy.is_some(), s.left_open, s.right_open] {
+    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.busy.is_some(), s.left_open, s.right_open, s.look.dev, s.dev.is_overlay()] {
         key = mix_key(key, if flag { 1 } else { 0 })
     }
     let lang_id = s.edit.ed.lang.spec().id
@@ -62,6 +62,9 @@ pub fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
                 ghost_button(mut v, pal, "fmt_btn", "text.alignleft", "Format", "⌘⇧F", false, .Edit { msg: .Format })
             }
             ghost_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug", "⌘⇧D", s.view == .Debug, .ToggleDebug)
+            if s.look.dev {
+                ghost_button(mut v, pal, "dev_btn", "viewfinder", "Inspect", "⌘⇧I", s.dev.is_overlay(), .Dev { msg: .Toggle })
+            }
             ghost_button(mut v, pal, "prefs_btn", "gearshape.fill", "", "⌘,", s.prefs.open, .Prefs { msg: .Show { open: true } })
             if s.run.busy.is_some() {
                 v.button_styled("run_btn", "Stop ⌘.", stop, .Run { msg: .Stop })

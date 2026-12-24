@@ -21,6 +21,7 @@ pub enum Effect {
     AskPaste,
     OpenUrl { url: str },
     Haptic,
+    CommitDevNote { seq: u64, rect: ui.Rect, comment: str },
 }
 
 /// Most sounds worth starting in one frame.
@@ -80,7 +81,7 @@ pub fn AppState.perform_headless(mut s: AppState) needs { std.sys.Fs, std.sys.Pr
                     s.traced(move t)
                 }
             },
-            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .Haptic => {},
+            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .Haptic | .CommitDevNote { .. } => {},
         }
     }
 }

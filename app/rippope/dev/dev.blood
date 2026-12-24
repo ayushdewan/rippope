@@ -1,0 +1,567 @@
+namespace rippope.dev
+
+pub const DEFAULT_FEEDBACK_DIR: str = "build/feedback"
+pub const MIN_REGION_PT: f32 = 6.0
+
+const CARD_W: f32 = 360.0
+const CARD_EST_H: f32 = 228.0
+const CARD_GAP: f32 = 12.0
+
+@derive(Copy, Eq, Show)
+pub struct FrameMeta {
+    pub seq: u64,
+    pub width_pt: f32,
+    pub height_pt: f32,
+    pub scale: f32,
+}
+
+@derive(Copy, Eq, Show)
+pub struct RegionPt {
+    priv x: f32,
+    priv y: f32,
+    priv w: f32,
+    priv h: f32,
+}
+
+pub fn RegionPt.from_drag(a: (f32, f32), b: (f32, f32), vp_w: f32, vp_h: f32) -> Option<RegionPt> {
+    if vp_w <= 0.0 || vp_h <= 0.0 {
+        return .None
+    }
+    let ax = std.num.clamp(a.0, 0.0, vp_w)
+    let ay = std.num.clamp(a.1, 0.0, vp_h)
+    let bx = std.num.clamp(b.0, 0.0, vp_w)
+    let by = std.num.clamp(b.1, 0.0, vp_h)
+    let x0 = std.num.min(ax, bx)
+    let y0 = std.num.min(ay, by)
+    let x1 = std.num.max(ax, bx)
+    let y1 = std.num.max(ay, by)
+    let w = x1 - x0
+    let h = y1 - y0
+    if w < MIN_REGION_PT || h < MIN_REGION_PT {
+        return .None
+    }
+    .Some(RegionPt { x: x0, y: y0, w, h })
+}
+
+pub fn RegionPt.rect(r: RegionPt) -> ui.Rect {
+    ui.Rect { x: r.x, y: r.y, w: r.w, h: r.h }
+}
+
+@derive(Copy, Eq)
+pub enum Phase {
+    Disabled,
+    Idle,
+    Arming { seq: u64 },
+    Selecting {
+        meta: FrameMeta,
+        cursor: Option<(f32, f32)>,
+        drag_anchor: Option<(f32, f32)>,
+    },
+    Commenting {
+        meta: FrameMeta,
+        area: RegionPt,
+    },
+}
+
+@derive(Eq)
+pub enum Msg {
+    Toggle,
+    Escape,
+    Cancel,
+    Reselect,
+    Submit,
+    PointerDown { x: f32, y: f32 },
+    PointerMove { x: f32, y: f32 },
+    PointerUp { x: f32, y: f32 },
+    PointerLeave,
+    Note { msg: rippope.TextBoxMsg },
+}
+
+pub enum Action {
+    None,
+    Armed,
+    FocusNote,
+    Submit { seq: u64, rect: ui.Rect, comment: str },
+    Closed,
+}
+
+pub struct State {
+    pub phase: Phase,
+    pub note: rippope.TextBox,
+    priv next_seq: u64,
+    priv in_flight: u64,
+    priv frozen_now_ns: u64,
+    priv frozen_fire_time: f32,
+}
+
+pub fn State.new() -> State {
+    State {
+        phase: .Disabled,
+        note: rippope.TextBox.new(),
+        next_seq: 0,
+        in_flight: 0,
+        frozen_now_ns: 0,
+        frozen_fire_time: 0.7,
+    }
+}
+
+pub fn note_box_id() -> ui.Id {
+    ui.key("root").child("dev_overlay").child("card_slot").child("card").child("note")
+}
+
+pub fn State.enable(mut s: State) {
+    if s.phase is .Disabled {
+        s.phase = .Idle
+    }
+}
+
+pub fn State.is_enabled(s: State) -> bool {
+    !(s.phase is .Disabled)
+}
+
+pub fn State.is_arming(s: State) -> Option<u64> {
+    match s.phase {
+        .Arming { seq } => .Some(seq),
+        _ => .None,
+    }
+}
+
+pub fn State.is_overlay(s: State) -> bool {
+    s.phase is .Selecting { .. } | .Commenting { .. }
+}
+
+pub fn State.is_frozen(s: State) -> bool {
+    s.phase is .Arming { .. } | .Selecting { .. } | .Commenting { .. }
+}
+
+pub fn State.is_commenting(s: State) -> bool {
+    s.phase is .Commenting { .. }
+}
+
+pub fn State.is_saving(s: State) -> bool {
+    s.in_flight > 0
+}
+
+pub fn State.meta(s: State) -> Option<FrameMeta> {
+    match s.phase {
+        .Selecting { meta, .. } | .Commenting { meta, .. } => .Some(meta),
+        _ => .None,
+    }
+}
+
+pub fn State.frozen_clock(s: State) -> (u64, f32) {
+    (s.frozen_now_ns, s.frozen_fire_time)
+}
+
+pub fn State.freeze_clock(mut s: State, now_ns: u64, fire_time: f32) {
+    s.frozen_now_ns = now_ns
+    s.frozen_fire_time = fire_time
+}
+
+pub fn State.arm(mut s: State, now_ns: u64, fire_time: f32) -> Option<u64> {
+    if !s.is_enabled() {
+        return .None
+    }
+    s.next_seq += 1
+    s.frozen_now_ns = now_ns
+    s.frozen_fire_time = fire_time
+    s.note.set_text("")
+    s.note.focused = false
+    s.phase = .Arming { seq: s.next_seq }
+    .Some(s.next_seq)
+}
+
+pub fn State.begin_selecting(mut s: State, meta: FrameMeta, initial_pointer: Option<(f32, f32)>) -> bool {
+    let .Arming { seq } = s.phase else { return false }
+    if seq != meta.seq {
+        return false
+    }
+    s.phase = .Selecting { meta, cursor: initial_pointer, drag_anchor: .None }
+    true
+}
+
+pub fn State.cancel(mut s: State) {
+    if !s.is_enabled() {
+        return
+    }
+    s.note.focused = false
+    s.note.release()
+    s.phase = .Idle
+}
+
+pub fn State.paste(mut s: State, text: Option<str>) -> bool {
+    if !(s.phase is .Commenting { .. }) {
+        return false
+    }
+    s.note.paste(text)
+    true
+}
+
+pub fn State.blink(mut s: State, now_ns: u64) -> bool {
+    s.note.blink(now_ns, s.phase is .Commenting { .. })
+}
+
+pub fn State.ms_until_blink(s: State, now_ns: u64) -> u64 {
+    s.note.ms_until_blink(now_ns)
+}
+
+pub fn State.mark_saved(mut s: State) {
+    if s.in_flight > 0 {
+        s.in_flight -= 1
+    }
+}
+
+priv fn clamp_pt(x: f32, y: f32, vp_w: f32, vp_h: f32) -> (f32, f32) {
+    (std.num.clamp(x, 0.0, std.num.max(vp_w, 0.0)), std.num.clamp(y, 0.0, std.num.max(vp_h, 0.0)))
+}
+
+priv fn commit_comment(mut s: State, meta: FrameMeta, area: RegionPt, mut out: rippope.Outbox) -> Action {
+    let text = s.note.text().trim()
+    if text.is_empty() {
+        out.say("Enter a comment before saving")
+        return .None
+    }
+    let rect = area.rect()
+    s.note.set_text("")
+    s.note.focused = false
+    s.note.release()
+    s.phase = .Idle
+    s.in_flight += 1
+    out.say("Saving dev note…")
+    out.play(.UiClick, 0.65, 1.08)
+    .Submit { seq: meta.seq, rect, comment: move text }
+}
+
+pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Action {
+    if s.phase is .Disabled {
+        return .None
+    }
+    match msg {
+        .Toggle => {
+            if s.phase is .Idle {
+                s.next_seq += 1
+                s.note.set_text("")
+                s.note.focused = false
+                s.phase = .Arming { seq: s.next_seq }
+                out.play(.UiClick, 0.60, 1.04)
+                return .Armed
+            }
+            s.cancel()
+            out.play(.UiClick, 0.55, 0.96)
+            return .Closed
+        },
+        .Cancel => {
+            if !(s.phase is .Idle) {
+                s.cancel()
+                out.play(.UiClick, 0.55, 0.96)
+                return .Closed
+            }
+        },
+        .Escape => {
+            match s.phase {
+                .Commenting { meta, .. } => {
+                    s.note.focused = false
+                    s.note.release()
+                    s.phase = .Selecting { meta, cursor: .None, drag_anchor: .None }
+                    out.play(.UiClick, 0.55, 0.98)
+                },
+                .Selecting { .. } | .Arming { .. } => {
+                    s.cancel()
+                    out.play(.UiClick, 0.55, 0.96)
+                    return .Closed
+                },
+                _ => {},
+            }
+        },
+        .Reselect => {
+            if s.phase is .Commenting { meta, .. } {
+                s.note.focused = false
+                s.note.release()
+                s.phase = .Selecting { meta, cursor: .None, drag_anchor: .None }
+                out.play(.UiClick, 0.55, 1.0)
+            }
+        },
+        .PointerDown { x, y } => {
+            if s.phase is .Selecting { meta, .. } {
+                let pt = clamp_pt(x, y, meta.width_pt, meta.height_pt)
+                s.phase = .Selecting { meta, cursor: .Some(pt), drag_anchor: .Some(pt) }
+            }
+        },
+        .PointerMove { x, y } => {
+            if s.phase is .Selecting { meta, drag_anchor, .. } {
+                let pt = clamp_pt(x, y, meta.width_pt, meta.height_pt)
+                s.phase = .Selecting { meta, cursor: .Some(pt), drag_anchor }
+            }
+        },
+        .PointerLeave => {
+            if s.phase is .Selecting { meta, drag_anchor: .None, .. } {
+                s.phase = .Selecting { meta, cursor: .None, drag_anchor: .None }
+            }
+        },
+        .PointerUp { x, y } => {
+            if s.phase is .Selecting { meta, drag_anchor: .Some(anchor), .. } {
+                let pt = clamp_pt(x, y, meta.width_pt, meta.height_pt)
+                if RegionPt.from_drag(anchor, pt, meta.width_pt, meta.height_pt) is .Some(area) {
+                    s.note.focused = true
+                    s.phase = .Commenting { meta, area }
+                    out.play(.UiClick, 0.60, 1.05)
+                    return .FocusNote
+                }
+                s.phase = .Selecting { meta, cursor: .Some(pt), drag_anchor: .None }
+                out.say("Drag at least 6×6 pt to select a region")
+            }
+        },
+        .Submit => {
+            if s.phase is .Commenting { meta, area } {
+                return commit_comment(mut s, meta, area, mut out)
+            }
+        },
+        .Note { msg } => {
+            if s.phase is .Commenting { meta, area } {
+                // `TextBox.update` drops keys while `look.covered` is set for background views.
+                match s.note.update(msg, rippope.Look.new(look.code_face, look.char_w), mut out) {
+                    .Submit => return commit_comment(mut s, meta, area, mut out),
+                    .Blur => {
+                        s.note.focused = false
+                        s.note.release()
+                        s.phase = .Selecting { meta, cursor: .None, drag_anchor: .None }
+                        out.play(.UiClick, 0.55, 0.98)
+                    },
+                    .Edited | .None => {},
+                }
+            }
+        },
+    }
+    .None
+}
+
+priv fn card_position(sel: ui.Rect, vw: f32, vh: f32) -> (f32, f32) {
+    let max_x = std.num.max(CARD_GAP, vw - CARD_W - CARD_GAP)
+    let max_y = std.num.max(CARD_GAP, vh - CARD_EST_H - CARD_GAP)
+    let align_x = std.num.clamp(sel.x, CARD_GAP, max_x)
+    let align_y = std.num.clamp(sel.y, CARD_GAP, max_y)
+    let below_y = sel.y + sel.h + CARD_GAP
+    if below_y + CARD_EST_H <= vh - CARD_GAP {
+        return (align_x, below_y)
+    }
+    let above_y = sel.y - CARD_EST_H - CARD_GAP
+    if above_y >= CARD_GAP {
+        return (align_x, above_y)
+    }
+    let right_x = sel.x + sel.w + CARD_GAP
+    if right_x + CARD_W <= vw - CARD_GAP {
+        return (right_x, align_y)
+    }
+    let left_x = sel.x - CARD_W - CARD_GAP
+    if left_x >= CARD_GAP {
+        return (left_x, align_y)
+    }
+    (align_x, align_y)
+}
+
+priv fn active_rect(phase: Phase) -> Option<ui.Rect> {
+    match phase {
+        .Commenting { area, .. } => .Some(area.rect()),
+        .Selecting { meta, cursor: .Some(cur), drag_anchor: .Some(anc) } => {
+            let x0 = std.num.clamp(std.num.min(anc.0, cur.0), 0.0, meta.width_pt)
+            let y0 = std.num.clamp(std.num.min(anc.1, cur.1), 0.0, meta.height_pt)
+            let x1 = std.num.clamp(std.num.max(anc.0, cur.0), 0.0, meta.width_pt)
+            let y1 = std.num.clamp(std.num.max(anc.1, cur.1), 0.0, meta.height_pt)
+            let w = x1 - x0
+            let h = y1 - y0
+            if w >= 1.0 || h >= 1.0 { .Some(ui.Rect { x: x0, y: y0, w, h }) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+priv fn paint_selection(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, sel: ui.Rect, vw: f32, vh: f32, scale: f32) {
+    let dim = ui.Color.with_alpha(rippope.rgb(0x05070Cu32), 0.56)
+    let x1 = std.num.min(sel.x + sel.w, vw)
+    let y1 = std.num.min(sel.y + sel.h, vh)
+    if sel.y > 0.0 {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: vw, h: sel.y }, fill: dim })
+    }
+    if y1 < vh {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: y1, w: vw, h: vh - y1 }, fill: dim })
+    }
+    if sel.x > 0.0 && sel.h > 0.0 {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: sel.y, w: sel.x, h: sel.h }, fill: dim })
+    }
+    if x1 < vw && sel.h > 0.0 {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x1, y: sel.y, w: vw - x1, h: sel.h }, fill: dim })
+    }
+    let ink = rippope.rgb(0x140E1Cu32)
+    let brass = rippope.rgb(0xFFB84Du32)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: sel.x - 3.0, y: sel.y - 3.0, w: sel.w + 6.0, h: sel.h + 6.0 },
+        fill: ui.Color.clear(),
+        border_w: 1.0,
+        border_color: ink,
+    })
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: sel.x - 2.0, y: sel.y - 2.0, w: sel.w + 4.0, h: sel.h + 4.0 },
+        fill: ui.Color.clear(),
+        border_w: 2.0,
+        border_color: brass,
+    })
+    let corners: [(f32, f32); 4] = [
+        (sel.x - 4.0, sel.y - 4.0),
+        (sel.x + sel.w - 2.0, sel.y - 4.0),
+        (sel.x - 4.0, sel.y + sel.h - 2.0),
+        (sel.x + sel.w - 2.0, sel.y + sel.h - 2.0),
+    ]
+    for (cx, cy) in corners {
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: cx, y: cy, w: 6.0, h: 6.0 },
+            fill: brass,
+            border_w: 1.0,
+            border_color: ink,
+        })
+    }
+    let w_pt = sel.w.to_u64()
+    let h_pt = sel.h.to_u64()
+    let w_px = (sel.w * scale).to_u64()
+    let h_px = (sel.h * scale).to_u64()
+    let badge = "${w_pt}×${h_pt} pt · ${w_px}×${h_px} px"
+    let badge_w: f32 = 172.0
+    let badge_h: f32 = 22.0
+    let bx = std.num.clamp(sel.x, 8.0, std.num.max(8.0, vw - badge_w - 8.0))
+    let by = if sel.y >= badge_h + 8.0 { sel.y - badge_h - 6.0 } else { std.num.min(vh - badge_h - 8.0, sel.y + sel.h + 6.0) }
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: bx, y: by, w: badge_w, h: badge_h },
+        fill: ui.Color.with_alpha(pal.bg_codex, 0.94),
+        radius: 4.0,
+        border_w: 1.0,
+        border_color: pal.trim_lit,
+    })
+    let _ = v.paint_text(badge, ui.PaintText {
+        at: ui.Rect { x: bx + 8.0, y: by + 4.0, w: badge_w - 16.0, h: 16.0 },
+        color: pal.trim_lit,
+        font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM, align: .Left, explicit_face: true },
+    })
+}
+
+priv fn paint_aiming(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, cursor: Option<(f32, f32)>, vw: f32, vh: f32) {
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: 0.0, y: 0.0, w: vw, h: vh },
+        fill: ui.Color.with_alpha(rippope.rgb(0x05070Cu32), 0.24),
+    })
+    if cursor is .Some((cx, cy)) {
+        let guide = ui.Color.with_alpha(pal.trim_lit, 0.72)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: cy, w: vw, h: 1.0 }, fill: guide })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx, y: 0.0, w: 1.0, h: vh }, fill: guide })
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: cx - 5.0, y: cy - 5.0, w: 11.0, h: 11.0 },
+            fill: ui.Color.clear(),
+            border_w: 1.0,
+            border_color: pal.trim_lit,
+        })
+    }
+    let pill_w: f32 = 304.0
+    let pill_h: f32 = 28.0
+    let px = std.num.max(8.0, (vw - pill_w) * 0.5)
+    let py: f32 = 12.0
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: px, y: py, w: pill_w, h: pill_h },
+        fill: ui.Color.with_alpha(pal.bg_codex, 0.94),
+        radius: 5.0,
+        border_w: 1.0,
+        border_color: pal.trim_lit,
+    })
+    let _ = v.paint_text("Drag to select a region  ·  Esc to cancel", ui.PaintText {
+        at: ui.Rect { x: px + 14.0, y: py + 6.0, w: pill_w - 28.0, h: 18.0 },
+        color: pal.text_primary,
+        font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, align: .Left, explicit_face: true },
+    })
+}
+
+priv fn wrap_note(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Dev { msg: .Note { msg: msg.clone() } }
+}
+
+pub fn draw(s: State, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    let .Some(meta) = s.meta() else { return }
+    let pal = look.pal
+    let vp = v.vp()
+    let vw = if vp.w > 0.0 { vp.w } else { meta.width_pt }
+    let vh = if vp.h > 0.0 { vp.h } else { meta.height_pt }
+    let overlay_style = v.style(ui.Style {
+        overlay: true,
+        blocks_input: true,
+        frost: 0.0,
+        bg: .Some(ui.Color.clear()),
+    })
+    let sel_opt = active_rect(s.phase)
+
+    v.stack("dev_overlay", ui.Box { w: .Fill, h: .Fill, style: overlay_style }) { v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .Dev { msg: .Escape })
+        v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+        v.key(ui.KeyIn.Char { ch: 73u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+
+        v.col("canvas", ui.Box { w: .Fill, h: .Fill }) { v =>
+            if sel_opt is .Some(sel) {
+                paint_selection(mut v, pal, sel, vw, vh, meta.scale)
+            } else if s.phase is .Selecting { cursor, .. } {
+                paint_aiming(mut v, pal, cursor, vw, vh)
+            }
+        }
+        v.on_input { move ev =>
+            match move ev.kind {
+                .Down { .. } => .Send(.Dev { msg: .PointerDown { x: ev.x, y: ev.y } }),
+                .Move => .Send(.Dev { msg: .PointerMove { x: ev.x, y: ev.y } }),
+                .Up { .. } => .Send(.Dev { msg: .PointerUp { x: ev.x, y: ev.y } }),
+                .Leave => .Send(.Dev { msg: .PointerLeave }),
+                _ => .Pass,
+            }
+        }
+
+        if s.phase is .Commenting { area, .. } {
+            let sel = area.rect()
+            let (card_x, card_y) = card_position(sel, vw, vh)
+            let card_style = v.style(ui.Style {
+                overlay: true,
+                blocks_input: true,
+                radius: 6.0,
+                shadow_blur: 24.0,
+                shadow_dy: 10.0,
+                shadow_alpha: 0.75,
+                ..rippope.box_style(render.made_of(pal.bg_codex, .Plaque), pal.trim, ui.Insets.all(16.0))
+            })
+            let heading = v.style(rippope.heading_style(pal))
+            let dims = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR))
+            let ghost = v.style(rippope.button_ghost_style(pal))
+            let primary = v.style(rippope.button_primary_style(pal))
+            let w_pt = sel.w.to_u64()
+            let h_pt = sel.h.to_u64()
+            let w_px = (sel.w * meta.scale).to_u64()
+            let h_px = (sel.h * meta.scale).to_u64()
+
+            v.col("card_slot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: card_x, top: card_y, right: 0.0, bottom: 0.0 } }) { v =>
+                v.col("card", ui.Box { w: .Fixed { pt: CARD_W }, h: .Hug, gap: 10.0, style: card_style }) { v =>
+                    rippope.trim_corners(mut v, pal)
+                    v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                        v.text("title", "Region Comment", heading)
+                        v.text("dims", "${w_pt}×${h_pt} pt · ${w_px}×${h_px} px", dims)
+                    }
+                    rippope.draw_text_box(
+                        s.note,
+                        "note",
+                        "Describe what should change here…",
+                        96.0,
+                        look,
+                        mut v,
+                        wrap_note,
+                    )
+                    v.row("actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
+                        v.row("left", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                            v.button_styled("reselect", "Reselect", ghost, .Dev { msg: .Reselect })
+                            v.button_styled("cancel", "Cancel", ghost, .Dev { msg: .Cancel })
+                        }
+                        v.button_styled("save", "Save ⌘↵", primary, .Dev { msg: .Submit })
+                    }
+                }
+            }
+        }
+    }
+}

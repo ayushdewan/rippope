@@ -17,6 +17,7 @@ pub enum Msg {
     Run { msg: rippope.run.Msg },
     Debug { msg: rippope.debug.Msg },
     Prefs { msg: rippope.prefs.Msg },
+    Dev { msg: rippope.dev.Msg },
     ToggleMap,
     ToggleDebug,
     ToggleLeft,
@@ -49,6 +50,7 @@ pub struct AppState {
     pub run: rippope.run.State,
     pub debug: rippope.debug.State,
     pub prefs: rippope.prefs.State,
+    pub dev: rippope.dev.State,
     pub gear: Gear,
     pub left_open: bool,
     pub right_open: bool,
@@ -64,7 +66,7 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
     let edit = rippope.edit.State.new(lib.starter(lib.problems[0], .Cpp), .Cpp)
     let s = AppState {
         view: .Editor, look: Look.new(code_face, char_w), out: Outbox.new(), vault: vault.State.new(), stashed: edit.ed.version(),
-        map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(),
+        map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(), dev: rippope.dev.State.new(),
         gear: Gear.new(), left_open: true, right_open: true, edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
     }
     s.out.say("⌘↵: Run Local Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
@@ -77,8 +79,34 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
 fn AppState.dress(mut s: AppState) {
     s.look.pal = palette_for(s.prefs.theme)
     s.look.still = !s.prefs.is_on(.FloatingCards)
-    s.look.covered = s.prefs.open
+    s.look.dev = s.dev.is_enabled()
+    s.look.covered = s.prefs.open || s.dev.is_overlay()
     s.look.hero_art.use_perry = s.edit.ed.lang == .Python
+}
+
+pub fn AppState.enable_dev(mut s: AppState) {
+    s.dev.enable()
+    s.dress()
+}
+
+pub fn AppState.arm_dev(mut s: AppState) -> Option<u64> {
+    let seq = s.dev.arm(s.look.now_ns, s.fire_time())
+    s.dress()
+    seq
+}
+
+pub fn AppState.cancel_dev(mut s: AppState) {
+    s.dev.cancel()
+    s.dress()
+}
+
+pub fn AppState.dev_note_saved(mut s: AppState, bundle_id: str, dir: str, trouble: Option<str>) {
+    s.dev.mark_saved()
+    if trouble is .Some(why) {
+        s.out.say("Could not save dev note: ${why}")
+    } else {
+        s.out.say("Saved dev note ${bundle_id} (${dir})")
+    }
 }
 
 /// Leaves the room that is open and goes into room `idx`.
@@ -266,6 +294,9 @@ pub fn AppState.traced(mut s: AppState, move t: judge.Trace) {
 
 /// Text read from the system's clipboard, for whoever asked.
 pub fn AppState.pasted(mut s: AppState, text: Option<str>) {
+    if s.dev.paste(text) {
+        return
+    }
     if s.view == .Debug {
         if text is .Some(_) {
             s.debug.input.paste(text)
@@ -288,6 +319,10 @@ impl ui.App<Msg> for AppState {
                 // Shift reports capitals on some keyboards.
                 v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
                 v.key(ui.KeyIn.Char { ch: 68u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
+                if s.look.dev {
+                    v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+                    v.key(ui.KeyIn.Char { ch: 73u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
+                }
             }
             v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .Prefs { msg: .Show { open: !s.prefs.open } })
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
@@ -316,6 +351,7 @@ impl ui.App<Msg> for AppState {
                 }
             }
             rippope.prefs.draw(s.prefs, s.edit.ed.lang, s.look, mut v)
+            rippope.dev.draw(s.dev, s.look, mut v)
         }
     }
 
@@ -372,6 +408,28 @@ impl ui.App<Msg> for AppState {
                 s.dress()
                 s.edit.release()
             },
+            .Dev { msg } => {
+                let was_commenting = s.dev.is_commenting()
+                match rippope.dev.update(mut s.dev, msg, s.look, mut s.out) {
+                    .Armed => {
+                        s.dev.freeze_clock(s.look.now_ns, s.fire_time())
+                        s.edit.release()
+                        cmds.focus(ui.Id.none())
+                    },
+                    .FocusNote => cmds.focus(rippope.dev.note_box_id()),
+                    .Submit { seq, rect, comment } => s.out.ask(.CommitDevNote { seq, rect, comment: move comment }),
+                    .Closed => {},
+                    .None => {
+                        if was_commenting && !s.dev.is_commenting() && s.dev.is_overlay() {
+                            cmds.focus(ui.Id.none())
+                        }
+                    },
+                }
+                s.dress()
+                if s.dev.is_frozen() {
+                    return
+                }
+            },
             .ToggleMap => s.toggle_map(),
             .ToggleDebug => s.toggle_debug(),
             .ToggleLeft => {
@@ -403,7 +461,7 @@ impl ui.App<Msg> for AppState {
             .Quit => cmds.quit(),
         }
         // Whatever was clicked, the keyboard goes back to the code unless a custom-test box is focused.
-        if s.view == .Editor && !s.prefs.open && !s.run.has_focus() {
+        if s.view == .Editor && !s.prefs.open && !s.run.has_focus() && !s.dev.is_overlay() {
             if was != .Editor {
                 s.edit.sync(false)
             }

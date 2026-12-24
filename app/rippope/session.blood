@@ -5,8 +5,14 @@ namespace rippope
 /// Milliseconds the app can sleep at `now_ns` if nothing happens. `wants_frame` is what the scene says.
 pub fn AppState.ms_until_frame(s: AppState, wants_frame: bool, now_ns: u64) -> u64 {
     // Answers about saving arrive between frames.
-    let saving = if s.vault.is_sending() { 16u64 } else { s.vault.ms_until_due(now_ns) ?? 250u64 }
-    let moving = if wants_frame || !s.out.effects.is_empty() || s.is_moving() {
+    let saving = if s.vault.is_sending() || s.dev.is_saving() { 16u64 } else { s.vault.ms_until_due(now_ns) ?? 250u64 }
+    let moving = if wants_frame || !s.out.effects.is_empty() {
+        4u64
+    } else if s.dev.is_commenting() && s.dev.note.focused {
+        s.dev.ms_until_blink(now_ns)
+    } else if s.dev.is_frozen() {
+        250u64
+    } else if s.is_moving() {
         4u64
     } else if s.view == .Map || !s.look.still {
         // Torches, creatures and test cards drift at about 30 fps.
@@ -32,6 +38,10 @@ priv fn AppState.is_moving(s: AppState) -> bool {
 
 /// Moves everything that runs by the clock on to `now_ns`. Returns whether it has to be drawn again.
 pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
+    if s.dev.is_frozen() {
+        let blinked = s.dev.blink(now_ns)
+        return blinked || !s.out.effects.is_empty()
+    }
     let was_moving = s.is_moving() || s.view == .Map || !s.look.still
     let sparks = s.edit.step(s.look.now_ns, now_ns)
     s.look.now_ns = now_ns
@@ -51,5 +61,8 @@ pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
 
 /// The time that torches flicker by, in seconds. It stands still when motion is turned off.
 pub fn AppState.fire_time(s: AppState) -> f32 {
+    if s.dev.is_frozen() {
+        return s.dev.frozen_clock().1
+    }
     if s.look.still && s.view != .Map { 0.7 } else { (s.look.now_ns / 1_000_000u64 % 3_600_000u64).to_f32() / 1000.0 }
 }

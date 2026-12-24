@@ -94,6 +94,10 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             s.fit_size(vw, vh)
             if look.covered {
                 // The window that lies over the code has the keys, but the code may still have the focus.
+                let dev_toggle = look.dev && mods.cmd && mods.shift && (key == ui.KeyIn.Char { ch: 105u32 } || key == ui.KeyIn.Char { ch: 73u32 })
+                if dev_toggle {
+                    return .Some(.Dev { msg: .Toggle })
+                }
                 let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
                 return if key == ui.KeyIn.Escape || shortcut { .Some(.Prefs { msg: .Show { open: false } }) } else { .None }
             }

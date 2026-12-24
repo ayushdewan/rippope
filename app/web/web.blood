@@ -176,7 +176,7 @@ priv fn perform(mut s: Session) needs { Hosts } {
             },
             .AskPaste => Page.ask_paste(),
             .OpenUrl { url } => Page.open_url(std.bytes.of_str(url)),
-            .Haptic => {},
+            .Haptic | .CommitDevNote { .. } => {},
         }
     }
 }
