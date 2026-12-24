@@ -127,6 +127,7 @@ inline void open_trace() {
 
 template <class T> concept Text = std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>;
 template <class T> concept Char = std::is_same_v<T, char> || std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char>;
+template <class T> concept CharArray = std::is_array_v<std::remove_cvref_t<T>> && Char<std::remove_extent_t<std::remove_cvref_t<T>>>;
 template <class T> concept Whole = (std::is_integral_v<T> || std::is_same_v<T, __int128> || std::is_same_v<T, unsigned __int128>) && !std::is_same_v<T, bool> && !Char<T>;
 template <class T> concept ScalarAtom = std::is_same_v<T, bool> || Whole<T> || Char<T> || std::is_enum_v<T> || std::is_floating_point_v<T> || std::is_pointer_v<T>;
 template <class T> concept Record = requires(const T& x, std::string& b, size_t& n, IterHit& h) {
@@ -184,10 +185,46 @@ inline void put_char(std::string& out, unsigned char c) {
     else out += (char)c;
 }
 
+inline void put_single_char(std::string& out, unsigned char c) {
+    if (c >= 127) out += '?';
+    else put_char(out, c);
+}
+
+inline size_t valid_utf8_len(std::string_view s, size_t i, size_t n) {
+    unsigned char c0 = (unsigned char)s[i];
+    if (c0 < 0x80) return 1;
+    if (c0 >= 0xC2 && c0 <= 0xDF && i + 1 < n) {
+        unsigned char c1 = (unsigned char)s[i + 1];
+        if ((c1 & 0xC0) == 0x80) return 2;
+    } else if (c0 >= 0xE0 && c0 <= 0xEF && i + 2 < n) {
+        unsigned char c1 = (unsigned char)s[i + 1], c2 = (unsigned char)s[i + 2];
+        if ((c1 & 0xC0) == 0x80 && (c2 & 0xC0) == 0x80 && !(c0 == 0xE0 && c1 < 0xA0) && !(c0 == 0xED && c1 >= 0xA0)) return 3;
+    } else if (c0 >= 0xF0 && c0 <= 0xF4 && i + 3 < n) {
+        unsigned char c1 = (unsigned char)s[i + 1], c2 = (unsigned char)s[i + 2], c3 = (unsigned char)s[i + 3];
+        if ((c1 & 0xC0) == 0x80 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80 && !(c0 == 0xF0 && c1 < 0x90) && !(c0 == 0xF4 && c1 >= 0x90)) return 4;
+    }
+    return 0;
+}
+
 inline void put_text(std::string& out, std::string_view s, size_t most) {
     size_t n = std::min(s.size(), most);
     while (n > 0 && n < s.size() && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
-    for (size_t i = 0; i < n; i++) put_char(out, (unsigned char)s[i]);
+    for (size_t i = 0; i < n;) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x80) {
+            put_char(out, c);
+            i++;
+        } else {
+            size_t len = valid_utf8_len(s, i, n);
+            if (len > 0) {
+                out.append(s.data() + i, len);
+                i += len;
+            } else {
+                out += '?';
+                i++;
+            }
+        }
+    }
     if (n < s.size()) out += "…";
 }
 
@@ -204,7 +241,7 @@ template <class T> void put_whole(std::string& out, T x) {
 
 template <class T> void put_scalar(std::string& out, const T& x) {
     if constexpr (std::is_same_v<T, bool>) out += x ? "true" : "false";
-    else if constexpr (Char<T>) put_char(out, (unsigned char)x);
+    else if constexpr (Char<T>) put_single_char(out, (unsigned char)x);
     else if constexpr (Whole<T>) put_whole(out, x);
     else if constexpr (std::is_enum_v<T>) out += std::to_string((long long)x);
     else if constexpr (std::is_floating_point_v<T>) {
@@ -220,11 +257,10 @@ inline void head(std::string& out, const char* kind, size_t n) {
 
 template <class T> bool is_true_grid(const T& x, size_t& used_rows) {
     used_rows = 0;
-    if constexpr (std::is_same_v<T, std::vector<bool>> || Keyed<T> || Mapped<T> || Text<T>) {
+    if constexpr (std::is_same_v<std::remove_cvref_t<T>, std::vector<bool>> || Keyed<T> || Mapped<T> || Text<T> || CharArray<T>) {
         return false;
     } else if constexpr (Ranged<T>) {
-        using Ref = decltype(*std::begin(x));
-        using E = std::decay_t<Ref>;
+        using E = std::remove_cvref_t<decltype(*std::begin(x))>;
         size_t n = (size_t)std::distance(std::begin(x), std::end(x));
         if (n < 2) return false;
         if constexpr (Text<E>) {
@@ -237,8 +273,8 @@ template <class T> bool is_true_grid(const T& x, size_t& used_rows) {
             for (const auto& e : x) if (i++ < used && e.size() != w) return false;
             used_rows = used;
             return true;
-        } else if constexpr (Ranged<E> && !Keyed<E> && !Mapped<E> && !Record<E> && !is_pair<E>::value && !is_tuple<E>::value && !std::is_same_v<E, std::vector<bool>>) {
-            using EE = std::decay_t<decltype(*std::begin(*std::begin(x)))>;
+        } else if constexpr (Ranged<E> && !CharArray<E> && !Keyed<E> && !Mapped<E> && !Record<E> && !is_pair<E>::value && !is_tuple<E>::value && !std::is_same_v<E, std::vector<bool>>) {
+            using EE = std::remove_cvref_t<decltype(*std::begin(*std::begin(x)))>;
             if constexpr (!ScalarAtom<EE>) {
                 return false;
             } else {
@@ -265,7 +301,7 @@ template <class C> bool locate_in(const C& obj, const void* it_tag, const void* 
 template <class... Fs> size_t rec_count(int d, const Fs&... fs) {
     size_t tot = 0;
     (([&] { if (tot < MAX_ELEMENTS) tot += count_elements(fs, d + 1); }()), ...);
-    return std::min(MAX_ELEMENTS, std::max<size_t>(tot, 1));
+    return std::max<size_t>(tot, 1);
 }
 template <class F> void rec_field(std::string& body, size_t& n, int d, const char* name, const F& val) {
     if (n++) body += '\x1f';
@@ -286,8 +322,8 @@ template <class T> size_t count_elements(const T& x, int depth) {
         return 1;
     } else if constexpr (Text<T>) {
         return depth == 0 ? x.size() : 1;
-    } else if constexpr (std::is_array_v<T> && Char<std::remove_extent_t<T>>) {
-        size_t n = strnlen((const char*)x, std::extent_v<T>);
+    } else if constexpr (CharArray<T>) {
+        size_t n = strnlen((const char*)x, std::extent_v<std::remove_cvref_t<T>>);
         if (n && (unsigned char)x[0] == 0xAA) n = 0;
         return depth == 0 ? n : 1;
     } else if constexpr (is_bits<T>::value) {
@@ -295,46 +331,56 @@ template <class T> size_t count_elements(const T& x, int depth) {
     } else if constexpr (is_pair<T>::value) {
         size_t a = count_elements(x.first, depth + 1);
         if (a >= MAX_ELEMENTS) return a;
-        return std::min(MAX_ELEMENTS, a + count_elements(x.second, depth + 1));
+        return a + count_elements(x.second, depth + 1);
     } else if constexpr (is_tuple<T>::value) {
         size_t tot = 0;
         std::apply([&](const auto&... e) {
             (([&] { if (tot < MAX_ELEMENTS) tot += count_elements(e, depth + 1); }()), ...);
         }, x);
-        return std::min(MAX_ELEMENTS, std::max<size_t>(tot, 1));
+        return std::max<size_t>(tot, 1);
     } else if constexpr (is_stack<T>::value || is_queue<T>::value || is_heap<T>::value) {
         return count_elements(inside(x), depth);
     } else if constexpr (Record<T>) {
         return x.rp_count_(depth);
     } else if constexpr (Mapped<T>) {
+        size_t base_n = x.size();
+        if (base_n >= MAX_ELEMENTS) return base_n;
         size_t tot = 0;
         for (const auto& [k, v] : x) {
-            tot += std::max<size_t>(1, count_elements(v, depth + 1));
-            if (tot >= MAX_ELEMENTS) return tot;
+            size_t ek = std::max<size_t>(1, count_elements(k, depth + 1));
+            size_t ev = std::max<size_t>(1, count_elements(v, depth + 1));
+            tot += ek + ev - 1;
+            if (tot >= MAX_ELEMENTS) return std::max(tot, base_n);
         }
         return tot;
     } else if constexpr (Ranged<T>) {
-        if constexpr (std::is_same_v<T, std::vector<bool>>) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<T>, std::vector<bool>>) {
             return x.size();
         } else {
             if constexpr (Ranged<std::remove_cvref_t<decltype(*std::begin(x))>>) {
                 size_t used_rows = 0;
-                if (depth == 0 && is_true_grid(x, used_rows)) {
+                if (is_true_grid(x, used_rows)) {
                     size_t tot = 0, i = 0;
                     for (const auto& r : x) {
                         if (i++ >= used_rows) break;
                         tot += (size_t)std::distance(std::begin(r), std::end(r));
-                        if (tot >= MAX_ELEMENTS) return tot;
                     }
                     return tot;
                 }
             }
-            size_t tot = 0;
-            for (const auto& e : x) {
-                tot += std::max<size_t>(1, count_elements(e, depth + 1));
-                if (tot >= MAX_ELEMENTS) return tot;
+            size_t base_n = (size_t)std::distance(std::begin(x), std::end(x));
+            using E = std::remove_cvref_t<decltype(*std::begin(x))>;
+            if constexpr (ScalarAtom<E>) {
+                return base_n;
+            } else {
+                if (base_n >= MAX_ELEMENTS) return base_n;
+                size_t tot = 0;
+                for (const auto& e : x) {
+                    tot += std::max<size_t>(1, count_elements(e, depth + 1));
+                    if (tot >= MAX_ELEMENTS) return std::max(tot, base_n);
+                }
+                return tot;
             }
-            return tot;
         }
     } else {
         return 1;
@@ -348,7 +394,8 @@ template <class T> const char* kind_name_of(const T& x) {
     else if constexpr (std::is_pointer_v<T>) return "ptr";
     else if constexpr (Whole<T> || std::is_enum_v<T>) return "int";
     else if constexpr (IterLike<T>) return "iter";
-    else if constexpr (Text<T> || (std::is_array_v<T> && Char<std::remove_extent_t<T>>)) return "str";
+    else if constexpr (Text<T> || CharArray<T>) return "str";
+    else if constexpr (is_bits<T>::value) return "seq";
     else if constexpr (is_pair<T>::value || is_tuple<T>::value) return "tuple";
     else if constexpr (is_stack<T>::value) return "stack";
     else if constexpr (is_queue<T>::value) return "queue";
@@ -385,12 +432,11 @@ template <class C> void format_seq_kids(std::string& out, const C& c, int depth)
     size_t i = 0;
     for (auto&& e : c) {
         if (i++) out += ',';
-        if constexpr (std::is_same_v<std::decay_t<C>, std::vector<bool>>) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<C>, std::vector<bool>>) {
             bool b = (bool)e;
             out += std::to_string(emit_child(b, depth + 1));
         } else {
-            using E = std::decay_t<decltype(e)>;
-            out += std::to_string(emit_child<E>(e, depth + 1));
+            out += std::to_string(emit_child(e, depth + 1));
         }
     }
 }
@@ -408,12 +454,12 @@ template <class T> void format_value(const T& x, std::string& out, int depth) {
     } else if constexpr (Char<T>) {
         if (depth == 0 && (unsigned char)x == 0xAA) { head(out, "unset", 0); return; }
         head(out, "char", 1);
-        put_char(out, (unsigned char)x);
+        put_single_char(out, (unsigned char)x);
     } else if constexpr (Text<T>) {
         head(out, "str", x.size());
         put_text(out, x, depth == 0 ? MAX_ELEMENTS : MAX_TEXT);
-    } else if constexpr (std::is_array_v<T> && Char<std::remove_extent_t<T>>) {
-        size_t n = strnlen((const char*)x, std::extent_v<T>);
+    } else if constexpr (CharArray<T>) {
+        size_t n = strnlen((const char*)x, std::extent_v<std::remove_cvref_t<T>>);
         if (n && (unsigned char)x[0] == 0xAA) n = 0;
         head(out, "str", n);
         put_text(out, std::string_view((const char*)x, n), depth == 0 ? MAX_ELEMENTS : MAX_TEXT);
@@ -510,97 +556,121 @@ template <class T> const char* tag_slot(const void* p) {
 
 template <class C> bool locate_in(const C& obj, const void* it_tag, const void* it_ptr, IterHit& hit, int depth) {
     if (depth > MAX_DEPTH) return false;
-    if constexpr (Record<C>) {
+    using Base = std::remove_cvref_t<C>;
+    if constexpr (Record<Base>) {
         return obj.rp_locate_(it_tag, it_ptr, hit, depth);
-    } else if constexpr (Ranged<C> && !std::is_same_v<C, std::vector<bool>>) {
-        auto check_fwd = [&]<class It>() -> bool {
-            if (it_tag != type_tag<It>()) return false;
-            const It& target = *static_cast<const It*>(it_ptr);
-            size_t idx = 0;
-            for (auto cur = obj.begin(); cur != obj.end(); ++cur, ++idx) {
-                if (cur == target) {
-                    hit.state = "at";
+    } else if constexpr (is_pair<Base>::value) {
+        hit.path.push_back(0);
+        if (locate_in(obj.first, it_tag, it_ptr, hit, depth + 1)) return true;
+        hit.path.back() = 1;
+        if (locate_in(obj.second, it_tag, it_ptr, hit, depth + 1)) return true;
+        hit.path.pop_back();
+        return false;
+    } else if constexpr (is_tuple<Base>::value) {
+        bool found = false;
+        size_t idx = 0;
+        std::apply([&](const auto&... e) {
+            (([&] {
+                if (!found) {
                     hit.path.push_back(idx);
-                    hit.elem_node = emit_child(*cur, 0);
-                    return true;
+                    if (locate_in(e, it_tag, it_ptr, hit, depth + 1)) found = true;
+                    else hit.path.pop_back();
                 }
-            }
-            if (target == obj.end()) {
-                hit.state = "end";
-                return true;
-            }
-            return false;
-        };
-        if constexpr (requires { typename C::iterator; obj.begin(); obj.end(); }) {
-            if (check_fwd.template operator()<typename C::iterator>()) return true;
-        }
-        if constexpr (requires { typename C::const_iterator; obj.cbegin(); obj.cend(); }) {
-            if (!std::is_same_v<typename C::const_iterator, typename C::iterator>) {
-                if (it_tag == type_tag<typename C::const_iterator>()) {
-                    const auto& target = *static_cast<const typename C::const_iterator*>(it_ptr);
-                    size_t idx = 0;
-                    for (auto cur = obj.cbegin(); cur != obj.cend(); ++cur, ++idx) {
-                        if (cur == target) {
-                            hit.state = "at";
-                            hit.path.push_back(idx);
-                            hit.elem_node = emit_child(*cur, 0);
-                            return true;
-                        }
-                    }
-                    if (target == obj.cend()) { hit.state = "end"; return true; }
+                idx++;
+            }()), ...);
+        }, obj);
+        return found;
+    } else if constexpr (Ranged<Base> && !Text<Base> && !CharArray<Base>) {
+        if constexpr (!std::is_array_v<Base>) {
+            auto emit_elem = [&](auto&& val) -> int {
+                if constexpr (std::is_same_v<Base, std::vector<bool>>) {
+                    bool b = (bool)val;
+                    return emit_child(b, 0);
+                } else {
+                    return emit_child(val, 0);
                 }
-            }
-        }
-        if constexpr (requires { typename C::reverse_iterator; obj.rbegin(); obj.rend(); }) {
-            if (it_tag == type_tag<typename C::reverse_iterator>()) {
-                const auto& target = *static_cast<const typename C::reverse_iterator*>(it_ptr);
-                size_t total = (size_t)std::distance(obj.begin(), obj.end());
-                size_t ridx = 0;
-                for (auto cur = obj.rbegin(); cur != obj.rend(); ++cur, ++ridx) {
+            };
+            auto check_fwd = [&]<class It>(auto begin_it, auto end_it) -> bool {
+                if (it_tag != type_tag<It>()) return false;
+                const It& target = *static_cast<const It*>(it_ptr);
+                size_t idx = 0;
+                for (auto cur = begin_it; cur != end_it; ++cur, ++idx) {
                     if (cur == target) {
                         hit.state = "at";
-                        hit.path.push_back(total - 1 - ridx);
-                        hit.elem_node = emit_child(*cur, 0);
+                        hit.path.push_back(idx);
+                        hit.elem_node = emit_elem(*cur);
                         return true;
                     }
                 }
-                if (target == obj.rend()) { hit.state = "rend"; return true; }
+                if (target == end_it) {
+                    hit.state = "end";
+                    return true;
+                }
+                return false;
+            };
+            if constexpr (requires { typename Base::iterator; obj.begin(); obj.end(); }) {
+                if (check_fwd.template operator()<typename Base::iterator>(obj.begin(), obj.end())) return true;
             }
-        }
-        if constexpr (requires { typename C::const_reverse_iterator; obj.crbegin(); obj.crend(); }) {
-            if (!std::is_same_v<typename C::const_reverse_iterator, typename C::reverse_iterator>) {
-                if (it_tag == type_tag<typename C::const_reverse_iterator>()) {
-                    const auto& target = *static_cast<const typename C::const_reverse_iterator*>(it_ptr);
+            if constexpr (requires { typename Base::const_iterator; obj.cbegin(); obj.cend(); }) {
+                if (!std::is_same_v<typename Base::const_iterator, typename Base::iterator>) {
+                    if (check_fwd.template operator()<typename Base::const_iterator>(obj.cbegin(), obj.cend())) return true;
+                }
+            }
+            if constexpr (requires { typename Base::reverse_iterator; obj.rbegin(); obj.rend(); }) {
+                if (it_tag == type_tag<typename Base::reverse_iterator>()) {
+                    const auto& target = *static_cast<const typename Base::reverse_iterator*>(it_ptr);
                     size_t total = (size_t)std::distance(obj.begin(), obj.end());
                     size_t ridx = 0;
-                    for (auto cur = obj.crbegin(); cur != obj.crend(); ++cur, ++ridx) {
+                    for (auto cur = obj.rbegin(); cur != obj.rend(); ++cur, ++ridx) {
                         if (cur == target) {
                             hit.state = "at";
                             hit.path.push_back(total - 1 - ridx);
-                            hit.elem_node = emit_child(*cur, 0);
+                            hit.elem_node = emit_elem(*cur);
                             return true;
                         }
                     }
-                    if (target == obj.crend()) { hit.state = "rend"; return true; }
+                    if (target == obj.rend()) { hit.state = "rend"; return true; }
+                }
+            }
+            if constexpr (requires { typename Base::const_reverse_iterator; obj.crbegin(); obj.crend(); }) {
+                if (!std::is_same_v<typename Base::const_reverse_iterator, typename Base::reverse_iterator>) {
+                    if (it_tag == type_tag<typename Base::const_reverse_iterator>()) {
+                        const auto& target = *static_cast<const typename Base::const_reverse_iterator*>(it_ptr);
+                        size_t total = (size_t)std::distance(obj.begin(), obj.end());
+                        size_t ridx = 0;
+                        for (auto cur = obj.crbegin(); cur != obj.crend(); ++cur, ++ridx) {
+                            if (cur == target) {
+                                hit.state = "at";
+                                hit.path.push_back(total - 1 - ridx);
+                                hit.elem_node = emit_elem(*cur);
+                                return true;
+                            }
+                        }
+                        if (target == obj.crend()) { hit.state = "rend"; return true; }
+                    }
                 }
             }
         }
-        using E = std::decay_t<decltype(*std::begin(obj))>;
-        if constexpr (Ranged<E> || Record<E>) {
-            size_t idx = 0;
-            for (const auto& elem : obj) {
-                hit.path.push_back(idx);
-                if (locate_in(elem, it_tag, it_ptr, hit, depth + 1)) return true;
-                hit.path.pop_back();
-                idx++;
-            }
-        } else if constexpr (Mapped<C>) {
-            size_t idx = 0;
-            for (const auto& [k, v] : obj) {
-                hit.path.push_back(idx);
-                if (locate_in(v, it_tag, it_ptr, hit, depth + 1)) return true;
-                hit.path.pop_back();
-                idx++;
+        if constexpr (!std::is_same_v<Base, std::vector<bool>>) {
+            if constexpr (Mapped<Base>) {
+                size_t idx = 0;
+                for (const auto& [k, v] : obj) {
+                    hit.path.push_back(idx);
+                    if (locate_in(v, it_tag, it_ptr, hit, depth + 1)) return true;
+                    hit.path.pop_back();
+                    idx++;
+                }
+            } else {
+                using E = std::remove_cvref_t<decltype(*std::begin(obj))>;
+                if constexpr ((Ranged<E> && !Text<E> && !CharArray<E>) || Record<E> || is_pair<E>::value || is_tuple<E>::value) {
+                    size_t idx = 0;
+                    for (const auto& elem : obj) {
+                        hit.path.push_back(idx);
+                        if (locate_in(elem, it_tag, it_ptr, hit, depth + 1)) return true;
+                        hit.path.pop_back();
+                        idx++;
+                    }
+                }
             }
         }
     }
@@ -611,12 +681,25 @@ template <class T> bool locate_slot(const void* p, const void* it_tag, const voi
     return locate_in(*static_cast<const T*>(p), it_tag, it_ptr, hit, 0);
 }
 
+inline void write_iter_hit(const char* target_name, const IterHit& hit, std::string& out) {
+    head(out, "iter", hit.state && !std::strcmp(hit.state, "at") ? 1 : 0);
+    out += hit.state;
+    out += '\x1f';
+    out += target_name;
+    out += '\x1f';
+    for (size_t i = 0; i < hit.path.size(); i++) {
+        if (i) out += ',';
+        out += std::to_string(hit.path[i]);
+    }
+    if (hit.elem_node >= 0) {
+        out += '\x1f';
+        out += std::to_string(hit.elem_node);
+    }
+}
+
 template <class It> void show_iter_slot(const void* p, const std::vector<size_t>& visible, std::string& out) {
     const It& it = *static_cast<const It*>(p);
     if (untouched(it)) { head(out, "unset", 0); return; }
-    if constexpr (std::default_initializable<It> && std::equality_comparable<It>) {
-        if (it == It{}) { head(out, "iter", 0); out += "null"; return; }
-    }
     const void* tag = type_tag<It>();
     auto& vs = slots();
     for (size_t idx : visible) {
@@ -624,21 +707,21 @@ template <class It> void show_iter_slot(const void* p, const std::vector<size_t>
         if (c.is_iter || !c.locate) continue;
         IterHit hit;
         if (c.locate(c.at, tag, p, hit)) {
-            head(out, "iter", hit.state && !std::strcmp(hit.state, "at") ? 1 : 0);
-            out += hit.state;
-            out += '\x1f';
-            out += c.name;
-            out += '\x1f';
-            for (size_t i = 0; i < hit.path.size(); i++) {
-                if (i) out += ',';
-                out += std::to_string(hit.path[i]);
-            }
-            if (hit.elem_node >= 0) {
-                out += '\x1f';
-                out += std::to_string(hit.elem_node);
-            }
+            write_iter_hit(c.name, hit, out);
             return;
         }
+    }
+    for (size_t idx = vs.size(); idx-- > 0;) {
+        Slot& c = vs[idx];
+        if (c.is_iter || !c.locate || std::find(visible.begin(), visible.end(), idx) != visible.end()) continue;
+        IterHit hit;
+        if (c.locate(c.at, tag, p, hit)) {
+            write_iter_hit(c.name, hit, out);
+            return;
+        }
+    }
+    if constexpr (std::default_initializable<It> && std::equality_comparable<It>) {
+        if (it == It{}) { head(out, "iter", 0); out += "null"; return; }
     }
     head(out, "iter", 0);
     out += "detached";
@@ -663,6 +746,9 @@ struct ConstVar {
         if constexpr (IterLike<T>) {
             tracked = true;
             slots().push_back({name, (const void*)std::addressof(x), true, &count_slot<T>, &tag_slot<T>, nullptr, nullptr, &show_iter_slot<T>, calls().empty() ? 0 : calls().back().id, "", -1});
+        } else if constexpr (!ScalarAtom<T>) {
+            tracked = true;
+            slots().push_back({name, (const void*)std::addressof(x), false, &count_slot<T>, &tag_slot<T>, &show<T>, &locate_slot<T>, nullptr, calls().empty() ? 0 : calls().back().id, "", -1});
         }
     }
     ~ConstVar() { if (tracked && !slots().empty()) slots().pop_back(); }
@@ -684,7 +770,7 @@ struct Var {
 // Records the state just before `line` runs. Always true, so it can lead a condition.
 inline bool at(int line) {
     if (done) return true;
-    last_line = line;
+    int fault_line = last_line > 0 ? last_line : line;
     auto& cs = calls();
     auto& vs = slots();
     // Globals, the running function, and the functions a lambda was written inside.
@@ -709,7 +795,10 @@ inline bool at(int line) {
         Slot& s = vs[idx];
         if (s.is_iter) continue;
         size_t n = s.count(s.at);
-        if (n >= MAX_ELEMENTS) finish_overload(s.name, s.kind_tag(s.at), n);
+        if (n >= MAX_ELEMENTS) {
+            last_line = fault_line;
+            finish_overload(s.name, s.kind_tag(s.at), n);
+        }
         now.clear();
         s.show(s.at, now);
         if (now.empty()) continue;
@@ -719,6 +808,7 @@ inline bool at(int line) {
             pending() += "N\t" + std::to_string(s.version) + "\t" + s.name + "\t" + now + "\n";
         }
     }
+    last_line = line;
     for (size_t idx : visible) {
         Slot& s = vs[idx];
         if (!s.is_iter || !s.show_iter) continue;

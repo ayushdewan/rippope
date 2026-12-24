@@ -103,25 +103,28 @@ def count_elements(x, depth=0, seen=None):
     seen.add(oid)
     try:
         if isinstance(x, dict):
+            base_n = len(x)
+            if base_n >= MAX_ELEMENTS:
+                return base_n
             tot = 0
-            for v in x.values():
-                tot += max(1, count_elements(v, depth + 1, seen))
+            for k, v in x.items():
+                ek = max(1, count_elements(k, depth + 1, seen))
+                ev = max(1, count_elements(v, depth + 1, seen))
+                tot += ek + ev - 1
                 if tot >= MAX_ELEMENTS:
-                    return tot
+                    return max(tot, base_n)
             return tot
         if isinstance(x, (list, tuple, set, frozenset, collections.deque)) or type(x).__name__ == "array":
-            if depth == 0 and is_true_grid(x):
-                tot = 0
-                for r in x:
-                    tot += len(r)
-                    if tot >= MAX_ELEMENTS:
-                        return tot
-                return tot
+            if is_true_grid(x):
+                return sum(len(r) for r in x)
+            base_n = len(x)
+            if base_n >= MAX_ELEMENTS:
+                return base_n
             tot = 0
             for e in x:
                 tot += max(1, count_elements(e, depth + 1, seen))
                 if tot >= MAX_ELEMENTS:
-                    return tot
+                    return max(tot, base_n)
             return tot
         fields = object_fields(x)
         if fields is not None:
@@ -136,11 +139,8 @@ def count_elements(x, depth=0, seen=None):
         seen.discard(oid)
 
 
-def emit_child(x, depth, seen):
+def emit_body(body):
     global versions
-    body = format_value(x, depth, seen)
-    if body is None:
-        body = "str\t1\t•" + type(x).__name__
     hit = node_cache.get(body)
     if hit is not None:
         return hit
@@ -149,6 +149,17 @@ def emit_child(x, depth, seen):
     trace.write("N\t%d\t\t%s\n" % (nid, body))
     node_cache[body] = nid
     return nid
+
+
+def emit_child(x, depth, seen):
+    body = format_value(x, depth, seen)
+    if body is None:
+        body = "str\t1\t•" + type(x).__name__
+    return emit_body(body)
+
+
+def emit_char(c):
+    return emit_body("char\t1\t" + clean(c, 1))
 
 
 def format_seq(items, depth, seen):
@@ -185,7 +196,8 @@ def format_value(x, depth=0, seen=None):
             return "tuple\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
         if isinstance(x, list) or type(x).__name__ == "array":
             if isinstance(x, list) and is_true_grid(x):
-                rows = "\x1e".join(",".join(str(emit_child(c, depth + 1, seen)) for c in r) for r in x)
+                is_char_grid = isinstance(x[0], str)
+                rows = "\x1e".join(",".join(str(emit_char(c) if is_char_grid else emit_child(c, depth + 1, seen)) for c in r) for r in x)
                 return "grid\t%d\t\x01%s" % (len(x), rows)
             return "seq\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
         if isinstance(x, (set, frozenset)):
@@ -220,7 +232,7 @@ def finish(how, line, why=""):
 
 def record(frame, line):
     global versions, steps, last_line
-    last_line = line
+    fault_line = last_line if last_line > 0 else line
     calls = []
     f = frame
     while f:
@@ -239,7 +251,7 @@ def record(frame, line):
                 continue
             n = count_elements(value)
             if n >= MAX_ELEMENTS:
-                finish("overload", line, "%s\x1f%s\x1f%d" % (name, k, n))
+                finish("overload", fault_line, "%s\x1f%s\x1f%d" % (name, k, n))
             text = format_value(value)
             if text:
                 seen[name] = (owner, text)
@@ -247,6 +259,7 @@ def record(frame, line):
                 seen.pop(name, None)
         if frame.f_locals is frame.f_globals:
             break
+    last_line = line
     ids = []
     for name, (owner, text) in seen.items():
         old = known.get((owner, name))

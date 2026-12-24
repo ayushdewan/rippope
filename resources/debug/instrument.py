@@ -304,7 +304,7 @@ class Instrumenter:
         if not plain:
             # The loop comes from a macro such as `rep(i, 0, n)`: leave its header alone.
             self.step(cur)
-            lead = "".join(self.var(n) for k in kids[:-1] for d in ([k] if k.kind in (VAR, UNEXPOSED) else self.children(k)) for n in self.names(d))
+            lead = self.var_decls([d for k in kids[:-1] for d in ([k] if k.kind in (VAR, UNEXPOSED) else self.children(k))])
             if kind != IF:
                 self.body(kids[-1], owner, lead + " rp_::at(%d);" % line, off, " rp_::at(%d);" % line)
             return
@@ -314,7 +314,7 @@ class Instrumenter:
         head = [k for k in kids if self.start(k)[0] < closed]
         for k in head:
             self.lambdas(k, owner, "")
-        fresh = [n for k in head for d in ([k] if k.kind in (VAR, UNEXPOSED) else self.children(k) if k.kind == DECL else []) for n in self.names(d)]
+        fresh_decls = [d for k in head for d in ([k] if k.kind in (VAR, UNEXPOSED) else self.children(k) if k.kind == DECL else [])]
         if kind == SWITCH:
             self.step(cur)
             if inner and inner[0].kind == COMPOUND:
@@ -322,14 +322,14 @@ class Instrumenter:
         elif kind == IF:
             self.step(cur)
             for k in inner:
-                self.body(k, owner, "".join(self.var(n) for n in fresh) if k is inner[0] else "", off)
+                self.body(k, owner, self.var_decls(fresh_decls) if k is inner[0] else "", off)
         elif kind == RANGE_FOR:
             self.step(cur)
             # The step at the end keeps moving on to the next item apart from the last line of the body.
-            self.body(inner[-1], owner, "".join(self.var(n) for n in fresh) + " rp_::at(%d);" % line, off, " rp_::at(%d);" % line)
+            self.body(inner[-1], owner, self.var_decls(fresh_decls) + " rp_::at(%d);" % line, off, " rp_::at(%d);" % line)
         elif kind == WHILE:
             if any(k.kind in (VAR, DECL) for k in head):
-                self.body(inner[-1], owner, "".join(self.var(n) for n in fresh) + " rp_::at(%d);" % line, off)
+                self.body(inner[-1], owner, self.var_decls(fresh_decls) + " rp_::at(%d);" % line, off)
             else:
                 self.put(opened + 1, "rp_::at(%d) && (" % line)
                 self.put(closed, ")")
@@ -337,7 +337,7 @@ class Instrumenter:
         elif len(semis) == 2:
             # The counter moves in front of the loop so it can be watched from the first check on.
             self.put(off, "{ ", opened + 1 - off)
-            self.put(semis[0] + 1, "".join(self.var(n) for n in fresh) + " for (; rp_::at(%d)" % line)
+            self.put(semis[0] + 1, self.var_decls(fresh_decls) + " for (; rp_::at(%d)" % line)
             if self.src[semis[0] + 1:semis[1]].strip():
                 self.put(semis[0] + 1, " && (")
                 self.put(semis[1], ")")
