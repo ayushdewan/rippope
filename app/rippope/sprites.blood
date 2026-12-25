@@ -57,26 +57,94 @@ pub const SPRITE_H: u64 = 320
 pub const SPRITE_FOOT: u64 = 4
 pub const IDLE_FRAMES: u64 = 20
 pub const IDLE_FRAME_MS: u64 = 200
+pub const COMBAT_ENTER_FRAMES: u64 = 12
+pub const COMBAT_FRAMES: u64 = 16
+pub const COMBAT_FRAME_MS: u64 = 48
+pub const FAILURE_FRAMES: u64 = 20
+pub const FAILURE_MID_FRAME: u64 = 9
+pub const CELEBRATE_FRAMES: u64 = 20
+pub const CELEBRATE_MID_FRAME: u64 = 9
+
+/// Baked frame bank for each hero animation state and transition.
+@derive(Copy, Eq, Show)
+pub enum HeroClip {
+    Idle,
+    CombatEnter,
+    Combat,
+    Failure,
+    Celebrate,
+}
+
+pub const ALL_CLIPS: [HeroClip; 5] = [.Idle, .CombatEnter, .Combat, .Failure, .Celebrate]
+
+pub fn HeroClip.frame_count(c: HeroClip) -> u64 {
+    match c {
+        .Idle => IDLE_FRAMES,
+        .CombatEnter => COMBAT_ENTER_FRAMES,
+        .Combat => COMBAT_FRAMES,
+        .Failure => FAILURE_FRAMES,
+        .Celebrate => CELEBRATE_FRAMES,
+    }
+}
+
+/// On-screen draw scale compensating bake-canvas padding so every clip renders the hero at exact 1.0x body height.
+pub fn HeroClip.scale(c: HeroClip) -> f32 {
+    match c {
+        .Idle => 1.0,
+        .CombatEnter | .Combat | .Failure => 1.15,
+        .Celebrate => 1.30,
+    }
+}
+
+pub fn HeroClip.slug(c: HeroClip) -> str {
+    match c {
+        .Idle => "idle",
+        .CombatEnter => "combat_enter",
+        .Combat => "combat",
+        .Failure => "failure",
+        .Celebrate => "celebrate",
+    }
+}
+
+/// Exact baked frame chosen by the animation state machine.
+@derive(Copy, Eq, Show)
+pub struct ClipSample {
+    pub clip: HeroClip,
+    pub frame: u64,
+}
+
+/// Uploaded animated clip banks for one hero.
+pub struct HeroClips {
+    pub idle: Vec<ui.ImageId>,
+    pub combat_enter: Vec<ui.ImageId>,
+    pub combat: Vec<ui.ImageId>,
+    pub failure: Vec<ui.ImageId>,
+    pub celebrate: Vec<ui.ImageId>,
+}
+
+pub fn HeroClips.empty() -> HeroClips {
+    HeroClips { idle: [], combat_enter: [], combat: [], failure: [], celebrate: [] }
+}
 
 /// Uploaded images indexed by `HeroId`, then pose. Poses without art stay empty.
 pub struct HeroArt {
     pub banks: Vec<Vec<ui.ImageId>>,
-    pub idle_loops: Vec<Vec<ui.ImageId>>,
+    pub clips: Vec<HeroClips>,
     pub active: HeroId,
 }
 
 pub fn HeroArt.none() -> HeroArt {
     let banks: Vec<Vec<ui.ImageId>> = []
-    let idle_loops: Vec<Vec<ui.ImageId>> = []
+    let clips: Vec<HeroClips> = []
     for _ in ALL_HEROES {
         let bank: Vec<ui.ImageId> = []
         for _ in 0..4u64 {
             bank.push(ui.ImageId.none())
         }
         banks.push(move bank)
-        idle_loops.push([])
+        clips.push(HeroClips.empty())
     }
-    HeroArt { banks: move banks, idle_loops: move idle_loops, active: .Catherine }
+    HeroArt { banks: move banks, clips: move clips, active: .Catherine }
 }
 
 priv fn pose_index(mood: HeroMood) -> u64 {
@@ -119,12 +187,48 @@ pub fn HeroArt.pick(a: HeroArt, mood: HeroMood) -> ui.ImageId {
     ui.ImageId.none()
 }
 
+priv fn pick_from_vec(frames: Vec<ui.ImageId>, frame_idx: u64) -> Option<ui.ImageId> {
+    if frames.is_empty() {
+        return .None
+    }
+    let clamped = if frame_idx >= frames.len() { frames.len() - 1 } else { frame_idx }
+    if !frames[clamped].is_none() { .Some(frames[clamped]) } else { .None }
+}
+
+/// Picks a specific baked animation frame for `clip`, clamped to the clip's loaded length.
+pub fn HeroArt.pick_clip_frame(a: HeroArt, clip: HeroClip, frame_idx: u64) -> Option<ui.ImageId> {
+    let idx = a.active.index()
+    if idx < a.clips.len() {
+        return match clip {
+            .Idle => pick_from_vec(a.clips[idx].idle, frame_idx),
+            .CombatEnter => pick_from_vec(a.clips[idx].combat_enter, frame_idx),
+            .Combat => pick_from_vec(a.clips[idx].combat, frame_idx),
+            .Failure => pick_from_vec(a.clips[idx].failure, frame_idx),
+            .Celebrate => pick_from_vec(a.clips[idx].celebrate, frame_idx),
+        }
+    }
+    .None
+}
+
 /// Picks the current looping idle frame when baked idle frames are loaded.
 pub fn HeroArt.pick_idle_frame(a: HeroArt, now_ns: u64) -> Option<ui.ImageId> {
     let idx = a.active.index()
-    if idx < a.idle_loops.len() && !a.idle_loops[idx].is_empty() {
-        let frames = a.idle_loops[idx]
+    if idx < a.clips.len() && !a.clips[idx].idle.is_empty() {
+        let frames = a.clips[idx].idle
         let frame_idx = (now_ns / (IDLE_FRAME_MS * 1_000_000u64)) % frames.len()
+        if !frames[frame_idx].is_none() {
+            return .Some(frames[frame_idx])
+        }
+    }
+    .None
+}
+
+/// Picks the current looping combat frame when baked combat frames are loaded.
+pub fn HeroArt.pick_combat_frame(a: HeroArt, now_ns: u64) -> Option<ui.ImageId> {
+    let idx = a.active.index()
+    if idx < a.clips.len() && !a.clips[idx].combat.is_empty() {
+        let frames = a.clips[idx].combat
+        let frame_idx = (now_ns / (COMBAT_FRAME_MS * 1_000_000u64)) % frames.len()
         if !frames[frame_idx].is_none() {
             return .Some(frames[frame_idx])
         }
@@ -141,14 +245,20 @@ pub fn hero_names(prefix: str = "") -> Vec<str> {
     names
 }
 
-/// File names of the looping idle animation frames for a hero.
-pub fn hero_idle_names(prefix: str = "") -> Vec<str> {
+/// File names of the frames for one animated clip of a hero.
+pub fn hero_clip_names(prefix: str, clip: HeroClip) -> Vec<str> {
     let names: Vec<str> = []
-    for i in 0..IDLE_FRAMES {
+    let slug = clip.slug()
+    for i in 0..clip.frame_count() {
         let pad = if i < 10 { "0${i}" } else { "${i}" }
-        names.push("${prefix}idle_${pad}")
+        names.push("${prefix}${slug}_${pad}")
     }
     names
+}
+
+/// File names of the looping idle animation frames for a hero.
+pub fn hero_idle_names(prefix: str = "") -> Vec<str> {
+    hero_clip_names(prefix, .Idle)
 }
 
 priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
@@ -164,40 +274,46 @@ priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str)
             std.sys.IoError { .. } => continue,
         }
         if bytes.len() == SPRITE_W * SPRITE_H * 4 {
-            let id = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
-            r.picture(id, bytes.view_of(), SPRITE_W, SPRITE_H)
-            out[i] = id
+            out[i] = r.upload(bytes.view_of(), SPRITE_W, SPRITE_H)
         }
     }
     out
 }
 
-priv fn upload_idle_loop(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+priv fn upload_clip(mut sh: ui.Window, mut r: render.Renderer, prefix: str, clip: HeroClip) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
     let out: Vec<ui.ImageId> = []
-    for name in hero_idle_names(prefix) {
+    for name in hero_clip_names(prefix, clip) {
         let bytes = try {
             std.sys.Fs.read("resources/sprites/${name}.rgba")?
         } catch {
             std.sys.IoError { .. } => continue,
         }
         if bytes.len() == SPRITE_W * SPRITE_H * 4 {
-            let id = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
-            r.picture(id, bytes.view_of(), SPRITE_W, SPRITE_H)
-            out.push(id)
+            out.push(r.upload(bytes.view_of(), SPRITE_W, SPRITE_H))
         }
     }
     out
 }
 
+priv fn upload_hero_clips(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> HeroClips needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    HeroClips {
+        idle: upload_clip(mut sh, mut r, prefix, .Idle),
+        combat_enter: upload_clip(mut sh, mut r, prefix, .CombatEnter),
+        combat: upload_clip(mut sh, mut r, prefix, .Combat),
+        failure: upload_clip(mut sh, mut r, prefix, .Failure),
+        celebrate: upload_clip(mut sh, mut r, prefix, .Celebrate),
+    }
+}
+
 /// Uploads whatever sprites exist under `resources/sprites`.
 pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
     let banks: Vec<Vec<ui.ImageId>> = []
-    let idle_loops: Vec<Vec<ui.ImageId>> = []
+    let clips: Vec<HeroClips> = []
     for h in ALL_HEROES {
         banks.push(upload_hero_bank(mut sh, mut r, h.prefix()))
-        idle_loops.push(upload_idle_loop(mut sh, mut r, h.prefix()))
+        clips.push(upload_hero_clips(mut sh, mut r, h.prefix()))
     }
-    HeroArt { banks: move banks, idle_loops: move idle_loops, active: .Catherine }
+    HeroArt { banks: move banks, clips: move clips, active: .Catherine }
 }
 
 /// Width of a sprite drawn `height` points tall.
@@ -272,6 +388,7 @@ priv fn draw_hero_layer(
     key: str,
     art: HeroArt,
     mood: HeroMood,
+    sample: Option<ClipSample>,
     x: f32,
     foot: f32,
     height: f32,
@@ -285,11 +402,24 @@ priv fn draw_hero_layer(
     if opacity <= 0.005 {
         return
     }
+    if sample is .Some(s) {
+        if art.pick_clip_frame(s.clip, s.frame) is .Some(frame) {
+            let scaled_h = height * s.clip.scale()
+            draw_sprite_image(mut v, key, frame, x, foot, sprite_width(scaled_h) * sx, scaled_h * sy, opacity)
+            return
+        }
+    }
     let scaled_h = height * pose_scale(art.active, mood)
     if mood == .Idle {
         let idle_t: u64 = if idle_frame0 { 0u64 } else { idle_clock_ns }
         if art.pick_idle_frame(idle_t) is .Some(frame) {
             draw_sprite_image(mut v, key, frame, x, foot, sprite_width(scaled_h) * sx, scaled_h * sy, opacity)
+            return
+        }
+    } else if mood == .Casting {
+        if art.pick_combat_frame(now_ns) is .Some(frame) {
+            let h = height * HeroClip.Combat.scale()
+            draw_sprite_image(mut v, key, frame, x, foot, sprite_width(h) * sx, h * sy, opacity)
             return
         }
     }
@@ -309,6 +439,57 @@ priv fn draw_hero_layer(
     draw_sprite_image(mut v, key, image, x, foot, w, h, opacity)
 }
 
+pub fn draw_hero_animated(
+    mut v: ui.View<Msg>,
+    key: str,
+    art: HeroArt,
+    mood: HeroMood,
+    from: Option<HeroMood>,
+    sample: Option<ClipSample>,
+    from_sample: Option<ClipSample>,
+    blend: f32,
+    clip_blend: f32,
+    x: f32,
+    foot: f32,
+    height: f32,
+    sx: f32,
+    sy: f32,
+    now_ns: u64,
+    idle_clock_ns: u64,
+    idle_frame0: bool,
+) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill }) { v =>
+        let has_from_sample = if from_sample is .Some(fs) { art.pick_clip_frame(fs.clip, fs.frame).is_some() } else { false }
+        let has_to_sample = if sample is .Some(ts) { art.pick_clip_frame(ts.clip, ts.frame).is_some() } else { false }
+        let blending_clips = has_from_sample && has_to_sample && from_sample != sample && clip_blend < 0.999
+        let blending_moods = if !has_to_sample {
+            if from is .Some(prev) { prev != mood && blend < 0.999 } else { false }
+        } else {
+            false
+        }
+        if blending_clips {
+            let (from_a, to_a) = crossfade_alphas(clip_blend)
+            let prev_mood = from ?? mood
+            draw_hero_layer(mut v, "from", art, prev_mood, from_sample, x, foot, height, sx, sy, from_a, now_ns, idle_clock_ns, idle_frame0)
+            draw_hero_layer(mut v, "to", art, mood, sample, x, foot, height, sx, sy, to_a, now_ns, idle_clock_ns, idle_frame0)
+        } else if blending_moods {
+            if from is .Some(prev) {
+                let has_art = !art.pick(mood).is_none() || (mood == .Idle && art.pick_idle_frame(0u64).is_some())
+                if has_art {
+                    let (from_a, to_a) = crossfade_alphas(blend)
+                    draw_hero_layer(mut v, "from", art, prev, .None, x, foot, height, sx, sy, from_a, now_ns, idle_clock_ns, idle_frame0)
+                    draw_hero_layer(mut v, "to", art, mood, .None, x, foot, height, sx, sy, to_a, now_ns, idle_clock_ns, idle_frame0)
+                } else {
+                    let shown = if blend < 0.5 { prev } else { mood }
+                    draw_hero_layer(mut v, "to", art, shown, .None, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
+                }
+            }
+        } else {
+            draw_hero_layer(mut v, "to", art, mood, sample, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
+        }
+    }
+}
+
 pub fn draw_hero_blended(
     mut v: ui.View<Msg>,
     key: str,
@@ -325,27 +506,20 @@ pub fn draw_hero_blended(
     idle_clock_ns: u64,
     idle_frame0: bool,
 ) {
-    v.stack(key, ui.Box { w: .Fill, h: .Fill }) { v =>
-        let blending = if from is .Some(prev) { prev != mood && blend < 0.999 } else { false }
-        if blending {
-            if from is .Some(prev) {
-                let has_art = !art.pick(mood).is_none() || (mood == .Idle && art.pick_idle_frame(0u64).is_some())
-                if has_art {
-                    let (from_a, to_a) = crossfade_alphas(blend)
-                    draw_hero_layer(mut v, "from", art, prev, x, foot, height, sx, sy, from_a, now_ns, idle_clock_ns, idle_frame0)
-                    draw_hero_layer(mut v, "to", art, mood, x, foot, height, sx, sy, to_a, now_ns, idle_clock_ns, idle_frame0)
-                } else {
-                    let shown = if blend < 0.5 { prev } else { mood }
-                    draw_hero_layer(mut v, "to", art, shown, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
-                }
-            }
-        } else {
-            draw_hero_layer(mut v, "to", art, mood, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
-        }
-    }
+    draw_hero_animated(mut v, key, art, mood, from, .None, .None, blend, 1.0, x, foot, height, sx, sy, now_ns, idle_clock_ns, idle_frame0)
 }
 
 /// Draws the active hero with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
 pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
-    draw_hero_blended(mut v, key, art, mood, .None, 1.0, x, foot, height, 1.0, 1.0, now_ns, now_ns, false)
+    let sample: Option<ClipSample> = match mood {
+        .Idle => .None,
+        .Casting => .None,
+        .Hurt => .Some(ClipSample { clip: .Failure, frame: FAILURE_MID_FRAME }),
+        .Victory => {
+            let sway = (now_ns / 160_000_000u64) % 4u64
+            let frame = if sway == 0 { 8u64 } else if sway == 1 { 9u64 } else if sway == 2 { 10u64 } else { 9u64 }
+            .Some(ClipSample { clip: .Celebrate, frame })
+        },
+    }
+    draw_hero_animated(mut v, key, art, mood, .None, sample, .None, 1.0, 1.0, x, foot, height, 1.0, 1.0, now_ns, now_ns, false)
 }

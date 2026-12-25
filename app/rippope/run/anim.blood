@@ -99,11 +99,32 @@ pub struct Sequence {
     pub impact: Impact,
 }
 
+/// Explicit hero animation state machine ensuring adjacent clips share matching anchor frames
+/// (`P_IDLE`, `P_COMBAT`, `P_FAILURE`, `P_CELEBRATE`).
+@derive(Copy, Eq, Show)
+pub enum HeroAnimState {
+    Idle,
+    CombatEnter,
+    CombatLoop,
+    CombatStrike,
+    FailureToCombat,
+    FailureHit,
+    FailureRepeat,
+    FailureRecover,
+    CombatToFailureRecover,
+    Celebrate,
+    CombatExit,
+}
+
 @derive(Copy)
 pub struct FramePose {
+    pub hero_state: HeroAnimState,
     pub hero_mood: rippope.HeroMood,
     pub hero_from: Option<rippope.HeroMood>,
+    pub hero_sample: Option<rippope.ClipSample>,
+    pub hero_from_sample: Option<rippope.ClipSample>,
     pub hero_blend: f32,
+    pub hero_clip_blend: f32,
     pub hero_dx: f32,
     pub hero_dy: f32,
     pub hero_sx: f32,
@@ -114,6 +135,31 @@ pub struct FramePose {
     pub foe_scale: f32,
     pub foe_opacity: f32,
     pub foe_alive: bool,
+}
+
+/// Maps normalized progress `u` in `[0, 1]` onto clip frames `[f0..f1]` (supports both forward and reverse playback).
+pub fn sample_range(clip: rippope.HeroClip, f0: u64, f1: u64, u: f32) -> rippope.ClipSample {
+    let k = clamp01(u)
+    let frame = if f1 >= f0 {
+        let span = f1 - f0
+        let off = (k * span.to_f32() + 0.5).to_u64()
+        f0 + (if off > span { span } else { off })
+    } else {
+        let span = f0 - f1
+        let off = (k * span.to_f32() + 0.5).to_u64()
+        f0 - (if off > span { span } else { off })
+    }
+    rippope.ClipSample { clip, frame }
+}
+
+pub fn idle_sample(idle_clock_ns: u64) -> rippope.ClipSample {
+    let frame = (idle_clock_ns / (rippope.IDLE_FRAME_MS * 1_000_000u64)) % rippope.IDLE_FRAMES
+    rippope.ClipSample { clip: .Idle, frame }
+}
+
+pub fn combat_loop_sample(loop_age_ns: u64) -> rippope.ClipSample {
+    let frame = (loop_age_ns / (rippope.COMBAT_FRAME_MS * 1_000_000u64)) % rippope.COMBAT_FRAMES
+    rippope.ClipSample { clip: .Combat, frame }
 }
 
 /// One timed segment in a multi-step sequence chain (for future cutscenes, intros, or combos).
@@ -185,19 +231,53 @@ pub fn hero_glow_color(hero: rippope.HeroId, pal: rippope.Palette) -> ui.Color {
     resolve_tint(hero_tint(hero), pal)
 }
 
-pub fn apply_intro(pose: FramePose, u: f32) -> FramePose {
+pub fn apply_intro(pose: FramePose, u: f32, idle_clock_ns: u64) -> FramePose {
     let k = clamp01(u)
     let dip = rippope.swell(clamp01(k * 1.6))
     let lean = rippope.swell(clamp01((k - 0.25) / 0.75))
     let out = pose
+    out.hero_state = .CombatEnter
     out.hero_dx += 5.0 * lean
     out.hero_dy += 3.0 * dip
     out.hero_sx += 0.045 * dip - 0.02 * lean
     out.hero_sy += -0.045 * dip + 0.025 * lean
+    out.hero_sample = .Some(sample_range(.CombatEnter, 0u64, rippope.COMBAT_ENTER_FRAMES - 1, k))
+    if k < 0.22 {
+        out.hero_from_sample = .Some(idle_sample(idle_clock_ns))
+        out.hero_clip_blend = k / 0.22
+    } else {
+        out.hero_from_sample = .None
+        out.hero_clip_blend = 1.0
+    }
     if out.hero_from.is_none() && out.hero_mood != .Idle {
         out.hero_from = .Some(.Idle)
         out.hero_blend = k
         out.hero_idle_frame0 = true
+    }
+    out
+}
+
+pub fn apply_combat_exit(pose: FramePose, u: f32, from_u: f32, from_hurt: bool = false) -> FramePose {
+    let k = clamp01(u)
+    let out = pose
+    out.hero_state = .CombatExit
+    out.hero_mood = .Idle
+    out.hero_from = .Some(if from_hurt { .Hurt } else { .Casting })
+    out.hero_blend = k
+    out.hero_idle_frame0 = true
+    if from_hurt {
+        out.hero_sample = .Some(sample_range(.Failure, rippope.FAILURE_MID_FRAME, rippope.FAILURE_FRAMES - 1, k))
+    } else {
+        let rev = clamp01(from_u * (1.0 - k))
+        out.hero_sample = .Some(sample_range(.CombatEnter, 0u64, rippope.COMBAT_ENTER_FRAMES - 1, rev))
+    }
+    if k > 0.82 {
+        out.hero_from_sample = out.hero_sample
+        out.hero_sample = .Some(rippope.ClipSample { clip: .Idle, frame: 0u64 })
+        out.hero_clip_blend = (k - 0.82) / 0.18
+    } else {
+        out.hero_from_sample = .None
+        out.hero_clip_blend = 1.0
     }
     out
 }
@@ -219,9 +299,13 @@ priv fn anchor_pt(a: Anchor, pose: FramePose) -> ui.canvas.Pt {
 /// Evaluates all actor poses and transforms for `seq` at normalized progress `t`.
 pub fn eval(seq: Sequence, t: f32, clock: u64, foe_alive_default: bool) -> FramePose {
     let pose = FramePose {
+        hero_state: .Idle,
         hero_mood: .Idle,
         hero_from: .None,
+        hero_sample: .None,
+        hero_from_sample: .None,
         hero_blend: 1.0,
+        hero_clip_blend: 1.0,
         hero_dx: 0.0,
         hero_dy: 0.0,
         hero_sx: 1.0,

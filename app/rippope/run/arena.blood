@@ -20,7 +20,9 @@ const BOSS_SIDE: f32 = 182.0
 const TORCH_X: f32 = 22.81
 const TORCH_Y: f32 = 141.0
 
-const INTRO_NS: u64 = 180_000_000u64
+pub const COMBAT_ENTER_NS: u64 = 360_000_000u64
+pub const COMBAT_EXIT_NS: u64 = 320_000_000u64
+const INTRO_NS: u64 = COMBAT_ENTER_NS
 /// How long the closing victory or defeat pose holds.
 const FINALE_NS: u64 = 1_800_000_000u64
 /// The single beat shown when nothing ran, as after a compile error.
@@ -122,9 +124,32 @@ pub fn State.case_progress(s: State, room: u64, now_ns: u64, i: u64) -> f32 {
     if age <= each * i { 0.0 } else { (age - each * i).to_f32() / each.to_f32() }
 }
 
+/// Normalized progress in `[0, 1]` while stepping back out of combat after Stop/cancel.
+pub fn State.exit_progress(s: State, room: u64, now_ns: u64) -> Option<(f32, f32)> {
+    if s.exit_start_ns is .Some(started) && s.exit_room == room && now_ns >= started {
+        let scaled = (COMBAT_EXIT_NS.to_f32() * s.exit_from_u).to_u64()
+        let dur = if scaled < 120_000_000u64 { 120_000_000u64 } else { scaled }
+        if now_ns < started + dur {
+            return .Some(((now_ns - started).to_f32() / dur.to_f32(), s.exit_from_u))
+        }
+    }
+    .None
+}
+
+/// True while the judge is running or the arena is actively stepping through test exchanges.
+pub fn State.is_testing(s: State, room: u64, now_ns: u64) -> bool {
+    if s.busy.is_some() {
+        return true
+    }
+    match s.beat(room, now_ns).phase {
+        .Casting | .Strike { .. } => true,
+        .Finale { .. } | .Rest => false,
+    }
+}
+
 /// True while the arena needs a new frame on every tick.
 pub fn State.is_moving(s: State, room: u64, now_ns: u64) -> bool {
-    s.beat(room, now_ns).phase != .Rest
+    s.beat(room, now_ns).phase != .Rest || s.exit_progress(room, now_ns).is_some()
 }
 
 pub fn State.combat_age_ns(s: State, room: u64, now_ns: u64) -> u64 {
@@ -138,6 +163,12 @@ pub fn State.combat_age_ns(s: State, room: u64, now_ns: u64) -> u64 {
 }
 
 pub fn State.idle_clock_ns(s: State, room: u64, clock: u64) -> u64 {
+    if s.exit_start_ns is .Some(started) && s.exit_room == room && (s.replay_ns == 0 || s.replay_room != room) {
+        let scaled = (COMBAT_EXIT_NS.to_f32() * s.exit_from_u).to_u64()
+        let dur = if scaled < 120_000_000u64 { 120_000_000u64 } else { scaled }
+        let rest_at = started + dur
+        return if clock >= rest_at { clock - rest_at } else { 0u64 }
+    }
     let .Some(rep) = s.reports[room] else { return clock }
     if s.replay_ns == 0 || s.replay_room != room || s.is_running(room) {
         return clock
@@ -147,39 +178,204 @@ pub fn State.idle_clock_ns(s: State, room: u64, clock: u64) -> u64 {
     if clock >= rest_at { clock - rest_at } else { clock }
 }
 
-priv fn State.last_strike_mood(s: State, room: u64) -> rippope.HeroMood {
-    let .Some(rep) = s.reports[room] else { return .Casting }
-    let last_verdict = if rep.cases.is_empty() { rep.overall } else { rep.cases[rep.cases.len() - 1].verdict }
-    match last_verdict {
+priv fn verdict_end_mood(v: judge.Verdict) -> rippope.HeroMood {
+    match v {
         .Accepted => .Casting,
         .JudgeError => .Idle,
         _ => .Hurt,
     }
 }
 
+priv fn State.prev_strike_mood(s: State, room: u64, case_no: u64) -> rippope.HeroMood {
+    if case_no == 0 {
+        return .Casting
+    }
+    let .Some(rep) = s.reports[room] else { return .Casting }
+    let prev_i = case_no - 1
+    if prev_i < rep.cases.len() { verdict_end_mood(rep.cases[prev_i].verdict) } else { .Casting }
+}
+
+priv fn State.last_strike_mood(s: State, room: u64) -> rippope.HeroMood {
+    let .Some(rep) = s.reports[room] else { return .Casting }
+    let last_verdict = if rep.cases.is_empty() { rep.overall } else { rep.cases[rep.cases.len() - 1].verdict }
+    verdict_end_mood(last_verdict)
+}
+
+priv fn State.enter_duration_ns(s: State, room: u64, b: Beat) -> u64 {
+    if b.phase is .Strike { case_no: 0, .. } {
+        let spent: u64 = if s.cast_start_ns is .Some(cs) && s.cast_room == room && s.replay_ns >= cs {
+            s.replay_ns - cs
+        } else {
+            0u64
+        }
+        if spent < COMBAT_ENTER_NS {
+            let each = strike_ns(b.total)
+            let cap = spent + each * 38u64 / 100u64
+            return if cap < COMBAT_ENTER_NS { cap } else { COMBAT_ENTER_NS }
+        }
+    }
+    COMBAT_ENTER_NS
+}
+
+fn State.waiting_after_hurt(s: State, room: u64) -> bool {
+    let .Some(rep) = s.reports[room] else { return false }
+    if rep.cases.is_empty() {
+        return false
+    }
+    verdict_end_mood(rep.cases[rep.cases.len() - 1].verdict) == .Hurt
+}
+
 priv fn State.frame_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat, seq: Sequence, clock: u64) -> FramePose {
     let solved = world.campaign.is_solved(world.room)
     let pose = eval(seq, b.t, clock, !(solved && b.phase == .Rest))
+    let idle_clock = s.idle_clock_ns(world.room, clock)
     match b.phase {
-        .Casting | .Strike { .. } => {
-            let age = s.combat_age_ns(world.room, look.now_ns)
-            if age < INTRO_NS {
-                pose = apply_intro(pose, age.to_f32() / INTRO_NS.to_f32())
+        .Rest => {
+            if s.exit_progress(world.room, look.now_ns) is .Some((u, from_u)) {
+                pose = apply_combat_exit(pose, u, from_u, s.exit_from_hurt)
+            } else {
+                pose.hero_state = .Idle
+                pose.hero_sample = .Some(idle_sample(idle_clock))
+                pose.hero_from_sample = .None
+                pose.hero_clip_blend = 1.0
             }
         },
-        .Finale { won } => {
-            if !won && b.t <= FINALE_IN_END {
-                let prev = s.last_strike_mood(world.room)
-                if prev != .Hurt {
-                    pose.hero_from = .Some(prev)
-                    pose.hero_blend = b.t / FINALE_IN_END
-                    pose.hero_idle_frame0 = prev == .Idle
+        .Casting => {
+            let age = s.combat_age_ns(world.room, look.now_ns)
+            if age < COMBAT_ENTER_NS {
+                pose = apply_intro(pose, age.to_f32() / COMBAT_ENTER_NS.to_f32(), idle_clock)
+            } else if s.waiting_after_hurt(world.room) {
+                pose.hero_state = .FailureHit
+                pose.hero_mood = .Hurt
+                pose.hero_sample = .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+                pose.hero_from_sample = .None
+                pose.hero_clip_blend = 1.0
+            } else {
+                let loop_age = age - COMBAT_ENTER_NS
+                pose.hero_state = .CombatLoop
+                pose.hero_sample = .Some(combat_loop_sample(loop_age))
+                if loop_age < 70_000_000u64 {
+                    pose.hero_from_sample = .Some(rippope.ClipSample { clip: .CombatEnter, frame: rippope.COMBAT_ENTER_FRAMES - 1 })
+                    pose.hero_clip_blend = loop_age.to_f32() / 70_000_000.0
                 }
             }
         },
-        .Rest => {},
+        .Strike { case_no, verdict } => {
+            let age = s.combat_age_ns(world.room, look.now_ns)
+            let enter_ns = s.enter_duration_ns(world.room, b)
+            if age < enter_ns && enter_ns > 0 {
+                pose = apply_intro(pose, age.to_f32() / enter_ns.to_f32(), idle_clock)
+            } else {
+                let rem_enter_ns: u64 = if case_no == 0 {
+                    let spent: u64 = if s.cast_start_ns is .Some(cs) && s.cast_room == world.room && s.replay_ns >= cs {
+                        s.replay_ns - cs
+                    } else {
+                        0u64
+                    }
+                    if spent < enter_ns { enter_ns - spent } else { 0u64 }
+                } else {
+                    0u64
+                }
+                let each = strike_ns(b.total)
+                let start_t: f32 = if rem_enter_ns > 0 && each > 0 { rem_enter_ns.to_f32() / each.to_f32() } else { 0.0 }
+                let local = if start_t < 0.95 { clamp01((b.t - start_t) / (1.0 - start_t)) } else { 1.0 }
+                let prev_mood = s.prev_strike_mood(world.room, case_no)
+                if verdict == .Accepted {
+                    if prev_mood == .Hurt && local < 0.28 {
+                        let u = local / 0.28
+                        pose.hero_state = .FailureToCombat
+                        pose.hero_mood = .Casting
+                        pose.hero_from = .Some(.Hurt)
+                        pose.hero_blend = u
+                        pose.hero_sample = .Some(sample_range(.Failure, rippope.FAILURE_MID_FRAME, 0u64, u))
+                        pose.hero_from_sample = .None
+                        pose.hero_clip_blend = 1.0
+                    } else {
+                        let u = if prev_mood == .Hurt { clamp01((local - 0.28) / 0.72) } else { local }
+                        pose.hero_state = .CombatStrike
+                        pose.hero_sample = .Some(sample_range(.Combat, 0u64, rippope.COMBAT_FRAMES - 1, u))
+                        pose.hero_from_sample = .None
+                        pose.hero_clip_blend = 1.0
+                    }
+                } else if verdict == .JudgeError {
+                    pose = apply_combat_exit(pose, local, 1.0)
+                } else if prev_mood == .Hurt {
+                    pose.hero_state = .FailureRepeat
+                    let u_hit = if local < 0.45 {
+                        sample_range(.Failure, rippope.FAILURE_MID_FRAME, 5u64, local / 0.45)
+                    } else {
+                        sample_range(.Failure, 5u64, rippope.FAILURE_MID_FRAME, (local - 0.45) / 0.55)
+                    }
+                    pose.hero_sample = .Some(u_hit)
+                    pose.hero_from_sample = .None
+                    pose.hero_clip_blend = 1.0
+                } else {
+                    pose.hero_state = .FailureHit
+                    let u_hit = clamp01(local / 0.88)
+                    pose.hero_sample = .Some(sample_range(.Failure, 0u64, rippope.FAILURE_MID_FRAME, u_hit))
+                    pose.hero_from_sample = .None
+                    pose.hero_clip_blend = 1.0
+                }
+            }
+        },
+        .Finale { won } => {
+            if won {
+                pose.hero_state = .Celebrate
+                let cur = sample_range(.Celebrate, 0u64, rippope.CELEBRATE_FRAMES - 1, b.t)
+                if b.t < 0.06 {
+                    pose.hero_from_sample = .Some(rippope.ClipSample { clip: .Combat, frame: rippope.COMBAT_FRAMES - 1 })
+                    pose.hero_sample = .Some(cur)
+                    pose.hero_clip_blend = clamp01(b.t / 0.06)
+                } else if b.t >= FINALE_OUT_START {
+                    let u = clamp01((b.t - FINALE_OUT_START) / (1.0 - FINALE_OUT_START))
+                    pose.hero_from_sample = .Some(cur)
+                    pose.hero_sample = .Some(rippope.ClipSample { clip: .Idle, frame: 0u64 })
+                    pose.hero_clip_blend = u
+                } else {
+                    pose.hero_sample = .Some(cur)
+                    pose.hero_from_sample = .None
+                    pose.hero_clip_blend = 1.0
+                }
+            } else {
+                let prev = s.last_strike_mood(world.room)
+                if prev == .Idle {
+                    pose.hero_state = .Idle
+                    pose.hero_mood = .Idle
+                    pose.hero_sample = .Some(idle_sample(idle_clock))
+                    pose.hero_from_sample = .None
+                    pose.hero_clip_blend = 1.0
+                } else {
+                    let cur = if prev == .Hurt {
+                        pose.hero_state = .FailureRecover
+                        sample_range(.Failure, rippope.FAILURE_MID_FRAME, rippope.FAILURE_FRAMES - 1, b.t)
+                    } else {
+                        pose.hero_state = .CombatToFailureRecover
+                        if b.t <= FINALE_IN_END {
+                            pose.hero_from = .Some(prev)
+                            pose.hero_blend = b.t / FINALE_IN_END
+                            pose.hero_idle_frame0 = false
+                        }
+                        sample_range(.Failure, 0u64, rippope.FAILURE_FRAMES - 1, b.t)
+                    }
+                    if b.t >= FINALE_OUT_START {
+                        let u = clamp01((b.t - FINALE_OUT_START) / (1.0 - FINALE_OUT_START))
+                        pose.hero_from_sample = .Some(cur)
+                        pose.hero_sample = .Some(rippope.ClipSample { clip: .Idle, frame: 0u64 })
+                        pose.hero_clip_blend = u
+                    } else {
+                        pose.hero_sample = .Some(cur)
+                        pose.hero_from_sample = .None
+                        pose.hero_clip_blend = 1.0
+                    }
+                }
+            }
+        },
     }
     pose
+}
+
+pub fn State.hero_anim_state(s: State, world: rippope.World, look: rippope.Look) -> HeroAnimState {
+    s.hero_pose(world, look).hero_state
 }
 
 pub fn State.hero_pose(s: State, world: rippope.World, look: rippope.Look) -> FramePose {
@@ -283,9 +479,10 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
         if pose.foe_alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
         }
-        rippope.draw_hero_blended(
+        rippope.draw_hero_animated(
             mut v, "hero_at", look.hero_art,
-            pose.hero_mood, pose.hero_from, pose.hero_blend,
+            pose.hero_mood, pose.hero_from, pose.hero_sample, pose.hero_from_sample,
+            pose.hero_blend, pose.hero_clip_blend,
             HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL,
             pose.hero_sx, pose.hero_sy,
             clock, idle_clock, pose.hero_idle_frame0,

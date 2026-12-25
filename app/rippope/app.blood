@@ -111,6 +111,7 @@ pub fn AppState.dev_note_saved(mut s: AppState, bundle_id: str, dir: str, troubl
 /// Leaves the room that is open and goes into room `idx`.
 pub fn AppState.enter(mut s: AppState, idx: u64) {
     s.stash()
+    s.run.leave_room(mut s.out)
     s.world.room = idx
     s.debug.give_up(mut s.out)
     s.debug.clear()
@@ -134,6 +135,7 @@ fn AppState.toggle_map(mut s: AppState) {
     if s.view == .Map {
         s.view = .Editor
     } else {
+        s.run.leave_room(mut s.out)
         s.close_debug()
         s.map.show(s.world.room, s.world.campaign)
         s.view = .Map
@@ -148,6 +150,7 @@ fn AppState.toggle_debug(mut s: AppState) {
         s.close_debug()
         s.out.play(.UiClick, 0.60, 0.96)
     } else {
+        s.run.leave_room(mut s.out)
         s.view = .Debug
         s.edit.release()
         s.record()

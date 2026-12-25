@@ -69,12 +69,12 @@ test "cards are scored one after another and the finale waits for the last" {
     let _ = app.advance(app.look.now_ns + each * 3)
     assert !app.run.finale_due
     assert app.out.banner.contains("Victory")
-    // Leaving mid-replay must not lose the verdict.
+    // Leaving mid-replay stops the run instead of firing a stale verdict in the next room.
     scored(mut app, [.WrongAnswer, .Accepted, .Accepted, .Accepted])
     app.enter(1)
     let _ = app.advance(app.look.now_ns + 1)
     assert !app.run.finale_due
-    assert app.out.banner.contains("Wrong Answer")
+    assert !app.out.banner.contains("Wrong Answer")
 }
 
 test "a failed hidden test opens by itself, and clicking the hand opens another" {

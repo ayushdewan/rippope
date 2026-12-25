@@ -79,6 +79,17 @@ priv fn baseline_rise(sh: ui.Window, face: u8) -> f32 needs { ui.WindowHost } {
     if sh.font_metrics(100.0, face) is .Some(m) { (m.ascent - m.descent) / 200.0 } else { 0.378 }
 }
 
+priv fn web_clip(prefix: str, clip: rippope.HeroClip, mut next: u32, mut fires: Set<u32>) -> Vec<ui.ImageId> needs { Page } {
+    let raw = pictures(rippope.hero_clip_names(prefix, clip), mut next, mut fires)
+    let ids: Vec<ui.ImageId> = []
+    for id in raw {
+        if !id.is_none() {
+            ids.push(id)
+        }
+    }
+    ids
+}
+
 priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     Page.shaders(std.bytes.of_str(render.SCENE), std.bytes.of_str(render.ROCK), std.bytes.of_str(render.BLUR), std.bytes.of_str(render.FINISH))
     let sh = ui.Window.open(w, h, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 0.0, min_h_pt: 0.0 })
@@ -92,21 +103,21 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
     let hero_banks: Vec<Vec<ui.ImageId>> = []
-    let hero_idles: Vec<Vec<ui.ImageId>> = []
+    let hero_clips: Vec<rippope.HeroClips> = []
     for h in rippope.ALL_HEROES {
-        hero_banks.push(pictures(rippope.hero_names(h.prefix()), mut next, mut fires))
-        let raw_loop = pictures(rippope.hero_idle_names(h.prefix()), mut next, mut fires)
-        let loop_ids: Vec<ui.ImageId> = []
-        for id in raw_loop {
-            if !id.is_none() {
-                loop_ids.push(id)
-            }
-        }
-        hero_idles.push(move loop_ids)
+        let p = h.prefix()
+        hero_banks.push(pictures(rippope.hero_names(p), mut next, mut fires))
+        hero_clips.push(rippope.HeroClips {
+            idle: web_clip(p, .Idle, mut next, mut fires),
+            combat_enter: web_clip(p, .CombatEnter, mut next, mut fires),
+            combat: web_clip(p, .Combat, mut next, mut fires),
+            failure: web_clip(p, .Failure, mut next, mut fires),
+            celebrate: web_clip(p, .Celebrate, mut next, mut fires),
+        })
     }
     app.look.hero_art = rippope.HeroArt {
         banks: move hero_banks,
-        idle_loops: move hero_idles,
+        clips: move hero_clips,
         active: .Catherine,
     }
     app.look.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }

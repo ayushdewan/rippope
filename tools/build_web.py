@@ -7,6 +7,7 @@
 
 Needs what the desktop build needs, wasm-ld (`brew install lld`) and uv.
 """
+import concurrent.futures
 import hashlib
 import io
 import json
@@ -92,12 +93,18 @@ def build_fonts():
     (OUT / "fonts" / "STIXTwo-OFL.txt").write_bytes(fetched("OFL"))
 
 
+def _encode_sprite(path_str):
+    path = pathlib.Path(path_str)
+    size = FOE if path.stem.startswith("foe_") else SPRITE
+    Image.frombytes("RGBA", size, path.read_bytes()).save(OUT / "art" / f"{path.stem}.webp", quality=92, method=6)
+    return path.stem
+
+
 def build_art():
-    names = []
-    for path in sorted((RESOURCES / "sprites").glob("*.rgba")):
-        size = FOE if path.stem.startswith("foe_") else SPRITE
-        Image.frombytes("RGBA", size, path.read_bytes()).save(OUT / "art" / f"{path.stem}.webp", quality=92, method=6)
-        names.append(path.stem)
+    rgba_paths = sorted((RESOURCES / "sprites").glob("*.rgba"))
+    workers = max(1, min(os.cpu_count() or 4, 8))
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+        names = list(pool.map(_encode_sprite, [str(p) for p in rgba_paths]))
     for path in sorted((RESOURCES / "props").glob("*.webp")):
         shutil.copy(path, OUT / "art")
         names.append(path.stem)
@@ -122,4 +129,5 @@ def main():
     print(f"build/web is ready, {total / 1e6:.1f} MB. Try it with: python3 -m http.server -d build/web 8000")
 
 
-main()
+if __name__ == "__main__":
+    main()

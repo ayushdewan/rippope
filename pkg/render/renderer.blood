@@ -57,6 +57,7 @@ pub linear struct Renderer {
     priv even: bgpu.Sampler,
     priv sized: Option<Sized>,
     priv art: Map<u32, bgpu.BindGroup>,
+    priv next_art: u32,
     priv fires: Set<u32>,
     priv order: Vec<u32>,
     priv batches: Vec<Batch>,
@@ -151,7 +152,7 @@ priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move dev
         frame: d.create_buffer(size: 32 + 32 * MAX_LIGHTS, usage: bgpu_types.BufferUsages.UNIFORM | bgpu_types.BufferUsages.COPY_DST),
         instance: move instance, adapter: move adapter, device: move device, out: move out, format,
         pipelines: move pipelines, blur, finish, layout, art_layout, stores: move stores, group: .None, sized: .None,
-        art: Map.new(), fires: Set.new(), order: [], batches: [], lights: [], atlas_rows: std.buf.filled<u8>(ATLAS.to_u64() * 512, 0u8), last: (0, 0),
+        art: Map.new(), next_art: 0u32, fires: Set.new(), order: [], batches: [], lights: [], atlas_rows: std.buf.filled<u8>(ATLAS.to_u64() * 512, 0u8), last: (0, 0),
     }
     d.close()
     made
@@ -201,6 +202,14 @@ pub fn font_features(face: u8, features: str) needs { Host } {
 }
 
 /// Keeps the picture that `ui` knows as `id`. One that burns lights up what is around it.
+/// Uploads an RGBA texture directly to bgpu and allocates a unique `ui.ImageId` (unbounded by `ui.Window`'s 256-slot Metal table).
+pub fn Renderer.upload(mut r: Renderer, rgba: [u8], w: u64, h: u64, burns: bool = false) -> ui.ImageId needs { Draw } {
+    r.next_art += 1
+    let id = ui.ImageId { raw: r.next_art }
+    r.picture(id, rgba, w, h, burns)
+    id
+}
+
 pub fn Renderer.picture(mut r: Renderer, id: ui.ImageId, rgba: [u8], w: u64, h: u64, burns: bool = false) needs { Draw } {
     let texture = r.device.create_texture_with_data(.{
         size: .{ width: w.to_u32(), height: h.to_u32() }, format: .Rgba8UnormSrgb, usage: bgpu_types.TextureUsages.TEXTURE_BINDING | bgpu_types.TextureUsages.COPY_DST,

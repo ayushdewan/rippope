@@ -36,6 +36,10 @@ pub struct State {
     pub replay_room: u64,
     pub cast_start_ns: Option<u64>,
     pub cast_room: u64,
+    pub exit_start_ns: Option<u64>,
+    pub exit_room: u64,
+    pub exit_from_u: f32,
+    pub exit_from_hurt: bool,
     pub won: bool,
     /// How many exchanges of the replay have already made their sound.
     strikes_heard: u64,
@@ -102,7 +106,8 @@ pub fn State.new(rooms: u64) -> State {
         report_kind.push(.Official)
     }
     State {
-        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
+        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0,
+        exit_start_ns: .None, exit_room: 0, exit_from_u: 1.0, exit_from_hurt: false, won: false, strikes_heard: 0, numbers_heard: 0,
         finale_due: false, verdict: "", card_hover: .None, picked_card: .None, dealt_ns: 0,
         composer_open: false, custom_in: rippope.TextBox.new(), custom_out: rippope.TextBox.new(),
     }
@@ -185,8 +190,8 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
             out.play(.UiClick, 0.55, 1.1)
         },
         .Stop => {
-            if s.busy.is_some() {
-                s.give_up(mut out)
+            if s.is_testing(room, now_ns) {
+                s.stop_testing(room, now_ns, mut out)
                 out.say("Stopped the run")
                 out.play(.UiClick, 0.60, 0.92)
             }
@@ -280,6 +285,8 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
     s.busy = .Some(Busy { room, lang: l, kind, total, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None), before_kind })
     s.cast_start_ns = .Some(now_ns)
     s.cast_room = room
+    s.exit_start_ns = .None
+    s.exit_from_hurt = false
     s.picked_card = .None
     s.finale_due = false
     let what = if kind == .Custom { "custom " } else { "" }
@@ -291,15 +298,70 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
     } })
 }
 
-/// Stops the run under way, as if it had never been started.
-pub fn State.give_up(mut s: State, mut out: rippope.Outbox) {
+/// Stops the run under way, transitioning smoothly back from combat into idle.
+pub fn State.give_up(mut s: State, now_ns: u64, mut out: rippope.Outbox) {
     if move std.mem.replace(mut s.busy, .None) is .Some(b) {
+        let age = s.combat_age_ns(b.room, now_ns)
+        let entered = if age >= COMBAT_ENTER_NS { 1.0 } else { age.to_f32() / COMBAT_ENTER_NS.to_f32() }
+        let from_hurt = s.waiting_after_hurt(b.room)
         s.reports[b.room] = b.before.clone()
         s.report_kind[b.room] = b.before_kind
         out.ask(.StopJudge { run: s.run })
         s.replay_ns = 0
         s.cast_start_ns = .None
+        s.finale_due = false
+        if entered > 0.02 || from_hurt {
+            s.exit_start_ns = .Some(now_ns)
+            s.exit_room = b.room
+            s.exit_from_u = if from_hurt { 1.0 } else { entered }
+            s.exit_from_hurt = from_hurt
+        } else {
+            s.exit_start_ns = .None
+            s.exit_from_hurt = false
+        }
     }
+}
+
+/// Stops either an active judge run or an ongoing test replay, returning smoothly to idle.
+pub fn State.stop_testing(mut s: State, room: u64, now_ns: u64, mut out: rippope.Outbox) {
+    if s.busy.is_some() {
+        s.give_up(now_ns, mut out)
+        return
+    }
+    let b = s.beat(room, now_ns)
+    let from_hurt = match b.phase {
+        .Strike { verdict, .. } => verdict != .Accepted && verdict != .JudgeError && b.t >= 0.45,
+        _ => false,
+    }
+    let age = s.combat_age_ns(room, now_ns)
+    let entered = if age >= COMBAT_ENTER_NS { 1.0 } else { age.to_f32() / COMBAT_ENTER_NS.to_f32() }
+    s.replay_ns = 0
+    s.cast_start_ns = .None
+    s.finale_due = false
+    if entered > 0.02 || from_hurt {
+        s.exit_start_ns = .Some(now_ns)
+        s.exit_room = room
+        s.exit_from_u = if from_hurt { 1.0 } else { entered }
+        s.exit_from_hurt = from_hurt
+    } else {
+        s.exit_start_ns = .None
+        s.exit_from_hurt = false
+    }
+}
+
+/// Halts any active judge run or arena replay when leaving the room (map, debugger, or another room)
+/// so execution stops and combat audio never plays in the background.
+pub fn State.leave_room(mut s: State, mut out: rippope.Outbox) {
+    if move std.mem.replace(mut s.busy, .None) is .Some(b) {
+        s.reports[b.room] = b.before.clone()
+        s.report_kind[b.room] = b.before_kind
+        out.ask(.StopJudge { run: s.run })
+    }
+    s.replay_ns = 0
+    s.cast_start_ns = .None
+    s.exit_start_ns = .None
+    s.exit_from_hurt = false
+    s.finale_due = false
 }
 
 /// Takes in how run `run` is getting on. Returns it once it is finished.

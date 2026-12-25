@@ -135,7 +135,19 @@ priv fn fake_hero_art(active: rippope.HeroId) -> rippope.HeroArt {
             art.banks[idx][p] = img
         }
         for _ in 0..rippope.IDLE_FRAMES {
-            art.idle_loops[idx].push(img)
+            art.clips[idx].idle.push(img)
+        }
+        for _ in 0..rippope.COMBAT_ENTER_FRAMES {
+            art.clips[idx].combat_enter.push(img)
+        }
+        for _ in 0..rippope.COMBAT_FRAMES {
+            art.clips[idx].combat.push(img)
+        }
+        for _ in 0..rippope.FAILURE_FRAMES {
+            art.clips[idx].failure.push(img)
+        }
+        for _ in 0..rippope.CELEBRATE_FRAMES {
+            art.clips[idx].celebrate.push(img)
         }
     }
     art
@@ -359,4 +371,223 @@ test "finale blends smoothly from combat and recovers to idle frame 0 before pha
     assert mixed_in.hero_mood == .Hurt
     assert mixed_in.hero_from == .Some(.Casting)
     assert mixed_in.hero_blend > 0.0 && mixed_in.hero_blend < 1.0
+}
+
+test "hero animation state machine flows seamlessly through combat, failure, mixed recovery, celebrate, and stop" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let t0 = 1_000_000_000u64
+    app.look.now_ns = t0
+    assert app.run.hero_anim_state(app.world, app.look) == .Idle
+
+    // Idle -> CombatEnter -> CombatLoop
+    app.run_code()
+    let enter_start = app.run.hero_pose(app.world, app.look)
+    assert enter_start.hero_state == .CombatEnter
+    assert enter_start.hero_sample == .Some(rippope.ClipSample { clip: .CombatEnter, frame: 0u64 })
+
+    app.look.now_ns = t0 + COMBAT_ENTER_NS - 1_000_000u64
+    let enter_end = app.run.hero_pose(app.world, app.look)
+    assert enter_end.hero_state == .CombatEnter
+    assert enter_end.hero_sample == .Some(rippope.ClipSample { clip: .CombatEnter, frame: rippope.COMBAT_ENTER_FRAMES - 1 })
+
+    app.look.now_ns = t0 + COMBAT_ENTER_NS
+    let loop_start = app.run.hero_pose(app.world, app.look)
+    assert loop_start.hero_state == .CombatLoop
+    assert loop_start.hero_sample == .Some(rippope.ClipSample { clip: .Combat, frame: 0u64 })
+
+    // CombatLoop -> Stop -> CombatExit -> Idle
+    let stop_at = t0 + COMBAT_ENTER_NS + 200_000_000u64
+    app.look.now_ns = stop_at
+    app.run.give_up(stop_at, mut app.out)
+    assert app.run.is_moving(app.world.room, stop_at)
+    assert app.run.hero_anim_state(app.world, app.look) == .CombatExit
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .CombatEnter, frame: rippope.COMBAT_ENTER_FRAMES - 1 })
+
+    app.look.now_ns = stop_at + COMBAT_EXIT_NS
+    assert !app.run.is_moving(app.world.room, app.look.now_ns)
+    assert app.run.hero_anim_state(app.world, app.look) == .Idle
+    assert app.run.idle_clock_ns(app.world.room, app.look.now_ns) == 0u64
+
+    // Mixed suite [WA, WA, AC] (overall lost): FailureHit -> FailureRepeat -> FailureToCombat -> CombatStrike -> CombatToFailureRecover -> Idle
+    let t1 = 10_000_000_000u64
+    app.look.now_ns = t1
+    app.run_code()
+    let t_done = t1 + COMBAT_ENTER_NS + 100_000_000u64
+    app.look.now_ns = t_done
+    rippope.conclude(mut app, report(app, [.WrongAnswer, .WrongAnswer, .Accepted]))
+    let each = strike_ns(3)
+
+    // Case 0 (WA): Combat -> FailureHit (0..9)
+    app.look.now_ns = t_done + 1_000_000u64
+    assert app.run.hero_anim_state(app.world, app.look) == .FailureHit
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: 0u64 })
+    app.look.now_ns = t_done + each - 1_000_000u64
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+
+    // Case 1 (WA after WA): FailureRepeat (starts and ends at FAILURE_MID_FRAME)
+    app.look.now_ns = t_done + each + 1_000_000u64
+    assert app.run.hero_anim_state(app.world, app.look) == .FailureRepeat
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+    app.look.now_ns = t_done + each * 2 - 1_000_000u64
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+
+    // Case 2 (AC after WA): FailureToCombat (9..0) then CombatStrike (0..15)
+    app.look.now_ns = t_done + each * 2 + 1_000_000u64
+    assert app.run.hero_anim_state(app.world, app.look) == .FailureToCombat
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+    app.look.now_ns = t_done + each * 2 + each / 2
+    assert app.run.hero_anim_state(app.world, app.look) == .CombatStrike
+
+    // Defeat finale after AC: CombatToFailureRecover (0..19) -> Idle[0]
+    app.look.now_ns = t_done + each * 3 + 1_000_000u64
+    assert app.run.hero_anim_state(app.world, app.look) == .CombatToFailureRecover
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: 0u64 })
+    app.look.now_ns = t_done + each * 3 + FINALE_NS
+    assert app.run.hero_anim_state(app.world, app.look) == .Idle
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Idle, frame: 0u64 })
+
+    // Victory finale: CombatStrike -> Celebrate (0..19) -> Idle[0]
+    let t2 = 30_000_000_000u64
+    app.look.now_ns = t2
+    app.run_code()
+    let t2_done = t2 + COMBAT_ENTER_NS + 100_000_000u64
+    app.look.now_ns = t2_done
+    rippope.conclude(mut app, report(app, [.Accepted]))
+    let each1 = strike_ns(1)
+    app.look.now_ns = t2_done + each1 + 1_000_000u64
+    assert app.run.hero_anim_state(app.world, app.look) == .Celebrate
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Celebrate, frame: 0u64 })
+    app.look.now_ns = t2_done + each1 + FINALE_NS
+    assert app.run.hero_anim_state(app.world, app.look) == .Idle
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Idle, frame: 0u64 })
+}
+
+test "stop button stays active throughout test replay and stops cleanly into exit animation" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let room = app.world.room
+    let t0 = 1_000_000_000u64
+    app.look.now_ns = t0
+    assert !app.run.is_testing(room, t0)
+
+    // Active judge run -> Stop active
+    app.run_code()
+    assert app.run.is_testing(room, t0)
+
+    // Fast judge finish -> busy is None, but replay is in Strike -> Stop must STAY active!
+    let t_done = t0 + COMBAT_ENTER_NS + 50_000_000u64
+    app.look.now_ns = t_done
+    rippope.conclude(mut app, report(app, [.Accepted, .WrongAnswer, .Accepted]))
+    assert app.run.busy.is_none()
+    let each = strike_ns(3)
+    assert app.run.is_testing(room, t_done + each / 2)
+    assert app.run.is_testing(room, t_done + each + each / 2)
+    assert !app.run.is_testing(room, t_done + each * 3 + 1_000_000u64)
+
+    // Clicking Stop mid-replay while on a passing Strike cancels replay and plays CombatExit
+    let stop_pass = t_done + each / 2
+    app.look.now_ns = stop_pass
+    app.on(rippope.Msg.Run { msg: .Stop }, mut ui.Cmds.new<rippope.Msg>())
+    assert !app.run.is_testing(room, stop_pass)
+    assert !app.run.finale_due
+    assert app.run.is_moving(room, stop_pass)
+    assert app.run.hero_anim_state(app.world, app.look) == .CombatExit
+    assert !app.run.exit_from_hurt
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .CombatEnter, frame: rippope.COMBAT_ENTER_FRAMES - 1 })
+
+    app.look.now_ns = stop_pass + COMBAT_EXIT_NS
+    assert !app.run.is_moving(room, app.look.now_ns)
+    assert app.run.hero_anim_state(app.world, app.look) == .Idle
+
+    // Clicking Stop mid-replay while staggered in a failing Strike recovers via Failure[9..19]
+    let t1 = 10_000_000_000u64
+    app.look.now_ns = t1
+    app.run_code()
+    let t1_done = t1 + COMBAT_ENTER_NS + 50_000_000u64
+    app.look.now_ns = t1_done
+    rippope.conclude(mut app, report(app, [.WrongAnswer, .Accepted]))
+    let each2 = strike_ns(2)
+    let stop_hurt = t1_done + each2 * 3 / 4
+    app.look.now_ns = stop_hurt
+    assert app.run.is_testing(room, stop_hurt)
+    app.on(rippope.Msg.Run { msg: .Stop }, mut ui.Cmds.new<rippope.Msg>())
+    assert !app.run.is_testing(room, stop_hurt)
+    assert app.run.hero_anim_state(app.world, app.look) == .CombatExit
+    assert app.run.exit_from_hurt
+    assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+}
+
+test "leaving the room to map, debugger, or another room stops combat execution and silences combat audio" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let t0 = 1_000_000_000u64
+    app.look.now_ns = t0
+
+    // 1. Opening the map during an active judge run stops the worker and clears testing state.
+    app.run_code()
+    let run1 = app.run.run
+    let _ = app.take_effects()
+    app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+    assert app.view == .Map
+    assert app.run.busy.is_none()
+    assert !app.run.is_testing(app.world.room, t0)
+    let stopped1 = false
+    for e in move app.take_effects() {
+        if e is .StopJudge { run: which } {
+            stopped1 = which == run1
+        }
+    }
+    assert stopped1
+
+    // 2. Opening the map mid-replay stops replay and prevents any background combat/verdict audio.
+    app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+    assert app.view == .Editor
+    let t1 = 5_000_000_000u64
+    app.look.now_ns = t1
+    rippope.conclude(mut app, report(app, [.Accepted, .WrongAnswer, .Accepted]))
+    let each = strike_ns(3)
+    assert app.run.is_testing(app.world.room, t1 + each / 4)
+    app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+    let _ = app.take_effects()
+    assert !app.run.is_testing(app.world.room, t1 + each / 4)
+    assert !app.run.finale_due
+    for step in 1..12u64 {
+        let _ = app.advance(t1 + each * step / 2)
+    }
+    for e in move app.take_effects() {
+        assert !(e is .Play { .. })
+    }
+
+    // 3. Opening the debugger mid-replay also stops replay and silences combat audio.
+    app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+    let t2 = 20_000_000_000u64
+    app.look.now_ns = t2
+    rippope.conclude(mut app, report(app, [.Accepted, .Accepted]))
+    app.on(rippope.Msg.ToggleDebug, mut ui.Cmds.new<rippope.Msg>())
+    let _ = app.take_effects()
+    assert app.view == .Debug
+    assert !app.run.is_testing(app.world.room, t2 + 100_000_000u64)
+    for step in 1..10u64 {
+        let _ = app.advance(t2 + each * step / 2)
+    }
+    for e in move app.take_effects() {
+        assert !(e is .Play { .. })
+    }
+
+    // 4. Entering another room directly stops an active judge run and clears replay/audio.
+    let t3 = 40_000_000_000u64
+    app.look.now_ns = t3
+    app.on(rippope.Msg.ToggleDebug, mut ui.Cmds.new<rippope.Msg>())
+    app.run_code()
+    let run4 = app.run.run
+    let _ = app.take_effects()
+    app.enter(1)
+    assert app.world.room == 1
+    assert app.run.busy.is_none()
+    assert !app.run.is_testing(app.world.room, t3)
+    let stopped4 = false
+    for e in move app.take_effects() {
+        if e is .StopJudge { run: which } {
+            stopped4 = which == run4
+        }
+    }
+    assert stopped4
 }

@@ -122,9 +122,7 @@ pub fn load_foe_art(mut sh: ui.Window, mut r: render.Renderer) -> FoeArt needs {
             std.sys.IoError { .. } => continue,
         }
         if bytes.len() == FOE_PX * FOE_PX * 4 {
-            let id = sh.upload_image(bytes.view_of(), FOE_PX, FOE_PX)
-            r.picture(id, bytes.view_of(), FOE_PX, FOE_PX)
-            art.images[i] = id
+            art.images[i] = r.upload(bytes.view_of(), FOE_PX, FOE_PX)
         }
     }
     art

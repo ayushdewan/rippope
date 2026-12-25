@@ -57,8 +57,7 @@ pub fn load_prop_art(mut sh: ui.Window, mut r: render.Renderer) -> PropArt needs
         }
         let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
         if picture.pixels.len() == w * h * 4 {
-            let id = sh.upload_image(picture.pixels.view_of(), w, h)
-            r.picture(id, picture.pixels.view_of(), w, h, name.starts_with("flame"))
+            let id = r.upload(picture.pixels.view_of(), w, h, name.starts_with("flame"))
             art.images.insert(name.clone(), id)
         }
     }
