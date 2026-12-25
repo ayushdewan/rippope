@@ -169,6 +169,30 @@ pub fn State.floor_open(s: State, i: u64) -> bool {
     if s.after[f.chapter] is .Some(before) { s.chapter_passed(before) } else { true }
 }
 
+/// Floor the stairs on `floor` descend to once it is open and passed.
+pub fn State.stairs_target(s: State, floor: u64) -> Option<u64> {
+    if floor >= s.floors.len() || !s.floor_open(floor) || !s.passed(s.floors[floor]) {
+        return .None
+    }
+    let f = s.floors[floor]
+    if floor + 1 < s.floors.len() && s.floors[floor + 1].chapter == f.chapter {
+        return .Some(floor + 1)
+    }
+    let fallback: Option<u64> = .None
+    for i in 0..s.floors.len() {
+        let next = s.floors[i]
+        if next.depth == 0 && s.after[next.chapter] == .Some(f.chapter) && s.floor_open(i) {
+            if !s.chapter_passed(next.chapter) {
+                return .Some(i)
+            }
+            if fallback.is_none() {
+                fallback = .Some(i)
+            }
+        }
+    }
+    fallback
+}
+
 /// Whether room `idx` is cleared, open to challenge, or still sealed.
 /// Either of the two rooms before it opens a room, so one hard problem never blocks the way.
 pub fn State.status(s: State, idx: u64) -> Room {

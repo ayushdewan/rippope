@@ -33,3 +33,77 @@ test "the first click walks over, the second enters, and sealed rooms stay shut"
     assert update(mut s, .View { floor: 999 }, c, mut out) == .None && s.view_floor == 0
     assert update(mut s, .View { floor: 1 }, c, mut out) == .None && s.selected == c.floors[1].first
 }
+
+test "stairs hit test covers the platform and label while missing rooms and empty space" {
+    let c = campaign.State.new(content.load())
+    for f in c.floors {
+        let (sx, sy) = map_stairs_xy(f, 1010.0, 604.0)
+        assert hit_test_map_stairs(f, sx, sy, 1010.0, 604.0)
+        assert hit_test_map_stairs(f, sx, sy + 54.0, 1010.0, 604.0)
+        assert hit_test_map_stairs(f, sx + 60.0, sy + 56.0, 1010.0, 604.0)
+        assert !hit_test_map_stairs(f, 0.0, 0.0, 1010.0, 604.0)
+        for room in 0..f.count {
+            let (rx, ry) = map_room_xy(f, room, 1010.0, 604.0)
+            assert !hit_test_map_stairs(f, rx, ry, 1010.0, 604.0)
+        }
+    }
+}
+
+test "hovering and clicking stairs tracks hover, rejects sealed stairs, and descends when open" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let f0 = c.floors[0]
+    let (sx, sy) = map_stairs_xy(f0, 1010.0, 604.0)
+    let (rx, ry) = map_room_xy(f0, 0, 1010.0, 604.0)
+
+    assert update(mut s, .Hover { x: rx, y: ry, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered == .Some(0) && !s.hovered_stairs
+
+    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered == .None && s.hovered_stairs
+
+    assert update(mut s, .Leave, c, mut out) == .None
+    assert s.hovered == .None && !s.hovered_stairs
+
+    assert update(mut s, .Hover { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_stairs
+    let before_sealed = out.effects.len()
+    assert update(mut s, .Click { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == 0 && s.selected == 0 && out.effects.len() == before_sealed + 1
+
+    assert update(mut s, .Click { x: rx, y: ry, w: 1010.0, h: 604.0 }, c, mut out) == .Some(0)
+    assert !s.hovered_stairs
+
+    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_stairs
+    assert update(mut s, .View { floor: 0 }, c, mut out) == .None
+    assert !s.hovered_stairs
+
+    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_stairs
+    s.show(0, c)
+    assert !s.hovered_stairs
+
+    for idx in f0.first..f0.first + f0.quota() {
+        let _ = c.clear(idx)
+    }
+    assert update(mut s, .Hover { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_stairs
+    let before_open = out.effects.len()
+    assert update(mut s, .Click { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == 1
+    assert s.selected == c.next_room(1)
+    assert s.hovered == .None && !s.hovered_stairs
+    assert out.effects.len() == before_open + 1
+
+    let next_realm = c.floor_of(24)
+    let last_of_ch0 = next_realm - 1
+    for idx in 0..24u64 {
+        let _ = c.clear(idx)
+    }
+    assert update(mut s, .View { floor: last_of_ch0 }, c, mut out) == .None
+    let (lsx, lsy) = map_stairs_xy(c.floors[last_of_ch0], 1010.0, 604.0)
+    assert update(mut s, .Click { x: lsx, y: lsy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == next_realm && s.selected == c.next_room(next_realm)
+}

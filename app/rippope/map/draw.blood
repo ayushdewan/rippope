@@ -39,6 +39,11 @@ pub fn map_room_xy(f: campaign.Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
     }
 }
 
+/// Center of the stairs platform on floor `f` in canvas-local points.
+pub fn map_stairs_xy(f: campaign.Floor, w: f32, h: f32) -> (f32, f32) {
+    slot_xy(f, 0, true, w, h)
+}
+
 /// Problem index of the room whose platform or name plate is under `(x, y)`, if any.
 pub fn hit_test_map_room(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
     let k = map_scale(w, h)
@@ -56,6 +61,19 @@ pub fn hit_test_map_room(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> O
         }
     }
     .None
+}
+
+/// Whether `(x, y)` lies on the stairs platform or its label plaque.
+pub fn hit_test_map_stairs(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let k = map_scale(w, h)
+    let half_w = LANDING_HALF * 2.0 * rippope.ISO_HALF_W * k
+    let (sx, sy) = map_stairs_xy(f, w, h)
+    let dx = if x > sx { x - sx } else { sx - x }
+    let up_y = sy - 6.0 * k
+    let dy = if y > up_y { y - up_y } else { up_y - y }
+    let on_floor = dx / half_w + dy / (half_w * 0.62) <= 1.0
+    let on_plate = dx <= 66.0 && y >= sy + 44.0 * k && y <= sy + 44.0 * k + 24.0
+    on_floor || on_plate
 }
 
 /// Distance from a room's center down to its name plate.
@@ -91,7 +109,7 @@ priv fn slot_half(f: campaign.Floor, col: u64, lower: bool) -> f32 {
 priv fn slot_lit(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, col: u64, lower: bool) -> bool {
     let up = upper_count(f)
     if col == 0 {
-        !lower || world.campaign.passed(f)
+        !lower || (world.campaign.floor_open(s.view_floor) && world.campaign.passed(f))
     } else if lower && up - col >= f.count - up {
         slot_lit(s, world, look, f, col - 1, true)
     } else {
@@ -103,6 +121,7 @@ priv fn slot_lit(s: State, world: rippope.World, look: rippope.Look, f: campaign
 priv fn floor_key(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, w: f32, h: f32) -> u64 {
     let key = rippope.mix_key(rippope.mix_key(s.view_floor, (w * 8.0).to_u64()), (h * 8.0).to_u64())
     key = rippope.mix_key(key, look.props.images.len())
+    key = rippope.mix_key(key, if world.campaign.floor_open(s.view_floor) { 1u64 } else { 0u64 })
     for i in f.first..f.first + f.count {
         key = rippope.mix_key(key, match world.campaign.status(i) {
             .Solved => 0u64,
@@ -208,6 +227,16 @@ priv fn build_light_mesh(s: State, world: rippope.World, look: rippope.Look, pal
             m.glow(cx, foot - 22.0 * k, 58.0 * k, rippope.rgb(rippope.GOLD), 0.26 + rippope.wave(look.now_ns, 3100, room.to_f32() * 0.19) * 0.04)
         }
     }
+    if s.hovered_stairs {
+        let (sx, sy) = map_stairs_xy(f, w, h)
+        m.move_to(sx, sy)
+        if world.campaign.stairs_target(s.view_floor).is_some() {
+            m.rim(LANDING_HALF, pal.warning)
+            m.glow(sx, sy - 6.0 * k, 56.0 * k, pal.warning, 0.28)
+        } else {
+            m.rim(LANDING_HALF, ui.Color.with_alpha(pal.text_secondary, 0.4))
+        }
+    }
     for i in 0..f.count + 2 {
         let (p, q, lit) = room_fires(s, world, look, f, i, w, h)
         if lit {
@@ -220,46 +249,63 @@ priv fn build_light_mesh(s: State, world: rippope.World, look: rippope.Look, pal
     m
 }
 
+priv fn paint_plaque(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, font: ui.Font, cx: f32, y: f32, pw: f32, ph: f32, fill: ui.Color, edge: ui.Color, label: str, ink: ui.Color) {
+    let half = pw * 0.5
+    rippope.slab(mut v, cx - half - 1.0, y + 1.0, pw + 2.0, ph + 1.5, pal.ink, 3.0)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: cx - half, y, w: pw, h: ph },
+        fill: render.made_of(fill, .Plaque),
+        radius: 3.0, border_w: 1.0, border_color: edge,
+    })
+    for px in [cx - half + 4.0, cx + half - 8.0] {
+        rippope.slab(mut v, px, y + (ph - 4.0) * 0.5, 4.0, 4.0, edge, 1.0)
+    }
+    let _ = v.paint_text(label, ui.PaintText {
+        at: ui.Rect { x: cx - half + 9.0, y: y + 2.0, w: pw - 18.0, h: ph - 4.0 },
+        color: ink,
+        font,
+    })
+}
+
 /// Name plates over the finished stonework.
 priv fn paint_plates(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, f: campaign.Floor, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
     let k = map_scale(w, h)
     let font = ui.Font { align: .Center, ..rippope.font(14.5, rippope.FACE_DISPLAY) }
     let (ex, ey) = slot_xy(f, 0, false, w, h)
-    let (sx, sy) = slot_xy(f, 0, true, w, h)
-    let open = world.campaign.passed(f)
-    let _ = v.paint_text("Entrance", ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
-    let _ = v.paint_text(if open { "Stairs open" } else { "Sealed ${world.campaign.cleared_on(f)}/${f.quota()}" }, ui.PaintText {
-        at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: if open { pal.warning } else { pal.text_secondary }, font,
-    })
-    let pw = 148.0 * std.num.clamp(k, 0.76, 1.06)
-    let half = pw * 0.5
+    let (sx, sy) = map_stairs_xy(f, w, h)
     let ph = 23.0 * std.num.clamp(k, 0.85, 1.05)
+    let _ = v.paint_text("Entrance", ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
+    let target = world.campaign.stairs_target(s.view_floor)
+    if target.is_some() {
+        let sw = 132.0 * std.num.clamp(k, 0.85, 1.0)
+        let sh = 23.0 * std.num.clamp(k, 0.85, 1.04)
+        let fill = if s.hovered_stairs { rippope.tint(pal.bg_panel, pal.warning, 0.22) } else { pal.bg_panel }
+        let edge = if s.hovered_stairs { pal.warning } else { pal.trim }
+        let ink = if s.hovered_stairs { pal.trim_lit } else { pal.warning }
+        paint_plaque(mut v, pal, font, sx, sy + 44.0 * k, sw, sh, fill, edge, "Stairs open", ink)
+    } else if world.campaign.floor_open(s.view_floor) && world.campaign.passed(f) {
+        let _ = v.paint_text("Realm cleared", ui.PaintText {
+            at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.success, font,
+        })
+    } else {
+        let _ = v.paint_text("Sealed ${world.campaign.cleared_on(f)}/${f.quota()}", ui.PaintText {
+            at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font,
+        })
+    }
+    let pw = 148.0 * std.num.clamp(k, 0.76, 1.06)
     for room in 0..f.count {
         let idx = f.first + room
         let (cx, cy) = map_room_xy(f, room, w, h)
         let st = world.campaign.status(idx)
         let here = idx == s.selected
-        let y = cy + PLATE_DY * k
         let edge = match st {
             .Solved => pal.success,
             .Available => if here { pal.trim_lit } else { pal.trim },
             .Locked => pal.border_subtle,
         }
-        rippope.slab(mut v, cx - half - 1.0, y + 1.0, pw + 2.0, ph + 1.5, pal.ink, 3.0)
-        let _ = v.paint_rect(ui.PaintRect {
-            at: ui.Rect { x: cx - half, y, w: pw, h: ph },
-            fill: render.made_of(if here { rippope.tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel }, .Plaque),
-            radius: 3.0, border_w: 1.0, border_color: edge,
-        })
-        // Studs hold the plaque at either end.
-        for sx in [cx - half + 4.0, cx + half - 8.0] {
-            rippope.slab(mut v, sx, y + (ph - 4.0) * 0.5, 4.0, 4.0, edge, 1.0)
-        }
-        let _ = v.paint_text(world.lib.problems[idx].title, ui.PaintText {
-            at: ui.Rect { x: cx - half + 9.0, y: y + 2.0, w: pw - 18.0, h: ph - 4.0 },
-            color: if st == .Locked { pal.text_muted } else { pal.text_primary },
-            font,
-        })
+        let fill = if here { rippope.tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel }
+        let ink = if st == .Locked { pal.text_muted } else { pal.text_primary }
+        paint_plaque(mut v, pal, font, cx, cy + PLATE_DY * k, pw, ph, fill, edge, world.lib.problems[idx].title, ink)
     }
 }
 

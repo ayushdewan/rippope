@@ -53,3 +53,66 @@ test "progress is saved by id, and a pack that is missing keeps its own" {
     assert s.solved_ids() == ["cses/1083", "other/x"]
     assert s.best_times() == [("cses/1068", 9), ("cses/1083", 30), ("other/x", 5)]
 }
+
+priv fn clear_chapter(mut s: State, chapter: u64) {
+    for f in s.floors {
+        if f.chapter == chapter {
+            for idx in f.first..f.first + f.count {
+                let _ = s.clear(idx)
+            }
+        }
+    }
+}
+
+priv fn first_floor_of(s: State, chapter: u64) -> u64 {
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            return i
+        }
+    }
+    0
+}
+
+test "stairs_target descends within a realm, crosses to an unpassed downstream realm, and stops when locked or final" {
+    let lib = content.load()
+    let s = State.new(lib)
+    assert s.stairs_target(0) == .None
+    assert s.stairs_target(999) == .None
+
+    let f1 = s.floors[1]
+    for idx in f1.first..f1.first + f1.count {
+        let _ = s.clear(idx)
+    }
+    assert s.passed(f1) && !s.floor_open(1)
+    assert s.stairs_target(1) == .None
+
+    for idx in 0..5u64 {
+        let _ = s.clear(idx)
+    }
+    assert s.stairs_target(0) == .None
+    let _ = s.clear(5)
+    assert s.stairs_target(0) == .Some(1)
+    assert s.stairs_target(1) == .Some(2)
+
+    let ch1_first = first_floor_of(s, 1)
+    let ch0_last = ch1_first - 1
+    assert s.floors[ch0_last].chapter == 0
+    clear_chapter(mut s, 0)
+    assert s.stairs_target(ch0_last) == .Some(ch1_first)
+
+    clear_chapter(mut s, 1)
+    let ch7_first = first_floor_of(s, 7)
+    assert lib.chapters[7].after == .Some(0)
+    assert s.stairs_target(ch0_last) == .Some(ch7_first)
+
+    for ch in 0..lib.chapters.len() {
+        if lib.chapters[ch].after == .Some(0) {
+            clear_chapter(mut s, ch)
+        }
+    }
+    assert s.stairs_target(ch0_last) == .Some(ch1_first)
+
+    let leaf_last = first_floor_of(s, 11)
+    assert s.floors[leaf_last].chapter == 11 && s.floor_open(leaf_last) && s.passed(s.floors[leaf_last])
+    assert s.stairs_target(leaf_last) == .None
+}
