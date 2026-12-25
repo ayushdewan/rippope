@@ -55,23 +55,28 @@ pub fn hero_for(l: lang.Language) -> HeroId {
 pub const SPRITE_W: u64 = 260
 pub const SPRITE_H: u64 = 320
 pub const SPRITE_FOOT: u64 = 4
+pub const IDLE_FRAMES: u64 = 20
+pub const IDLE_FRAME_MS: u64 = 200
 
 /// Uploaded images indexed by `HeroId`, then tier and pose. Poses without art stay empty.
 pub struct HeroArt {
     pub banks: Vec<Vec<ui.ImageId>>,
+    pub idle_loops: Vec<Vec<ui.ImageId>>,
     pub active: HeroId,
 }
 
 pub fn HeroArt.none() -> HeroArt {
     let banks: Vec<Vec<ui.ImageId>> = []
+    let idle_loops: Vec<Vec<ui.ImageId>> = []
     for _ in ALL_HEROES {
         let bank: Vec<ui.ImageId> = []
         for _ in 0..16u64 {
             bank.push(ui.ImageId.none())
         }
         banks.push(move bank)
+        idle_loops.push([])
     }
-    HeroArt { banks: move banks, active: .Catherine }
+    HeroArt { banks: move banks, idle_loops: move idle_loops, active: .Catherine }
 }
 
 priv fn pose_index(mood: HeroMood) -> u64 {
@@ -118,6 +123,22 @@ pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
     ui.ImageId.none()
 }
 
+/// Picks the current looping idle frame for Tier 1 when baked idle frames are loaded.
+pub fn HeroArt.pick_idle_frame(a: HeroArt, tier: GearTier, now_ns: u64) -> Option<ui.ImageId> {
+    if tier != .Scribe {
+        return .None
+    }
+    let idx = a.active.index()
+    if idx < a.idle_loops.len() && !a.idle_loops[idx].is_empty() {
+        let frames = a.idle_loops[idx]
+        let frame_idx = (now_ns / (IDLE_FRAME_MS * 1_000_000u64)) % frames.len()
+        if !frames[frame_idx].is_none() {
+            return .Some(frames[frame_idx])
+        }
+    }
+    .None
+}
+
 /// File names of the sprites, in the order of `HeroArt.images`.
 pub fn hero_names(prefix: str = "") -> Vec<str> {
     let names: Vec<str> = []
@@ -125,6 +146,16 @@ pub fn hero_names(prefix: str = "") -> Vec<str> {
         for pose in 0..4u64 {
             names.push("${prefix}tier${tier}_${pose_name(pose)}")
         }
+    }
+    names
+}
+
+/// File names of the looping idle animation frames for a hero.
+pub fn hero_idle_names(prefix: str = "") -> Vec<str> {
+    let names: Vec<str> = []
+    for i in 0..IDLE_FRAMES {
+        let pad = if i < 10 { "0${i}" } else { "${i}" }
+        names.push("${prefix}idle_${pad}")
     }
     names
 }
@@ -150,13 +181,32 @@ priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str)
     out
 }
 
+priv fn upload_idle_loop(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+    let out: Vec<ui.ImageId> = []
+    for name in hero_idle_names(prefix) {
+        let bytes = try {
+            std.sys.Fs.read("resources/sprites/${name}.rgba")?
+        } catch {
+            std.sys.IoError { .. } => continue,
+        }
+        if bytes.len() == SPRITE_W * SPRITE_H * 4 {
+            let id = sh.upload_image(bytes.view_of(), SPRITE_W, SPRITE_H)
+            r.picture(id, bytes.view_of(), SPRITE_W, SPRITE_H)
+            out.push(id)
+        }
+    }
+    out
+}
+
 /// Uploads whatever sprites exist under `resources/sprites`.
 pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
     let banks: Vec<Vec<ui.ImageId>> = []
+    let idle_loops: Vec<Vec<ui.ImageId>> = []
     for h in ALL_HEROES {
         banks.push(upload_hero_bank(mut sh, mut r, h.prefix()))
+        idle_loops.push(upload_idle_loop(mut sh, mut r, h.prefix()))
     }
-    HeroArt { banks: move banks, active: .Catherine }
+    HeroArt { banks: move banks, idle_loops: move idle_loops, active: .Catherine }
 }
 
 /// Width of a sprite drawn `height` points tall.
@@ -164,8 +214,19 @@ pub fn sprite_width(height: f32) -> f32 {
     height * SPRITE_W.to_f32() / SPRITE_H.to_f32()
 }
 
-/// Draws the active hero (Ca++erine or Perry Thornberg) with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
+/// Draws the active hero with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
 pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearTier, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+    if mood == .Idle {
+        if art.pick_idle_frame(tier, now_ns) is .Some(frame) {
+            let h = height
+            let w = sprite_width(height)
+            let top = foot - h * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32())
+            v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
+                v.image("sprite", ui.Size { w, h }, frame)
+            }
+            return
+        }
+    }
     let image = art.pick(tier, mood)
     if image.is_none() {
         let k = height / HERO_H

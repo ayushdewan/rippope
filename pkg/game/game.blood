@@ -165,10 +165,10 @@ pub fn JuiceState.spawn_keystroke_sparks(
     tint: ParticleTint,
 ) {
     for _ in 0..count {
-        let vx = rand_signed(mut st) * 95.0
-        let vy = -35.0 - rand_unit(mut st) * 90.0
-        let size = 2.4 + rand_unit(mut st) * 2.4
-        let life = 0.22 + rand_unit(mut st) * 0.16
+        let vx = rand_signed(mut st) * 140.0
+        let vy = -55.0 - rand_unit(mut st) * 105.0
+        let size = 3.8 + rand_unit(mut st) * 3.4
+        let life = 0.36 + rand_unit(mut st) * 0.22
         push_particle(mut st, Particle {
             kind: .Spark,
             tint,
@@ -288,15 +288,15 @@ pub fn JuiceState.step(mut st: JuiceState, dt_s: f32, now_ns: u64) {
             }
             match p.kind {
                 .Spark => {
-                    let drag = 1.0 - dt * 5.0
-                    let damp = if drag < 0.2 { 0.2 } else { drag }
+                    let drag = 1.0 - dt * 3.6
+                    let damp = if drag < 0.25 { 0.25 } else { drag }
                     alive.push(Particle {
                         kind: .Spark,
                         tint: p.tint,
                         x: p.x + p.vx * dt,
                         y: p.y + p.vy * dt,
                         vx: p.vx * damp,
-                        vy: (p.vy + 240.0 * dt) * damp,
+                        vy: (p.vy + 260.0 * dt) * damp,
                         size: p.size,
                         age: next_age,
                         life: p.life,

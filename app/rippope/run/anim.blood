@@ -71,6 +71,8 @@ pub enum FxKind {
     Slash,
     Burst,
     ShockRing,
+    ParticleTrail,
+    ImpactParticles,
     DeflectShield,
     HourglassDrain,
     OverloadRings,
@@ -369,6 +371,64 @@ priv fn paint_staff_beam(mut c: ui.canvas.Ctx, from: ui.canvas.Pt, to: ui.canvas
     }
 }
 
+priv fn paint_particle_trail(mut c: ui.canvas.Ctx, from: ui.canvas.Pt, to: ui.canvas.Pt, u: f32, count: u64, seed: u64, ink: ui.Color, pal: rippope.Palette) {
+    let n = if count == 0 { 10u64 } else { count }
+    let core = rippope.rgb(0xFFF6DCu32)
+    for i in 0..n {
+        let phase = (i.to_f32() + 0.5) / n.to_f32()
+        let lead = clamp01(u * 1.18 - phase * 0.28)
+        let local_fade = if lead <= 0.0 || u > 0.96 { 0.0 } else { (1.0 - phase * 0.55) * (if u > 0.78 { (1.0 - u) / 0.22 } else { 1.0 }) }
+        if local_fade <= 0.04 {
+            continue
+        }
+        let h1 = rippope.grain(i + seed * 7 + 1, 13) - 0.5
+        let h2 = rippope.grain(i + seed * 11 + 5, 19) - 0.5
+        let arc_y = -18.0 * rippope.swell(lead) + h1 * (22.0 + lead * 26.0)
+        let drift_x = h2 * 16.0 * lead
+        let px = lerp(from.x, to.x, lead) + drift_x
+        let py = lerp(from.y, to.y, lead) + arc_y
+        let sz = (2.0 + (1.0 - phase) * 2.6) * local_fade
+        let col = if i % 3 == 0 { core } else if i % 3 == 1 { ink } else { pal.warning }
+        c.arc(pt(px, py), sz, 0.0, 6.2831853, ui.canvas.StrokeStyle {
+            width: 2.2 * local_fade, ink: ui.Color.with_alpha(col, 0.90 * local_fade), caps: ui.CAP_ROUND,
+        })
+        let tail_x = px - 7.5 * local_fade
+        let tail_y = py + h1 * 4.0
+        c.line(pt(tail_x, tail_y), pt(px, py), ui.canvas.StrokeStyle {
+            width: 1.8 * local_fade, ink: ui.Color.with_alpha(ink, 0.65 * local_fade), caps: ui.CAP_ROUND,
+        })
+    }
+}
+
+priv fn paint_impact_particles(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, u: f32, count: u64, seed: u64, ink: ui.Color, pal: rippope.Palette) {
+    let n = if count == 0 { 12u64 } else { count }
+    let fade = (1.0 - u) * (1.0 - u * 0.35)
+    let core = rippope.rgb(0xFFF6DCu32)
+    let dirs: [f32; 24] = [
+        1.0, 0.0, 0.866, 0.5, 0.5, 0.866, 0.0, 1.0,
+        -0.5, 0.866, -0.866, 0.5, -1.0, 0.0, -0.866, -0.5,
+        -0.5, -0.866, 0.0, -1.0, 0.5, -0.866, 0.866, -0.5,
+    ]
+    for i in 0..n {
+        let k = (i + seed) % 12
+        let speed = 22.0 + rippope.grain(i * 3 + seed, 17) * 38.0
+        let dist = 8.0 + (1.0 - (1.0 - u) * (1.0 - u)) * speed
+        let grav = u * u * 18.0
+        let px = at.x + dirs[k * 2] * dist
+        let py = at.y + dirs[k * 2 + 1] * dist + grav
+        let tail = dist * 0.78
+        let tx = at.x + dirs[k * 2] * tail
+        let ty = at.y + dirs[k * 2 + 1] * tail + grav * 0.6
+        let col = if i % 4 == 0 { core } else if i % 2 == 0 { ink } else { pal.warning }
+        c.line(pt(tx, ty), pt(px, py), ui.canvas.StrokeStyle {
+            width: 2.6 * fade, ink: ui.Color.with_alpha(col, 0.92 * fade), caps: ui.CAP_ROUND,
+        })
+        c.arc(pt(px, py), 2.4 * fade, 0.0, 6.2831853, ui.canvas.StrokeStyle {
+            width: 2.0 * fade, ink: ui.Color.with_alpha(core, 0.85 * fade), caps: ui.CAP_ROUND,
+        })
+    }
+}
+
 priv fn paint_deflect_shield(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, u: f32, ink: ui.Color, pal: rippope.Palette) {
     let fade = rippope.swell(u)
     let shield = pt(at.x - 24.0, at.y - 4.0)
@@ -465,6 +525,8 @@ pub fn paint_layer(seq: Sequence, layer: Layer, t: f32, pose: FramePose, pal: ri
                     },
                     .Burst => paint_burst(mut c, origin, u, if count == 0 { 8u64 } else { count }, ink),
                     .ShockRing => paint_shock_ring(mut c, origin, u, count, ink, pal),
+                    .ParticleTrail => paint_particle_trail(mut c, origin, foe_pt, u, count, seed, ink, pal),
+                    .ImpactParticles => paint_impact_particles(mut c, origin, u, count, seed, ink, pal),
                     .DeflectShield => paint_deflect_shield(mut c, origin, u, ink, pal),
                     .HourglassDrain => paint_hourglass_drain(mut c, origin, foe_pt, u, ink),
                     .OverloadRings => paint_overload_rings(mut c, origin, u, ink, pal),
@@ -500,32 +562,41 @@ priv fn pass_sequence(hero: rippope.HeroId, tier: rippope.GearTier, case_no: u64
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.90 }, dx: 22.0, dy: -6.0, ease: .Swell })
             cues.push(.Fx { span: Span { t0: 0.0, t1: 0.26 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 2 + power, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.12, t1: 0.54 }, layer: .Front, fx: .ChakraVolley, at: .HeroHand, tint, count: bolts, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.14, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroHand, tint: .Warning, count: 10 + power * 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.46, t1: 0.96 }, layer: .Front, fx: .Slash, at: .FoeCenter, tint: .Gear, count: bolts, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint: .Warning, count: 8, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 12, seed: case_no })
         },
         .Perry => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.60 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.75 }, dx: 12.0, dy: 0.0, ease: .Swell })
             cues.push(.Fx { span: Span { t0: 0.0, t1: 0.28 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 2 + power, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.06, t1: 0.38 }, layer: .Front, fx: .ShockRing, at: .HeroHand, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.16, t1: 0.54 }, layer: .Front, fx: .StaffBolt, at: .HeroStaff, tint, count: 3, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.16, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 12 + power * 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 1 + power / 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint, count: 8, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 14, seed: case_no })
         },
         .Ruslan => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.62 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.70 }, dx: 10.0, dy: 0.0, ease: .Swell })
             cues.push(.Fx { span: Span { t0: 0.0, t1: 0.28 }, layer: .Front, fx: .ChargeRings, at: .HeroStaff, tint, count: 3, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.20, t1: 0.54 }, layer: .Front, fx: .StaffBolt, at: .HeroStaff, tint, count: bolts, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.18, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 12 + power * 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 1 + power / 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint: .Warning, count: 8, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 12, seed: case_no })
         },
         .Kit => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.62 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.70 }, dx: 10.0, dy: 0.0, ease: .Swell })
             cues.push(.Fx { span: Span { t0: 0.0, t1: 0.30 }, layer: .Front, fx: .ChargeRings, at: .HeroStaff, tint, count: 2 + power, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.22, t1: 0.60 }, layer: .Front, fx: .StaffBeam, at: .HeroStaff, tint, count: 1 + power, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.20, t1: 0.62 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 14 + power * 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint, count: 8, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 14, seed: case_no })
         },
     }
     cues.push(.FoeMove { span: Span { t0: 0.50, t1: 0.96 }, dx: 6.0, dy: 0.0, ease: .Shake })

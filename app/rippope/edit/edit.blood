@@ -206,9 +206,13 @@ pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, 
             let pitch = game.pitch_for_streak(s.fx.flow_streak)
             // Sparks thicken and turn gold as the typing streak builds.
             let heat = if s.fx.flow_streak > 60 { 3u64 } else { s.fx.flow_streak / 20 }
-            s.fx.spawn_keystroke_sparks(cx, cy, 3 + heat, if heat >= 2 { .Warning } else { .Accent })
-            if s.fx.flow_streak % 25 == 0 {
-                s.fx.spawn_stars(cx, cy, 5)
+            let tint: game.ParticleTint = if heat >= 2 { .Warning } else { .Accent }
+            s.fx.spawn_keystroke_sparks(cx, cy, 6 + heat * 2, tint)
+            if s.fx.flow_streak % 5 == 0 {
+                s.fx.spawn_ring(cx, cy, tint, 4.0, 0.22)
+            }
+            if s.fx.flow_streak % 15 == 0 {
+                s.fx.spawn_stars(cx, cy, 6)
             }
             if ch == 32u32 {
                 out.play(.SpaceReturn, 0.58, pitch)
@@ -218,33 +222,34 @@ pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, 
         },
         .AutoPaired { .. } => {
             s.fx.record_keystroke(look.now_ns)
-            s.fx.spawn_keystroke_sparks(cx, cy, 5, .Keyword)
-            s.fx.spawn_ring(cx, cy, .Keyword, 5.0, 0.24)
+            s.fx.spawn_keystroke_sparks(cx, cy, 9, .Keyword)
+            s.fx.spawn_ring(cx, cy, .Keyword, 7.0, 0.28)
             out.play(.BracketSnap, 0.65, 1.0)
         },
         .BracketClosed { .. } => {
             s.fx.record_keystroke(look.now_ns)
-            s.fx.spawn_keystroke_sparks(cx, cy, 6, .Warning)
-            s.fx.spawn_ring(cx, cy, .Warning, 6.0, 0.26)
+            s.fx.spawn_keystroke_sparks(cx, cy, 11, .Warning)
+            s.fx.spawn_ring(cx, cy, .Warning, 8.5, 0.30)
             out.play(.BracketSnap, 0.70, 1.08)
         },
         .Newline { .. } => {
             s.fx.record_keystroke(look.now_ns)
-            s.fx.spawn_keystroke_sparks(cx, cy, 4, .Accent)
+            s.fx.spawn_keystroke_sparks(cx, cy, 7, .Accent)
+            s.fx.spawn_ring(cx, cy, .Accent, 4.5, 0.22)
             out.play(.SpaceReturn, 0.64, 0.98)
         },
         .Deleted { .. } => {
-            s.fx.spawn_keystroke_sparks(cx, cy, 2, .Danger)
+            s.fx.spawn_keystroke_sparks(cx, cy, 5, .Danger)
             out.play(.Backspace, 0.50, 1.0)
         },
         .SnippetExpanded { .. } => {
-            s.fx.spawn_keystroke_sparks(cx, cy, 10, .Accent)
-            s.fx.spawn_ring(cx, cy, .Accent, 8.0, 0.30)
+            s.fx.spawn_keystroke_sparks(cx, cy, 14, .Accent)
+            s.fx.spawn_ring(cx, cy, .Accent, 9.0, 0.34)
             out.play(.FormatWhoosh, 0.68, 1.04)
         },
         .Formatted => {
-            s.fx.spawn_keystroke_sparks(cx, cy, 8, .Accent)
-            s.fx.spawn_ring(cx, cy, .Accent, 10.0, 0.30)
+            s.fx.spawn_keystroke_sparks(cx, cy, 12, .Accent)
+            s.fx.spawn_ring(cx, cy, .Accent, 11.0, 0.34)
             out.play(.FormatWhoosh, 0.68, 1.0)
         },
         .UndoRedo => {
@@ -256,8 +261,7 @@ pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, 
 pub fn State.celebrate(mut s: State, won: bool, char_w: f32) {
     let (cx, cy) = s.caret_xy(char_w)
     if won {
-        s.fx.spawn_stars(cx, cy, 8)
-        s.fx.spawn_keystroke_sparks(cx, cy, 10, .Warning)
+        s.fx.spawn_ac_celebration(cx, cy)
     } else {
         s.fx.spawn_error_feedback(cx, cy)
     }

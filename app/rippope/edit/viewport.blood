@@ -482,11 +482,25 @@ pub fn draw_code_viewport(
                 let base_col = particle_color(pal, pt.tint)
                 match pt.kind {
                     .Spark => {
+                        let glow_s = pt.size * 2.1
+                        let glow_r = glow_s * 0.5
+                        let _ = v.paint_rect(ui.PaintRect {
+                            at: ui.Rect { x: pt.x - glow_r, y: pt.y - glow_r, w: glow_s, h: glow_s },
+                            fill: ui.Color.with_alpha(base_col, alpha * 0.38),
+                            radius: glow_r,
+                        })
                         let r = pt.size * 0.5
                         let _ = v.paint_rect(ui.PaintRect {
                             at: ui.Rect { x: pt.x - r, y: pt.y - r, w: pt.size, h: pt.size },
-                            fill: ui.Color.with_alpha(base_col, alpha * 0.85),
+                            fill: ui.Color.with_alpha(base_col, rem * 0.95),
                             radius: r,
+                        })
+                        let core = pt.size * 0.45
+                        let cr = core * 0.5
+                        let _ = v.paint_rect(ui.PaintRect {
+                            at: ui.Rect { x: pt.x - cr, y: pt.y - cr, w: core, h: core },
+                            fill: ui.Color.with_alpha(rippope.rgb(0xFFF6DCu32), rem * 0.90),
+                            radius: cr,
                         })
                     },
                     .Confetti => {

@@ -92,11 +92,21 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
     let hero_banks: Vec<Vec<ui.ImageId>> = []
+    let hero_idles: Vec<Vec<ui.ImageId>> = []
     for h in rippope.ALL_HEROES {
         hero_banks.push(pictures(rippope.hero_names(h.prefix()), mut next, mut fires))
+        let raw_loop = pictures(rippope.hero_idle_names(h.prefix()), mut next, mut fires)
+        let loop_ids: Vec<ui.ImageId> = []
+        for id in raw_loop {
+            if !id.is_none() {
+                loop_ids.push(id)
+            }
+        }
+        hero_idles.push(move loop_ids)
     }
     app.look.hero_art = rippope.HeroArt {
         banks: move hero_banks,
+        idle_loops: move hero_idles,
         active: .Catherine,
     }
     app.look.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
