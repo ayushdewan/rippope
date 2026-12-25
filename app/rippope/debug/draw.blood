@@ -106,7 +106,6 @@ pub fn watch_tape_label(t: judge.Trace, w: Watch, now: Option<judge.Value>) -> s
     "value over time"
 }
 
-/// Every change of a watched variable: a chart for numbers, chips for the rest. The current one is lit.
 priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: Watch, now: Option<judge.Value>, wide: f32) {
     let d = s
     let .Some(t) = d.trace else { return }
@@ -191,34 +190,47 @@ priv fn draw_watch_viz(
     let changed = prog < 1.0 && s.pos != s.from && (s.id_at(s.pos, plant.name) != s.id_at(s.from, plant.name))
     let land = if !changed { 1.0 } else { capped(prog / 0.7, 0.0, 1.0) }
     let a = Act { now: .Some(x.clone()), before, land, changed, read: false, watched: true, hovered: false }
+    let full = ui.Box { w: .Fill, h: .Fill }
     let well_style = v.style(ui.Style { clip_children: true, ..rippope.box_style(pal.bg_well, pal.border_subtle, ui.Insets.zero()) })
-    v.col("watch_viz", ui.Box { w: .Fixed { pt: inner_w }, h: .Fixed { pt: viz_h }, style: well_style }) { v =>
+    v.stack("watch_viz", ui.Box { w: .Fixed { pt: inner_w }, h: .Fixed { pt: viz_h }, style: well_style }) { v =>
         let eff_a = if m.shape.lens == .Heap || is_custom(m.shape.lens) { unwrapped_act(s, m, a) } else { a }
         let is_empty = if eff_a.now is .Some(ev) { ev.size == 0 && ev.items.is_empty() && ev.keys.is_empty() } else { true }
         if is_empty {
-            words_at(mut v, "empty", ui.Rect { x: 0.0, y: 0.0, w: inner_w, h: viz_h }, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
+            v.col("goods", full) { v =>
+                words_at(mut v, "empty", ui.Rect { x: 0.0, y: 0.0, w: inner_w, h: viz_h }, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
+            }
         } else if is_custom(m.shape.lens) {
-            draw_custom(mut v, look.output_face, t, m, a, at, s, look.now_ns)
-            draw_custom_marks(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+            v.col("goods", full) { v =>
+                draw_custom(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+            }
+            v.col("marks", full) { v =>
+                draw_custom_marks(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+            }
         } else if m.shape.lens == .Heap {
-            let mesh = rippope.Mesh.new(1.0)
-            branches(mut mesh, m.shape, eff_a, at)
-            v.tris(mesh.tris)
-            draw_goods(mut v, s, world, look, m, a, at, false)
+            v.col("struts", full) { v =>
+                let mesh = rippope.Mesh.new(1.0)
+                branches(mut mesh, m.shape, eff_a, at)
+                v.tris(mesh.tris)
+            }
+            v.col("goods", full) { v =>
+                draw_goods(mut v, s, world, look, m, a, at, false)
+            }
         } else {
-            let (cw, pitch) = grid_cell_size_for(m.shape, x, inner_w)
-            for r in 0..x.rows.len() {
-                words_at(mut v, "${r}", ui.Rect { x: 7.0, y: 19.0 + r.to_f32() * pitch, w: 15.0, h: pitch - 1.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32), .Right)
+            v.col("goods", full) { v =>
+                let (cw, pitch) = grid_cell_size_for(m.shape, x, inner_w)
+                for r in 0..x.rows.len() {
+                    words_at(mut v, "${r}", ui.Rect { x: 7.0, y: 19.0 + r.to_f32() * pitch, w: 15.0, h: pitch - 1.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32), .Right)
+                }
+                let max_cols: u64 = 0
+                for rc in x.rows {
+                    max_cols = std.num.max(max_cols, rc)
+                }
+                let most = std.num.min(max_cols, ((inner_w - 28.0) / (cw + 1.0)).to_u64())
+                for c in 0..most {
+                    words_at(mut v, "${c}", ui.Rect { x: 26.0 + c.to_f32() * (cw + 1.0), y: 5.0, w: cw, h: 13.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
+                }
+                draw_goods(mut v, s, world, look, m, a, at, false)
             }
-            let max_cols: u64 = 0
-            for rc in x.rows {
-                max_cols = std.num.max(max_cols, rc)
-            }
-            let most = std.num.min(max_cols, ((inner_w - 28.0) / (cw + 1.0)).to_u64())
-            for c in 0..most {
-                words_at(mut v, "${c}", ui.Rect { x: 26.0 + c.to_f32() * (cw + 1.0), y: 5.0, w: cw, h: 13.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
-            }
-            draw_goods(mut v, s, world, look, m, a, at, false)
         }
     }
 }

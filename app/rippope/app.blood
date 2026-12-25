@@ -192,7 +192,7 @@ pub fn AppState.run_code(mut s: AppState) {
     if p.has_trials() {
         s.close_debug()
         s.edit.mark([])
-        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Official, p.cases(), mut s.out)
+        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Official, p.cases(), s.look.now_ns, mut s.out)
         s.out.ask(.Haptic)
         return
     }
@@ -200,7 +200,7 @@ pub fn AppState.run_code(mut s: AppState) {
     if !custom.is_empty() {
         s.close_debug()
         s.edit.mark([])
-        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, mut s.out)
+        s.run.start(s.world.room, p, s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, s.look.now_ns, mut s.out)
         s.out.ask(.Haptic)
         return
     }
@@ -222,7 +222,7 @@ pub fn AppState.run_custom(mut s: AppState) {
     }
     s.close_debug()
     s.edit.mark([])
-    s.run.start(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, mut s.out)
+    s.run.start(s.world.room, s.world.problem(), s.edit.ed.lang, s.edit.ed.buf.text(), .Custom, move custom, s.look.now_ns, mut s.out)
     s.out.ask(.Haptic)
 }
 

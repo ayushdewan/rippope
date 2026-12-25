@@ -878,26 +878,31 @@ test "watch panel mirrors active viz representations and distinct tape labels ac
         let _ = w_big.step(app, mut sh, text)
         let _ = w_sm.step(app, mut sh, text)
 
-        let adj_viz_texts: Vec<str> = []
-        for (s, _, _) in painted_in_group(w_big, watch_part_id(0, "watch_viz")) {
-            adj_viz_texts.push(s.clone())
+        let adj_goods: Vec<str> = []
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(0, "watch_viz").child("goods")) {
+            adj_goods.push(s.clone())
         }
-        assert adj_viz_texts.contains("0") && adj_viz_texts.contains("3") && adj_viz_texts.contains("14") && adj_viz_texts.contains("5")
+        assert adj_goods.contains("0") && adj_goods.contains("3")
+        let adj_marks: Vec<str> = []
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(0, "watch_viz").child("marks")) {
+            adj_marks.push(s.clone())
+        }
+        assert adj_marks.contains("14") && adj_marks.contains("5")
         let pq_viz_texts: Vec<str> = []
-        for (s, _, _) in painted_in_group(w_big, watch_part_id(1, "watch_viz")) {
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(1, "watch_viz").child("goods")) {
             pq_viz_texts.push(s.clone())
         }
         assert pq_viz_texts.contains("10") && pq_viz_texts.contains("8") && pq_viz_texts.contains("4")
         let g_viz_texts: Vec<str> = []
-        for (s, _, _) in painted_in_group(w_big, watch_part_id(2, "watch_viz")) {
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(2, "watch_viz").child("goods")) {
             g_viz_texts.push(s.clone())
         }
         assert g_viz_texts.contains("1") && g_viz_texts.contains("4")
-        assert !painted_in_group(w_big, watch_part_id(6, "watch_viz")).is_empty()
-        assert !painted_in_group(w_big, watch_part_id(7, "watch_viz")).is_empty()
-        assert !painted_in_group(w_big, watch_part_id(8, "watch_viz")).is_empty()
-        assert !painted_in_group(w_big, watch_part_id(9, "watch_viz")).is_empty()
-        assert !painted_in_group(w_sm, watch_part_id(0, "watch_viz")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(6, "watch_viz").child("goods")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(7, "watch_viz").child("goods")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(8, "watch_viz").child("goods")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(9, "watch_viz").child("goods")).is_empty()
+        assert !painted_in_group(w_sm, watch_part_id(0, "watch_viz").child("goods")).is_empty()
 
         let .Some(trace) = app.debug.trace else { assert false; return }
         assert watch_tape_label(trace, app.debug.watches[0], app.debug.value_at(app.debug.pos, "adj")) == "size over time"

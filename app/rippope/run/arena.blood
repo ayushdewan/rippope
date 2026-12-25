@@ -20,7 +20,7 @@ const BOSS_SIDE: f32 = 182.0
 const TORCH_X: f32 = 22.81
 const TORCH_Y: f32 = 141.0
 
-const INTRO_NS: u64 = 240_000_000u64
+const INTRO_NS: u64 = 180_000_000u64
 /// How long the closing victory or defeat pose holds.
 const FINALE_NS: u64 = 1_800_000_000u64
 /// The single beat shown when nothing ran, as after a compile error.
@@ -58,6 +58,13 @@ priv fn resting(landed: u64, total: u64) -> Beat {
     Beat { phase: .Rest, t: 0.0, landed, total }
 }
 
+priv fn replay_timing(rep: judge.Report) -> (u64, u64, u64) {
+    let ran = rep.cases.len()
+    let total: u64 = if ran == 0 { 0 } else { rep.total }
+    let each = strike_ns(total)
+    (total, each, each * std.num.max(ran, 1))
+}
+
 /// Where the duel for `room` stands at `now_ns`.
 pub fn State.beat(s: State, room: u64, now_ns: u64) -> Beat {
     let is_running = s.is_running(room)
@@ -68,14 +75,11 @@ pub fn State.beat(s: State, room: u64, now_ns: u64) -> Beat {
     if is_running && ran == 0 {
         return Beat { phase: .Casting, t: 0.0, landed: 0, total: 0 }
     }
-    // A report can list tests that never ran, as after a compile error.
-    let total: u64 = if ran == 0 { 0 } else { rep.total }
+    let (total, each, fought) = replay_timing(rep)
     if s.replay_ns == 0 || s.replay_room != room || now_ns < s.replay_ns {
         return resting(rep.passed, total)
     }
     let age = now_ns - s.replay_ns
-    let each = strike_ns(total)
-    let fought = each * std.num.max(ran, 1)
     if age < fought {
         let case_no = age / each
         let landed: u64 = 0
@@ -124,11 +128,8 @@ pub fn State.is_moving(s: State, room: u64, now_ns: u64) -> bool {
 }
 
 pub fn State.combat_age_ns(s: State, room: u64, now_ns: u64) -> u64 {
-    if s.cast_start_ns > 0 && s.cast_room == room {
-        return if now_ns > s.cast_start_ns { now_ns - s.cast_start_ns } else { 0u64 }
-    }
-    if s.is_running(room) {
-        return 0u64
+    if s.cast_start_ns is .Some(started) && s.cast_room == room {
+        return if now_ns > started { now_ns - started } else { 0u64 }
     }
     if s.replay_ns > 0 && s.replay_room == room && now_ns > s.replay_ns {
         return now_ns - s.replay_ns
@@ -141,9 +142,7 @@ pub fn State.idle_clock_ns(s: State, room: u64, clock: u64) -> u64 {
     if s.replay_ns == 0 || s.replay_room != room || s.is_running(room) {
         return clock
     }
-    let ran = rep.cases.len()
-    let total: u64 = if ran == 0 { 0 } else { rep.total }
-    let fought = strike_ns(total) * std.num.max(ran, 1)
+    let (_, _, fought) = replay_timing(rep)
     let rest_at = s.replay_ns + fought + FINALE_NS
     if clock >= rest_at { clock - rest_at } else { clock }
 }

@@ -170,7 +170,7 @@ priv fn parse_screenshot_verdict(name: str) -> Option<judge.Verdict> {
 
 priv fn pose_verdict(mut app: AppState, v: judge.Verdict) {
     let p = app.world.problem()
-    app.run.start(app.world.room, p, app.edit.ed.lang, app.edit.ed.buf.text(), .Official, p.cases(), mut app.out)
+    app.run.start(app.world.room, p, app.edit.ed.lang, app.edit.ed.buf.text(), .Official, p.cases(), app.look.now_ns, mut app.out)
     let cases: Vec<judge.TestCaseResult> = []
     let passed: u64 = if v == .Accepted { 1u64 } else { 0u64 }
     if v != .CompileError && v != .JudgeError {

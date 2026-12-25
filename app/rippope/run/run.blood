@@ -34,8 +34,7 @@ pub struct State {
     pub replay_ns: u64,
     /// Room the replay belongs to, so it never plays somewhere else.
     pub replay_room: u64,
-    /// Latched on the first tick or judge event after `start` (since `start` has no clock parameter).
-    pub cast_start_ns: u64,
+    pub cast_start_ns: Option<u64>,
     pub cast_room: u64,
     pub won: bool,
     /// How many exchanges of the replay have already made their sound.
@@ -103,7 +102,7 @@ pub fn State.new(rooms: u64) -> State {
         report_kind.push(.Official)
     }
     State {
-        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: 0, cast_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
+        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0, won: false, strikes_heard: 0, numbers_heard: 0,
         finale_due: false, verdict: "", card_hover: .None, picked_card: .None, dealt_ns: 0,
         composer_open: false, custom_in: rippope.TextBox.new(), custom_out: rippope.TextBox.new(),
     }
@@ -273,13 +272,13 @@ pub fn State.is_custom_view(s: State, room: u64) -> bool {
 }
 
 /// Sends a program off to be judged against `cases`.
-pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, kind: TrialKind, move cases: Vec<judge.TestCaseInput>, mut out: rippope.Outbox) {
+pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, kind: TrialKind, move cases: Vec<judge.TestCaseInput>, now_ns: u64, mut out: rippope.Outbox) {
     let total = cases.len()
     s.run += 1
     let before_kind = s.report_kind[room]
     s.report_kind[room] = kind
     s.busy = .Some(Busy { room, lang: l, kind, total, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None), before_kind })
-    s.cast_start_ns = 0
+    s.cast_start_ns = .Some(now_ns)
     s.cast_room = room
     s.picked_card = .None
     s.finale_due = false
@@ -299,7 +298,7 @@ pub fn State.give_up(mut s: State, mut out: rippope.Outbox) {
         s.report_kind[b.room] = b.before_kind
         out.ask(.StopJudge { run: s.run })
         s.replay_ns = 0
-        s.cast_start_ns = 0
+        s.cast_start_ns = .None
     }
 }
 
@@ -310,10 +309,6 @@ pub fn State.follow(mut s: State, run: u64, move e: judge.Event, now_ns: u64) ->
         return .None
     }
     let room = b.room
-    if s.cast_start_ns == 0 {
-        s.cast_start_ns = now_ns
-        s.cast_room = room
-    }
     match move e {
         .Built { ms } => {
             s.reports[room] = .Some(judge.Report {
@@ -365,12 +360,6 @@ pub fn State.announce(mut s: State, verdict: str) {
 
 /// Moves the replay on to `now_ns` with its sounds. Returns whether the run was won, at the moment that is revealed.
 pub fn State.step(mut s: State, w: rippope.World, char_w: f32, now_ns: u64, mut out: rippope.Outbox) -> Option<bool> {
-    if s.busy is .Some(b) {
-        if s.cast_start_ns == 0 {
-            s.cast_start_ns = now_ns
-            s.cast_room = b.room
-        }
-    }
     // The replay waits for tests that are still running.
     if s.is_running(s.replay_room) && s.replay_ns > 0 {
         if s.reports[s.replay_room] is .Some(rep) {
