@@ -205,32 +205,147 @@ pub fn sprite_width(height: f32) -> f32 {
     height * SPRITE_W.to_f32() / SPRITE_H.to_f32()
 }
 
-/// Draws the active hero with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
-pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+/// Compensates for `tier1_victory` portraits pulling the camera back to fit raised props inside `688 x 1024`.
+pub fn pose_scale(hero: HeroId, mood: HeroMood) -> f32 {
+    if mood != .Victory {
+        return 1.0
+    }
+    match hero {
+        .Catherine => 1.26,
+        .Ruslan => 1.24,
+        .Perry => 1.21,
+        .Kit => 1.16,
+    }
+}
+
+priv fn clamp01(x: f32) -> f32 {
+    if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x }
+}
+
+priv fn smoothstep(x: f32) -> f32 {
+    let t = clamp01(x)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Overlapping Porter-Duff alphas keep combined opacity >= 0.90 mid-blend so the arena wall does not bleed through.
+pub fn crossfade_alphas(u: f32) -> (f32, f32) {
+    let k = clamp01(u)
+    let from_a = 1.0 - smoothstep((k - 0.15) / 0.85)
+    let to_a = smoothstep(k / 0.75)
+    (from_a, to_a)
+}
+
+/// `ui.Insets` clamps negative padding to 0; fixed boxes with `.End` preserve negative slack in `ui` layout.
+priv fn sprite_box(left: f32, top: f32, w: f32, h: f32) -> ui.Box {
+    let neg_x = left < 0.0
+    let neg_y = top < 0.0
+    ui.Box {
+        w: if neg_x { .Fixed { pt: std.num.max(left + w, 0.0) } } else { .Fill },
+        h: if neg_y { .Fixed { pt: std.num.max(top + h, 0.0) } } else { .Fill },
+        align: if neg_x { .End } else { .Start },
+        justify: if neg_y { .End } else { .Start },
+        pad: ui.Insets {
+            left: if neg_x { 0.0 } else { left },
+            top: if neg_y { 0.0 } else { top },
+            right: 0.0,
+            bottom: 0.0,
+        },
+    }
+}
+
+priv fn draw_sprite_image(mut v: ui.View<Msg>, key: str, image: ui.ImageId, x: f32, foot: f32, w: f32, h: f32, opacity: f32) {
+    let top = foot - h * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32())
+    let left = x - w * 0.5
+    let size = ui.Size { w, h }
+    v.col(key, sprite_box(left, top, w, h)) { v =>
+        if opacity >= 0.999 {
+            v.image("sprite", size, image)
+        } else {
+            let st = v.style(ui.Style { opacity })
+            v.image_styled("sprite", size, image, st)
+        }
+    }
+}
+
+priv fn draw_hero_layer(
+    mut v: ui.View<Msg>,
+    key: str,
+    art: HeroArt,
+    mood: HeroMood,
+    x: f32,
+    foot: f32,
+    height: f32,
+    sx: f32,
+    sy: f32,
+    opacity: f32,
+    now_ns: u64,
+    idle_clock_ns: u64,
+    idle_frame0: bool,
+) {
+    if opacity <= 0.005 {
+        return
+    }
+    let scaled_h = height * pose_scale(art.active, mood)
     if mood == .Idle {
-        if art.pick_idle_frame(now_ns) is .Some(frame) {
-            let h = height
-            let w = sprite_width(height)
-            let top = foot - h * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32())
-            v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
-                v.image("sprite", ui.Size { w, h }, frame)
-            }
+        let idle_t: u64 = if idle_frame0 { 0u64 } else { idle_clock_ns }
+        if art.pick_idle_frame(idle_t) is .Some(frame) {
+            draw_sprite_image(mut v, key, frame, x, foot, sprite_width(scaled_h) * sx, scaled_h * sy, opacity)
             return
         }
     }
     let image = art.pick(mood)
     if image.is_none() {
-        let k = height / HERO_H
-        v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HERO_W * 0.5 * k, top: foot - height + 8.0 * k, right: 0.0, bottom: 0.0 } }) { v =>
-            draw_hero(mut v, "hero", height, now_ns, mood)
+        let h = height * sy
+        let k = h / HERO_H
+        let w = HERO_W * k
+        v.col(key, sprite_box(x - w * 0.5, foot - h + 8.0 * k, w, h)) { v =>
+            draw_hero(mut v, "hero", h, now_ns, mood)
         }
         return
     }
     let breath = wave(now_ns, 2800, 0.0) * 0.014
-    let h = height * (1.0 + breath)
-    let w = sprite_width(height) * (1.0 - breath * 0.35)
-    let top = foot - h * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32())
-    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
-        v.image("sprite", ui.Size { w, h }, image)
+    let h = scaled_h * (1.0 + breath) * sy
+    let w = sprite_width(scaled_h) * (1.0 - breath * 0.35) * sx
+    draw_sprite_image(mut v, key, image, x, foot, w, h, opacity)
+}
+
+pub fn draw_hero_blended(
+    mut v: ui.View<Msg>,
+    key: str,
+    art: HeroArt,
+    mood: HeroMood,
+    from: Option<HeroMood>,
+    blend: f32,
+    x: f32,
+    foot: f32,
+    height: f32,
+    sx: f32,
+    sy: f32,
+    now_ns: u64,
+    idle_clock_ns: u64,
+    idle_frame0: bool,
+) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill }) { v =>
+        let blending = if from is .Some(prev) { prev != mood && blend < 0.999 } else { false }
+        if blending {
+            if from is .Some(prev) {
+                let has_art = !art.pick(mood).is_none() || (mood == .Idle && art.pick_idle_frame(0u64).is_some())
+                if has_art {
+                    let (from_a, to_a) = crossfade_alphas(blend)
+                    draw_hero_layer(mut v, "from", art, prev, x, foot, height, sx, sy, from_a, now_ns, idle_clock_ns, idle_frame0)
+                    draw_hero_layer(mut v, "to", art, mood, x, foot, height, sx, sy, to_a, now_ns, idle_clock_ns, idle_frame0)
+                } else {
+                    let shown = if blend < 0.5 { prev } else { mood }
+                    draw_hero_layer(mut v, "to", art, shown, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
+                }
+            }
+        } else {
+            draw_hero_layer(mut v, "to", art, mood, x, foot, height, sx, sy, 1.0, now_ns, idle_clock_ns, idle_frame0)
+        }
     }
+}
+
+/// Draws the active hero with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
+pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+    draw_hero_blended(mut v, key, art, mood, .None, 1.0, x, foot, height, 1.0, 1.0, now_ns, now_ns, false)
 }

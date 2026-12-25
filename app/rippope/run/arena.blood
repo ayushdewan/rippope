@@ -20,6 +20,7 @@ const BOSS_SIDE: f32 = 182.0
 const TORCH_X: f32 = 22.81
 const TORCH_Y: f32 = 141.0
 
+const INTRO_NS: u64 = 240_000_000u64
 /// How long the closing victory or defeat pose holds.
 const FINALE_NS: u64 = 1_800_000_000u64
 /// The single beat shown when nothing ran, as after a compile error.
@@ -122,11 +123,75 @@ pub fn State.is_moving(s: State, room: u64, now_ns: u64) -> bool {
     s.beat(room, now_ns).phase != .Rest
 }
 
-pub fn State.hero_mood(s: State, world: rippope.World, look: rippope.Look) -> rippope.HeroMood {
+pub fn State.combat_age_ns(s: State, room: u64, now_ns: u64) -> u64 {
+    if s.cast_start_ns > 0 && s.cast_room == room {
+        return if now_ns > s.cast_start_ns { now_ns - s.cast_start_ns } else { 0u64 }
+    }
+    if s.is_running(room) {
+        return 0u64
+    }
+    if s.replay_ns > 0 && s.replay_room == room && now_ns > s.replay_ns {
+        return now_ns - s.replay_ns
+    }
+    0u64
+}
+
+pub fn State.idle_clock_ns(s: State, room: u64, clock: u64) -> u64 {
+    let .Some(rep) = s.reports[room] else { return clock }
+    if s.replay_ns == 0 || s.replay_room != room || s.is_running(room) {
+        return clock
+    }
+    let ran = rep.cases.len()
+    let total: u64 = if ran == 0 { 0 } else { rep.total }
+    let fought = strike_ns(total) * std.num.max(ran, 1)
+    let rest_at = s.replay_ns + fought + FINALE_NS
+    if clock >= rest_at { clock - rest_at } else { clock }
+}
+
+priv fn State.last_strike_mood(s: State, room: u64) -> rippope.HeroMood {
+    let .Some(rep) = s.reports[room] else { return .Casting }
+    let last_verdict = if rep.cases.is_empty() { rep.overall } else { rep.cases[rep.cases.len() - 1].verdict }
+    match last_verdict {
+        .Accepted => .Casting,
+        .JudgeError => .Idle,
+        _ => .Hurt,
+    }
+}
+
+priv fn State.frame_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat, seq: Sequence, clock: u64) -> FramePose {
+    let solved = world.campaign.is_solved(world.room)
+    let pose = eval(seq, b.t, clock, !(solved && b.phase == .Rest))
+    match b.phase {
+        .Casting | .Strike { .. } => {
+            let age = s.combat_age_ns(world.room, look.now_ns)
+            if age < INTRO_NS {
+                pose = apply_intro(pose, age.to_f32() / INTRO_NS.to_f32())
+            }
+        },
+        .Finale { won } => {
+            if !won && b.t <= FINALE_IN_END {
+                let prev = s.last_strike_mood(world.room)
+                if prev != .Hurt {
+                    pose.hero_from = .Some(prev)
+                    pose.hero_blend = b.t / FINALE_IN_END
+                    pose.hero_idle_frame0 = prev == .Idle
+                }
+            }
+        },
+        .Rest => {},
+    }
+    pose
+}
+
+pub fn State.hero_pose(s: State, world: rippope.World, look: rippope.Look) -> FramePose {
     let b = s.beat(world.room, look.now_ns)
     let solved = world.campaign.is_solved(world.room)
     let seq = sequence_for(look.hero_art.active, b.phase, solved)
-    eval(seq, b.t, look.now_ns, !(solved && b.phase == .Rest)).hero_mood
+    s.frame_pose(world, look, b, seq, look.now_ns)
+}
+
+pub fn State.hero_mood(s: State, world: rippope.World, look: rippope.Look) -> rippope.HeroMood {
+    s.hero_pose(world, look).hero_mood
 }
 
 /// Share of the creature's health left.
@@ -174,7 +239,8 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
     let hp = s.enemy_health(world, look)
     let solved = world.campaign.is_solved(world.room)
     let seq = sequence_for(look.hero_art.active, b.phase, solved)
-    let pose = eval(seq, b.t, clock, !(solved && b.phase == .Rest))
+    let pose = s.frame_pose(world, look, b, seq, clock)
+    let idle_clock = s.idle_clock_ns(world.room, clock)
     let kind = rippope.foe_for(world, world.room)
     let foe_x = FOE_X + pose.foe_dx
     let side = (if kind.is_boss() { BOSS_SIDE } else { FOE_SIDE }) * pose.foe_scale
@@ -197,6 +263,14 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
                 m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 32.0, 96.0, rippope.rgb(rippope.GOLD), 0.14)
             }
             paint_glows(seq, b.t, pose, pal, mut m)
+            let in_combat = match b.phase { .Casting | .Strike { .. } => true, _ => false }
+            if in_combat && pose.hero_mood != .Idle {
+                let age = s.combat_age_ns(world.room, look.now_ns)
+                if age < INTRO_NS {
+                    let u = age.to_f32() / INTRO_NS.to_f32()
+                    m.glow(HERO_X + pose.hero_dx, STAGE_TOP + HERO_Y + pose.hero_dy, 84.0, hero_glow_color(look.hero_art.active, pal), 0.34 * rippope.swell(u))
+                }
+            }
             v.tris(m.tris)
         }
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
@@ -210,7 +284,13 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
         if pose.foe_alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
         }
-        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, pose.hero_mood, HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL, clock)
+        rippope.draw_hero_blended(
+            mut v, "hero_at", look.hero_art,
+            pose.hero_mood, pose.hero_from, pose.hero_blend,
+            HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL,
+            pose.hero_sx, pose.hero_sy,
+            clock, idle_clock, pose.hero_idle_frame0,
+        )
         v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_layer(seq, .Front, b.t, pose, pal, clock, mut c) }
         v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)

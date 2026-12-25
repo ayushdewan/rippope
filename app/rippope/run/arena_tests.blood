@@ -119,3 +119,244 @@ test "eval_timeline chains multi-segment sequences cleanly" {
     assert eval_timeline(segs, 1000u64) == .None
 }
 
+priv fn approx(a: f32, b: f32, eps: f32) -> bool {
+    let d = a - b
+    d >= 0.0 - eps && d <= eps
+}
+
+priv fn fake_hero_art(active: rippope.HeroId) -> rippope.HeroArt {
+    let art = rippope.HeroArt.none()
+    art.active = active
+    let .Some(slot) = ui.ExternalSlot.new(1u32) else { return art }
+    let img = ui.ImageId.external(slot)
+    for h in rippope.ALL_HEROES {
+        let idx = h.index()
+        for p in 0..4u64 {
+            art.banks[idx][p] = img
+        }
+        for _ in 0..rippope.IDLE_FRAMES {
+            art.idle_loops[idx].push(img)
+        }
+    }
+    art
+}
+
+test "pose_scale compensates victory camera pull-back for all four heroes" {
+    for h in rippope.ALL_HEROES {
+        assert rippope.pose_scale(h, .Victory) > 1.0
+        assert rippope.pose_scale(h, .Idle) == 1.0
+        assert rippope.pose_scale(h, .Casting) == 1.0
+        assert rippope.pose_scale(h, .Hurt) == 1.0
+    }
+    assert rippope.pose_scale(.Catherine, .Victory) >= rippope.pose_scale(.Ruslan, .Victory)
+    assert rippope.pose_scale(.Ruslan, .Victory) >= rippope.pose_scale(.Perry, .Victory)
+    assert rippope.pose_scale(.Perry, .Victory) >= rippope.pose_scale(.Kit, .Victory)
+}
+
+test "crossfade_alphas prevents stone-wall bleed across the entire blend" {
+    let (f0, t0) = rippope.crossfade_alphas(0.0)
+    assert approx(f0, 1.0, 0.001) && approx(t0, 0.0, 0.001)
+    let (f1, t1) = rippope.crossfade_alphas(1.0)
+    assert approx(f1, 0.0, 0.001) && approx(t1, 1.0, 0.001)
+    for i in 0..=100u64 {
+        let u = i.to_f32() / 100.0
+        let (fa, ta) = rippope.crossfade_alphas(u)
+        assert fa >= 0.0 && fa <= 1.0 && ta >= 0.0 && ta <= 1.0
+        let combined = ta + fa * (1.0 - ta)
+        assert combined >= 0.89
+    }
+    let (fm, tm) = rippope.crossfade_alphas(0.5)
+    assert tm + fm * (1.0 - tm) >= 0.90
+}
+
+test "victory scale and hurt recoil pin hero feet to floor without negative-inset clamping" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.hero_art = fake_hero_art(.Catherine)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    rippope.conclude(mut app, report(app, [.Accepted]))
+    let each = strike_ns(1)
+
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let arena_id = ui.key("root").child("page").child("workspace").child("right_col").child("arena")
+    let to_id = arena_id.child("hero_at").child("to").child("sprite")
+    let from_id = arena_id.child("hero_at").child("from").child("sprite")
+    let foot_frac = 1.0 - rippope.SPRITE_FOOT.to_f32() / rippope.SPRITE_H.to_f32()
+
+    app.look.now_ns = start + each + FINALE_NS / 2
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    let .Some(ar) = w.rect_of(arena_id) else { assert false; return }
+    let .Some(sp) = w.rect_of(to_id) else { assert false; return }
+    assert sp.y < ar.y
+    assert sp.x < ar.x
+    assert approx(sp.y + sp.h * foot_frac, ar.y + STAGE_TOP + FLOOR_Y, 0.05)
+    assert approx(sp.x + sp.w * 0.5, ar.x + HERO_X, 0.05)
+
+    app.look.now_ns = start + each + FINALE_NS * 9 / 10
+    let blend_pose = app.run.hero_pose(app.world, app.look)
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    let .Some(sp_from) = w.rect_of(from_id) else { assert false; return }
+    let .Some(sp_to) = w.rect_of(to_id) else { assert false; return }
+    let expected_foot = ar.y + STAGE_TOP + FLOOR_Y + blend_pose.hero_dy
+    assert approx(sp_from.y + sp_from.h * foot_frac, expected_foot, 0.05)
+    assert approx(sp_to.y + sp_to.h * foot_frac, expected_foot, 0.05)
+
+    app.look.now_ns = start
+    let re = report(app, [.RuntimeError])
+    re.overall = .RuntimeError
+    rippope.conclude(mut app, move re)
+    app.look.now_ns = start + each * 7 / 10
+    let recoil_pose = app.run.hero_pose(app.world, app.look)
+    assert recoil_pose.hero_dx < -20.0
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    let .Some(sp_recoil) = w.rect_of(to_id) else { assert false; return }
+    assert sp_recoil.x < ar.x
+    assert approx(sp_recoil.x + sp_recoil.w * 0.5, ar.x + HERO_X + recoil_pose.hero_dx, 0.05)
+}
+
+test "passing strikes never drop to idle for any hero" {
+    let phase = Phase.Strike { case_no: 0, verdict: .Accepted }
+    for h in rippope.ALL_HEROES {
+        let seq = sequence_for(h, phase, false)
+        for i in 0..=100u64 {
+            let t = i.to_f32() / 100.0
+            let pose = eval(seq, t, 700_000_000u64, true)
+            assert pose.hero_mood == .Casting
+        }
+    }
+}
+
+test "failure strikes never drop to idle and crossfade cleanly into hurt" {
+    let verdicts: [judge.Verdict; 5] = [
+        .WrongAnswer, .TimeLimitExceeded, .MemoryLimitExceeded, .RuntimeError, .CompileError,
+    ]
+    for h in rippope.ALL_HEROES {
+        for v in verdicts {
+            let seq = sequence_for(h, .Strike { case_no: 0, verdict: v }, false)
+            let saw_blend = false
+            for i in 0..=100u64 {
+                let t = i.to_f32() / 100.0
+                let pose = eval(seq, t, 700_000_000u64, true)
+                assert pose.hero_mood != .Idle
+                if pose.hero_from == .Some(.Casting) && pose.hero_mood == .Hurt && pose.hero_blend > 0.0 && pose.hero_blend < 1.0 {
+                    saw_blend = true
+                }
+            }
+            assert saw_blend
+            assert eval(seq, 0.10, 700_000_000u64, true).hero_mood == .Casting
+            let late = eval(seq, 0.85, 700_000_000u64, true)
+            assert late.hero_mood == .Hurt && late.hero_from.is_none()
+        }
+    }
+}
+
+test "idle to combat intro blends from idle frame 0 into casting and settles" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    app.run_code()
+    let _ = app.advance(start)
+
+    app.look.now_ns = start + INTRO_NS / 2
+    let mid = app.run.hero_pose(app.world, app.look)
+    assert mid.hero_mood == .Casting
+    assert mid.hero_from == .Some(.Idle)
+    assert mid.hero_blend > 0.4 && mid.hero_blend < 0.6
+    assert mid.hero_idle_frame0
+    assert mid.hero_dx > 0.0
+
+    app.look.now_ns = start + INTRO_NS + 20_000_000u64
+    let settled = app.run.hero_pose(app.world, app.look)
+    assert settled.hero_mood == .Casting
+    assert settled.hero_from.is_none()
+    assert settled.hero_sx == 1.0 && settled.hero_sy == 1.0
+
+    let slow_done = 5_000_000_000u64
+    app.look.now_ns = slow_done
+    rippope.conclude(mut app, report(app, [.Accepted]))
+    app.look.now_ns = slow_done + INTRO_NS / 2
+    let slow_strike = app.run.hero_pose(app.world, app.look)
+    assert slow_strike.hero_mood == .Casting && slow_strike.hero_from.is_none()
+
+    let fresh = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let instant = 5_000_000_000u64
+    fresh.look.now_ns = instant
+    rippope.conclude(mut fresh, report(fresh, [.Accepted]))
+    fresh.look.now_ns = instant + INTRO_NS / 2
+    let inst_mid = fresh.run.hero_pose(fresh.world, fresh.look)
+    assert inst_mid.hero_mood == .Casting
+    assert inst_mid.hero_from == .Some(.Idle)
+    assert inst_mid.hero_blend > 0.0 && inst_mid.hero_blend < 1.0
+    assert inst_mid.hero_idle_frame0
+
+    let second = 20_000_000_000u64
+    fresh.look.now_ns = second
+    fresh.run_code()
+    let before_tick = fresh.run.hero_pose(fresh.world, fresh.look)
+    assert before_tick.hero_from == .Some(.Idle) && approx(before_tick.hero_blend, 0.0, 0.001)
+    let _ = fresh.advance(second)
+    fresh.look.now_ns = second + INTRO_NS / 2
+    let second_mid = fresh.run.hero_pose(fresh.world, fresh.look)
+    assert second_mid.hero_from == .Some(.Idle) && second_mid.hero_blend > 0.4 && second_mid.hero_blend < 0.6
+}
+
+test "finale blends smoothly from combat and recovers to idle frame 0 before phase-locked rest" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    rippope.conclude(mut app, report(app, [.Accepted]))
+    let fought_win = strike_ns(1)
+
+    app.look.now_ns = start + fought_win + FINALE_NS / 20
+    let win_in = app.run.hero_pose(app.world, app.look)
+    assert win_in.hero_mood == .Victory
+    assert win_in.hero_from == .Some(.Casting)
+    assert win_in.hero_blend > 0.0 && win_in.hero_blend < 1.0
+
+    app.look.now_ns = start + fought_win + FINALE_NS / 2
+    let win_hold = app.run.hero_pose(app.world, app.look)
+    assert win_hold.hero_mood == .Victory && win_hold.hero_from.is_none()
+
+    app.look.now_ns = start + fought_win + FINALE_NS * 9 / 10
+    let win_out = app.run.hero_pose(app.world, app.look)
+    assert win_out.hero_mood == .Idle
+    assert win_out.hero_from == .Some(.Victory)
+    assert win_out.hero_blend > 0.0 && win_out.hero_blend < 1.0
+    assert win_out.hero_idle_frame0
+
+    let rest_win = start + fought_win + FINALE_NS
+    assert app.run.beat(app.world.room, rest_win).phase == .Rest
+    assert app.run.idle_clock_ns(app.world.room, rest_win) == 0u64
+    assert app.run.idle_clock_ns(app.world.room, rest_win + 200_000_000u64) == 200_000_000u64
+
+    app.look.now_ns = start
+    rippope.conclude(mut app, report(app, [.Accepted, .WrongAnswer]))
+    let fought_loss = strike_ns(2) * 2
+    app.look.now_ns = start + fought_loss + FINALE_NS / 2
+    let loss_hold = app.run.hero_pose(app.world, app.look)
+    assert loss_hold.hero_mood == .Hurt && loss_hold.hero_from.is_none()
+
+    app.look.now_ns = start + fought_loss + FINALE_NS * 9 / 10
+    let loss_out = app.run.hero_pose(app.world, app.look)
+    assert loss_out.hero_mood == .Idle
+    assert loss_out.hero_from == .Some(.Hurt)
+    assert loss_out.hero_blend > 0.0 && loss_out.hero_blend < 1.0
+    assert loss_out.hero_idle_frame0
+
+    let rest_loss = start + fought_loss + FINALE_NS
+    assert app.run.beat(app.world.room, rest_loss).phase == .Rest
+    assert app.run.idle_clock_ns(app.world.room, rest_loss) == 0u64
+
+    app.look.now_ns = start
+    rippope.conclude(mut app, report(app, [.WrongAnswer, .Accepted]))
+    app.look.now_ns = start + fought_loss + FINALE_NS / 20
+    let mixed_in = app.run.hero_pose(app.world, app.look)
+    assert mixed_in.hero_mood == .Hurt
+    assert mixed_in.hero_from == .Some(.Casting)
+    assert mixed_in.hero_blend > 0.0 && mixed_in.hero_blend < 1.0
+}
