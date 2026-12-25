@@ -172,7 +172,7 @@ test "cards turn over as their tests come back, and the fight waits for a slow o
     app.judged(run, .Tested { result: result(0, .Accepted, good) })
     let each = strike_ns(4)
     let _ = app.advance(start + each / 2)
-    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 0, passed: true }
+    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 0, verdict: .Accepted }
     // The second test takes its time: the first stays scored and the rest keep waiting.
     let _ = app.advance(start + each * 10)
     assert app.run.beat(room, app.look.now_ns).phase == .Casting
@@ -180,7 +180,7 @@ test "cards turn over as their tests come back, and the fight waits for a slow o
     assert app.run.is_waiting(room, 1) && !app.run.is_waiting(room, 0)
     app.judged(run, .Tested { result: result(1, .WrongAnswer, "3 99") })
     let _ = app.advance(app.look.now_ns + each / 2)
-    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 1, passed: false }
+    assert app.run.beat(room, app.look.now_ns).phase == .Strike { case_no: 1, verdict: .WrongAnswer }
     assert !app.run.finale_due
     // It can be drawn at any point.
     let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)

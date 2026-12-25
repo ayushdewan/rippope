@@ -149,6 +149,43 @@ priv fn pose_saving(mut app: AppState, name: str) {
     }
 }
 
+priv fn parse_screenshot_lang(name: str) -> Option<lang.Language> {
+    if name == "cpp" { .Some(.Cpp) }
+    else if name == "python" { .Some(.Python) }
+    else if name == "rust" { .Some(.Rust) }
+    else if name == "blood" { .Some(.Blood) }
+    else { .None }
+}
+
+priv fn parse_screenshot_verdict(name: str) -> Option<judge.Verdict> {
+    if name == "ac" { .Some(.Accepted) }
+    else if name == "wa" { .Some(.WrongAnswer) }
+    else if name == "tle" { .Some(.TimeLimitExceeded) }
+    else if name == "mle" { .Some(.MemoryLimitExceeded) }
+    else if name == "re" { .Some(.RuntimeError) }
+    else if name == "ce" { .Some(.CompileError) }
+    else if name == "err" { .Some(.JudgeError) }
+    else { .None }
+}
+
+priv fn pose_verdict(mut app: AppState, v: judge.Verdict) {
+    let p = app.world.problem()
+    app.run.start(app.world.room, p, app.edit.ed.lang, app.edit.ed.buf.text(), .Official, p.cases(), mut app.out)
+    let cases: Vec<judge.TestCaseResult> = []
+    let passed: u64 = if v == .Accepted { 1u64 } else { 0u64 }
+    if v != .CompileError && v != .JudgeError {
+        cases.push(judge.TestCaseResult {
+            index: 0, label: "Sample #1", is_hidden: false, verdict: v, runtime_ms: 12,
+            exit_code: 0i32, actual: "", stderr: "", diff_lines: [],
+        })
+    }
+    let total: u64 = if cases.is_empty() { 0u64 } else { 1u64 }
+    app.judged(app.run.run, .Done { report: judge.Report {
+        problem_idx: app.world.room, lang: app.edit.ed.lang, overall: v, compile_ms: 1, max_runtime_ms: 12,
+        passed, total, compile_stderr: "", diagnostics: [], cases: move cases,
+    } })
+}
+
 priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
     let args = std.os.args()
     let width: f32 = (std.num.parse_u64(find_arg_value(args, "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
@@ -166,6 +203,9 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
     let app = open_app(mut sh, mut r)
     // A nonzero clock lets verdict poses show in captures.
     app.look.now_ns = 1_000_000_000u64
+    if parse_screenshot_lang(find_arg_value(args, "--lang") ?? "") is .Some(l) {
+        app.use_language(l)
+    }
 
     match mode {
         .Editor => {
@@ -205,8 +245,12 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
             app.toggle_map()
         },
         .JudgeAc => {
-            app.run_code()
-            app.perform_headless()
+            if parse_screenshot_verdict(find_arg_value(args, "--verdict") ?? "") is .Some(v) {
+                pose_verdict(mut app, v)
+            } else {
+                app.run_code()
+                app.perform_headless()
+            }
         },
         .JudgeWa => {
             app.edit.open(WRONG, .Cpp)

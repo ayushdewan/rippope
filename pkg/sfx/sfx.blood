@@ -26,7 +26,31 @@ pub enum SoundId {
     VerdictAc,
     VerdictFail,
     MapUnlock,
+    SpellDeflect,
+    SpellTimeout,
+    SpellOverload,
+    SpellBackfire,
+    SpellFizzle,
 }
+
+/// Every synthesized cue uploaded at startup; must remain <= `RIPPOPE_MAX_SLOTS` (16) in `audio_macos.c`.
+pub const ALL_SOUNDS: [SoundId; 15] = [
+    .KeyClick,
+    .SpaceReturn,
+    .Backspace,
+    .BracketSnap,
+    .FormatWhoosh,
+    .UiClick,
+    .JudgeStart,
+    .VerdictAc,
+    .VerdictFail,
+    .MapUnlock,
+    .SpellDeflect,
+    .SpellTimeout,
+    .SpellOverload,
+    .SpellBackfire,
+    .SpellFizzle,
+]
 
 /// Slot index inside the native C polyphonic mixer.
 pub fn SoundId.slot(id: SoundId) -> u32 {
@@ -41,6 +65,11 @@ pub fn SoundId.slot(id: SoundId) -> u32 {
         .VerdictAc => 7u32,
         .VerdictFail => 8u32,
         .MapUnlock => 9u32,
+        .SpellDeflect => 10u32,
+        .SpellTimeout => 11u32,
+        .SpellOverload => 12u32,
+        .SpellBackfire => 13u32,
+        .SpellFizzle => 14u32,
     }
 }
 
@@ -117,6 +146,40 @@ pub fn synthesize_clip(id: SoundId) -> audio.Buffer {
             tr.chime(175_000_000u64, 1046.5, 260.0, 0.20, 0.0, 0.22)
             tr.to_buffer()
         },
+        .SpellDeflect => {
+            let tr = audio.sfx.Track.new(220_000_000u64, SAMPLE_RATE)
+            tr.chime(0u64, 620.0, 90.0, 0.18, 0.08, 0.18)
+            tr.stamp_thunk(35_000_000u64, -0.05, 0.28)
+            tr.sub_lock(40_000_000u64, 155.0, 74.0, 120.0, 0.26)
+            tr.to_buffer()
+        },
+        .SpellTimeout => {
+            let tr = audio.sfx.Track.new(280_000_000u64, SAMPLE_RATE)
+            tr.glide_tone(0u64, 220.0, 440.0, 165.0, 0.0, 0.0, 0.20)
+            tr.tap(60_000_000u64, 320.0, 0.45, 22.0, 0.16, -0.05, 0.18)
+            tr.tap(175_000_000u64, 230.0, 0.45, 26.0, 0.18, 0.05, 0.14)
+            tr.to_buffer()
+        },
+        .SpellOverload => {
+            let tr = audio.sfx.Track.new(290_000_000u64, SAMPLE_RATE)
+            tr.glide_tone(0u64, 110.0, 210.0, 640.0, 0.0, 0.0, 0.18)
+            tr.brush(95_000_000u64, 110.0, 2200.0, 0.0, 0.26)
+            tr.sub_lock(100_000_000u64, 195.0, 62.0, 160.0, 0.28)
+            tr.to_buffer()
+        },
+        .SpellBackfire => {
+            let tr = audio.sfx.Track.new(230_000_000u64, SAMPLE_RATE)
+            tr.brush(0u64, 60.0, 3200.0, -0.08, 0.28)
+            tr.sweep(15_000_000u64, 130.0, 2600.0, 420.0, 2.8, -0.1, 0.1, 0.24)
+            tr.sub_lock(20_000_000u64, 230.0, 86.0, 125.0, 0.26)
+            tr.to_buffer()
+        },
+        .SpellFizzle => {
+            let tr = audio.sfx.Track.new(220_000_000u64, SAMPLE_RATE)
+            tr.sweep(0u64, 180.0, 1500.0, 340.0, 1.8, 0.0, 0.0, 0.22)
+            tr.brush(25_000_000u64, 130.0, 920.0, 0.0, 0.18)
+            tr.to_buffer()
+        },
     }
 }
 
@@ -135,19 +198,7 @@ pub fn Engine.open(muted: bool) -> Engine needs { AudioHost } {
     }
     AudioHost.set_muted(if muted { 1u32 } else { 0u32 })
 
-    let all: Vec<SoundId> = [
-        .KeyClick,
-        .SpaceReturn,
-        .Backspace,
-        .BracketSnap,
-        .FormatWhoosh,
-        .UiClick,
-        .JudgeStart,
-        .VerdictAc,
-        .VerdictFail,
-        .MapUnlock,
-    ]
-    for id in all {
+    for id in ALL_SOUNDS {
         let clip = synthesize_clip(id)
         let slice: [f32] = clip.samples
         let _ = AudioHost.upload_stereo(id.slot(), slice)

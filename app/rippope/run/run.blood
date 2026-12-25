@@ -365,10 +365,19 @@ pub fn State.step(mut s: State, w: rippope.World, char_w: f32, now_ns: u64, mut 
         }
     }
     let b = s.beat(w.room, now_ns)
-    if b.phase is .Strike { case_no, passed } {
-        if case_no >= s.strikes_heard && b.t >= 0.5 {
+    if b.phase is .Strike { case_no, verdict } {
+        let (impact_at, impact) = strike_impact(verdict)
+        if case_no >= s.strikes_heard && b.t >= impact_at {
             s.strikes_heard = case_no + 1
-            out.play(if passed { .BracketSnap } else { .Backspace }, 0.45, 1.0 + case_no.to_f32() * 0.06)
+            let pitch = 1.0 + case_no.to_f32() * 0.04
+            match impact {
+                .Hit => out.play(.BracketSnap, 0.45, 1.0 + case_no.to_f32() * 0.06),
+                .Deflect => out.play(.SpellDeflect, 0.52, pitch),
+                .Timeout => out.play(.SpellTimeout, 0.50, 1.0),
+                .Overload => out.play(.SpellOverload, 0.52, 1.0),
+                .Backfire => out.play(.SpellBackfire, 0.52, pitch),
+                .Fizzle => out.play(.SpellFizzle, 0.48, 1.0),
+            }
         }
         let lit = s.numbers_lit(w.room, w.problem(), now_ns, char_w)
         if lit > s.numbers_heard {

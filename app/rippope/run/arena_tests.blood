@@ -27,12 +27,12 @@ test "the arena replays one exchange per test and lands a hit for each pass" {
     let rep = report(app, [.Accepted, .WrongAnswer])
     rippope.conclude(mut app, move rep)
     let each = strike_ns(2)
-    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, passed: true }
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, verdict: .Accepted }
     assert app.run.enemy_health(app.world, app.look) == 1.0
     app.look.now_ns += each * 3 / 4
     assert app.run.enemy_health(app.world, app.look) == 0.5
     app.look.now_ns += each
-    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 1, passed: false }
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 1, verdict: .WrongAnswer }
     assert app.run.hero_mood(app.world, app.look) == .Hurt
     app.look.now_ns += each
     assert app.run.beat(app.world.room, app.look.now_ns).phase == .Finale { won: false }
@@ -48,7 +48,7 @@ test "a replay stays in its own room and a compile error fizzles" {
     let rep = report(app, [])
     rep.overall = .CompileError
     rippope.conclude(mut app, move rep)
-    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, passed: false }
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Strike { case_no: 0, verdict: .CompileError }
     app.enter(1)
     assert app.run.beat(app.world.room, app.look.now_ns).phase == .Rest
 }
@@ -63,5 +63,56 @@ test "a compile error never claims a test ran, even when the report counts the t
     assert app.run.beat(app.world.room, app.look.now_ns).total == 0
     assert headline(app.run, app.world, app.look, app.run.beat(app.world.room, app.look.now_ns)) == "The spell fizzled!"
     assert app.run.enemy_health(app.world, app.look) == 1.0
+}
+
+test "all four heroes use ranged or short-hop attacks instead of melee lunges" {
+    let phase = Phase.Strike { case_no: 0, verdict: .Accepted }
+    let cat = eval(sequence_for(.Catherine, phase, .Scribe, false), 0.45, 700_000_000u64, true)
+    assert cat.hero_mood == .Casting && cat.hero_dx > 14.0 && cat.hero_dx <= 24.0 && cat.hero_dy < 0.0
+
+    for h in [rippope.HeroId.Perry, rippope.HeroId.Ruslan, rippope.HeroId.Kit] {
+        let p = eval(sequence_for(h, phase, .Runeblade, false), 0.35, 700_000_000u64, true)
+        assert p.hero_mood == .Casting && p.hero_dx > 0.0 && p.hero_dx <= 14.0
+        let hit = eval(sequence_for(h, phase, .Runeblade, false), 0.65, 725_000_000u64, true)
+        assert hit.foe_dx != 0.0
+    }
+}
+
+test "each failure verdict drives distinct motion, impact, headline, and planted-foe rules" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let wa = sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .WrongAnswer }, .Scribe, false)
+    assert wa.impact == .Deflect
+    assert eval(wa, 0.63, 700_000_000u64, true).foe_dx < -50.0
+    assert headline(app.run, app.world, app.look, Beat { phase: .Strike { case_no: 0, verdict: .WrongAnswer }, t: 0.5, landed: 0, total: 1 }) == "Test 1: it strikes back!"
+
+    let planted: [(judge.Verdict, Impact, str)] = [
+        (.TimeLimitExceeded, .Timeout, "Test 1: spell timed out!"),
+        (.MemoryLimitExceeded, .Overload, "Test 1: ward overloaded!"),
+        (.RuntimeError, .Backfire, "Test 1: the spell backfired!"),
+        (.CompileError, .Fizzle, "The spell fizzled!"),
+        (.JudgeError, .Fizzle, "The arena faltered!"),
+    ]
+    for (v, expected_impact, expected_text) in planted {
+        let seq = sequence_for(.Kit, .Strike { case_no: 0, verdict: v }, .Scribe, false)
+        assert seq.impact == expected_impact
+        let mid = eval(seq, 0.65, 700_000_000u64, true)
+        assert mid.foe_dx == 0.0
+        if v == .JudgeError {
+            assert mid.hero_mood == .Idle
+        } else {
+            assert mid.hero_mood == .Hurt
+        }
+        assert headline(app.run, app.world, app.look, Beat { phase: .Strike { case_no: 0, verdict: v }, t: 0.5, landed: 0, total: 1 }) == expected_text
+    }
+}
+
+test "eval_timeline chains multi-segment sequences cleanly" {
+    let segs: Vec<Segment> = [
+        Segment { duration_ns: 400u64, seq: sequence_for(.Ruslan, .Casting, .Scribe, false) },
+        Segment { duration_ns: 600u64, seq: sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .Accepted }, .Scribe, false) },
+    ]
+    assert eval_timeline(segs, 200u64) == .Some((0u64, 0.5))
+    assert eval_timeline(segs, 700u64) == .Some((1u64, 0.5))
+    assert eval_timeline(segs, 1000u64) == .None
 }
 

@@ -7,6 +7,7 @@ on white: each is cut out, then scaled to fill a square canvas and stood on its 
 Pillow. The canvas sizes it prints must match app/rippope/sprites.blood and app/rippope/foes.blood.
 """
 import pathlib
+import re
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -18,6 +19,12 @@ FOOT = 4
 FOE_SIZE = 288
 # Enclosed white areas larger than this are gaps in the figure rather than highlights.
 GAP_AREA = 30
+HERO_BANKS = [
+    (SRC, ""),
+    (SRC / "perry", "perry_"),
+    (SRC / "ruslan", "ruslan_"),
+    (SRC / "kit", "kit_"),
+]
 
 
 def measure(image):
@@ -109,13 +116,30 @@ def bake_heroes(banks):
             canvas.paste(part, (x, HEIGHT - FOOT - part.height))
             (OUT / f"{prefix}{name}.rgba").write_bytes(canvas.tobytes())
         print(f"{len(images)} {prefix or 'hero '}sprites, canvas {width} x {HEIGHT}")
+    return width
+
+
+def check_sprite_width(width):
+    if width is None:
+        return
+    sprites_blood = (ROOT / "app" / "rippope" / "sprites.blood").read_text()
+    build_web = (ROOT / "tools" / "build_web.py").read_text()
+    m_blood = re.search(r"pub const SPRITE_W: u64 = (\d+)", sprites_blood)
+    m_web = re.search(r"SPRITE, FOE = \((\d+), (\d+)\)", build_web)
+    blood_w = int(m_blood.group(1)) if m_blood else None
+    web_w = int(m_web.group(1)) if m_web else None
+    web_h = int(m_web.group(2)) if m_web else None
+    if blood_w != width or web_w != width or web_h != HEIGHT:
+        raise SystemExit(
+            f"Baked hero canvas is {width} x {HEIGHT}, but app/rippope/sprites.blood has SPRITE_W={blood_w} "
+            f"and tools/build_web.py has SPRITE=({web_w}, {web_h}). Update both so load_hero_art does not skip sprites."
+        )
 
 
 def main():
-    banks = [(SRC, "")]
-    if (SRC / "perry").is_dir():
-        banks.append((SRC / "perry", "perry_"))
-    bake_heroes(banks)
+    banks = [(folder, prefix) for folder, prefix in HERO_BANKS if folder.is_dir()]
+    width = bake_heroes(banks)
+    check_sprite_width(width)
     bake_foes()
 
 

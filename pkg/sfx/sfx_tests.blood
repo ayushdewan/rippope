@@ -1,19 +1,11 @@
 namespace sfx
 
-test "all 10 procedural audio.sfx cues synthesize non-silent finite 48kHz stereo PCM" {
-    let all: Vec<SoundId> = [
-        .KeyClick,
-        .SpaceReturn,
-        .Backspace,
-        .BracketSnap,
-        .FormatWhoosh,
-        .UiClick,
-        .JudgeStart,
-        .VerdictAc,
-        .VerdictFail,
-        .MapUnlock,
-    ]
-    for id in all {
+test "all procedural audio.sfx cues synthesize non-silent finite 48kHz stereo PCM with unique slots" {
+    let seen: Set<u32> = Set.new()
+    for id in ALL_SOUNDS {
+        let slot = id.slot()
+        assert slot < 16u32
+        assert seen.insert(slot)
         let buf = synthesize_clip(id)
         assert buf.sample_rate == SAMPLE_RATE
         assert buf.samples.len() >= 2000
@@ -28,4 +20,5 @@ test "all 10 procedural audio.sfx cues synthesize non-silent finite 48kHz stereo
         assert peak > 0.001
         assert peak < 5.0
     }
+    assert seen.len() == ALL_SOUNDS.len()
 }

@@ -81,7 +81,7 @@ fn AppState.dress(mut s: AppState) {
     s.look.still = !s.prefs.is_on(.FloatingCards)
     s.look.dev = s.dev.is_enabled()
     s.look.covered = s.prefs.open || s.dev.is_overlay()
-    s.look.hero_art.use_perry = s.edit.ed.lang == .Python
+    s.look.hero_art.active = hero_for(s.edit.ed.lang)
 }
 
 pub fn AppState.enable_dev(mut s: AppState) {
@@ -175,7 +175,7 @@ pub fn AppState.use_language(mut s: AppState, l: lang.Language) {
     if l != s.edit.ed.lang {
         s.stash()
         s.open_draft(l)
-        s.look.hero_art.use_perry = l == .Python
+        s.look.hero_art.active = hero_for(l)
         if s.view == .Debug {
             s.record()
         }

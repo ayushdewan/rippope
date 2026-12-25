@@ -29,8 +29,8 @@ const FIZZLE_NS: u64 = 900_000_000u64
 pub enum Phase {
     Rest,
     Casting,
-    /// The exchange for one test case.
-    Strike { case_no: u64, passed: bool },
+    /// The exchange for one test case (or a compile/judge error when no tests ran).
+    Strike { case_no: u64, verdict: judge.Verdict },
     Finale { won: bool },
 }
 
@@ -83,13 +83,14 @@ pub fn State.beat(s: State, room: u64, now_ns: u64) -> Beat {
                 landed += 1
             }
         }
-        let passed = case_no < ran && rep.cases[case_no].verdict == .Accepted
+        let verdict = if case_no < ran { rep.cases[case_no].verdict } else { rep.overall }
+        let passed = verdict == .Accepted
         let t = (age - case_no * each).to_f32() / each.to_f32()
         // The hit registers halfway through the exchange.
         if passed && t >= 0.5 {
             landed += 1
         }
-        return Beat { phase: .Strike { case_no, passed }, t, landed, total }
+        return Beat { phase: .Strike { case_no, verdict }, t, landed, total }
     }
     if is_running {
         // The next test has not come back yet.
@@ -123,16 +124,9 @@ pub fn State.is_moving(s: State, room: u64, now_ns: u64) -> bool {
 
 pub fn State.hero_mood(s: State, world: rippope.World, look: rippope.Look) -> rippope.HeroMood {
     let b = s.beat(world.room, look.now_ns)
-    match b.phase {
-        .Rest => .Idle,
-        .Casting => .Casting,
-        .Strike { passed, .. } => if passed {
-            if b.t < 0.3 { .Casting } else { .Idle }
-        } else {
-            if b.t < 0.45 { .Idle } else { .Hurt }
-        },
-        .Finale { won } => if won { .Victory } else { .Hurt },
-    }
+    let solved = world.campaign.is_solved(world.room)
+    let seq = sequence_for(look.hero_art.active, b.phase, look.tier, solved)
+    eval(seq, b.t, look.now_ns, !(solved && b.phase == .Rest)).hero_mood
 }
 
 /// Share of the creature's health left.
@@ -161,155 +155,22 @@ priv fn pt(x: f32, y: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(x, y)
 }
 
-/// Where the creature is, how big, and whether it is still there.
-priv struct Foe {
-    x: f32,
-    size: f32,
-    opacity: f32,
-    alive: bool,
-}
-
-priv fn foe_pose(s: State, world: rippope.World, look: rippope.Look, b: Beat) -> Foe {
-    let foe = Foe { x: FOE_X, size: 1.0, opacity: 1.0, alive: !(world.campaign.is_solved(world.room) && b.phase == .Rest) }
-    match b.phase {
-        .Strike { passed, .. } => {
-            if passed && b.t >= 0.5 {
-                foe.x += rippope.wave(look.now_ns, 90, 0.0) * 6.0
-            } else if !passed {
-                // It lunges across the arena and back.
-                foe.x -= rippope.swell(b.t) * 116.0
-                foe.size += rippope.swell(b.t) * 0.12
-            }
-        },
-        .Finale { won } => {
-            if won {
-                // It crumples and fades.
-                foe.size = 1.0 - b.t * 1.2
-                foe.opacity = 1.0 - b.t * 3.0
-                foe.alive = b.t < 0.33
-            } else {
-                foe.size += rippope.swell(b.t) * 0.08
-            }
-        },
-        _ => {},
-    }
-    foe
-}
-
-/// The hero dashes in to strike and is knocked back when a test fails.
-priv fn hero_step(b: Beat) -> f32 {
-    match b.phase {
-        .Strike { passed, .. } => if passed {
-            rippope.swell(b.t) * 88.0
-        } else if b.t >= 0.45 {
-            0.0 - rippope.swell((b.t - 0.45) / 0.55) * 20.0
-        } else {
-            0.0
-        },
-        _ => 0.0,
-    }
-}
-
-/// Everything behind the hero: the casting circle and the tier-up pillar.
-priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palette, b: Beat, mut c: ui.canvas.Ctx) {
-    let center = pt(HERO_X, STAGE_TOP + HERO_Y)
+/// Everything behind the hero: sequence cues and the tier-up pillar.
+priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palette, seq: Sequence, t: f32, pose: FramePose, clock: u64, mut c: ui.canvas.Ctx) {
+    paint_layer(seq, .Behind, t, pose, pal, look.tier, clock, mut c)
+    let center = pt(HERO_X + pose.hero_dx, STAGE_TOP + HERO_Y + pose.hero_dy)
     let ink = gear_ink(pal, look.tier)
-    if b.phase == .Casting {
-        let rings = 2 + look.tier.index()
-        for i in 0..rings {
-            let a0 = i.to_f32() * 6.2831853 / rings.to_f32()
-            c.arc(center, 62.0, a0, a0 + 4.4 / rings.to_f32(), ui.canvas.StrokeStyle {
-                width: 3.0, ink: pal.accent, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: 2.6 },
-            })
-            c.arc(center, 52.0, a0, a0 + 2.2 / rings.to_f32(), ui.canvas.StrokeStyle {
-                width: 2.0, ink: pal.warning, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: -3.4 },
-            })
-        }
-    }
     if gear.up_age(look.now_ns) is .Some(age) {
-        let t = age.to_f32() / rippope.TIER_UP_NS.to_f32()
-        let fade = 1.0 - t
+        let u = age.to_f32() / rippope.TIER_UP_NS.to_f32()
+        let fade = 1.0 - u
         for i in 0..7u64 {
             let x = HERO_X - 36.0 + i.to_f32() * 12.0
-            let rise = t * (70.0 + rippope.grain(i, 3) * 90.0)
+            let rise = u * (70.0 + rippope.grain(i, 3) * 90.0)
             c.line(pt(x, STAGE_TOP + FLOOR_Y - rise), pt(x, STAGE_TOP + FLOOR_Y - rise - 26.0 * fade), ui.canvas.StrokeStyle {
                 width: 3.0, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND,
             })
         }
-        c.arc(center, 20.0 + t * 70.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 5.0 * fade, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND })
-    }
-}
-
-priv fn slash(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, flip: f32, lift: f32, reach: f32, fade: f32, ink: ui.Color) {
-    let a = pt(at.x - 36.0 * flip, at.y - 32.0 + lift)
-    let m = pt(at.x + 10.0 * flip, at.y - 12.0 + lift)
-    let z = pt(at.x + 34.0 * flip, at.y + 28.0 + lift)
-    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 15.0 * fade, ink: ui.Color.with_alpha(rippope.rgb(rippope.INK), 0.72 * fade), s1: reach, tail_feather_px: 22.0, caps: ui.CAP_ROUND })
-    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 10.5 * fade, ink: ui.Color.with_alpha(ink, 0.85 * fade), s1: reach, tail_feather_px: 20.0, caps: ui.CAP_ROUND })
-    c.quad_bezier(a, m, z, ui.canvas.StrokeStyle { width: 3.8 * fade, ink: ui.Color.with_alpha(rippope.rgb(0xFFF6DCu32), fade), s1: reach, tail_feather_px: 16.0, caps: ui.CAP_ROUND })
-}
-
-priv fn burst(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, t: f32, spokes: u64, ink: ui.Color) {
-    let fade = 1.0 - t
-    let ring: [f32; 16] = [1.0, 0.0, 0.707, 0.707, 0.0, 1.0, -0.707, 0.707, -1.0, 0.0, -0.707, -0.707, 0.0, -1.0, 0.707, -0.707]
-    for i in 0..spokes {
-        let j = (i * 3) % 8
-        let near = 10.0 + t * 34.0
-        let far = near + 14.0 * fade
-        c.line(pt(at.x + ring[j * 2] * near, at.y + ring[j * 2 + 1] * near), pt(at.x + ring[j * 2] * far, at.y + ring[j * 2 + 1] * far), ui.canvas.StrokeStyle {
-            width: 3.4 * fade, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND,
-        })
-    }
-}
-
-/// Everything flying between the duelists.
-priv fn paint_front(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, b: Beat, clock: u64, mut c: ui.canvas.Ctx) {
-    let ink = gear_ink(pal, look.tier)
-    let power = look.tier.index()
-    let home = pt(FOE_X, STAGE_TOP + FOE_Y)
-    let cleared = world.campaign.is_solved(world.room)
-
-    match b.phase {
-        .Casting => {
-            for i in 0..3u64 {
-                let lift = STAGE_TOP + 30.0 + i.to_f32() * 34.0
-                c.quad_bezier(pt(HERO_X + 40.0, STAGE_TOP + HERO_Y), pt(ARENA_W * 0.55, lift), pt(home.x - 26.0, home.y), ui.canvas.StrokeStyle {
-                    width: 3.0 + power.to_f32(), ink: if i == 1 { pal.warning } else { pal.accent }, s0: 0.0, s1: 0.22, tail_feather_px: 34.0, caps: ui.CAP_ROUND,
-                    drift: ui.canvas.Drift.Slide { period_ns: 620_000_000u64 + i * 140_000_000u64 },
-                })
-            }
-        },
-        .Strike { case_no, passed } => {
-            if passed && b.t >= 0.42 {
-                let u = (b.t - 0.42) / 0.58
-                let reach = if u * 2.6 > 1.0 { 1.0 } else { u * 2.6 }
-                let fade = if u < 0.5 { 1.0 } else { (1.0 - u) * 2.0 }
-                // Higher tiers cut more times per hit.
-                let cuts: u64 = if power >= 2 { 3 } else { power + 1 }
-                for i in 0..cuts {
-                    let flip: f32 = if (i + case_no) % 2 == 0 { 1.0 } else { -1.0 }
-                    slash(mut c, home, flip, (i.to_f32() - 1.0) * 9.0, reach, fade, ink)
-                }
-                if power == 3 {
-                    burst(mut c, home, u, 8, pal.warning)
-                }
-            } else if !passed && b.t >= 0.45 {
-                burst(mut c, pt(HERO_X + 8.0, STAGE_TOP + HERO_Y), (b.t - 0.45) / 0.55, 8, pal.danger)
-            }
-        },
-        .Finale { won } => {
-            if won {
-                burst(mut c, home, b.t, 8, pal.warning)
-                if b.t > 0.3 {
-                    rippope.paint_glints(mut c, home.x, home.y + 40.0, 1.1, clock, 0.0)
-                }
-            }
-        },
-        .Rest => {
-            if cleared {
-                rippope.paint_glints(mut c, home.x, STAGE_TOP + FLOOR_Y + 1.0, 1.1, clock, 0.0)
-            }
-        },
+        c.arc(center, 20.0 + u * 70.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 5.0 * fade, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND })
     }
 }
 
@@ -317,12 +178,14 @@ fn headline(s: State, world: rippope.World, look: rippope.Look, b: Beat) -> str 
     let foe = rippope.foe_for(world, world.room).title()
     match b.phase {
         .Casting => "Casting your code…",
-        .Strike { case_no, passed } => if passed {
-            "Test ${case_no + 1}: hit!"
-        } else if b.total > 0 && case_no < b.total {
-            "Test ${case_no + 1}: it strikes back!"
-        } else {
-            "The spell fizzled!"
+        .Strike { case_no, verdict } => match verdict {
+            .Accepted => "Test ${case_no + 1}: hit!",
+            .WrongAnswer => "Test ${case_no + 1}: it strikes back!",
+            .TimeLimitExceeded => "Test ${case_no + 1}: spell timed out!",
+            .MemoryLimitExceeded => "Test ${case_no + 1}: ward overloaded!",
+            .RuntimeError => "Test ${case_no + 1}: the spell backfired!",
+            .CompileError => "The spell fizzled!",
+            .JudgeError => "The arena faltered!",
         },
         .Finale { won } => if won { "The ${foe} is defeated!" } else { "It shrugged that off. Look again!" },
         .Rest => if world.campaign.is_solved(world.room) { "This room is cleared" } else { "The ${foe} bars the way" },
@@ -339,10 +202,12 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
     let hp = s.enemy_health(world, look)
     let tier = look.tier
     let ink = gear_ink(pal, tier)
-    let step = hero_step(b)
+    let solved = world.campaign.is_solved(world.room)
+    let seq = sequence_for(look.hero_art.active, b.phase, tier, solved)
+    let pose = eval(seq, b.t, clock, !(solved && b.phase == .Rest))
     let kind = rippope.foe_for(world, world.room)
-    let foe = foe_pose(s, world, look, b)
-    let side = (if kind.is_boss() { BOSS_SIDE } else { FOE_SIDE }) * foe.size
+    let foe_x = FOE_X + pose.foe_dx
+    let side = (if kind.is_boss() { BOSS_SIDE } else { FOE_SIDE }) * pose.foe_scale
     let shell = v.style(ui.Style { bg: .Some(pal.bg_panel), clip_children: true })
 
     v.stack("arena", ui.Box { w: .Fixed { pt: ARENA_W }, h: .Fixed { pt: ARENA_H }, style: shell }) { v =>
@@ -352,38 +217,31 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
             let m = rippope.Mesh.new(1.0)
             m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 + rippope.wave(clock, 620, 0.0) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
             m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 - rippope.wave(clock, 620, 0.4) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
-            m.move_to(HERO_X + step, STAGE_TOP + FLOOR_Y - 3.0)
+            m.move_to(HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y - 3.0)
             m.shadow(0.0, 0.0, 0.76)
-            if foe.alive {
-                m.move_to(foe.x, STAGE_TOP + FLOOR_Y - 2.0)
+            if pose.foe_alive {
+                m.move_to(foe_x, STAGE_TOP + FLOOR_Y - 2.0)
                 m.shadow(0.0, 0.0, side * 0.0066)
-                m.glow(foe.x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * foe.opacity)
+                m.glow(foe_x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * pose.foe_opacity)
             } else if b.phase == .Rest {
                 m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 24.0, 72.0, rippope.rgb(rippope.GOLD), 0.14)
             }
-            if b.phase is .Strike { passed, .. } && b.t >= 0.44 && b.t <= 0.88 {
-                let flash = rippope.swell((b.t - 0.44) / 0.44)
-                if passed {
-                    m.glow(foe.x, STAGE_TOP + FOE_Y, 96.0, ink, flash * 0.55)
-                } else {
-                    m.glow(HERO_X + step, STAGE_TOP + HERO_Y, 96.0, pal.danger, flash * 0.55)
-                }
-            }
+            paint_glows(seq, b.t, pose, pal, tier, mut m)
             v.tris(m.tris)
         }
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
-            paint_behind(gear, look, pal, b, mut c)
+            paint_behind(gear, look, pal, seq, b.t, pose, clock, mut c)
         }
         rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
         rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
-        if !foe.alive && b.phase == .Rest {
+        if !pose.foe_alive && b.phase == .Rest {
             rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.0)
         }
-        if foe.alive {
-            rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe.x, STAGE_TOP + FLOOR_Y, side, foe.opacity, clock, 0.1)
+        if pose.foe_alive {
+            rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
         }
-        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, tier, s.hero_mood(world, look), HERO_X + step, STAGE_TOP + FLOOR_Y, HERO_TALL, clock)
-        v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_front(s, world, look, pal, b, clock, mut c) }
+        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, tier, pose.hero_mood, HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL, clock)
+        v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_layer(seq, .Front, b.t, pose, pal, tier, clock, mut c) }
         v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)
             rippope.recess(mut m, 0.0, STAGE_TOP, ARENA_W, STAGE_H, 24.0)

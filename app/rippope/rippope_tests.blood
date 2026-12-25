@@ -604,8 +604,9 @@ test "wave4_mathtext_closes_parenthesized_numbers_without_leaking_depth_and_form
 test "wave4_use_language_updates_perry_sprite_immediately_and_rerecords_active_debug_view" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.look.now_ns = 1_000_000_000u64
-    app.look.hero_art.images[0] = ui.ImageId { raw: 101u32 }
-    app.look.hero_art.perry[0] = ui.ImageId { raw: 202u32 }
+    app.look.hero_art.banks[HeroId.Catherine.index()][0] = ui.ImageId { raw: 101u32 }
+    app.look.hero_art.banks[HeroId.Perry.index()][0] = ui.ImageId { raw: 202u32 }
+    app.look.hero_art.banks[HeroId.Kit.index()][0] = ui.ImageId { raw: 404u32 }
     let cpp_src = "int main() {\n    int n = 3;\n    return 0;\n}"
     app.edit.ed.set_text(cpp_src)
     app.view = .Debug
@@ -613,12 +614,56 @@ test "wave4_use_language_updates_perry_sprite_immediately_and_rerecords_active_d
     app.debug.recording = true
     let raw = "N\t0\tn\tint\t1\t3\nS\t2\t1\t0\tmain\t0\nE\tok\t3\t0\t\n"
     app.traced(judge.read_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: cpp_src.clone(), input: "" }, raw, ""))
-    assert !app.look.hero_art.use_perry && app.look.hero_art.pick(app.look.tier, .Idle).raw == 101u32
+    assert app.look.hero_art.active == .Catherine && app.look.hero_art.pick(app.look.tier, .Idle).raw == 101u32
 
     let cmds = ui.Cmds.new<Msg>()
     app.on(Msg.UseLanguage { lang: .Python }, mut cmds)
-    assert app.look.hero_art.use_perry && app.look.hero_art.pick(app.look.tier, .Idle).raw == 202u32
+    assert app.look.hero_art.active == .Perry && app.look.hero_art.pick(app.look.tier, .Idle).raw == 202u32
     assert app.debug.recording
     let .Some(req) = asked_trace(mut app) else { assert false; return }
     assert req.lang == .Python
+
+    app.on(Msg.UseLanguage { lang: .Rust }, mut cmds)
+    assert app.look.hero_art.active == .Ruslan && app.look.hero_art.pick(app.look.tier, .Idle).raw == 101u32
+    app.look.hero_art.banks[HeroId.Ruslan.index()][0] = ui.ImageId { raw: 303u32 }
+    assert app.look.hero_art.pick(app.look.tier, .Idle).raw == 303u32
+
+    app.on(Msg.UseLanguage { lang: .Blood }, mut cmds)
+    assert app.look.hero_art.active == .Kit && app.look.hero_art.pick(app.look.tier, .Idle).raw == 404u32
+}
+
+test "arena failure strikes play their dedicated failure SFX cues" {
+    let cases: [(judge.Verdict, sfx.SoundId)] = [
+        (.WrongAnswer, .SpellDeflect),
+        (.TimeLimitExceeded, .SpellTimeout),
+        (.MemoryLimitExceeded, .SpellOverload),
+        (.RuntimeError, .SpellBackfire),
+        (.CompileError, .SpellFizzle),
+    ]
+    for (v, expected_sfx) in cases {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        let list: Vec<judge.TestCaseResult> = []
+        if v != .CompileError {
+            list.push(judge.TestCaseResult {
+                index: 0, label: "case", is_hidden: false, verdict: v, runtime_ms: 1,
+                exit_code: 0i32, actual: "", stderr: "", diff_lines: [],
+            })
+        }
+        conclude(mut app, judge.Report {
+            problem_idx: 0, lang: .Rust, overall: v, compile_ms: 1, max_runtime_ms: 1,
+            passed: 0, total: list.len(), compile_stderr: "", diagnostics: [], cases: move list,
+        })
+        let _ = app.take_effects()
+        let each = rippope.run.strike_ns(if v == .CompileError { 0 } else { 1 })
+        let _ = app.advance(app.look.now_ns + each * 3 / 5)
+        let sounds = heard(mut app)
+        let matched = false
+        for s in sounds {
+            if s == expected_sfx {
+                matched = true
+            }
+        }
+        assert matched
+    }
 }

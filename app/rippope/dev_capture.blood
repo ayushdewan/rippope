@@ -734,7 +734,7 @@ priv fn build_judge_arena_context(app: AppState) -> JudgeArenaContextJson {
         total = rep.total
     }
     JudgeArenaContextJson {
-        hero_character: if app.look.hero_art.use_perry { "Perry Thornberg" } else { "Ca++erine" },
+        hero_character: app.look.hero_art.active.title(),
         gear_tier: app.look.tier.title(),
         foe_kind: .Some(foe_for(app.world, room).title()),
         arena_phase: arena_phase_label(beat.phase),

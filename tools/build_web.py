@@ -24,7 +24,7 @@ from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "resources"
 OUT = ROOT / "build" / "web"
-SPRITE, FOE = (254, 320), (288, 288)
+SPRITE, FOE = (260, 320), (288, 288)
 
 # macOS comes with these two. Everyone else gets them from here, under the SIL Open Font License.
 GOOGLE_FONTS = "https://raw.githubusercontent.com/google/fonts/main/ofl/"

@@ -1,28 +1,77 @@
-/// Painted hero sprites (Ca++erine and Perry Thornberg), one per gear tier and pose, baked to raw RGBA by `tools/build_sprites.py`.
+/// Painted hero sprites, one bank per hero, baked to raw RGBA by `tools/build_sprites.py`.
 /// Without them the vector hero in `hero.blood` stands in.
 namespace rippope
 
+/// Playable mage roster mapped one-to-one from active programming languages.
+@derive(Copy, Eq, Show)
+pub enum HeroId {
+    Catherine,
+    Perry,
+    Ruslan,
+    Kit,
+}
+
+pub const ALL_HEROES: [HeroId; 4] = [.Catherine, .Perry, .Ruslan, .Kit]
+
+pub fn HeroId.index(h: HeroId) -> u64 {
+    match h {
+        .Catherine => 0,
+        .Perry => 1,
+        .Ruslan => 2,
+        .Kit => 3,
+    }
+}
+
+pub fn HeroId.prefix(h: HeroId) -> str {
+    match h {
+        .Catherine => "",
+        .Perry => "perry_",
+        .Ruslan => "ruslan_",
+        .Kit => "kit_",
+    }
+}
+
+pub fn HeroId.title(h: HeroId) -> str {
+    match h {
+        .Catherine => "Ca++erine",
+        .Perry => "Perry Thornberg",
+        .Ruslan => "Ruslan",
+        .Kit => "Kit Langton",
+    }
+}
+
+pub fn hero_for(l: lang.Language) -> HeroId {
+    match l {
+        .Cpp => .Catherine,
+        .Python => .Perry,
+        .Rust => .Ruslan,
+        .Blood => .Kit,
+        .Plain => .Catherine,
+    }
+}
+
 /// Canvas shared by every sprite, in texels. The feet rest `SPRITE_FOOT` above the bottom edge and
 /// are centered horizontally, so swapping poses never moves the hero.
-pub const SPRITE_W: u64 = 254
+pub const SPRITE_W: u64 = 260
 pub const SPRITE_H: u64 = 320
 pub const SPRITE_FOOT: u64 = 4
 
-/// Uploaded images indexed by tier then pose. Poses that have no art yet stay empty.
+/// Uploaded images indexed by `HeroId`, then tier and pose. Poses without art stay empty.
 pub struct HeroArt {
-    pub images: Vec<ui.ImageId>,
-    pub perry: Vec<ui.ImageId>,
-    pub use_perry: bool,
+    pub banks: Vec<Vec<ui.ImageId>>,
+    pub active: HeroId,
 }
 
 pub fn HeroArt.none() -> HeroArt {
-    let images: Vec<ui.ImageId> = []
-    let perry: Vec<ui.ImageId> = []
-    for _ in 0..16u64 {
-        images.push(ui.ImageId.none())
-        perry.push(ui.ImageId.none())
+    let banks: Vec<Vec<ui.ImageId>> = []
+    for _ in ALL_HEROES {
+        let bank: Vec<ui.ImageId> = []
+        for _ in 0..16u64 {
+            bank.push(ui.ImageId.none())
+        }
+        banks.push(move bank)
     }
-    HeroArt { images: move images, perry: move perry, use_perry: false }
+    HeroArt { banks: move banks, active: .Catherine }
 }
 
 priv fn pose_index(mood: HeroMood) -> u64 {
@@ -53,16 +102,20 @@ priv fn pick_from(bank: Vec<ui.ImageId>, tier: GearTier, mood: HeroMood) -> ui.I
     bank[pose_index(mood)]
 }
 
-/// The closest art for `tier` and `mood`: that pose, else the tier's idle so its gear still shows,
-/// else the first tier's pose.
+/// The closest art for `tier` and `mood`: active hero bank first, falling back to Ca++erine's bank
+/// when a hero's sprites are not baked yet.
 pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
-    if a.use_perry {
-        let p = pick_from(a.perry, tier, mood)
-        if !p.is_none() {
-            return p
+    let idx = a.active.index()
+    if idx < a.banks.len() {
+        let exact = pick_from(a.banks[idx], tier, mood)
+        if !exact.is_none() {
+            return exact
         }
     }
-    pick_from(a.images, tier, mood)
+    if !a.banks.is_empty() {
+        return pick_from(a.banks[0], tier, mood)
+    }
+    ui.ImageId.none()
 }
 
 /// File names of the sprites, in the order of `HeroArt.images`.
@@ -99,11 +152,11 @@ priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str)
 
 /// Uploads whatever sprites exist under `resources/sprites`.
 pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    HeroArt {
-        images: upload_hero_bank(mut sh, mut r, ""),
-        perry: upload_hero_bank(mut sh, mut r, "perry_"),
-        use_perry: false,
+    let banks: Vec<Vec<ui.ImageId>> = []
+    for h in ALL_HEROES {
+        banks.push(upload_hero_bank(mut sh, mut r, h.prefix()))
     }
+    HeroArt { banks: move banks, active: .Catherine }
 }
 
 /// Width of a sprite drawn `height` points tall.
