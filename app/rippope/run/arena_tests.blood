@@ -67,20 +67,23 @@ test "a compile error never claims a test ran, even when the report counts the t
 
 test "all four heroes use ranged or short-hop attacks instead of melee lunges" {
     let phase = Phase.Strike { case_no: 0, verdict: .Accepted }
-    let cat = eval(sequence_for(.Catherine, phase, .Scribe, false), 0.45, 700_000_000u64, true)
+    let cat = eval(sequence_for(.Catherine, phase, false), 0.45, 700_000_000u64, true)
     assert cat.hero_mood == .Casting && cat.hero_dx > 14.0 && cat.hero_dx <= 24.0 && cat.hero_dy < 0.0
 
     for h in [rippope.HeroId.Perry, rippope.HeroId.Ruslan, rippope.HeroId.Kit] {
-        let p = eval(sequence_for(h, phase, .Runeblade, false), 0.35, 700_000_000u64, true)
+        let p = eval(sequence_for(h, phase, false), 0.35, 700_000_000u64, true)
         assert p.hero_mood == .Casting && p.hero_dx > 0.0 && p.hero_dx <= 14.0
-        let hit = eval(sequence_for(h, phase, .Runeblade, false), 0.65, 725_000_000u64, true)
+        let hit = eval(sequence_for(h, phase, false), 0.65, 725_000_000u64, true)
         assert hit.foe_dx != 0.0
     }
 }
 
 test "each failure verdict drives distinct motion, impact, headline, and planted-foe rules" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
-    let wa = sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .WrongAnswer }, .Scribe, false)
+    assert headline(app.run, app.world, app.look, Beat { phase: .Rest, t: 0.0, landed: 0, total: 0 }) == ""
+    let _ = app.world.campaign.clear(app.world.room)
+    assert headline(app.run, app.world, app.look, Beat { phase: .Rest, t: 0.0, landed: 0, total: 0 }) == ""
+    let wa = sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .WrongAnswer }, false)
     assert wa.impact == .Deflect
     assert eval(wa, 0.63, 700_000_000u64, true).foe_dx < -50.0
     assert headline(app.run, app.world, app.look, Beat { phase: .Strike { case_no: 0, verdict: .WrongAnswer }, t: 0.5, landed: 0, total: 1 }) == "Test 1: it strikes back!"
@@ -93,7 +96,7 @@ test "each failure verdict drives distinct motion, impact, headline, and planted
         (.JudgeError, .Fizzle, "The arena faltered!"),
     ]
     for (v, expected_impact, expected_text) in planted {
-        let seq = sequence_for(.Kit, .Strike { case_no: 0, verdict: v }, .Scribe, false)
+        let seq = sequence_for(.Kit, .Strike { case_no: 0, verdict: v }, false)
         assert seq.impact == expected_impact
         let mid = eval(seq, 0.65, 700_000_000u64, true)
         assert mid.foe_dx == 0.0
@@ -108,8 +111,8 @@ test "each failure verdict drives distinct motion, impact, headline, and planted
 
 test "eval_timeline chains multi-segment sequences cleanly" {
     let segs: Vec<Segment> = [
-        Segment { duration_ns: 400u64, seq: sequence_for(.Ruslan, .Casting, .Scribe, false) },
-        Segment { duration_ns: 600u64, seq: sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .Accepted }, .Scribe, false) },
+        Segment { duration_ns: 400u64, seq: sequence_for(.Ruslan, .Casting, false) },
+        Segment { duration_ns: 600u64, seq: sequence_for(.Ruslan, .Strike { case_no: 0, verdict: .Accepted }, false) },
     ]
     assert eval_timeline(segs, 200u64) == .Some((0u64, 0.5))
     assert eval_timeline(segs, 700u64) == .Some((1u64, 0.5))

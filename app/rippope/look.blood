@@ -41,14 +41,12 @@ pub struct Look {
     /// A window lies over everything, so keys are not for what is under it.
     pub covered: bool,
     pub dev: bool,
-    /// What the hero wears.
-    pub tier: GearTier,
 }
 
 pub fn Look.new(code_face: u8, char_w: f32) -> Look {
     Look {
         pal: palette_for(.LanternVault), hero_art: HeroArt.none(), foe_art: FoeArt.none(), props: PropArt.none(),
-        code_face, output_face: code_face, math_faces: MathFaces {}, char_w, now_ns: 0, still: false, covered: false, dev: false, tier: .Scribe,
+        code_face, output_face: code_face, math_faces: MathFaces {}, char_w, now_ns: 0, still: false, covered: false, dev: false,
     }
 }
 

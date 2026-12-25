@@ -148,9 +148,6 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
                 v.text("banner", around.warning, v.style(rippope.text_style(pal.danger, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
             }
             v.row("metrics", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0 }) { v =>
-                if s.fx.current_wpm > 0 {
-                    v.text("wpm", "${s.fx.current_wpm} WPM", hot)
-                }
                 if s.snap.has_selection {
                     v.text("sel", "${s.snap.selected_bytes} selected", hot)
                 }
@@ -158,7 +155,6 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
                     draw_viz_help_badge(mut v, pal, s.viz_help_hover, pal.text_secondary, "viz ?")
                 }
                 v.text("pos", "Ln ${s.snap.cursor_line + 1}, Col ${s.snap.cursor_col + 1}", quiet)
-                v.text("lang", s.ed.lang.label(), quiet)
             }
         }
     }

@@ -234,14 +234,26 @@ def bake_flame():
 
 def bake_backdrops():
     arena = Image.open(SRC / "arena.webp").convert("RGB")
-    # The stage is 304 x 164 points; what does not fit comes off the vault.
-    tall = round(arena.width * 164 / 304)
-    arena = arena.crop((0, arena.height - tall, arena.width, arena.height)).resize((round(304 * SCALE), round(164 * SCALE)), Image.LANCZOS)
-    p = np.asarray(arena, dtype=np.float32) / 255
+    # The stage is 344 x 268 points: lightly trim the sides (keeping both pillars and torches),
+    # scale 1:1 to 860 x 541, and extend the dark stone vault ceiling upward by 129 px.
+    crop_x = 135
+    cropped = arena.crop((crop_x, 0, arena.width - crop_x, arena.height))
+    w_px = round(344 * SCALE)
+    h_px = round(268 * SCALE)
+    nat_h_px = round(w_px * cropped.height / cropped.width)
+    top_pad = h_px - nat_h_px
+    body = np.asarray(cropped.resize((w_px, nat_h_px), Image.LANCZOS), dtype=np.float32) / 255
+    canvas = np.zeros((h_px, w_px, 3), dtype=np.float32)
+    canvas[top_pad:, :, :] = body
+    if top_pad > 0:
+        vault = body[top_pad - 1 :: -1, :, :]
+        ramp = np.linspace(0.20, 1.0, top_pad, dtype=np.float32)[:, None, None]
+        canvas[:top_pad, :, :] = vault * ramp
+    p = canvas
     y, x = np.mgrid[0 : p.shape[0], 0 : p.shape[1]]
     x, y = x / p.shape[1], y / p.shape[0]
     # Hold the wall back behind the duelists, most of all toward the vault.
-    keep = 0.66 + 0.16 * np.clip((y - 0.62) / 0.2, 0, 1) - 0.20 * np.clip(1 - y / 0.35, 0, 1)
+    keep = 0.66 + 0.16 * np.clip((y - 0.72) / 0.16, 0, 1) - 0.20 * np.clip(1 - y / 0.35, 0, 1)
     p *= keep[..., None]
     Image.fromarray((np.clip(p, 0, 1) * 255).astype(np.uint8)).save(OUT / "arena.webp", quality=92, method=6)
 

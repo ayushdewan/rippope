@@ -32,7 +32,7 @@ pub fn AppState.ms_until_frame(s: AppState, wants_frame: bool, now_ns: u64) -> u
 /// Whether something is being acted out that needs every frame.
 priv fn AppState.is_moving(s: AppState) -> bool {
     let now_ns = s.look.now_ns
-    s.edit.fx.is_animating() || s.run.is_moving(s.world.room, now_ns) || s.gear.up_age(now_ns).is_some()
+    s.edit.fx.is_animating() || s.run.is_moving(s.world.room, now_ns)
         || (!s.look.still && s.run.dealing(now_ns)) || (s.view == .Debug && s.debug.is_moving(now_ns))
 }
 
@@ -51,8 +51,6 @@ pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
     if s.view == .Debug {
         s.debug.step(now_ns, mut s.out)
     }
-    s.gear.follow(s.world.room, s.edit.ed, now_ns, mut s.out)
-    s.look.tier = s.gear.tier
     s.look.hero_art.active = hero_for(s.edit.ed.lang)
     let blinked = s.edit.blink(now_ns, s.view == .Editor) || s.run.blink(now_ns, s.view == .Editor) || s.debug.input.blink(now_ns, s.view == .Debug)
     s.save_due(false)

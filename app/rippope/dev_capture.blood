@@ -121,7 +121,6 @@ pub struct EditorContextJson {
 @derive(std.Json)
 pub struct JudgeArenaContextJson {
     pub hero_character: str,
-    pub gear_tier: str,
     pub foe_kind: Option<str>,
     pub arena_phase: str,
     pub arena_progress: f32,
@@ -735,7 +734,6 @@ priv fn build_judge_arena_context(app: AppState) -> JudgeArenaContextJson {
     }
     JudgeArenaContextJson {
         hero_character: app.look.hero_art.active.title(),
-        gear_tier: app.look.tier.title(),
         foe_kind: .Some(foe_for(app.world, room).title()),
         arena_phase: arena_phase_label(beat.phase),
         arena_progress: beat.t,

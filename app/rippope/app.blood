@@ -51,7 +51,6 @@ pub struct AppState {
     pub debug: rippope.debug.State,
     pub prefs: rippope.prefs.State,
     pub dev: rippope.dev.State,
-    pub gear: Gear,
     pub left_open: bool,
     pub right_open: bool,
 }
@@ -67,7 +66,7 @@ pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
     let s = AppState {
         view: .Editor, look: Look.new(code_face, char_w), out: Outbox.new(), vault: vault.State.new(), stashed: edit.ed.version(),
         map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(), dev: rippope.dev.State.new(),
-        gear: Gear.new(), left_open: true, right_open: true, edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
+        left_open: true, right_open: true, edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
     }
     s.out.say("⌘↵: Run Local Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
     s
@@ -342,7 +341,7 @@ impl ui.App<Msg> for AppState {
                             // The solution card would give the result away.
                             if s.right_open {
                                 let kept: Vec<lang.Language> = if s.run.finale_due { [] } else { s.solved_in() }
-                                rippope.run.draw(s.run, s.world, s.look, s.gear, kept, s.custom_cases(s.world.room), mut v)
+                                rippope.run.draw(s.run, s.world, s.look, kept, s.custom_cases(s.world.room), mut v)
                             }
                         }
                     },

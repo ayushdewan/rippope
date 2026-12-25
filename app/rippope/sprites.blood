@@ -58,7 +58,7 @@ pub const SPRITE_FOOT: u64 = 4
 pub const IDLE_FRAMES: u64 = 20
 pub const IDLE_FRAME_MS: u64 = 200
 
-/// Uploaded images indexed by `HeroId`, then tier and pose. Poses without art stay empty.
+/// Uploaded images indexed by `HeroId`, then pose. Poses without art stay empty.
 pub struct HeroArt {
     pub banks: Vec<Vec<ui.ImageId>>,
     pub idle_loops: Vec<Vec<ui.ImageId>>,
@@ -70,7 +70,7 @@ pub fn HeroArt.none() -> HeroArt {
     let idle_loops: Vec<Vec<ui.ImageId>> = []
     for _ in ALL_HEROES {
         let bank: Vec<ui.ImageId> = []
-        for _ in 0..16u64 {
+        for _ in 0..4u64 {
             bank.push(ui.ImageId.none())
         }
         banks.push(move bank)
@@ -92,42 +92,35 @@ priv fn pose_name(pose: u64) -> str {
     if pose == 0 { "idle" } else if pose == 1 { "cast" } else if pose == 2 { "victory" } else { "hurt" }
 }
 
-priv fn pick_from(bank: Vec<ui.ImageId>, tier: GearTier, mood: HeroMood) -> ui.ImageId {
-    if bank.len() < 16 {
+priv fn pick_from(bank: Vec<ui.ImageId>, mood: HeroMood) -> ui.ImageId {
+    if bank.len() < 4 {
         return ui.ImageId.none()
     }
-    let exact = bank[tier.index() * 4 + pose_index(mood)]
+    let exact = bank[pose_index(mood)]
     if !exact.is_none() {
         return exact
     }
-    let idle = bank[tier.index() * 4]
-    if !idle.is_none() {
-        return idle
-    }
-    bank[pose_index(mood)]
+    bank[0]
 }
 
-/// The closest art for `tier` and `mood`: active hero bank first, falling back to Ca++erine's bank
+/// The closest art for `mood`: active hero bank first, falling back to Ca++erine's bank
 /// when a hero's sprites are not baked yet.
-pub fn HeroArt.pick(a: HeroArt, tier: GearTier, mood: HeroMood) -> ui.ImageId {
+pub fn HeroArt.pick(a: HeroArt, mood: HeroMood) -> ui.ImageId {
     let idx = a.active.index()
     if idx < a.banks.len() {
-        let exact = pick_from(a.banks[idx], tier, mood)
+        let exact = pick_from(a.banks[idx], mood)
         if !exact.is_none() {
             return exact
         }
     }
     if !a.banks.is_empty() {
-        return pick_from(a.banks[0], tier, mood)
+        return pick_from(a.banks[0], mood)
     }
     ui.ImageId.none()
 }
 
-/// Picks the current looping idle frame for Tier 1 when baked idle frames are loaded.
-pub fn HeroArt.pick_idle_frame(a: HeroArt, tier: GearTier, now_ns: u64) -> Option<ui.ImageId> {
-    if tier != .Scribe {
-        return .None
-    }
+/// Picks the current looping idle frame when baked idle frames are loaded.
+pub fn HeroArt.pick_idle_frame(a: HeroArt, now_ns: u64) -> Option<ui.ImageId> {
     let idx = a.active.index()
     if idx < a.idle_loops.len() && !a.idle_loops[idx].is_empty() {
         let frames = a.idle_loops[idx]
@@ -139,13 +132,11 @@ pub fn HeroArt.pick_idle_frame(a: HeroArt, tier: GearTier, now_ns: u64) -> Optio
     .None
 }
 
-/// File names of the sprites, in the order of `HeroArt.images`.
+/// File names of the sprites, in the order of `HeroArt.banks`.
 pub fn hero_names(prefix: str = "") -> Vec<str> {
     let names: Vec<str> = []
-    for tier in 1..5u64 {
-        for pose in 0..4u64 {
-            names.push("${prefix}tier${tier}_${pose_name(pose)}")
-        }
+    for pose in 0..4u64 {
+        names.push("${prefix}tier1_${pose_name(pose)}")
     }
     names
 }
@@ -162,7 +153,7 @@ pub fn hero_idle_names(prefix: str = "") -> Vec<str> {
 
 priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
     let out: Vec<ui.ImageId> = []
-    for _ in 0..16u64 {
+    for _ in 0..4u64 {
         out.push(ui.ImageId.none())
     }
     let names = hero_names(prefix)
@@ -215,9 +206,9 @@ pub fn sprite_width(height: f32) -> f32 {
 }
 
 /// Draws the active hero with their feet at `(x, foot)` inside a full-size overlay, `height` points tall.
-pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearTier, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
+pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, mood: HeroMood, x: f32, foot: f32, height: f32, now_ns: u64) {
     if mood == .Idle {
-        if art.pick_idle_frame(tier, now_ns) is .Some(frame) {
+        if art.pick_idle_frame(now_ns) is .Some(frame) {
             let h = height
             let w = sprite_width(height)
             let top = foot - h * (1.0 - SPRITE_FOOT.to_f32() / SPRITE_H.to_f32())
@@ -227,7 +218,7 @@ pub fn draw_hero_sprite(mut v: ui.View<Msg>, key: str, art: HeroArt, tier: GearT
             return
         }
     }
-    let image = art.pick(tier, mood)
+    let image = art.pick(mood)
     if image.is_none() {
         let k = height / HERO_H
         v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HERO_W * 0.5 * k, top: foot - height + 8.0 * k, right: 0.0, bottom: 0.0 } }) { v =>

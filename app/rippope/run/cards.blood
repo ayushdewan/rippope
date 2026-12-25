@@ -4,7 +4,7 @@
 /// The toolkit cannot rotate nodes, so each card is a mesh and its words are painted along its tilt.
 namespace rippope.run
 
-const CARD_W: f32 = 268.0
+const CARD_W: f32 = 308.0
 /// Room kept around a card so it can sway without touching its neighbors.
 const CARD_MARGIN: f32 = 7.0
 const BAND_H: f32 = 27.0
@@ -18,11 +18,8 @@ const WELL_ROWS: u64 = 9
 /// Rows of a hidden test's answer shown, smudged, while it is scored.
 const SMUDGED_ROWS: u64 = 3
 
-const HAND_W: f32 = 56.0
-const HAND_H: f32 = 78.0
-const HAND_AREA_W: f32 = 282.0
-const HAND_AREA_H: f32 = 108.0
-const HAND_TOP: f32 = 17.0
+const MINI_CARD_W: f32 = 20.0
+const MINI_CARD_H: f32 = 28.0
 
 const PARCHMENT_LOW: u32 = 0xCEBA95u32
 const WELL_FILL: u32 = 0xC4AF87u32
@@ -631,107 +628,162 @@ priv fn draw_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
     }
 }
 
-/// Horizontal center of card `j` in a hand of `n`.
-priv fn hand_x(j: u64, n: u64) -> f32 {
-    let room = if n > 1 { (HAND_AREA_W - HAND_W - 16.0) / (n - 1).to_f32() } else { 0.0 }
-    let step = if room > HAND_W + 6.0 { HAND_W + 6.0 } else { room }
-    HAND_AREA_W * 0.5 + (j.to_f32() - (n - 1).to_f32() * 0.5) * step
-}
-
-priv fn hand_part(j: u64, focus_j: Option<u64>) -> f32 {
-    if focus_j is .Some(fj) {
-        if j < fj { -9.0 } else if j > fj { 9.0 } else { 0.0 }
-    } else {
-        0.0
+/// The hidden card under `x` inside the scoring rail. A lifted focus card sits on top; otherwise
+/// later cards take priority over earlier ones.
+pub fn hand_hit(x: f32, first: u64, hidden_n: u64, focus_j: Option<u64> = .None) -> Option<u64> {
+    if hidden_n == 0 {
+        return .None
     }
-}
-
-/// The hand card under `x`. A lifted focus card sits on top; otherwise later cards overlap earlier ones.
-pub fn hand_hit(x: f32, n: u64, focus_j: Option<u64> = .None) -> Option<u64> {
-    if focus_j is .Some(fj) && fj < n {
-        let dx = x - hand_x(fj, n)
-        let half = HAND_W * 0.535
-        if dx >= -half && dx <= half {
+    let total = first + hidden_n
+    let sc = gem_scale(total)
+    let focus_half = if MINI_CARD_W * sc * 0.65 > 14.0 * sc { MINI_CARD_W * sc * 0.65 } else { 14.0 * sc }
+    let card_half = if MINI_CARD_W * sc * 0.55 > 12.0 * sc { MINI_CARD_W * sc * 0.55 } else { 12.0 * sc }
+    if focus_j is .Some(fj) && fj < hidden_n {
+        let dx = x - gem_x(first + fj, total)
+        if dx >= -focus_half && dx <= focus_half {
             return .Some(fj)
         }
     }
-    for back in 0..n {
-        let j = n - 1 - back
+    for back in 0..hidden_n {
+        let j = hidden_n - 1 - back
         if focus_j == .Some(j) {
             continue
         }
-        let dx = x - (hand_x(j, n) + hand_part(j, focus_j))
-        if dx >= HAND_W * -0.5 && dx <= HAND_W * 0.5 {
+        let dx = x - gem_x(first + j, total)
+        if dx >= -card_half && dx <= card_half {
             return .Some(j)
         }
     }
     .None
 }
 
-/// One hidden test: a card back that turns over when its case is scored.
-priv fn draw_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64, j: u64, n: u64, picked: bool, focus_j: Option<u64>) {
+/// Which hidden test (0-based within `hidden_cases`) is currently focused by hover or open details.
+fn hidden_focus(s: State, world: rippope.World, look: rippope.Look) -> Option<u64> {
+    let p = world.problem()
+    let n = p.hidden_cases.len()
+    if n == 0 {
+        return .None
+    }
+    let first = p.samples.len()
+    let turn = s.smudged_case(world, look)
+    let open = if turn.is_some() { turn } else { s.open_hidden(world, look) }
+    if s.card_hover is .Some((card, _, _)) {
+        if card >= first && card < first + n { .Some(card - first) } else { .None }
+    } else if open is .Some(o) {
+        if o >= first && o < first + n { .Some(o - first) } else { .None }
+    } else {
+        .None
+    }
+}
+
+/// Scaled idle sway for a miniature card floating inside its diamond socket.
+priv fn mini_sway(s: State, look: rippope.Look, mut p: Pose, i: u64, busy: f32, sc: f32) {
+    let phase = rippope.grain(i, 811)
+    if !look.still {
+        p.x += rippope.wave(look.now_ns, 5300, phase) * 0.6 * sc
+        p.y += rippope.wave(look.now_ns, 3700, phase + 0.3) * 1.3 * sc
+        p.turn += rippope.wave(look.now_ns, 6100, phase + 0.6) * 0.018
+        p.y += rippope.wave(look.now_ns, 520, phase) * 1.2 * sc * busy
+        p.turn += rippope.wave(look.now_ns, 690, phase + 0.4) * 0.015 * busy
+    }
+    let away = 1.0 - s.dealt(look, i)
+    p.y += away * away * 44.0 * sc
+    p.turn += away * away * (if i % 2 == 0 { 0.14 } else { -0.14 })
+}
+
+/// Scaled verdict reaction for a miniature card.
+priv fn mini_react(look: rippope.Look, mut p: Pose, good: bool, t: f32, sc: f32) {
+    if t < SEAL_AT || t > SEAL_AT + 0.7 {
+        return
+    }
+    let u = (t - SEAL_AT) / 0.7
+    let fade = (1.0 - u) * (1.0 - u)
+    if good {
+        p.scale += fade * 0.08
+        p.turn += rippope.wave(look.now_ns, 170, 0.0) * 0.030 * fade
+    } else {
+        p.x += rippope.wave(look.now_ns, 110, 0.0) * 3.0 * sc * fade
+        p.turn += rippope.wave(look.now_ns, 150, 0.2) * 0.020 * fade
+    }
+}
+
+/// One hidden test as a miniature card floating inside its scoring socket.
+priv fn draw_mini_hand_card(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64, j: u64, total: u64, picked: bool) {
     let official = s.is_official_view(world.room)
     let t = if official { s.case_progress(world.room, look.now_ns, i) } else { 0.0 }
     let result: Option<judge.TestCaseResult> = if official && t > 0.0 { s.case_result(world.room, i) } else { .None }
     let good = if result is .Some(r) { r.verdict == .Accepted } else { false }
     let over = if s.card_hover is .Some((card, _, _)) { card == i } else { false }
     let lift = v.spring("up_${i}", if picked { 1.0 } else if over { 0.78 } else { 0.0 }, LIFT)
-    let part = v.spring("part_${i}", hand_part(j, focus_j), LIFT)
     let busy = v.spring("busy_${i}", if official && s.is_waiting(world.room, i) { 1.0 } else { 0.0 }, ui.motion.REFLOW)
-    let from_mid = j.to_f32() - (n - 1).to_f32() * 0.5
+    let sc = gem_scale(total)
+    let cw = MINI_CARD_W * sc
+    let ch = MINI_CARD_H * sc
+    let cx = gem_x(i, total)
+    let cy = GEMS_H * 0.5
     let turned = if t < 0.14 { 0.0 } else if t > 0.46 { 1.0 } else { (t - 0.14) / 0.32 }
     let half = if turned < 0.5 { 1.0 - turned * 2.0 } else { turned * 2.0 - 1.0 }
     let p = Pose {
-        x: hand_x(j, n) + part - HAND_W * 0.5, y: HAND_TOP + from_mid * from_mid * 1.3 - lift * 14.0 - rippope.swell(turned) * 8.0, w: HAND_W, h: HAND_H,
-        turn: from_mid * 0.045 * (1.0 - lift * 0.65), lean_x: 0.0, lean_y: 0.0, scale: 1.0 + lift * 0.07, flip: if half < 0.05 { 0.05 } else { half },
+        x: cx - cw * 0.5,
+        y: cy - ch * 0.5 - lift * 4.5 * sc - rippope.swell(turned) * 4.0 * sc,
+        w: cw,
+        h: ch,
+        turn: 0.0,
+        lean_x: 0.0,
+        lean_y: 0.0,
+        scale: 1.0 + lift * 0.18,
+        flip: if half < 0.05 { 0.05 } else { half },
     }
-    sway(s, world, look, mut p, i, busy)
-    react(s, world, look, mut p, good, t)
+    mini_sway(s, look, mut p, i, busy, sc)
+    mini_react(look, mut p, good, t, sc)
     let front = turned >= 0.5
+    let rim_top = if picked || over { paper(0xFFF9E6u32) } else { paper(0xFFF3DCu32) }
+    let rim_low = if picked || over { rippope.rgb(rippope.GOLD) } else { paper(PARCHMENT_LOW) }
     v.stack_ix(j, ui.Box { w: .Fill, h: .Fill }) { v =>
         v.col("body", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)
-            let dark = ui.Color.with_alpha(rippope.rgb(0x07040Au32), 0.45)
-            plate(mut m, Pose { x: p.x - 2.0 - from_mid * 1.2, y: p.y + 4.0 + lift * 6.0, ..p }, 0.0, 0.0, HAND_W, HAND_H, 7.0, dark, dark)
-            plate(mut m, p, 0.0, 0.0, HAND_W, HAND_H, 7.0, rippope.rgb(rippope.INK), rippope.rgb(rippope.INK))
-            plate(mut m, p, 1.8, 1.8, HAND_W - 1.8, HAND_H - 1.8, 5.8, paper(0xFFF7E4u32), paper(PARCHMENT_LOW))
+            let dark = ui.Color.with_alpha(rippope.rgb(0x07040Au32), 0.55)
+            plate(mut m, Pose { x: p.x - 1.0 * sc, y: p.y + (2.5 + lift * 2.5) * sc, ..p }, 0.0, 0.0, cw, ch, 3.5 * sc, dark, dark)
+            plate(mut m, p, 0.0, 0.0, cw, ch, 3.5 * sc, rippope.rgb(rippope.INK), rippope.rgb(rippope.INK))
+            plate(mut m, p, 1.2 * sc, 1.2 * sc, cw - 1.2 * sc, ch - 1.2 * sc, 2.6 * sc, rim_top, rim_low)
+            let inset = 2.6 * sc
             if front {
                 let wash = rippope.rgb(if good { HIT } else { MISS })
-                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, rippope.blend(paper(rippope.PARCHMENT), wash, 0.35), rippope.blend(paper(PARCHMENT_LOW), wash, 0.60))
+                plate(mut m, p, inset, inset, cw - inset, ch - inset, 1.8 * sc, rippope.blend(paper(rippope.PARCHMENT), wash, 0.35), rippope.blend(paper(PARCHMENT_LOW), wash, 0.60))
                 if good {
-                    tick(mut m, p, HAND_W * 0.5, HAND_H * 0.47, 12.0, 6.6, rippope.rgb(HIT_DEEP))
+                    tick(mut m, p, cw * 0.5, ch * 0.50, 4.8 * sc, 2.5 * sc, rippope.rgb(HIT_DEEP))
                 } else {
-                    cross(mut m, p, HAND_W * 0.5, HAND_H * 0.47, 10.5, 6.6, rippope.rgb(0xC2243Au32))
+                    cross(mut m, p, cw * 0.5, ch * 0.50, 4.2 * sc, 2.5 * sc, rippope.rgb(0xC2243Au32))
                 }
             } else {
                 let back = rippope.rgb(CARD_BACK)
-                plate(mut m, p, 5.0, 5.0, HAND_W - 5.0, HAND_H - 5.0, 4.0, rippope.blend(back, rippope.rgb(0xFFFFFFu32), 0.12), rippope.blend(back, rippope.rgb(rippope.INK), 0.35))
-                // Brass diamonds, one inside another.
-                let cx = HAND_W * 0.5
-                let cy = HAND_H * 0.5
-                let rings: [(f32, u32); 4] = [(1.0, 0xC99A4Au32), (0.86, 0x3A2347u32), (0.70, 0xE0B566u32), (0.60, 0x2C1A38u32)]
+                plate(mut m, p, inset, inset, cw - inset, ch - inset, 1.8 * sc, rippope.blend(back, rippope.rgb(0xFFFFFFu32), 0.12), rippope.blend(back, rippope.rgb(rippope.INK), 0.35))
+                let dcx = cw * 0.5
+                let dcy = ch * 0.5
+                let rings: [(f32, u32); 2] = [(1.0, 0xD8AA58u32), (0.76, 0x341F42u32)]
                 for (k, hex) in rings {
-                    let ink = render.made_of(rippope.rgb(hex), if k == 1.0 || k == 0.70 { .Brass } else { .Plain })
-                    m.quad(p.at(cx, cy - 29.0 * k), p.at(cx + 20.0 * k, cy), p.at(cx, cy + 29.0 * k), p.at(cx - 20.0 * k, cy), rippope.blend(ink, rippope.rgb(0xFFFFFFu32), 0.15), ink, rippope.blend(ink, rippope.rgb(rippope.INK), 0.2), ink)
+                    let ink = render.made_of(rippope.rgb(hex), if k == 1.0 { .Brass } else { .Plain })
+                    m.quad(
+                        p.at(dcx, dcy - 9.2 * sc * k),
+                        p.at(dcx + 6.4 * sc * k, dcy),
+                        p.at(dcx, dcy + 9.2 * sc * k),
+                        p.at(dcx - 6.4 * sc * k, dcy),
+                        rippope.blend(ink, rippope.rgb(0xFFFFFFu32), 0.15),
+                        ink,
+                        rippope.blend(ink, rippope.rgb(rippope.INK), 0.2),
+                        ink,
+                    )
                 }
             }
             v.tris(m.tris)
         }
         // Lettering would not narrow with the card, so it waits until the turn is nearly over.
-        if p.flip > 0.7 {
+        if !front && p.flip > 0.7 {
             v.col("ink", ui.Box { w: .Fill, h: .Fill }) { v =>
                 let name = "${i + 1}"
-                if front {
-                    if result is .Some(r) {
-                        ink_piece(mut v, p, 9.0, 13.5, name, 13.0, rippope.FACE_DISPLAY, rippope.rgb(rippope.CARD_INK))
-                        let foot = if good { "${r.runtime_ms} ms" } else { r.verdict.short_code() }
-                        let wide = v.measure_text(foot, rippope.font(10.0, ui.FACE_SEMIBOLD))
-                        ink_piece(mut v, p, (HAND_W - wide) * 0.5, HAND_H - 13.0, foot, 10.0, ui.FACE_SEMIBOLD, rippope.rgb(rippope.CARD_INK))
-                    }
-                } else {
-                    let wide = v.measure_text(name, rippope.font(19.0, rippope.FACE_DISPLAY))
-                    ink_piece(mut v, p, (HAND_W - wide) * 0.5, HAND_H * 0.5, name, 19.0, rippope.FACE_DISPLAY, rippope.rgb(0xF6D48Cu32))
-                }
+                let font_pt = 11.5 * sc
+                let wide = v.measure_text(name, rippope.font(font_pt, rippope.FACE_DISPLAY))
+                ink_piece(mut v, p, (cw - wide) * 0.5, ch * 0.5, name, font_pt, rippope.FACE_DISPLAY, rippope.rgb(0xF6D48Cu32))
             }
         }
     }
@@ -867,8 +919,8 @@ pub fn draw_table(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
     }
 }
 
-/// The hidden tests, fanned out face down.
-pub fn draw_hand(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look) {
+/// The hidden tests, rendered as miniature cards floating inside their sockets in the scoring rail.
+fn draw_embedded_hand(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, total: u64, focus_j: Option<u64>) {
     let p = world.problem()
     let n = p.hidden_cases.len()
     if n == 0 {
@@ -877,30 +929,14 @@ pub fn draw_hand(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, lo
     let first = p.samples.len()
     let turn = s.smudged_case(world, look)
     let open = if turn.is_some() { turn } else { s.open_hidden(world, look) }
-    let focus_j: Option<u64> = if s.card_hover is .Some((card, _, _)) {
-        if card >= first && card < first + n { .Some(card - first) } else { .None }
-    } else if open is .Some(o) {
-        if o >= first && o < first + n { .Some(o - first) } else { .None }
-    } else {
-        .None
-    }
-    v.stack("hand", ui.Box { w: .Fixed { pt: HAND_AREA_W }, h: .Fixed { pt: HAND_AREA_H } }) { v =>
+    v.stack("hand", ui.Box { w: .Fill, h: .Fill }) { v =>
         for j in 0..n {
             if focus_j != .Some(j) {
-                draw_hand_card(mut v, s, world, look, first + j, j, n, open == .Some(first + j), focus_j)
+                draw_mini_hand_card(mut v, s, world, look, first + j, j, total, open == .Some(first + j))
             }
         }
         if focus_j is .Some(fj) {
-            draw_hand_card(mut v, s, world, look, first + fj, fj, n, open == .Some(first + fj), focus_j)
-        }
-    }
-    v.on_input { move ev =>
-        let hit = hand_hit(ev.x, n, focus_j)
-        match move ev.kind {
-            .Move => if hit is .Some(j) { .Send(.Run { msg: .CardHover { i: first + j, x: 0.0, y: 0.0 } }) } else { .Send(.Run { msg: .CardLeave }) },
-            .Down { .. } => if hit is .Some(j) { .Send(.Run { msg: .CardPick { i: first + j } }) } else { .Pass },
-            .Leave => .Send(.Run { msg: .CardLeave }),
-            _ => .Pass,
+            draw_mini_hand_card(mut v, s, world, look, first + fj, fj, total, open == .Some(first + fj))
         }
     }
 }

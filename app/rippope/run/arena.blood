@@ -2,23 +2,23 @@
 /// the report as one exchange per test case. Their gear shows how much structure the code has.
 namespace rippope.run
 
-pub const ARENA_H: f32 = 252.0
-const ARENA_W: f32 = 304.0
-const STAGE_TOP: f32 = 42.0
-const STAGE_H: f32 = 164.0
-const FLOOR_Y: f32 = 155.0
-const HERO_X: f32 = 94.0
+pub const ARENA_H: f32 = 268.0
+const ARENA_W: f32 = 344.0
+const STAGE_TOP: f32 = 0.0
+const STAGE_H: f32 = 268.0
+const FLOOR_Y: f32 = 252.0
+const HERO_X: f32 = 98.0
 /// Middle of the hero's body, where spells leave and blows land.
-const HERO_Y: f32 = 84.0
-const HERO_TALL: f32 = 150.0
-const FOE_X: f32 = 216.0
+const HERO_Y: f32 = 145.0
+const HERO_TALL: f32 = 226.0
+const FOE_X: f32 = 250.0
 /// Middle of the creature's body, where blows land.
-const FOE_Y: f32 = 104.0
-const FOE_SIDE: f32 = 106.0
-const BOSS_SIDE: f32 = 126.0
+const FOE_Y: f32 = 175.0
+const FOE_SIDE: f32 = 160.0
+const BOSS_SIDE: f32 = 182.0
 /// The painted wall's torch cups, this far in from each side and down from the top of the stage.
-const TORCH_X: f32 = 33.4
-const TORCH_Y: f32 = 63.0
+const TORCH_X: f32 = 22.81
+const TORCH_Y: f32 = 141.0
 
 /// How long the closing victory or defeat pose holds.
 const FINALE_NS: u64 = 1_800_000_000u64
@@ -125,7 +125,7 @@ pub fn State.is_moving(s: State, room: u64, now_ns: u64) -> bool {
 pub fn State.hero_mood(s: State, world: rippope.World, look: rippope.Look) -> rippope.HeroMood {
     let b = s.beat(world.room, look.now_ns)
     let solved = world.campaign.is_solved(world.room)
-    let seq = sequence_for(look.hero_art.active, b.phase, look.tier, solved)
+    let seq = sequence_for(look.hero_art.active, b.phase, solved)
     eval(seq, b.t, look.now_ns, !(solved && b.phase == .Rest)).hero_mood
 }
 
@@ -142,36 +142,8 @@ pub fn State.enemy_health(s: State, world: rippope.World, look: rippope.Look) ->
     1.0 - b.landed.to_f32() / b.total.to_f32()
 }
 
-priv fn gear_ink(pal: rippope.Palette, tier: rippope.GearTier) -> ui.Color {
-    match tier {
-        .Scribe => pal.text_secondary,
-        .Runeblade => pal.accent,
-        .Warden => pal.success,
-        .Archmage => pal.warning,
-    }
-}
-
 priv fn pt(x: f32, y: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(x, y)
-}
-
-/// Everything behind the hero: sequence cues and the tier-up pillar.
-priv fn paint_behind(gear: rippope.Gear, look: rippope.Look, pal: rippope.Palette, seq: Sequence, t: f32, pose: FramePose, clock: u64, mut c: ui.canvas.Ctx) {
-    paint_layer(seq, .Behind, t, pose, pal, look.tier, clock, mut c)
-    let center = pt(HERO_X + pose.hero_dx, STAGE_TOP + HERO_Y + pose.hero_dy)
-    let ink = gear_ink(pal, look.tier)
-    if gear.up_age(look.now_ns) is .Some(age) {
-        let u = age.to_f32() / rippope.TIER_UP_NS.to_f32()
-        let fade = 1.0 - u
-        for i in 0..7u64 {
-            let x = HERO_X - 36.0 + i.to_f32() * 12.0
-            let rise = u * (70.0 + rippope.grain(i, 3) * 90.0)
-            c.line(pt(x, STAGE_TOP + FLOOR_Y - rise), pt(x, STAGE_TOP + FLOOR_Y - rise - 26.0 * fade), ui.canvas.StrokeStyle {
-                width: 3.0, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND,
-            })
-        }
-        c.arc(center, 20.0 + u * 70.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 5.0 * fade, ink: ui.Color.with_alpha(ink, fade), caps: ui.CAP_ROUND })
-    }
 }
 
 fn headline(s: State, world: rippope.World, look: rippope.Look, b: Beat) -> str {
@@ -188,22 +160,20 @@ fn headline(s: State, world: rippope.World, look: rippope.Look, b: Beat) -> str 
             .JudgeError => "The arena faltered!",
         },
         .Finale { won } => if won { "The ${foe} is defeated!" } else { "It shrugged that off. Look again!" },
-        .Rest => if world.campaign.is_solved(world.room) { "This room is cleared" } else { "The ${foe} bars the way" },
+        .Rest => "",
     }
 }
 
 /// Draws the arena at the bottom of the right pane.
-fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Gear, mut v: ui.View<rippope.Msg>) {
+fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
     let b = s.beat(world.room, look.now_ns)
     // With motion turned off, hold one pose between fights so the editor can idle.
-    let clock: u64 = if s.is_moving(world.room, look.now_ns) || gear.up_age(look.now_ns).is_some() || !look.still { look.now_ns } else { 700_000_000u64 }
+    let clock: u64 = if s.is_moving(world.room, look.now_ns) || !look.still { look.now_ns } else { 700_000_000u64 }
     let hue = world.hue(world.problem().chapter)
     let hp = s.enemy_health(world, look)
-    let tier = look.tier
-    let ink = gear_ink(pal, tier)
     let solved = world.campaign.is_solved(world.room)
-    let seq = sequence_for(look.hero_art.active, b.phase, tier, solved)
+    let seq = sequence_for(look.hero_art.active, b.phase, solved)
     let pose = eval(seq, b.t, clock, !(solved && b.phase == .Rest))
     let kind = rippope.foe_for(world, world.room)
     let foe_x = FOE_X + pose.foe_dx
@@ -215,33 +185,33 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
         v.col("ground", ui.Box { w: .Fill, h: .Fill }) { v =>
             rippope.slab(mut v, 0.0, STAGE_TOP, ARENA_W, STAGE_H, ui.Color.with_alpha(hue, 0.006), 0.0)
             let m = rippope.Mesh.new(1.0)
-            m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 + rippope.wave(clock, 620, 0.0) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
-            m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 92.0 - rippope.wave(clock, 620, 0.4) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
+            m.glow(TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 116.0 + rippope.wave(clock, 620, 0.0) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
+            m.glow(ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y - 12.0, 116.0 - rippope.wave(clock, 620, 0.4) * 6.0, rippope.rgb(rippope.LAMP), 0.20)
             m.move_to(HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y - 3.0)
-            m.shadow(0.0, 0.0, 0.76)
+            m.shadow(0.0, 0.0, 1.12)
             if pose.foe_alive {
                 m.move_to(foe_x, STAGE_TOP + FLOOR_Y - 2.0)
                 m.shadow(0.0, 0.0, side * 0.0066)
                 m.glow(foe_x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * pose.foe_opacity)
             } else if b.phase == .Rest {
-                m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 24.0, 72.0, rippope.rgb(rippope.GOLD), 0.14)
+                m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 32.0, 96.0, rippope.rgb(rippope.GOLD), 0.14)
             }
-            paint_glows(seq, b.t, pose, pal, tier, mut m)
+            paint_glows(seq, b.t, pose, pal, mut m)
             v.tris(m.tris)
         }
         v.canvas("behind", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ =>
-            paint_behind(gear, look, pal, seq, b.t, pose, clock, mut c)
+            paint_layer(seq, .Behind, b.t, pose, pal, clock, mut c)
         }
-        rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.0)
-        rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 30.0, clock, 0.4)
+        rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 38.0, clock, 0.0)
+        rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 38.0, clock, 0.4)
         if !pose.foe_alive && b.phase == .Rest {
-            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.0)
+            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.38)
         }
         if pose.foe_alive {
             rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
         }
-        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, tier, pose.hero_mood, HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL, clock)
-        v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_layer(seq, .Front, b.t, pose, pal, tier, clock, mut c) }
+        rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, pose.hero_mood, HERO_X + pose.hero_dx, STAGE_TOP + FLOOR_Y + pose.hero_dy, HERO_TALL, clock)
+        v.canvas("front", ui.Size { w: ARENA_W, h: ARENA_H }) { mut c, _ => paint_layer(seq, .Front, b.t, pose, pal, clock, mut c) }
         v.col("niche", ui.Box { w: .Fill, h: .Fill }) { v =>
             let m = rippope.Mesh.new(1.0)
             rippope.recess(mut m, 0.0, STAGE_TOP, ARENA_W, STAGE_H, 24.0)
@@ -250,36 +220,15 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, gear: rippope.
         v.col("hud", ui.Box { w: .Fill, h: .Fill }) { v =>
             let left = rippope.font(rippope.TYPE_HEAD, rippope.FACE_DISPLAY)
             let right = ui.Font { align: .Right, ..rippope.font(rippope.TYPE_SMALL, ui.FACE_SEMIBOLD) }
-            // Health only matters mid-fight; at rest the headline has the strip to itself.
+            // Health and callouts only appear mid-fight as a translucent overlay over the upper vault.
             let fighting = b.phase != .Rest
-            rippope.slab(mut v, 0.0, 0.0, ARENA_W, STAGE_TOP - 1.0, pal.bg_panel, 0.0)
-            let _ = v.paint_text(headline(s, world, look, b), ui.PaintText { at: ui.Rect { x: 12.0, y: if fighting { 5.0 } else { 10.0 }, w: 232.0, h: 21.0 }, color: pal.text_primary, font: left })
+            rippope.rail(mut v, pal, 0.0, 0.0, ARENA_W, false)
             if fighting {
-                let _ = v.paint_text("HP ${(hp * 100.0).to_u64()}%", ui.PaintText { at: ui.Rect { x: ARENA_W - 92.0, y: 9.0, w: 80.0, h: 16.0 }, color: pal.text_secondary, font: right })
-                rippope.gauge(mut v, pal, ui.Rect { x: 12.0, y: 27.0, w: ARENA_W - 24.0, h: 11.0 }, hp, if hp > 0.5 { pal.danger } else { pal.accent }, b.total)
+                rippope.slab(mut v, 0.0, 2.0, ARENA_W, 38.0, ui.Color.with_alpha(pal.ink, 0.58), 0.0)
+                let _ = v.paint_text(headline(s, world, look, b), ui.PaintText { at: ui.Rect { x: 12.0, y: 4.0, w: 232.0, h: 21.0 }, color: pal.text_primary, font: left })
+                let _ = v.paint_text("HP ${(hp * 100.0).to_u64()}%", ui.PaintText { at: ui.Rect { x: ARENA_W - 92.0, y: 7.0, w: 80.0, h: 16.0 }, color: pal.text_secondary, font: right })
+                rippope.gauge(mut v, pal, ui.Rect { x: 12.0, y: 25.0, w: ARENA_W - 24.0, h: 10.0 }, hp, if hp > 0.5 { pal.danger } else { pal.accent }, b.total)
             }
-            rippope.rail(mut v, pal, 0.0, STAGE_TOP - rippope.RAIL_W + 1.0, ARENA_W, false)
-
-            let foot = STAGE_TOP + STAGE_H
-            rippope.slab(mut v, 0.0, foot, ARENA_W, ARENA_H - foot, pal.bg_panel, 0.0)
-            rippope.rail(mut v, pal, 0.0, foot - 1.0, ARENA_W, false)
-            let name = if gear.up_age(look.now_ns).is_some() { "${tier.title()} unlocked!" } else { "${tier.title()}, tier ${tier.index() + 1} of 4" }
-            let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x: 12.0, y: foot + 4.0, w: 180.0, h: 21.0 }, color: ink, font: left })
-            let goal = match tier.next() {
-                .Some(next) => "Power ${gear.score} / ${next.threshold()}",
-                .None => "Power ${gear.score}",
-            }
-            let _ = v.paint_text(goal, ui.PaintText { at: ui.Rect { x: ARENA_W - 132.0, y: foot + 8.0, w: 120.0, h: 16.0 }, color: pal.text_muted, font: right })
-            let filled: f32 = match tier.next() {
-                .Some(next) => {
-                    let from = tier.threshold()
-                    let over = if gear.score > from { gear.score - from } else { 0 }
-                    let part = over.to_f32() / (next.threshold() - from).to_f32()
-                    if part > 1.0 { 1.0 } else { part }
-                },
-                .None => 1.0,
-            }
-            rippope.gauge(mut v, pal, ui.Rect { x: 12.0, y: foot + 27.0, w: ARENA_W - 24.0, h: 10.0 }, filled, ink, 0)
         }
     }
 }

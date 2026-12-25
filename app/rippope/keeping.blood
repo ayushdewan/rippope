@@ -22,7 +22,6 @@ pub fn AppState.draft(s: AppState, idx: u64, l: lang.Language) -> str {
 fn AppState.open_draft(mut s: AppState, l: lang.Language) {
     s.edit.open(s.draft(s.world.room, l), l)
     s.stashed = s.edit.ed.version()
-    s.gear.follow(s.world.room, s.edit.ed, s.look.now_ns, mut s.out)
 }
 
 /// Hands the open code to the vault if it changed.
@@ -81,7 +80,6 @@ fn AppState.load_solution(mut s: AppState, l: lang.Language) {
         s.use_language(l)
     }
     s.edit.replace(code)
-    s.gear.settle()
     s.out.say("Loaded your passing ${l.label()} solution. ⌘Z brings back what you had.")
     s.out.play(.UiClick, 0.60, 1.04)
 }

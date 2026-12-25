@@ -1,7 +1,7 @@
 /// Right pane: the verdict and its gems, the test cards and the arena below them.
 namespace rippope.run
 
-const JUDGE_W: f32 = 304.0
+const JUDGE_W: f32 = 344.0
 
 priv fn verdict_color(pal: rippope.Palette, verdict: judge.Verdict) -> ui.Color {
     match verdict {
@@ -23,8 +23,31 @@ priv fn draw_output_box(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
 }
 
 /// Height of the jeweled rail, and how far apart its gems sit when there is room.
-const GEMS_H: f32 = 32.0
-const GEM_STEP: f32 = 34.0
+const GEMS_H: f32 = 70.0
+const GEM_STEP: f32 = 58.0
+
+/// Horizontal spacing between adjacent sockets in a row of `n`.
+pub fn gem_step(n: u64) -> f32 {
+    if n <= 1 {
+        return 0.0
+    }
+    let avail = (JUDGE_W - 44.0) / (n - 1).to_f32()
+    if avail < GEM_STEP { avail } else { GEM_STEP }
+}
+
+/// Uniform scale factor for sockets and embedded mini-cards so large suites stay separated.
+pub fn gem_scale(n: u64) -> f32 {
+    if n <= 1 {
+        return 1.0
+    }
+    let ratio = gem_step(n) / GEM_STEP
+    if ratio < 0.50 { 0.50 } else if ratio > 1.0 { 1.0 } else { ratio }
+}
+
+/// Horizontal center of socket `i` in a row of `n`.
+pub fn gem_x(i: u64, n: u64) -> f32 {
+    JUDGE_W * 0.5 + (i.to_f32() - (n - 1).to_f32() * 0.5) * gem_step(n)
+}
 
 /// Upright diamond around `(x, y)`, one color per side from the top left clockwise.
 priv fn diamond(mut m: rippope.Mesh, x: f32, y: f32, rx: f32, ry: f32, inks: [ui.Color; 4]) {
@@ -41,21 +64,21 @@ priv fn diamond(mut m: rippope.Mesh, x: f32, y: f32, rx: f32, ry: f32, inks: [ui
 
 /// One test's gem in its brass setting: an empty socket until the test is scored, then teal, or red
 /// and cracked. `heat` warms a socket whose test is under way, and `pop` swells the gem as it lands.
-priv fn gem(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, y: f32, mark: Mark, heat: f32, pop: f32) {
-    let k = 1.0 + pop * 0.28
+priv fn gem(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, y: f32, scale: f32, mark: Mark, heat: f32, pop: f32) {
+    let k = scale * (1.0 + pop * 0.22)
     let white = rippope.rgb(0xFFFFFFu32)
     if mark != .Plain {
-        m.glow(x, y, 19.0 + pop * 12.0, rippope.rgb(if mark == .Hit { HIT } else { MISS_DEEP }), 0.26 + pop * 0.40)
+        m.glow(x, y, 28.0 * scale + pop * 14.0 * scale, rippope.rgb(if mark == .Hit { HIT } else { MISS_DEEP }), 0.26 + pop * 0.40)
     } else if heat > 0.0 {
-        m.glow(x, y, 19.0, rippope.rgb(rippope.LAMP), heat * 0.40)
+        m.glow(x, y, 26.0 * scale, rippope.rgb(rippope.LAMP), heat * 0.40)
     }
     let rim = pal.trim_lit
     let shade = rippope.blend(pal.trim, pal.ink, 0.25)
-    diamond(mut m, x, y, 12.2 * k, 15.6 * k, [pal.ink, pal.ink, pal.ink, pal.ink])
-    diamond(mut m, x, y, 10.8 * k, 14.0 * k, [rim, rippope.blend(rim, pal.trim, 0.45), shade, pal.trim])
-    diamond(mut m, x, y, 8.4 * k, 11.0 * k, [pal.ink, pal.ink, pal.ink, pal.ink])
-    let rx = 7.4 * k
-    let ry = 9.7 * k
+    diamond(mut m, x, y, 23.0 * k, 29.0 * k, [pal.ink, pal.ink, pal.ink, pal.ink])
+    diamond(mut m, x, y, 21.2 * k, 26.6 * k, [rim, rippope.blend(rim, pal.trim, 0.45), shade, pal.trim])
+    diamond(mut m, x, y, 17.6 * k, 22.4 * k, [pal.ink, pal.ink, pal.ink, pal.ink])
+    let rx = 16.2 * k
+    let ry = 20.6 * k
     if mark == .Plain {
         // The far walls of the hole catch the light, the near ones do not.
         let deep = rippope.blend(rippope.rgb(0x08050Cu32), rippope.rgb(rippope.LAMP), heat * 0.55)
@@ -69,100 +92,81 @@ priv fn gem(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, y: f32, mark: Mar
     diamond(mut m, x, y, rx * 0.50, ry * 0.50, [rippope.blend(body, white, 0.72), rippope.blend(body, white, 0.34), rippope.blend(body, low, 0.35), rippope.blend(body, white, 0.12)])
     if mark == .Miss {
         let crack: [(f32, f32); 5] = [(0.30, -0.78), (-0.16, -0.26), (0.24, 0.02), (-0.20, 0.36), (0.06, 0.92)]
+        let hw = 0.9 * scale
         for i in 0..4u64 {
             let (ax, ay) = crack[i]
             let (bx, by) = crack[i + 1]
             let a = ui.canvas.Pt.new(x + ax * rx, y + ay * ry)
             let b = ui.canvas.Pt.new(x + bx * rx, y + by * ry)
-            m.quad(ui.canvas.Pt.new(a.x - 0.9, a.y), ui.canvas.Pt.new(a.x + 0.9, a.y), ui.canvas.Pt.new(b.x + 0.9, b.y), ui.canvas.Pt.new(b.x - 0.9, b.y), pal.ink, pal.ink, pal.ink, pal.ink)
+            m.quad(ui.canvas.Pt.new(a.x - hw, a.y), ui.canvas.Pt.new(a.x + hw, a.y), ui.canvas.Pt.new(b.x + hw, b.y), ui.canvas.Pt.new(b.x - hw, b.y), pal.ink, pal.ink, pal.ink, pal.ink)
         }
     }
 }
 
-/// The rail under the verdict, set with a gem for each of the room's `n` tests. They light in step with
-/// the cards' seals.
+/// The jeweled rail at the top of the right pane, with a socket for each test and miniature hidden
+/// cards floating inside the hidden-test sockets.
 priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, n: u64) {
     if n == 0 {
         return
     }
-    v.col("gems", ui.Box { w: .Fill, h: .Fixed { pt: GEMS_H } }) { v =>
-        rippope.rail(mut v, pal, 0.0, (GEMS_H - rippope.RAIL_W) * 0.5, JUDGE_W, false)
-        let m = rippope.Mesh.new(1.0)
-        let gaps: f32 = if n > 1 { (n - 1).to_f32() } else { 1.0 }
-        let step = if gaps * GEM_STEP > JUDGE_W - 60.0 { (JUDGE_W - 60.0) / gaps } else { GEM_STEP }
-        for i in 0..n {
-            let t = s.case_progress(world.room, look.now_ns, i)
-            let mark: Mark = .Plain
-            let heat: f32 = 0.0
-            let pop: f32 = 0.0
-            if s.is_waiting(world.room, i) {
-                heat = if look.still { 0.5 } else { 0.5 + rippope.wave(look.now_ns, 900, 1.0 - i.to_f32() / n.to_f32()) * 0.5 }
-            } else if t >= SEAL_AT {
-                if s.case_result(world.room, i) is .Some(r) {
-                    mark = if r.verdict == .Accepted { .Hit } else { .Miss }
+    let p = world.problem()
+    let first = p.samples.len()
+    let hidden_n = p.hidden_cases.len()
+    let show_hidden = s.is_official_view(world.room) && p.has_trials() && hidden_n > 0 && n >= first + hidden_n
+    let focus_j: Option<u64> = if show_hidden { hidden_focus(s, world, look) } else { .None }
+    let scale = gem_scale(n)
+    v.stack("gems", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fixed { pt: GEMS_H } }) { v =>
+        v.col("rail_gems", ui.Box { w: .Fill, h: .Fill }) { v =>
+            rippope.rail(mut v, pal, 0.0, (GEMS_H - rippope.RAIL_W) * 0.5, JUDGE_W, false)
+            let m = rippope.Mesh.new(1.0)
+            for i in 0..n {
+                let t = s.case_progress(world.room, look.now_ns, i)
+                let mark: Mark = .Plain
+                let heat: f32 = 0.0
+                let pop: f32 = 0.0
+                if s.is_waiting(world.room, i) {
+                    heat = if look.still { 0.5 } else { 0.5 + rippope.wave(look.now_ns, 900, 1.0 - i.to_f32() / n.to_f32()) * 0.5 }
+                } else if t >= SEAL_AT {
+                    if s.case_result(world.room, i) is .Some(r) {
+                        mark = if r.verdict == .Accepted { .Hit } else { .Miss }
+                    }
+                    let q = (t - SEAL_AT) / 0.4
+                    pop = if q < 1.0 { rippope.swell(q) } else { 0.0 }
+                } else if t > 0.0 {
+                    heat = t / SEAL_AT
                 }
-                let q = (t - SEAL_AT) / 0.4
-                pop = if q < 1.0 { rippope.swell(q) } else { 0.0 }
-            } else if t > 0.0 {
-                heat = t / SEAL_AT
+                gem(mut m, pal, gem_x(i, n), GEMS_H * 0.5, scale, mark, heat, pop)
             }
-            gem(mut m, pal, JUDGE_W * 0.5 + (i.to_f32() - (n - 1).to_f32() * 0.5) * step, GEMS_H * 0.5, mark, heat, pop)
+            v.tris(m.tris)
         }
-        v.tris(m.tris)
+        if show_hidden {
+            draw_embedded_hand(mut v, s, world, look, n, focus_j)
+        }
+    }
+    if show_hidden {
+        v.on_input { move ev =>
+            let hit = hand_hit(ev.x, first, hidden_n, focus_j)
+            match move ev.kind {
+                .Move => if hit is .Some(j) { .Send(.Run { msg: .CardHover { i: first + j, x: 0.0, y: 0.0 } }) } else { .Send(.Run { msg: .CardLeave }) },
+                .Down { .. } => if hit is .Some(j) { .Send(.Run { msg: .CardPick { i: first + j } }) } else { .Pass },
+                .Leave => .Send(.Run { msg: .CardLeave }),
+                _ => .Pass,
+            }
+        }
     }
 }
 
-/// Names the verdict once every card is scored, over a rail that keeps count in gems.
+/// The scoring strip at the top of the right pane: one enlarged socket per test.
 priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, custom_n: u64) {
     let p = world.problem()
-    let title: str = "Ready"
-    let hidden = p.hidden_cases.len()
-    let meta: str = if p.has_trials() {
-        "${p.samples.len()} ${if p.samples.len() == 1 { "sample" } else { "samples" }}, ${hidden} hidden"
+    let total = if s.reports[world.room] is .Some(report) {
+        report.total
+    } else if p.has_trials() {
+        p.samples.len() + p.hidden_cases.len()
     } else {
-        "${custom_n} custom ${if custom_n == 1 { "test" } else { "tests" }}"
+        custom_n
     }
-    let count: str = ""
-    let ink = pal.text_primary
-    let total = if p.has_trials() { p.samples.len() + p.hidden_cases.len() } else { custom_n }
-    let custom_run = s.is_custom_view(world.room)
-    let b = s.beat(world.room, look.now_ns)
-    let running = s.is_running(world.room)
-    if s.reports[world.room] is .Some(report) {
-        total = report.total
-        let passed = report.passed
-        if b.phase is .Strike { case_no, .. } && !report.cases.is_empty() {
-            title = "Scoring…"
-            meta = "${if custom_run { "Custom · " } else { "" }}Test ${case_no + 1} of ${total}"
-            ink = pal.warning
-            passed = b.landed
-        } else if running {
-            title = if report.cases.is_empty() { "Shuffling…" } else { "Running…" }
-            meta = "${if custom_run { "Custom · " } else { "" }}Waiting for test ${report.cases.len() + 1} of ${total}"
-            ink = pal.warning
-        } else {
-            title = if custom_run { "Custom ${report.overall.label()}" } else { report.overall.label() }
-            ink = verdict_color(pal, report.overall)
-            meta = if report.cases.is_empty() { "No tests ran" } else if custom_run { "Custom · Slowest ${report.max_runtime_ms} ms" } else { "Slowest test ${report.max_runtime_ms} ms" }
-        }
-        count = "${passed} of ${total}"
-    }
-    if running && s.reports[world.room].is_none() {
-        title = "Shuffling…"
-        meta = "Building your ${s.language()}"
-        ink = pal.warning
-    }
-    let words = v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-    v.col("score", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
-        v.col("words", ui.Box { w: .Fill, h: .Hug, style: words }) { v =>
-            v.row("verdict", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
-                v.text("title", title, v.style(rippope.text_style(ink, 23.0, rippope.FACE_DISPLAY)))
-                if !count.is_empty() {
-                    v.text("count", count, v.style(rippope.text_style(pal.trim_lit, 19.0, rippope.FACE_DISPLAY)))
-                }
-            }
-            v.text("meta", meta, v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_REGULAR)))
-        }
+    v.col("score", ui.Box { w: .Fill, h: .Hug }) { v =>
         draw_gems(mut v, s, world, look, pal, total)
     }
 }
@@ -293,10 +297,9 @@ priv fn draw_custom_section(s: State, world: rippope.World, look: rippope.Look, 
 }
 
 /// Draws the right pane. `kept` are the languages with passing code for the open problem, and `custom` are its custom tests.
-pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Gear, kept: Vec<lang.Language>, custom: Vec<judge.TestCaseInput>, mut v: ui.View<rippope.Msg>) {
+pub fn draw(s: State, world: rippope.World, look: rippope.Look, kept: Vec<lang.Language>, custom: Vec<judge.TestCaseInput>, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
-    let pane = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
-    let tray = v.style(ui.Style { pad: ui.Insets.xy(11.0, 0.0) })
+    let pane = v.style(ui.Style { bg: .Some(pal.bg_codex), pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
     let table = v.style(ui.Style { pad: ui.Insets { left: 11.0, top: 6.0, right: 11.0, bottom: 20.0 } })
     let fade_bar = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: ui.Color.with_alpha(pal.bg_codex, 0.0), to: ui.Color.with_alpha(pal.bg_codex, 0.96), vertical: true }),
@@ -333,12 +336,9 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, gear: rippope.Ge
             }
             v.rect("tc_fade", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 }, style: fade_bar })
             v.decorative()
-            v.col("tray", ui.Box { w: .Fill, h: .Hug, style: tray }) { v =>
-                draw_hand(mut v, s, world, look)
-            }
         }
         rippope.stone_course(mut v, pal, "ledge", JUDGE_W, 97)
-        draw_arena(s, world, look, gear, mut v)
+        draw_arena(s, world, look, mut v)
     }
 }
 

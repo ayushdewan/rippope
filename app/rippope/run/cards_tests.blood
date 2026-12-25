@@ -84,12 +84,12 @@ test "a failed hidden test opens by itself, and clicking the hand opens another"
     let text = ui.OutlineText { advance: 9.0 }
     app.look.now_ns = 1_000_000_000u64
     let _ = w.step(app, mut sh, text)
-    let hand = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tray").child("hand")
+    let hand = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("head").child("score").child("gems")
     let .Some(at) = w.rect_of(hand) else {
         assert false
         return
     }
-    let x = at.x + at.w * 0.5 + 31.0
+    let x = at.x + gem_x(3, 4)
     let y = at.y + at.h * 0.5
     // Before a run there is nothing to open.
     w.input(mut app, ui.Input.Move { x, y })

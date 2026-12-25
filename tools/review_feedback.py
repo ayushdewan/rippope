@@ -203,7 +203,7 @@ class EditorRegionContext:
 @dataclass(frozen=True)
 class JudgeArenaContext:
     hero_character: str
-    gear_tier: str
+    gear_tier: str | None
     foe_kind: str | None
     arena_phase: str
     arena_progress: float
@@ -609,7 +609,7 @@ def _parse_judge_arena(raw: Any) -> JudgeArenaContext:
             raise BundleError(f"{ctx}.picked_card must be an integer, string, or null")
     return JudgeArenaContext(
         hero_character=_req_str(obj, "hero_character", ctx),
-        gear_tier=_req_str(obj, "gear_tier", ctx),
+        gear_tier=_opt_str(obj, "gear_tier", ctx),
         foe_kind=_opt_str(obj, "foe_kind", ctx),
         arena_phase=_req_str(obj, "arena_phase", ctx),
         arena_progress=_req_float(obj, "arena_progress", ctx),
@@ -1118,8 +1118,9 @@ def build_prompt(bundle: FeedbackBundle, *, apply: bool = False, root: pathlib.P
 
     if dom.judge_arena is not None:
         ja = dom.judge_arena
+        gear_part = f", gear=`{ja.gear_tier}`" if ja.gear_tier is not None else ""
         lines.append(
-            f"- Judge arena: hero=`{ja.hero_character}`, gear=`{ja.gear_tier}`, "
+            f"- Judge arena: hero=`{ja.hero_character}`{gear_part}, "
             f"foe={json.dumps(ja.foe_kind, ensure_ascii=False)}, phase=`{ja.arena_phase}`, "
             f"progress={ja.arena_progress:.2f}, running={str(ja.is_running).lower()}, "
             f"trial_kind={json.dumps(ja.trial_kind, ensure_ascii=False)}, "

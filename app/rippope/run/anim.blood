@@ -37,7 +37,6 @@ pub enum Anchor {
 
 @derive(Copy, Eq, Show)
 pub enum Tint {
-    Gear,
     Accent,
     Warning,
     Danger,
@@ -166,9 +165,8 @@ priv fn hero_emitter(hero: rippope.HeroId) -> Anchor {
     }
 }
 
-priv fn resolve_tint(tint: Tint, pal: rippope.Palette, tier: rippope.GearTier) -> ui.Color {
+priv fn resolve_tint(tint: Tint, pal: rippope.Palette) -> ui.Color {
     match tint {
-        .Gear => gear_ink(pal, tier),
         .Accent => pal.accent,
         .Warning => pal.warning,
         .Danger => pal.danger,
@@ -183,10 +181,10 @@ priv fn anchor_pt(a: Anchor, pose: FramePose) -> ui.canvas.Pt {
     let fy = STAGE_TOP + FOE_Y + pose.foe_dy
     match a {
         .HeroCenter => pt(hx, hy),
-        .HeroHand => pt(hx + 34.0, hy - 4.0),
-        .HeroStaff => pt(hx + 34.0, hy - 32.0),
+        .HeroHand => pt(hx + 50.0, hy - 6.0),
+        .HeroStaff => pt(hx + 50.0, hy - 48.0),
         .FoeCenter => pt(fx, fy),
-        .Between { frac } => pt(lerp(hx + 34.0, fx - 14.0, frac), lerp(hy - 12.0, fy, frac)),
+        .Between { frac } => pt(lerp(hx + 50.0, fx - 21.0, frac), lerp(hy - 18.0, fy, frac)),
     }
 }
 
@@ -249,12 +247,12 @@ pub fn eval(seq: Sequence, t: f32, clock: u64, foe_alive_default: bool) -> Frame
 }
 
 /// Paints ground/stage mesh glows declared in `seq`.
-pub fn paint_glows(seq: Sequence, t: f32, pose: FramePose, pal: rippope.Palette, tier: rippope.GearTier, mut m: rippope.Mesh) {
+pub fn paint_glows(seq: Sequence, t: f32, pose: FramePose, pal: rippope.Palette, mut m: rippope.Mesh) {
     for cue in seq.cues {
         if cue is .Glow { span, at, radius, tint, strength } {
             if span.local(t) is .Some(u) {
                 let p = anchor_pt(at, pose)
-                m.glow(p.x, p.y, radius, resolve_tint(tint, pal, tier), strength * rippope.swell(u))
+                m.glow(p.x, p.y, radius, resolve_tint(tint, pal), strength * rippope.swell(u))
             }
         }
     }
@@ -489,7 +487,7 @@ priv fn paint_fizzle_puffs(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, u: f32, ink: 
 }
 
 /// Paints all canvas FX cues for `layer` (`Behind` or `Front`).
-pub fn paint_layer(seq: Sequence, layer: Layer, t: f32, pose: FramePose, pal: rippope.Palette, tier: rippope.GearTier, clock: u64, mut c: ui.canvas.Ctx) {
+pub fn paint_layer(seq: Sequence, layer: Layer, t: f32, pose: FramePose, pal: rippope.Palette, clock: u64, mut c: ui.canvas.Ctx) {
     let foe_pt = anchor_pt(.FoeCenter, pose)
     for cue in seq.cues {
         if cue is .Fx { span, layer: l, fx, at, tint, count, seed } {
@@ -497,16 +495,15 @@ pub fn paint_layer(seq: Sequence, layer: Layer, t: f32, pose: FramePose, pal: ri
                 continue
             }
             if span.local(t) is .Some(u) {
-                let ink = resolve_tint(tint, pal, tier)
+                let ink = resolve_tint(tint, pal)
                 let origin = anchor_pt(at, pose)
                 match fx {
                     .ChargeRings => paint_charge_rings(mut c, origin, u, count, ink, pal, span.t0 == 0.0 && span.t1 == 1.0),
                     .ArcStream => {
-                        let power = tier.index()
                         for i in 0..3u64 {
-                            let lift = STAGE_TOP + 30.0 + i.to_f32() * 34.0
+                            let lift = STAGE_TOP + 54.0 + i.to_f32() * 48.0
                             c.quad_bezier(pt(origin.x, origin.y), pt(ARENA_W * 0.55, lift), pt(foe_pt.x - 26.0, foe_pt.y), ui.canvas.StrokeStyle {
-                                width: 3.0 + power.to_f32(), ink: if i == 1 { pal.warning } else { ink }, s0: 0.0, s1: 0.22, tail_feather_px: 34.0, caps: ui.CAP_ROUND,
+                                width: 4.0, ink: if i == 1 { pal.warning } else { ink }, s0: 0.0, s1: 0.22, tail_feather_px: 34.0, caps: ui.CAP_ROUND,
                                 drift: ui.canvas.Drift.Slide { period_ns: 620_000_000u64 + i * 140_000_000u64 },
                             })
                         }
@@ -551,30 +548,28 @@ pub fn strike_impact(verdict: judge.Verdict) -> (f32, Impact) {
     }
 }
 
-priv fn pass_sequence(hero: rippope.HeroId, tier: rippope.GearTier, case_no: u64) -> Sequence {
-    let power = tier.index()
-    let bolts: u64 = if power >= 2 { 3 } else { power + 1 }
+priv fn pass_sequence(hero: rippope.HeroId, case_no: u64) -> Sequence {
     let tint = hero_tint(hero)
     let cues: Vec<Cue> = []
     match hero {
         .Catherine => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.55 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.90 }, dx: 22.0, dy: -6.0, ease: .Swell })
-            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.26 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 2 + power, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.12, t1: 0.54 }, layer: .Front, fx: .ChakraVolley, at: .HeroHand, tint, count: bolts, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.14, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroHand, tint: .Warning, count: 10 + power * 2, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.46, t1: 0.96 }, layer: .Front, fx: .Slash, at: .FoeCenter, tint: .Gear, count: bolts, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.26 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 3, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.12, t1: 0.54 }, layer: .Front, fx: .ChakraVolley, at: .HeroHand, tint, count: 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.14, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroHand, tint: .Warning, count: 12, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.46, t1: 0.96 }, layer: .Front, fx: .Slash, at: .FoeCenter, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint: .Warning, count: 8, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 12, seed: case_no })
         },
         .Perry => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.60 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.75 }, dx: 12.0, dy: 0.0, ease: .Swell })
-            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.28 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 2 + power, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.28 }, layer: .Behind, fx: .ChargeRings, at: .HeroHand, tint, count: 3, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.06, t1: 0.38 }, layer: .Front, fx: .ShockRing, at: .HeroHand, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.16, t1: 0.54 }, layer: .Front, fx: .StaffBolt, at: .HeroStaff, tint, count: 3, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.16, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 12 + power * 2, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 1 + power / 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.16, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 14, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint, count: 8, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 14, seed: case_no })
         },
@@ -582,18 +577,18 @@ priv fn pass_sequence(hero: rippope.HeroId, tier: rippope.GearTier, case_no: u64
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.62 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.70 }, dx: 10.0, dy: 0.0, ease: .Swell })
             cues.push(.Fx { span: Span { t0: 0.0, t1: 0.28 }, layer: .Front, fx: .ChargeRings, at: .HeroStaff, tint, count: 3, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.20, t1: 0.54 }, layer: .Front, fx: .StaffBolt, at: .HeroStaff, tint, count: bolts, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.18, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 12 + power * 2, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 1 + power / 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.20, t1: 0.54 }, layer: .Front, fx: .StaffBolt, at: .HeroStaff, tint, count: 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.18, t1: 0.58 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 14, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.48, t1: 0.96 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint: .Warning, count: 8, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 12, seed: case_no })
         },
         .Kit => {
             cues.push(.Pose { span: Span { t0: 0.0, t1: 0.62 }, mood: .Casting })
             cues.push(.HeroMove { span: Span { t0: 0.0, t1: 0.70 }, dx: 10.0, dy: 0.0, ease: .Swell })
-            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.30 }, layer: .Front, fx: .ChargeRings, at: .HeroStaff, tint, count: 2 + power, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.22, t1: 0.60 }, layer: .Front, fx: .StaffBeam, at: .HeroStaff, tint, count: 1 + power, seed: case_no })
-            cues.push(.Fx { span: Span { t0: 0.20, t1: 0.62 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 14 + power * 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.0, t1: 0.30 }, layer: .Front, fx: .ChargeRings, at: .HeroStaff, tint, count: 3, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.22, t1: 0.60 }, layer: .Front, fx: .StaffBeam, at: .HeroStaff, tint, count: 2, seed: case_no })
+            cues.push(.Fx { span: Span { t0: 0.20, t1: 0.62 }, layer: .Front, fx: .ParticleTrail, at: .HeroStaff, tint, count: 16, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ShockRing, at: .FoeCenter, tint, count: 2, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.50, t1: 0.98 }, layer: .Front, fx: .Burst, at: .FoeCenter, tint, count: 8, seed: case_no })
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 14, seed: case_no })
@@ -666,8 +661,8 @@ priv fn failure_sequence(hero: rippope.HeroId, verdict: judge.Verdict, case_no: 
     Sequence { cues: move cues, impact_at, impact }
 }
 
-/// Builds the animation sequence for any arena phase, hero, and gear tier.
-pub fn sequence_for(hero: rippope.HeroId, phase: Phase, tier: rippope.GearTier, solved: bool) -> Sequence {
+/// Builds the animation sequence for any arena phase and hero.
+pub fn sequence_for(hero: rippope.HeroId, phase: Phase, solved: bool) -> Sequence {
     let tint = hero_tint(hero)
     match phase {
         .Rest => {
@@ -680,14 +675,14 @@ pub fn sequence_for(hero: rippope.HeroId, phase: Phase, tier: rippope.GearTier, 
         .Casting => Sequence {
             cues: [
                 .Pose { span: Span { t0: 0.0, t1: 1.0 }, mood: .Casting },
-                .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Behind, fx: .ChargeRings, at: .HeroCenter, tint, count: 2 + tier.index(), seed: 0 },
+                .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Behind, fx: .ChargeRings, at: .HeroCenter, tint, count: 3, seed: 0 },
                 .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Front, fx: .ArcStream, at: hero_emitter(hero), tint, count: 3, seed: 0 },
             ],
             impact_at: 0.5,
             impact: .Hit,
         },
         .Strike { case_no, verdict } => if verdict == .Accepted {
-            pass_sequence(hero, tier, case_no)
+            pass_sequence(hero, case_no)
         } else {
             failure_sequence(hero, verdict, case_no)
         },
