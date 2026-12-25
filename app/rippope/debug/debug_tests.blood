@@ -782,3 +782,261 @@ test "blood factory visualizations render hinted graphs, 4-ary heaps, forests, s
         assert tp.shape.lens == .Tree && tp.choice.pick == .Hinted
     }
 }
+
+test "watch_tape_label distinguishes scalars from containers even when out of reach" {
+    let vals: Vec<judge.Value> = [
+        judge.Value { name: "n", ..judge.Value.empty(.Unset) },
+        judge.Value { name: "n", kind: .Int, size: 1, elements: 1, items: ["42"], ..judge.Value.empty(.Int) },
+        judge.Value { name: "f", kind: .Float, size: 1, elements: 1, items: ["3.5"], ..judge.Value.empty(.Float) },
+        judge.Value { name: "ok", kind: .Bool, size: 1, elements: 1, items: ["true"], ..judge.Value.empty(.Bool) },
+        judge.Value { name: "pq", ..judge.Value.empty(.Unset) },
+        judge.Value { name: "pq", kind: .Heap, size: 2, elements: 2, items: ["9", "4"], ..judge.Value.empty(.Heap) },
+        judge.Value { name: "v", kind: .Seq, size: 2, elements: 2, items: ["1", "2"], ..judge.Value.empty(.Seq) },
+        judge.Value { name: "s", kind: .Str, size: 2, elements: 2, items: ["h", "i"], ..judge.Value.empty(.Str) },
+        judge.Value { name: "g", kind: .Grid, size: 4, elements: 4, rows: [2, 2], items: ["0", "1", "1", "0"], ..judge.Value.empty(.Grid) },
+        judge.Value { name: "mp", kind: .Map, size: 1, elements: 1, keys: ["k"], items: ["1"], ..judge.Value.empty(.Map) },
+    ]
+    let trace = judge.Trace {
+        run: 1, problem_idx: 0, source: "", input: "", output: "",
+        values: vals, steps: [], ending: .Finished, end_line: 0, message: "", overload: .None, diagnostics: [],
+    }
+    let w_n = Watch { name: "n", hits: [(0, 0), (1, 1)] }
+    assert watch_tape_label(trace, w_n, .Some(trace.values[1].clone())) == "value over time"
+    assert watch_tape_label(trace, w_n, .None) == "value over time"
+    assert watch_tape_label(trace, w_n, .Some(trace.values[0].clone())) == "value over time"
+    assert watch_tape_label(trace, Watch { name: "f", hits: [(0, 2)] }, .Some(trace.values[2].clone())) == "value over time"
+    assert watch_tape_label(trace, Watch { name: "ok", hits: [(0, 3)] }, .None) == "value over time"
+
+    let w_pq = Watch { name: "pq", hits: [(0, 4), (1, 5)] }
+    assert watch_tape_label(trace, w_pq, .Some(trace.values[5].clone())) == "size over time"
+    assert watch_tape_label(trace, w_pq, .None) == "size over time"
+    assert watch_tape_label(trace, w_pq, .Some(trace.values[4].clone())) == "size over time"
+    assert watch_tape_label(trace, Watch { name: "v", hits: [(0, 6)] }, .None) == "size over time"
+    assert watch_tape_label(trace, Watch { name: "s", hits: [(0, 7)] }, .Some(trace.values[7].clone())) == "size over time"
+    assert watch_tape_label(trace, Watch { name: "g", hits: [(0, 8)] }, .None) == "size over time"
+    assert watch_tape_label(trace, Watch { name: "mp", hits: [(0, 9)] }, .Some(trace.values[9].clone())) == "size over time"
+}
+
+priv fn test_plant(name: str, kind: judge.ValueKind, lens: viz.Lens) -> Plant {
+    Plant {
+        name: name.clone(),
+        shape: Shape { kind, items: 4, chars: 2, key_chars: 0, rows: if kind == .Grid { 2 } else { 0 }, cols: if kind == .Grid { 2 } else { 0 }, layout: .Flat, sub_items: 0, lens },
+        choice: viz.Choice { lens, ..viz.Choice.plain() },
+    }
+}
+
+test "watch_uses_viz selects active structured visualizations and leaves simple values as text" {
+    let seq_v = value(.Seq, ["1", "2"])
+    let set_v = value(.Set, ["1", "2"])
+    let heap_v = value(.Heap, ["9", "4"])
+    let grid_v = judge.Value { name: "g", kind: .Grid, size: 4, elements: 4, rows: [2, 2], items: ["0", "1", "1", "0"], ..judge.Value.empty(.Grid) }
+    let int_v = value(.Int, ["7"])
+    let str_v = value(.Str, ["a", "b"])
+    let unset_v = judge.Value.empty(.Unset)
+
+    assert watch_uses_viz(test_plant("adj", .Seq, .Graph), seq_v)
+    assert watch_uses_viz(test_plant("par", .Seq, .Forest), seq_v)
+    assert watch_uses_viz(test_plant("t", .Seq, .Segtree), seq_v)
+    assert watch_uses_viz(test_plant("bit", .Seq, .Fenwick), seq_v)
+    assert watch_uses_viz(test_plant("s", .Set, .Tree), set_v)
+    assert watch_uses_viz(test_plant("pq", .Heap, .Heap), heap_v)
+    assert watch_uses_viz(test_plant("g", .Grid, .Plain), grid_v)
+    assert watch_uses_viz(test_plant("g", .Grid, .Grid), grid_v)
+
+    assert !watch_uses_viz(test_plant("n", .Int, .Plain), int_v)
+    assert !watch_uses_viz(test_plant("adj", .Seq, .Graph), int_v)
+    assert !watch_uses_viz(test_plant("adj", .Seq, .Graph), unset_v)
+    assert !watch_uses_viz(test_plant("s", .Str, .Plain), str_v)
+    assert !watch_uses_viz(test_plant("v", .Seq, .Plain), seq_v)
+    assert !watch_uses_viz(test_plant("pq", .Heap, .Plain), heap_v)
+}
+
+priv fn watch_part_id(index: u64, part: str) -> ui.Id {
+    ui.key("root").child("page").child("debug").child("debug_main").child("debug_side").child("watch").index(index).child(part)
+}
+
+test "watch panel mirrors active viz representations and distinct tape labels across window sizes" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint helper() {\n    int local_x = 9;\n    vector<int> local_v = {3, 4};\n    return local_x + (int)local_v.size();\n}\nint main() {\n    // viz: adj graph directed, par forest, t segtree n=4, bit fenwick, s tree\n    vector<vector<pair<int,int>>> adj(4);\n    adj[0].push_back({1, 2}); adj[0].push_back({3, 14});\n    adj[1].push_back({2, 5}); adj[2].push_back({3, 7});\n    vector<int> par = {0, 1, 1, 2};\n    vector<int> t = {0, 10, 3, 7, 1, 2, 3, 4};\n    vector<int> bit = {0, 1, 3, 2, 10};\n    set<int> s = {2, 5, 9};\n    priority_queue<int> pq;\n    pq.push(10); pq.push(4); pq.push(8);\n    vector<vector<int>> g = {{1, 2}, {3, 4}};\n    int total = helper();\n    cout << total + pq.top() + g[1][1] + par[3] + t[1] + bit[4] + *s.begin() << '\\n';\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 41, problem_idx: 0, lang: .Cpp, source: src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Cpp)
+        app.view = .Debug
+        app.debug.load(move tr, .Cpp, 1_000_000_000u64)
+        app.debug.playing = false
+        for name in ["adj", "pq", "g", "total", "local_x", "local_v", "par", "t", "bit", "s"] {
+            app.debug.watch(name)
+        }
+        app.debug.go(app.debug.step_count() - 1, 2_000_000_000u64)
+        app.look.now_ns = 3_000_000_000u64
+
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let w_big = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let w_sm = ui.Scene.open<rippope.Msg>(512, 960.0, 600.0)
+        let _ = w_big.step(app, mut sh, text)
+        let _ = w_sm.step(app, mut sh, text)
+
+        let adj_viz_texts: Vec<str> = []
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(0, "watch_viz")) {
+            adj_viz_texts.push(s.clone())
+        }
+        assert adj_viz_texts.contains("0") && adj_viz_texts.contains("3") && adj_viz_texts.contains("14") && adj_viz_texts.contains("5")
+        let pq_viz_texts: Vec<str> = []
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(1, "watch_viz")) {
+            pq_viz_texts.push(s.clone())
+        }
+        assert pq_viz_texts.contains("10") && pq_viz_texts.contains("8") && pq_viz_texts.contains("4")
+        let g_viz_texts: Vec<str> = []
+        for (s, _, _) in painted_in_group(w_big, watch_part_id(2, "watch_viz")) {
+            g_viz_texts.push(s.clone())
+        }
+        assert g_viz_texts.contains("1") && g_viz_texts.contains("4")
+        assert !painted_in_group(w_big, watch_part_id(6, "watch_viz")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(7, "watch_viz")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(8, "watch_viz")).is_empty()
+        assert !painted_in_group(w_big, watch_part_id(9, "watch_viz")).is_empty()
+        assert !painted_in_group(w_sm, watch_part_id(0, "watch_viz")).is_empty()
+
+        let .Some(trace) = app.debug.trace else { assert false; return }
+        assert watch_tape_label(trace, app.debug.watches[0], app.debug.value_at(app.debug.pos, "adj")) == "size over time"
+        assert watch_tape_label(trace, app.debug.watches[1], app.debug.value_at(app.debug.pos, "pq")) == "size over time"
+        assert watch_tape_label(trace, app.debug.watches[3], app.debug.value_at(app.debug.pos, "total")) == "value over time"
+        assert app.debug.value_at(app.debug.pos, "local_x").is_none()
+        assert app.debug.value_at(app.debug.pos, "local_v").is_none()
+        assert watch_tape_label(trace, app.debug.watches[4], .None) == "value over time"
+        assert watch_tape_label(trace, app.debug.watches[5], .None) == "size over time"
+    }
+}
+
+test "graph node and edge dragging updates overrides, flexes Bezier curves, persists across steps, and resets cleanly" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: adj graph directed\n    vector<vector<pair<int,int>>> adj(4);\n    adj[0].push_back({1, 2});\n    adj[0].push_back({3, 14});\n    adj[1].push_back({2, 5});\n    adj[2].push_back({3, 7});\n    int done = 1;\n    cout << done << '\\n';\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 42, problem_idx: 0, lang: .Cpp, source: src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Cpp)
+        app.view = .Debug
+        app.debug.load(move tr, .Cpp, 1_000_000_000u64)
+        app.debug.playing = false
+        let last_step = app.debug.step_count() - 1
+        app.debug.go(last_step, 2_000_000_000u64)
+        app.look.now_ns = 3_000_000_000u64
+
+        let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let _ = w.step(app, mut sh, text)
+
+        let f = lay_factory(app.debug.plan(), 662.0)
+        let .Some(mi) = f.find("adj") else { assert false; return }
+        let m = f.machines[mi]
+        let .Some(g) = m.choice.graph else { assert false; return }
+        let trace = if app.debug.trace is .Some(t) { t.clone() } else { assert false; return }
+        let act = Act { now: app.debug.value_at(app.debug.pos, "adj"), before: .None, land: 1.0, changed: false, read: false, watched: false, hovered: false }
+        let .Some(geom0) = resolve_graph_geometry(app.debug, trace, m, act, m.at, g) else { assert false; return }
+
+        for i in 0..geom0.routed.len() {
+            if geom0.routed[i].label.is_empty() { continue }
+            let wi = edge_pill_width(geom0.routed[i].label)
+            for j in (i + 1)..geom0.routed.len() {
+                if geom0.routed[j].label.is_empty() { continue }
+                let wj = edge_pill_width(geom0.routed[j].label)
+                let ox = std.f32.abs(geom0.routed[i].mx - geom0.routed[j].mx) < (wi + wj) * 0.5
+                let oy = std.f32.abs(geom0.routed[i].my - geom0.routed[j].my) < 15.0
+                assert !(ox && oy)
+            }
+        }
+
+        let n0 = geom0.pts[0]
+        let _ = update(mut app.debug, .GraphPress { target: .Node { machine: "adj", node: 0 }, x: n0.0, y: n0.1 }, app.look, mut app.out)
+        let _ = update(mut app.debug, .GraphMove { x: n0.0 + 1.0, y: n0.1 + 1.0, nx: 0.4, ny: 0.4 }, app.look, mut app.out)
+        assert app.debug.find_node_override("adj", 0).is_none()
+        let _ = update(mut app.debug, .GraphRelease, app.look, mut app.out)
+        assert app.debug.is_watched("adj") && app.debug.graph_drag.is_none()
+
+        let floor_ox: f32 = 372.0
+        let floor_oy: f32 = rippope.TOP_BAR_H + rippope.LINTEL_H
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Down { x: floor_ox + n0.0, y: floor_oy + n0.1 })
+        assert app.debug.graph_drag.is_some()
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Move { x: floor_ox + n0.0 + 36.0, y: floor_oy + n0.1 + 24.0 })
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Up { x: floor_ox + n0.0 + 36.0, y: floor_oy + n0.1 + 24.0 })
+        assert app.debug.graph_drag.is_none() && app.debug.is_watched("adj")
+        let .Some((nx0, ny0)) = app.debug.find_node_override("adj", 0) else { assert false; return }
+        let ir = graph_inner_rect(m.at)
+        let .Some(geom1) = resolve_graph_geometry(app.debug, trace, m, act, m.at, g) else { assert false; return }
+        assert std.f32.abs(geom1.pts[0].0 - (ir.x + nx0 * ir.w)) < 0.01
+        assert std.f32.abs(geom1.pts[0].1 - (ir.y + ny0 * ir.h)) < 0.01
+
+        let target_idx: u64 = 0
+        let found_edge = false
+        for i in 0..geom1.routed.len() {
+            if geom1.routed[i].from == 0 && geom1.routed[i].to == 3 {
+                target_idx = i
+                found_edge = true
+                break
+            }
+        }
+        assert found_edge
+        let te = geom1.routed[target_idx]
+        assert hit_graph_target(app.debug, f, te.mx, te.my) == .Some(.EdgeLabel { machine: "adj", from: 0, to: 3, slot: te.slot })
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Down { x: floor_ox + te.mx, y: floor_oy + te.my })
+        assert app.debug.graph_drag.is_some()
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Move { x: floor_ox + te.mx + 25.0, y: floor_oy + te.my - 20.0 })
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        w.input(mut app, ui.Input.Up { x: floor_ox + te.mx + 25.0, y: floor_oy + te.my - 20.0 })
+        assert app.debug.graph_drag.is_none() && app.debug.is_watched("adj")
+        let .Some((enx, eny)) = app.debug.find_edge_pin("adj", 0, 3, te.slot) else { assert false; return }
+
+        let .Some(geom2) = resolve_graph_geometry(app.debug, trace, m, act, m.at, g) else { assert false; return }
+        let pinned_ok = false
+        for re in geom2.routed {
+            if re.from == 0 && re.to == 3 && re.slot == te.slot {
+                let want_mx = ir.x + enx * ir.w
+                let want_my = ir.y + eny * ir.h
+                let want_cx = 2.0 * want_mx - 0.5 * (re.x0 + re.x1)
+                let want_cy = 2.0 * want_my - 0.5 * (re.y0 + re.y1)
+                assert re.is_curved && re.pinned
+                assert std.f32.abs(re.mx - want_mx) < 0.01 && std.f32.abs(re.my - want_my) < 0.01
+                assert std.f32.abs(re.cx - want_cx) < 0.01 && std.f32.abs(re.cy - want_cy) < 0.01
+                pinned_ok = true
+            }
+        }
+        assert pinned_ok
+
+        let watch_at = ui.Rect { x: 0.0, y: -HEAD_H, w: 240.0, h: 150.0 + HEAD_H }
+        let watch_ir = graph_inner_rect(watch_at)
+        let .Some(watch_geom) = resolve_graph_geometry(app.debug, trace, m, act, watch_at, g) else { assert false; return }
+        assert std.f32.abs(watch_geom.pts[0].0 - (watch_ir.x + nx0 * watch_ir.w)) < 0.01
+        assert std.f32.abs(watch_geom.pts[0].1 - (watch_ir.y + ny0 * watch_ir.h)) < 0.01
+
+        app.debug.set_node_override("adj", 0, 0.15, 0.25)
+        assert app.debug.find_edge_pin("adj", 0, 3, te.slot).is_none()
+
+        app.debug.set_edge_pin("adj", 1, 2, 0, 0.6, 0.4)
+        let _ = update(mut app.debug, .Step { forward: false }, app.look, mut app.out)
+        let _ = update(mut app.debug, .Seek { step: last_step }, app.look, mut app.out)
+        assert app.debug.find_node_override("adj", 0) == .Some((0.15, 0.25))
+        assert app.debug.find_edge_pin("adj", 1, 2, 0) == .Some((0.6, 0.4))
+
+        let _ = update(mut app.debug, .Lens { name: "adj", lens: .Graph }, app.look, mut app.out)
+        assert app.debug.find_node_override("adj", 0).is_none()
+        assert app.debug.find_edge_pin("adj", 1, 2, 0).is_none()
+
+        app.debug.set_node_override("adj", 1, 0.5, 0.5)
+        app.debug.clear()
+        assert app.debug.graph_overrides.is_empty() && app.debug.graph_drag.is_none()
+    }
+}

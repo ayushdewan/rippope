@@ -135,6 +135,19 @@ priv fn grid_cell_size(s: Shape, v: judge.Value) -> (f32, f32) {
     (capped(chars.to_f32() * CELL_CHAR + 8.0, 21.0, 96.0), 23.0)
 }
 
+priv fn grid_cell_size_for(s: Shape, v: judge.Value, w: f32) -> (f32, f32) {
+    let (cw, pitch) = grid_cell_size(s, v)
+    let max_cols: u64 = 0
+    for rc in v.rows {
+        max_cols = std.num.max(max_cols, rc)
+    }
+    if w < 260.0 && max_cols > 0 && 26.0 + max_cols.to_f32() * (cw + 1.0) > w {
+        let fit = (w - 30.0) / max_cols.to_f32() - 1.0
+        return (std.num.max(std.num.min(cw, fit), 14.0), pitch)
+    }
+    (cw, pitch)
+}
+
 /// Room a machine takes, given the full width of the floor and its lens choice.
 priv fn machine_size_for(s: Shape, choice: viz.Choice, full: f32) -> (f32, f32) {
     if is_custom(s.lens) {
@@ -294,7 +307,7 @@ pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
         return []
     }
     let vk = shown_kind(s, v)
-    let (cw, pitch) = if vk == .Grid { grid_cell_size(s, v) } else { cell_size(s) }
+    let (cw, pitch) = if vk == .Grid { grid_cell_size_for(s, v, w) } else { cell_size(s) }
     let out: Vec<ui.Rect> = []
     let n = v.items.len()
     let top = HEAD_H + 9.0
@@ -343,8 +356,9 @@ pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
                 let (level, slot) = viz.heap_level_slot_arity(i, arity)
                 let across = pow_u64(arity, level)
                 let step = (w - 22.0) / across.to_f32()
-                let fits = level < max_lvl && step >= cw
-                out.push(ui.Rect { x: 11.0 + (slot.to_f32() + 0.5) * step - cw * 0.5, y: top + level.to_f32() * pitch, w: cw, h: if fits { 25.0 } else { 0.0 } })
+                let rw = if step < cw { std.num.min(cw, step - 2.0) } else { cw }
+                let fits = level < max_lvl && rw >= 18.0
+                out.push(ui.Rect { x: 11.0 + (slot.to_f32() + 0.5) * step - rw * 0.5, y: top + level.to_f32() * pitch, w: if fits { rw } else { cw }, h: if fits { 25.0 } else { 0.0 } })
             }
         },
         _ => {
@@ -901,7 +915,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palett
     }
     let vk = shown_kind(m.shape, value)
     let hue = kind_ink(vk)
-    let (cw, pitch) = if vk == .Grid { grid_cell_size(m.shape, value) } else { cell_size(m.shape) }
+    let (cw, pitch) = if vk == .Grid { grid_cell_size_for(m.shape, value, at.w) } else { cell_size(m.shape) }
     if value.is_scalar() {
         boxed(mut v, inner, render.made_of(rippope.rgb(0x120E18u32), .Slate), 4.0, rippope.blend(hue, rippope.rgb(rippope.INK), 0.50), 1.2)
         return
@@ -1466,7 +1480,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
     }
-    let (gcw, gpitch) = if now.kind == .Grid { grid_cell_size(m.shape, now) } else { cell_size(m.shape) }
+    let (gcw, gpitch) = if now.kind == .Grid { grid_cell_size_for(m.shape, now, at.w) } else { cell_size(m.shape) }
     for f in 0..flags.len() {
         let (var, n, which) = (flags[f].0.clone(), flags[f].1, flags[f].2)
         // Flags on the same spot line up side by side.
@@ -1882,12 +1896,36 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
         }
         v.on_input { move ev =>
             match move ev.kind {
-                .Move => .Send(.Debug { msg: .Hover { name: f.hit(ev.x, ev.y) } }),
-                .Leave => .Send(.Debug { msg: .Hover { name: .None } }),
+                .Move => {
+                    if d.graph_drag is .Some(drag) {
+                        let machine = match drag.target {
+                            .Node { machine, .. } => machine.clone(),
+                            .EdgeLabel { machine, .. } => machine.clone(),
+                        }
+                        if f.find(machine) is .Some(mi) {
+                            let ir = graph_inner_rect(f.machines[mi].at)
+                            let nx = capped((ev.x - ir.x) / ir.w, 0.0, 1.0)
+                            let ny = capped((ev.y - ir.y) / ir.h, 0.0, 1.0)
+                            .Send(.Debug { msg: .GraphMove { x: ev.x, y: ev.y, nx, ny } })
+                        } else {
+                            .Pass
+                        }
+                    } else {
+                        .Send(.Debug { msg: .Hover { name: f.hit(ev.x, ev.y) } })
+                    }
+                },
+                .Leave => if d.graph_drag.is_none() { .Send(.Debug { msg: .Hover { name: .None } }) } else { .Pass },
                 .Down { .. } => if f.hit_lens(ev.x, ev.y) is .Some((name, lens)) {
                     .Send(.Debug { msg: .Lens { name, lens } })
+                } else if hit_graph_target(d, f, ev.x, ev.y) is .Some(target) {
+                    .Send(.Debug { msg: .GraphPress { target, x: ev.x, y: ev.y } })
                 } else if f.hit(ev.x, ev.y) is .Some(name) {
                     .Send(.Debug { msg: .Watch { name } })
+                } else {
+                    .Pass
+                },
+                .Up { .. } | .Cancel => if d.graph_drag.is_some() {
+                    .Send(.Debug { msg: .GraphRelease })
                 } else {
                     .Pass
                 },

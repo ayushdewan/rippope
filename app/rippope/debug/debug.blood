@@ -58,6 +58,39 @@ pub struct Watch {
     pub hits: Vec<(u64, u64)>,
 }
 
+pub struct GraphNodePos {
+    pub node: u64,
+    pub nx: f32,
+    pub ny: f32,
+}
+
+pub struct GraphEdgePin {
+    pub from: u64,
+    pub to: u64,
+    pub slot: u64,
+    pub nx: f32,
+    pub ny: f32,
+}
+
+pub struct GraphOverride {
+    pub name: str,
+    pub nodes: Vec<GraphNodePos>,
+    pub edges: Vec<GraphEdgePin>,
+}
+
+@derive(Eq)
+pub enum DragTarget {
+    Node { machine: str, node: u64 },
+    EdgeLabel { machine: str, from: u64, to: u64, slot: u64 },
+}
+
+pub struct GraphDrag {
+    pub target: DragTarget,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub moved: bool,
+}
+
 /// What stdin the debugger feeds the program.
 @derive(Eq, Show)
 pub enum InputSource {
@@ -105,6 +138,8 @@ pub struct State {
     pub hints: Vec<viz.Hint>,
     pub chosen: Vec<(str, viz.Lens)>,
     pub lang: lang.Language,
+    pub graph_overrides: Vec<GraphOverride>,
+    pub graph_drag: Option<GraphDrag>,
 }
 
 pub fn State.new() -> State {
@@ -112,7 +147,7 @@ pub fn State.new() -> State {
         trace: .None, lines: [], plans: [], pointers: [], run: 0, recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
         watches: [], stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
         hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
-        hints: [], chosen: [], lang: .Cpp,
+        hints: [], chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None,
     }
 }
 
@@ -693,6 +728,8 @@ pub fn State.load(mut d: State, move t: judge.Trace, l: lang.Language, now_ns: u
     d.moved_ns = now_ns
     d.code_nudge = 0.0
     d.floor_nudge = 0.0
+    d.graph_overrides = []
+    d.graph_drag = .None
     d.playing = t.ending != .Failed
     let kept: Vec<str> = []
     for w in d.watches {
@@ -960,6 +997,111 @@ pub enum Msg {
     RunInput,
     Scroll { dy: f32 },
     FloorScroll { dy: f32 },
+    GraphPress { target: DragTarget, x: f32, y: f32 },
+    GraphMove { x: f32, y: f32, nx: f32, ny: f32 },
+    GraphRelease,
+}
+
+pub fn State.find_node_override(d: State, machine: str, node: u64) -> Option<(f32, f32)> {
+    for ov in d.graph_overrides {
+        if ov.name == machine {
+            for np in ov.nodes {
+                if np.node == node {
+                    return .Some((np.nx, np.ny))
+                }
+            }
+            return .None
+        }
+    }
+    .None
+}
+
+pub fn State.find_edge_pin(d: State, machine: str, from: u64, to: u64, slot: u64) -> Option<(f32, f32)> {
+    for ov in d.graph_overrides {
+        if ov.name == machine {
+            for ep in ov.edges {
+                if ep.from == from && ep.to == to && ep.slot == slot {
+                    return .Some((ep.nx, ep.ny))
+                }
+            }
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn State.ensure_graph_override(mut s: State, machine: str) -> u64 {
+    for i in 0..s.graph_overrides.len() {
+        if s.graph_overrides[i].name == machine {
+            return i
+        }
+    }
+    let idx = s.graph_overrides.len()
+    s.graph_overrides.push(GraphOverride { name: machine.clone(), nodes: [], edges: [] })
+    idx
+}
+
+pub fn State.set_node_override(mut s: State, machine: str, node: u64, nx: f32, ny: f32) {
+    let cx = std.num.clamp(nx, 0.0, 1.0)
+    let cy = std.num.clamp(ny, 0.0, 1.0)
+    let idx = s.ensure_graph_override(machine)
+    let replaced = false
+    for i in 0..s.graph_overrides[idx].nodes.len() {
+        if s.graph_overrides[idx].nodes[i].node == node {
+            s.graph_overrides[idx].nodes[i] = GraphNodePos { node, nx: cx, ny: cy }
+            replaced = true
+            break
+        }
+    }
+    if !replaced {
+        s.graph_overrides[idx].nodes.push(GraphNodePos { node, nx: cx, ny: cy })
+    }
+    let kept_edges: Vec<GraphEdgePin> = []
+    let old_edges = std.mem.replace(mut s.graph_overrides[idx].edges, [])
+    for ep in move old_edges {
+        if ep.from != node && ep.to != node {
+            kept_edges.push(move ep)
+        }
+    }
+    s.graph_overrides[idx].edges = move kept_edges
+}
+
+pub fn State.set_edge_pin(mut s: State, machine: str, from: u64, to: u64, slot: u64, nx: f32, ny: f32) {
+    let cx = std.num.clamp(nx, 0.0, 1.0)
+    let cy = std.num.clamp(ny, 0.0, 1.0)
+    let idx = s.ensure_graph_override(machine)
+    let replaced = false
+    for i in 0..s.graph_overrides[idx].edges.len() {
+        let ep = s.graph_overrides[idx].edges[i]
+        if ep.from == from && ep.to == to && ep.slot == slot {
+            s.graph_overrides[idx].edges[i] = GraphEdgePin { from, to, slot, nx: cx, ny: cy }
+            replaced = true
+            break
+        }
+    }
+    if !replaced {
+        s.graph_overrides[idx].edges.push(GraphEdgePin { from, to, slot, nx: cx, ny: cy })
+    }
+}
+
+pub fn State.clear_graph_override(mut s: State, machine: str) {
+    let kept: Vec<GraphOverride> = []
+    let all = std.mem.replace(mut s.graph_overrides, [])
+    for ov in move all {
+        if ov.name != machine {
+            kept.push(move ov)
+        }
+    }
+    s.graph_overrides = move kept
+    if s.graph_drag is .Some(drag) {
+        let drag_machine = match drag.target {
+            .Node { machine: m, .. } => m.clone(),
+            .EdgeLabel { machine: m, .. } => m.clone(),
+        }
+        if drag_machine == machine {
+            s.graph_drag = .None
+        }
+    }
 }
 
 /// Handles a debugger message and tells the shell whether to re-record or blur focus.
@@ -1001,6 +1143,7 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             if !replaced {
                 s.chosen.push((name.clone(), lens))
             }
+            s.clear_graph_override(name)
             if s.trace is .Some(t) {
                 let texts = line_texts(s.lines)
                 s.plans = build_plans(t, s.hints, s.chosen, texts)
@@ -1040,6 +1183,38 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
         },
         .Scroll { dy } => s.code_nudge += dy,
         .FloorScroll { dy } => s.floor_nudge += dy,
+        .GraphPress { target, x, y } => {
+            s.graph_drag = .Some(GraphDrag { target: target.clone(), start_x: x, start_y: y, moved: false })
+        },
+        .GraphMove { x, y, nx, ny } => {
+            if s.graph_drag is .Some(drag) {
+                let dx = x - drag.start_x
+                let dy = y - drag.start_y
+                let moved = drag.moved || (dx * dx + dy * dy > 12.25)
+                let target = drag.target.clone()
+                s.graph_drag = .Some(GraphDrag { target: target.clone(), start_x: drag.start_x, start_y: drag.start_y, moved })
+                if moved {
+                    match target {
+                        .Node { machine, node } => s.set_node_override(machine, node, nx, ny),
+                        .EdgeLabel { machine, from, to, slot } => s.set_edge_pin(machine, from, to, slot, nx, ny),
+                    }
+                }
+            }
+        },
+        .GraphRelease => {
+            if s.graph_drag is .Some(drag) {
+                let was_moved = drag.moved
+                let machine = match drag.target {
+                    .Node { machine, .. } => machine.clone(),
+                    .EdgeLabel { machine, .. } => machine.clone(),
+                }
+                s.graph_drag = .None
+                if !was_moved {
+                    s.toggle_watch(machine)
+                    out.play(.BracketSnap, 0.5, if s.is_watched(machine) { 1.2 } else { 0.9 })
+                }
+            }
+        },
     }
     .None
 }
@@ -1080,6 +1255,7 @@ pub fn State.record(mut s: State, problem_idx: u64, p: content.Problem, l: lang.
     s.playing = false
     s.trace = .None
     s.hovered = .None
+    s.graph_drag = .None
     out.ask(.Trace { req: judge.TraceRequest { run: s.run, problem_idx, lang: l, source: source.clone(), input: move input } })
     out.play(.JudgeStart, 0.55, 1.12)
 }

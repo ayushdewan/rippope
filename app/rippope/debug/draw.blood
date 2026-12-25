@@ -91,8 +91,23 @@ priv fn level(x: judge.Value) -> f64 {
     }
 }
 
+pub fn watch_tape_label(t: judge.Trace, w: Watch, now: Option<judge.Value>) -> str {
+    if now is .Some(x) && x.kind != .Unset {
+        return if x.is_scalar() { "value over time" } else { "size over time" }
+    }
+    for (_, id) in w.hits {
+        if id < t.values.len() {
+            let v = t.values[id]
+            if v.kind != .Unset {
+                return if v.is_scalar() { "value over time" } else { "size over time" }
+            }
+        }
+    }
+    "value over time"
+}
+
 /// Every change of a watched variable: a chart for numbers, chips for the rest. The current one is lit.
-priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: Watch, wide: f32) {
+priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: Watch, now: Option<judge.Value>, wide: f32) {
     let d = s
     let .Some(t) = d.trace else { return }
     let so_far = d.hits_so_far(w)
@@ -109,24 +124,101 @@ priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
     }
     let span = if hi - lo > 0.0 { hi - lo } else { 1.0 }
     let bar = wide / TAPE.to_f32()
-    v.col("tape", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 34.0 } }) { v =>
-        boxed(mut v, ui.Rect { x: 0.0, y: 0.0, w: wide, h: 34.0 }, pal.bg_well, 3.0, pal.border_subtle)
-        for i in first..last {
-            let id = w.hits[i].1
-            let share = ((level(t.values[id]) - lo) / span).to_f32()
-            let h = 3.0 + share * 25.0
-            let now = i + 1 == so_far
-            let ink = kind_ink(t.values[id].kind)
-            rippope.slab(mut v, (i - first).to_f32() * bar + 2.0, 31.0 - h, bar - 2.0, h, if now { rippope.rgb(0xFFF1D0u32) } else if i < so_far { ink } else { ui.Color.with_alpha(ink, 0.25) }, 1.5)
+    let label_style = v.style(rippope.text_style(pal.text_secondary, 10.5, ui.FACE_REGULAR))
+    v.col("tape_box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 3.0 }) { v =>
+        v.text("tape_label", watch_tape_label(t, w, now), label_style)
+        v.col("tape", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 34.0 } }) { v =>
+            boxed(mut v, ui.Rect { x: 0.0, y: 0.0, w: wide, h: 34.0 }, pal.bg_well, 3.0, pal.border_subtle)
+            for i in first..last {
+                let id = w.hits[i].1
+                let share = ((level(t.values[id]) - lo) / span).to_f32()
+                let h = 3.0 + share * 25.0
+                let cur = i + 1 == so_far
+                let ink = kind_ink(t.values[id].kind)
+                rippope.slab(mut v, (i - first).to_f32() * bar + 2.0, 31.0 - h, bar - 2.0, h, if cur { rippope.rgb(0xFFF1D0u32) } else if i < so_far { ink } else { ui.Color.with_alpha(ink, 0.25) }, 1.5)
+            }
+        }
+        v.on_input { move ev =>
+            match move ev.kind {
+                .Down { .. } => {
+                    let i = first + (std.num.max(ev.x, 0.0) / bar).to_u64()
+                    if i < last { .Send(.Debug { msg: .Seek { step: w.hits[i].0 } }) } else { .Pass }
+                },
+                _ => .Pass,
+            }
         }
     }
-    v.on_input { move ev =>
-        match move ev.kind {
-            .Down { .. } => {
-                let i = first + (std.num.max(ev.x, 0.0) / bar).to_u64()
-                if i < last { .Send(.Debug { msg: .Seek { step: w.hits[i].0 } }) } else { .Pass }
-            },
-            _ => .Pass,
+}
+
+pub fn watch_uses_viz(p: Plant, x: judge.Value) -> bool {
+    !x.is_scalar() && x.kind != .Unset && (is_custom(p.shape.lens) || p.shape.lens == .Heap || p.shape.lens == .Grid || x.kind == .Grid)
+}
+
+priv fn watch_viz_height(p: Plant, t: judge.Trace, x: judge.Value, inner_w: f32) -> f32 {
+    if is_custom(p.shape.lens) {
+        if custom_size(p.shape, p.choice, inner_w) is .Some((_, h)) {
+            let min_h: f32 = if p.shape.lens == .Graph { 112.0 } else { 96.0 }
+            return capped(h - HEAD_H, min_h, 172.0)
+        }
+        return 128.0
+    }
+    if p.shape.lens == .Heap {
+        let eff = if p.choice.field.is_some() { viz.unwrap_field(t.values, x, p.choice.field) ?? x } else { x }
+        let arity = if p.shape.heap_arity >= 2 { p.shape.heap_arity } else { 2 }
+        let levels = heap_levels(std.num.max(eff.items.len(), 1), arity)
+        return capped(18.0 + levels.to_f32() * 38.0, 88.0, 172.0)
+    }
+    let rows = std.num.max(x.rows.len(), 1)
+    capped(26.0 + rows.to_f32() * 23.0, 88.0, 172.0)
+}
+
+priv fn draw_watch_viz(
+    mut v: ui.View<rippope.Msg>,
+    s: State,
+    world: rippope.World,
+    look: rippope.Look,
+    pal: rippope.Palette,
+    plant: Plant,
+    x: judge.Value,
+    inner_w: f32,
+) {
+    let .Some(t) = s.trace else { return }
+    let viz_h = watch_viz_height(plant, t, x, inner_w)
+    let at = ui.Rect { x: 0.0, y: -HEAD_H, w: inner_w, h: viz_h + HEAD_H }
+    let m = Machine { role: .Variable, name: plant.name.clone(), shape: plant.shape, choice: plant.choice.clone(), at, row: 0 }
+    let before: Option<judge.Value> = if s.same_call() && s.pos != s.from { s.value_at(s.from, plant.name) } else { .None }
+    let prog = s.progress(look.now_ns)
+    let changed = prog < 1.0 && s.pos != s.from && (s.id_at(s.pos, plant.name) != s.id_at(s.from, plant.name))
+    let land = if !changed { 1.0 } else { capped(prog / 0.7, 0.0, 1.0) }
+    let a = Act { now: .Some(x.clone()), before, land, changed, read: false, watched: true, hovered: false }
+    let well_style = v.style(ui.Style { clip_children: true, ..rippope.box_style(pal.bg_well, pal.border_subtle, ui.Insets.zero()) })
+    v.col("watch_viz", ui.Box { w: .Fixed { pt: inner_w }, h: .Fixed { pt: viz_h }, style: well_style }) { v =>
+        let eff_a = if m.shape.lens == .Heap || is_custom(m.shape.lens) { unwrapped_act(s, m, a) } else { a }
+        let is_empty = if eff_a.now is .Some(ev) { ev.size == 0 && ev.items.is_empty() && ev.keys.is_empty() } else { true }
+        if is_empty {
+            words_at(mut v, "empty", ui.Rect { x: 0.0, y: 0.0, w: inner_w, h: viz_h }, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
+        } else if is_custom(m.shape.lens) {
+            draw_custom(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+            draw_custom_marks(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+        } else if m.shape.lens == .Heap {
+            let mesh = rippope.Mesh.new(1.0)
+            branches(mut mesh, m.shape, eff_a, at)
+            v.tris(mesh.tris)
+            draw_goods(mut v, s, world, look, m, a, at, false)
+        } else {
+            let (cw, pitch) = grid_cell_size_for(m.shape, x, inner_w)
+            for r in 0..x.rows.len() {
+                words_at(mut v, "${r}", ui.Rect { x: 7.0, y: 19.0 + r.to_f32() * pitch, w: 15.0, h: pitch - 1.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32), .Right)
+            }
+            let max_cols: u64 = 0
+            for rc in x.rows {
+                max_cols = std.num.max(max_cols, rc)
+            }
+            let most = std.num.min(max_cols, ((inner_w - 28.0) / (cw + 1.0)).to_u64())
+            for c in 0..most {
+                words_at(mut v, "${c}", ui.Rect { x: 26.0 + c.to_f32() * (cw + 1.0), y: 5.0, w: cw, h: 13.0 }, 9.0, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
+            }
+            draw_goods(mut v, s, world, look, m, a, at, false)
         }
     }
 }
@@ -154,6 +246,8 @@ fn value_line(x: judge.Value) -> str {
 
 priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, wide: f32) {
     let d = s
+    let plants = d.plan()
+    let inner_w = wide - 18.0
     let card = v.style(rippope.card_style(pal, ui.Insets.all(9.0)))
     let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), ..rippope.button_style(pal) })
     let hint = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_REGULAR))
@@ -163,6 +257,13 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
         let so_far = d.hits_so_far(w)
         let fresh = d.progress(look.now_ns) < 1.0 && so_far > 0 && w.hits[so_far - 1].0 == d.pos
         let ink = if fresh { rippope.rgb(0xFFF1D0u32) } else if now is .Some(x) { kind_ink(x.kind) } else { pal.text_muted }
+        let matched_plant: Option<Plant> = .None
+        for p in plants {
+            if p.name == w.name {
+                matched_plant = .Some(Plant { name: p.name.clone(), shape: p.shape, choice: p.choice.clone() })
+                break
+            }
+        }
         v.col_at("watch", i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card }) { v =>
             v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                 v.text("name", w.name, v.style(rippope.heading_style(pal)))
@@ -173,9 +274,18 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
                     v.button_styled("drop", "×", small, .Debug { msg: .Watch { name: w.name.clone() } })
                 }
             }
-            v.text("value", if now is .Some(x) { value_line(x) } else { "out of reach here" }, v.style(rippope.text_style(ink, 13.0, look.output_face)))
+            let rendered_viz = false
+            if now is .Some(x) {
+                if matched_plant is .Some(plant) && watch_uses_viz(plant, x) {
+                    draw_watch_viz(mut v, s, world, look, pal, plant, x, inner_w)
+                    rendered_viz = true
+                }
+            }
+            if !rendered_viz {
+                v.text("value", if now is .Some(x) { value_line(x) } else { "out of reach here" }, v.style(rippope.text_style(ink, 13.0, look.output_face)))
+            }
             if !w.hits.is_empty() {
-                draw_tape(mut v, s, world, look, pal, w, wide - 18.0)
+                draw_tape(mut v, s, world, look, pal, w, now, inner_w)
             }
         }
     }

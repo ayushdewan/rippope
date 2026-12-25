@@ -377,3 +377,260 @@ pub fn sorted_tree_layout(n: u64) -> (Vec<f32>, Vec<u64>, Vec<i64>) {
     }
     (x, depth, parent)
 }
+
+pub struct LabelEdge {
+    pub x0: f32,
+    pub y0: f32,
+    pub cx: f32,
+    pub cy: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub init_mx: f32,
+    pub init_my: f32,
+    pub w: f32,
+    pub h: f32,
+    pub pinned: bool = false,
+    pub has_label: bool = true,
+    pub is_self_loop: bool = false,
+}
+
+pub struct LabelNode {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+}
+
+pub struct LabelBounds {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+priv fn bezier_pt(e: LabelEdge, t: f32) -> (f32, f32) {
+    let omt = 1.0 - t
+    let x = omt * omt * e.x0 + 2.0 * omt * t * e.cx + t * t * e.x1
+    let y = omt * omt * e.y0 + 2.0 * omt * t * e.cy + t * t * e.y1
+    (x, y)
+}
+
+priv fn bezier_normal(e: LabelEdge, t: f32) -> (f32, f32) {
+    let tx = 2.0 * (1.0 - t) * (e.cx - e.x0) + 2.0 * t * (e.x1 - e.cx)
+    let ty = 2.0 * (1.0 - t) * (e.cy - e.y0) + 2.0 * t * (e.y1 - e.cy)
+    let len = std.f32.sqrt(tx * tx + ty * ty)
+    if len >= 0.001 {
+        return (-ty / len, tx / len)
+    }
+    let dx = e.x1 - e.x0
+    let dy = e.y1 - e.y0
+    let clen = std.f32.sqrt(dx * dx + dy * dy)
+    if clen >= 0.001 {
+        (-dy / clen, dx / clen)
+    } else {
+        (0.0, -1.0)
+    }
+}
+
+priv fn seg_hits_box(
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> bool {
+    let dx = bx - ax
+    let dy = by - ay
+    let t0: f32 = 0.0
+    let t1: f32 = 1.0
+    if std.f32.abs(dx) < 0.0001 {
+        if ax < min_x || ax > max_x {
+            return false
+        }
+    } else {
+        let inv = 1.0 / dx
+        let u0 = (min_x - ax) * inv
+        let u1 = (max_x - ax) * inv
+        let lo = if u0 < u1 { u0 } else { u1 }
+        let hi = if u0 < u1 { u1 } else { u0 }
+        if lo > t0 { t0 = lo }
+        if hi < t1 { t1 = hi }
+        if t0 > t1 {
+            return false
+        }
+    }
+    if std.f32.abs(dy) < 0.0001 {
+        if ay < min_y || ay > max_y {
+            return false
+        }
+    } else {
+        let inv = 1.0 / dy
+        let u0 = (min_y - ay) * inv
+        let u1 = (max_y - ay) * inv
+        let lo = if u0 < u1 { u0 } else { u1 }
+        let hi = if u0 < u1 { u1 } else { u0 }
+        if lo > t0 { t0 = lo }
+        if hi < t1 { t1 = hi }
+        if t0 > t1 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn sample_edge_segs(e: LabelEdge) -> Vec<(f32, f32, f32, f32)> {
+    let segs: Vec<(f32, f32, f32, f32)> = []
+    if e.is_self_loop {
+        return segs
+    }
+    let dx = e.x1 - e.x0
+    let dy = e.y1 - e.y0
+    if dx * dx + dy * dy < 1.0 {
+        return segs
+    }
+    let mid_x = (e.x0 + e.x1) * 0.5
+    let mid_y = (e.y0 + e.y1) * 0.5
+    if std.f32.abs(e.cx - mid_x) < 0.5 && std.f32.abs(e.cy - mid_y) < 0.5 {
+        segs.push((e.x0, e.y0, e.x1, e.y1))
+        return segs
+    }
+    let steps: u64 = 8
+    let px = e.x0
+    let py = e.y0
+    for s in 1..steps + 1 {
+        let (qx, qy) = bezier_pt(e, s.to_f32() / steps.to_f32())
+        segs.push((px, py, qx, qy))
+        px = qx
+        py = qy
+    }
+    segs
+}
+
+priv fn rect_circle_dist(px: f32, py: f32, hw: f32, hh: f32, cx: f32, cy: f32) -> f32 {
+    let clx = std.num.clamp(cx, px - hw, px + hw)
+    let cly = std.num.clamp(cy, py - hh, py + hh)
+    let dx = cx - clx
+    let dy = cy - cly
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+/// Deterministic placement for graph edge weight labels that avoids collisions with placed or
+/// pinned labels, node circles, other edge curves, and graph bounds.
+pub fn place_edge_labels(
+    edges: Vec<LabelEdge>,
+    nodes: Vec<LabelNode>,
+    bounds: LabelBounds,
+) -> Vec<(f32, f32)> {
+    let n = edges.len()
+    let out: Vec<(f32, f32)> = []
+    let segs: Vec<Vec<(f32, f32, f32, f32)>> = []
+    let placed: Vec<(f32, f32, f32, f32)> = []
+    for i in 0..n {
+        let e = edges[i]
+        out.push((e.init_mx, e.init_my))
+        segs.push(sample_edge_segs(e))
+        if e.has_label && e.w > 0.0 && e.h > 0.0 && (e.pinned || e.is_self_loop) {
+            placed.push((e.init_mx, e.init_my, e.w * 0.5, e.h * 0.5))
+        }
+    }
+    let t_slots: [f32; 9] = [0.50, 0.36, 0.64, 0.28, 0.72, 0.42, 0.58, 0.22, 0.78]
+    let perp_offs: [f32; 5] = [0.0, 11.0, -11.0, 20.0, -20.0]
+    let box_pad: f32 = 3.0
+    let node_pad: f32 = 3.0
+    let edge_pad: f32 = 2.5
+
+    for i in 0..n {
+        let e = edges[i]
+        if !e.has_label || e.w <= 0.0 || e.h <= 0.0 || e.pinned || e.is_self_loop {
+            continue
+        }
+        let cdx = e.x1 - e.x0
+        let cdy = e.y1 - e.y0
+        if cdx * cdx + cdy * cdy < 1.0 {
+            continue
+        }
+        let hw = e.w * 0.5
+        let hh = e.h * 0.5
+        let best_x = e.init_mx
+        let best_y = e.init_my
+        let best_score: f32 = 1.0e30
+        let perfect = false
+
+        for perp in perp_offs {
+            for t in t_slots {
+                let (bx, by) = bezier_pt(e, t)
+                let (nx, ny): (f32, f32) = if perp != 0.0 { bezier_normal(e, t) } else { (0.0, 0.0) }
+                let px = bx + nx * perp
+                let py = by + ny * perp
+                let score = std.f32.abs(t - 0.5) * 20.0 + std.f32.abs(perp) * 1.5
+
+                for pb in placed {
+                    let ox = (hw + pb.2 + box_pad) - std.f32.abs(px - pb.0)
+                    let oy = (hh + pb.3 + box_pad) - std.f32.abs(py - pb.1)
+                    if ox > 0.0 && oy > 0.0 {
+                        score += 10000.0 + ox * oy * 10.0
+                    }
+                }
+
+                for nd in nodes {
+                    let dist = rect_circle_dist(px, py, hw, hh, nd.x, nd.y)
+                    let need = nd.r + node_pad
+                    if dist < need {
+                        let pen = need - dist
+                        score += 8000.0 + pen * pen * 20.0
+                    }
+                }
+
+                let min_x = px - hw - edge_pad
+                let max_x = px + hw + edge_pad
+                let min_y = py - hh - edge_pad
+                let max_y = py + hh + edge_pad
+                for j in 0..n {
+                    if j == i {
+                        continue
+                    }
+                    for seg in segs[j] {
+                        if seg_hits_box(seg.0, seg.1, seg.2, seg.3, min_x, min_y, max_x, max_y) {
+                            score += 1200.0
+                            break
+                        }
+                    }
+                }
+
+                if bounds.w > 0.0 && bounds.h > 0.0 {
+                    let over: f32 = 0.0
+                    let lo_x = bounds.x - (px - hw)
+                    let hi_x = (px + hw) - (bounds.x + bounds.w)
+                    let lo_y = bounds.y - (py - hh)
+                    let hi_y = (py + hh) - (bounds.y + bounds.h)
+                    if lo_x > 0.0 { over += lo_x }
+                    if hi_x > 0.0 { over += hi_x }
+                    if lo_y > 0.0 { over += lo_y }
+                    if hi_y > 0.0 { over += hi_y }
+                    if over > 0.0 {
+                        score += 4000.0 + over * 50.0
+                    }
+                }
+
+                if score < best_score {
+                    best_score = score
+                    best_x = px
+                    best_y = py
+                    if score == 0.0 {
+                        perfect = true
+                        break
+                    }
+                }
+            }
+            if perfect {
+                break
+            }
+        }
+
+        out[i] = (best_x, best_y)
+        placed.push((best_x, best_y, hw, hh))
+    }
+    out
+}

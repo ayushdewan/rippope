@@ -566,3 +566,127 @@ test "hint parser, linter, and hover help support var.field targets" {
     ], 2, "//")
     assert help_view.on_viz_line && help_view.title.contains("bit.tree")
 }
+
+priv fn boxes_overlap(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {
+    std.f32.abs(ax - bx) < (aw + bw) * 0.5 && std.f32.abs(ay - by) < (ah + bh) * 0.5
+}
+
+priv fn pt_to_seg_dist(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let l2 = dx * dx + dy * dy
+    let t: f32 = if l2 < 0.0001 { 0.0 } else { std.num.clamp(((px - x0) * dx + (py - y0) * dy) / l2, 0.0, 1.0) }
+    let qx = x0 + t * dx
+    let qy = y0 + t * dy
+    std.f32.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy))
+}
+
+test "place_edge_labels separates X-crossing weights near their own edges with zero overlap" {
+    let nodes: Vec<LabelNode> = [
+        LabelNode { x: 50.0, y: 30.0, r: 15.0 },
+        LabelNode { x: 250.0, y: 170.0, r: 15.0 },
+        LabelNode { x: 50.0, y: 170.0, r: 15.0 },
+        LabelNode { x: 250.0, y: 30.0, r: 15.0 },
+    ]
+    let edges: Vec<LabelEdge> = [
+        LabelEdge { x0: 50.0, y0: 30.0, cx: 150.0, cy: 100.0, x1: 250.0, y1: 170.0, init_mx: 150.0, init_my: 100.0, w: 21.0, h: 15.0 },
+        LabelEdge { x0: 50.0, y0: 170.0, cx: 150.0, cy: 100.0, x1: 250.0, y1: 30.0, init_mx: 150.0, init_my: 100.0, w: 16.0, h: 15.0 },
+    ]
+    let bounds = LabelBounds { x: 20.0, y: 10.0, w: 260.0, h: 180.0 }
+    let p1 = place_edge_labels(edges, nodes, bounds)
+    let p2 = place_edge_labels(edges, nodes, bounds)
+    assert p1 == p2 && p1.len() == 2
+    assert !boxes_overlap(p1[0].0, p1[0].1, 21.0, 15.0, p1[1].0, p1[1].1, 16.0, 15.0)
+    assert pt_to_seg_dist(p1[0].0, p1[0].1, 50.0, 30.0, 250.0, 170.0) < 1.5
+    assert pt_to_seg_dist(p1[1].0, p1[1].1, 50.0, 170.0, 250.0, 30.0) < 1.5
+    assert pt_to_seg_dist(p1[0].0, p1[0].1, 50.0, 170.0, 250.0, 30.0) > 10.0
+    assert pt_to_seg_dist(p1[1].0, p1[1].1, 50.0, 30.0, 250.0, 170.0) > 10.0
+    for i in 0..2u64 {
+        let hw = edges[i].w * 0.5
+        let hh = edges[i].h * 0.5
+        assert p1[i].0 - hw >= bounds.x && p1[i].0 + hw <= bounds.x + bounds.w
+        assert p1[i].1 - hh >= bounds.y && p1[i].1 + hh <= bounds.y + bounds.h
+        for nd in nodes {
+            assert rect_circle_dist(p1[i].0, p1[i].1, hw, hh, nd.x, nd.y) >= nd.r
+        }
+    }
+
+    let narrow_nodes: Vec<LabelNode> = [
+        LabelNode { x: 40.0, y: 40.0, r: 12.0 },
+        LabelNode { x: 200.0, y: 90.0, r: 12.0 },
+        LabelNode { x: 40.0, y: 90.0, r: 12.0 },
+        LabelNode { x: 200.0, y: 40.0, r: 12.0 },
+    ]
+    let narrow_edges: Vec<LabelEdge> = [
+        LabelEdge { x0: 40.0, y0: 40.0, cx: 120.0, cy: 65.0, x1: 200.0, y1: 90.0, init_mx: 120.0, init_my: 65.0, w: 22.0, h: 15.0 },
+        LabelEdge { x0: 40.0, y0: 90.0, cx: 120.0, cy: 65.0, x1: 200.0, y1: 40.0, init_mx: 120.0, init_my: 65.0, w: 22.0, h: 15.0 },
+    ]
+    let pn = place_edge_labels(narrow_edges, narrow_nodes, LabelBounds { x: 10.0, y: 10.0, w: 220.0, h: 110.0 })
+    assert !boxes_overlap(pn[0].0, pn[0].1, 22.0, 15.0, pn[1].0, pn[1].1, 22.0, 15.0)
+}
+
+test "place_edge_labels keeps parallel curved edges separated and avoids overlaps in dense crossing graphs" {
+    let pnodes: Vec<LabelNode> = [
+        LabelNode { x: 60.0, y: 100.0, r: 15.0 },
+        LabelNode { x: 240.0, y: 100.0, r: 15.0 },
+    ]
+    let pedges: Vec<LabelEdge> = [
+        LabelEdge { x0: 60.0, y0: 100.0, cx: 150.0, cy: 74.0, x1: 240.0, y1: 100.0, init_mx: 150.0, init_my: 87.0, w: 22.0, h: 15.0 },
+        LabelEdge { x0: 240.0, y0: 100.0, cx: 150.0, cy: 126.0, x1: 60.0, y1: 100.0, init_mx: 150.0, init_my: 113.0, w: 22.0, h: 15.0 },
+    ]
+    let pp = place_edge_labels(pedges, pnodes, LabelBounds { x: 20.0, y: 20.0, w: 260.0, h: 160.0 })
+    assert !boxes_overlap(pp[0].0, pp[0].1, 22.0, 15.0, pp[1].0, pp[1].1, 22.0, 15.0)
+    assert std.f32.abs(pp[0].0 - 150.0) < 1.0 && std.f32.abs(pp[0].1 - 87.0) < 1.0
+    assert std.f32.abs(pp[1].0 - 150.0) < 1.0 && std.f32.abs(pp[1].1 - 113.0) < 1.0
+
+    let k5_nodes: Vec<LabelNode> = []
+    for i in 0..5u64 {
+        let ang = -1.5707963 + i.to_f32() * 6.2831853 / 5.0
+        k5_nodes.push(LabelNode { x: 180.0 + std.f32.cos(ang) * 105.0, y: 150.0 + std.f32.sin(ang) * 105.0, r: 15.0 })
+    }
+    let k5_edges: Vec<LabelEdge> = []
+    for i in 0..5u64 {
+        for j in (i + 1)..5u64 {
+            let mx = (k5_nodes[i].x + k5_nodes[j].x) * 0.5
+            let my = (k5_nodes[i].y + k5_nodes[j].y) * 0.5
+            k5_edges.push(LabelEdge {
+                x0: k5_nodes[i].x, y0: k5_nodes[i].y,
+                cx: mx, cy: my,
+                x1: k5_nodes[j].x, y1: k5_nodes[j].y,
+                init_mx: mx, init_my: my,
+                w: 18.0, h: 15.0,
+            })
+        }
+    }
+    let k5_bounds = LabelBounds { x: 40.0, y: 20.0, w: 280.0, h: 260.0 }
+    let pk = place_edge_labels(k5_edges, k5_nodes, k5_bounds)
+    assert pk.len() == 10
+    for i in 0..pk.len() {
+        for nd in k5_nodes {
+            assert rect_circle_dist(pk[i].0, pk[i].1, 9.0, 7.5, nd.x, nd.y) >= nd.r
+        }
+        for j in (i + 1)..pk.len() {
+            assert !boxes_overlap(pk[i].0, pk[i].1, 18.0, 15.0, pk[j].0, pk[j].1, 18.0, 15.0)
+        }
+    }
+}
+
+test "place_edge_labels keeps pinned labels fixed while neighboring labels dodge them" {
+    let nodes: Vec<LabelNode> = [
+        LabelNode { x: 40.0, y: 100.0, r: 15.0 },
+        LabelNode { x: 260.0, y: 100.0, r: 15.0 },
+        LabelNode { x: 150.0, y: 25.0, r: 15.0 },
+        LabelNode { x: 150.0, y: 175.0, r: 15.0 },
+    ]
+    let edges: Vec<LabelEdge> = [
+        LabelEdge { x0: 40.0, y0: 100.0, cx: 150.0, cy: 100.0, x1: 260.0, y1: 100.0, init_mx: 150.0, init_my: 100.0, w: 24.0, h: 15.0, pinned: true },
+        LabelEdge { x0: 150.0, y0: 25.0, cx: 150.0, cy: 100.0, x1: 150.0, y1: 175.0, init_mx: 150.0, init_my: 100.0, w: 24.0, h: 15.0, pinned: false },
+        LabelEdge { x0: 40.0, y0: 100.0, cx: 40.0, cy: 73.0, x1: 40.0, y1: 100.0, init_mx: 40.0, init_my: 65.0, w: 18.0, h: 15.0, is_self_loop: true },
+        LabelEdge { x0: 40.0, y0: 100.0, cx: 95.0, cy: 62.5, x1: 150.0, y1: 25.0, init_mx: 95.0, init_my: 62.5, w: 0.0, h: 0.0, has_label: false },
+    ]
+    let p = place_edge_labels(edges, nodes, LabelBounds { x: 10.0, y: 5.0, w: 280.0, h: 190.0 })
+    assert p[0] == (150.0, 100.0)
+    assert !boxes_overlap(p[0].0, p[0].1, 24.0, 15.0, p[1].0, p[1].1, 24.0, 15.0)
+    assert p[2] == (40.0, 65.0)
+    assert p[3] == (95.0, 62.5)
+}
