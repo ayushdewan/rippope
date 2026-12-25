@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { LANG_CAPABILITIES, parseClientSessionId, parseProblemId, parseVaultKey } from "./protocol";
+
+describe("protocol boundary parsers", () => {
+  it("accepts valid vault keys and rejects path traversal or unknown shapes", () => {
+    expect(parseVaultKey("progress")).toEqual({ ok: true, value: { kind: "progress", raw: "progress" } });
+    expect(parseVaultKey("backup/progress-v2")).toEqual({
+      ok: true,
+      value: { kind: "backup", raw: "backup/progress-v2" },
+    });
+    expect(parseVaultKey("drafts/cses/1068.cpp")).toEqual({
+      ok: true,
+      value: {
+        kind: "draft",
+        raw: "drafts/cses/1068.cpp",
+        pack: "cses",
+        problem: "1068",
+        ext: "cpp",
+      },
+    });
+    expect(parseVaultKey("solutions/cses/1068.blood").ok).toBe(true);
+    expect(parseVaultKey("cases/cses/1068.json").ok).toBe(true);
+
+    expect(parseVaultKey("").ok).toBe(false);
+    expect(parseVaultKey("../etc/passwd").ok).toBe(false);
+    expect(parseVaultKey("/progress").ok).toBe(false);
+    expect(parseVaultKey("drafts/cses/1068.exe").ok).toBe(false);
+    expect(parseVaultKey("secrets/token").ok).toBe(false);
+  });
+
+  it("validates problem ids against generated pack metadata", () => {
+    expect(parseProblemId("cses/1068").ok).toBe(true);
+    expect(parseProblemId("nonexistent/9999").ok).toBe(false);
+  });
+
+  it("validates client session ids", () => {
+    expect(parseClientSessionId("sess_abc12345").ok).toBe(true);
+    expect(parseClientSessionId("short").ok).toBe(false);
+    expect(parseClientSessionId("has spaces in id").ok).toBe(false);
+  });
+
+  it("enables cloud judging for all four languages", () => {
+    expect(Object.keys(LANG_CAPABILITIES).sort()).toEqual(["blood", "cpp", "python", "rust"]);
+    for (const cap of Object.values(LANG_CAPABILITIES)) {
+      expect(cap.judgeEnabled).toBe(true);
+    }
+    expect(LANG_CAPABILITIES.python.traceEnabled).toBe(true);
+  });
+});

@@ -1,0 +1,30 @@
+{
+  "name": "rippope-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "tsc -p web/tsconfig.json --noEmit && rm -rf build/web/assets && vite build --config web/vite.config.ts",
+    "typecheck:convex": "tsc -p convex/tsconfig.json --noEmit",
+    "test:backend": "vitest run",
+    "convex:dev": "convex dev",
+    "convex:codegen": "convex codegen"
+  },
+  "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
+    "@convex-dev/rate-limiter": "^0.5.0",
+    "@daytona/convex": "^3.0.0",
+    "convex": "^1.52.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}
