@@ -15,15 +15,9 @@ Next Up / Agent Handoff:
   - Distinct watch bar-chart labels (`build/feedback/20261225T093936Z_54348_6_debug`): keep `"out of reach here"`, and label the watch history bar chart `"value over time"` for ints/scalars vs `"size over time"` for containers (e.g. `BinaryHeap`) so the two similar-looking bar charts have clear meanings.
   - Collision-free graph edge labels (`build/feedback/20261225T093206Z_54348_3_debug`): prevent crossing-edge weight labels from colliding (e.g. `14` and `5` overlapping at crossings). Explore (1) a lightweight, robust collision-free placement algorithm for nodes and edge labels, and/or (2) click-and-drag edge labels whose arrows flex around them.
   - Draggable graph nodes (`build/feedback/20261225T093625Z_54348_4_debug`): experiment with letting users click and drag graph nodes to reposition them manually.
+- Web version backend with Convex (`app/web/`, `web/`):
+  - Build the backend for the web version using Convex for user authentication, file storage, and executing code for the grader (+ debugger factory).
 - More worlds and problems (`pkg/content/`, `pkg/campaign/`):
   - Flesh out CSES worlds/realms and problem coverage.
 - More characters (`resources/sprites/`):
   - Add more characters and animations.
-
-Nice to haves later:
-- refactor shit
-- test more shit
-- sidebar and other UI elements
-- animations
-- llm integrations
-- large file support
