@@ -1045,3 +1045,36 @@ test "graph node and edge dragging updates overrides, flexes Bezier curves, pers
         assert app.debug.graph_overrides.is_empty() && app.debug.graph_drag.is_none()
     }
 }
+
+test "global static C++ adjacency array adj[200005] fits viz graph hint across partial and final steps" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\n// viz: adj graph\nvector<pair<int, int>> adj[200005];\nint main() {\n    int n, m;\n    cin >> n >> m;\n    for (int i = 0; i < m; i++) {\n        int a, b, c;\n        cin >> a >> b >> c;\n        adj[a].push_back({b, c});\n    }\n    cout << adj[1].size() << '\\n';\n}\n"
+        let input = "3 4\n1 2 6\n1 3 2\n3 2 3\n1 3 4\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 43, problem_idx: 0, lang: .Cpp, source: src.clone(), input }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Cpp)
+        app.view = .Debug
+        app.debug.load(move tr, .Cpp, 1_000_000_000u64)
+        app.debug.playing = false
+        let f = lay_factory(app.debug.plan(), 662.0)
+        let .Some(ai) = f.find("adj") else { assert false; return }
+        let adj_p = f.machines[ai]
+        assert adj_p.shape.lens == .Graph && adj_p.choice.pick == .Hinted && adj_p.choice.note.is_empty()
+        let .Some(gl) = adj_p.choice.graph else { assert false; return }
+        assert gl.labels == ["0", "1", "2", "3"] && gl.shown == [false, true, true, true]
+
+        let saw_partial = false
+        if app.debug.trace is .Some(t) {
+            for s in 0..t.steps.len() {
+                if app.debug.value_at(s, "adj") is .Some(v) && v.kids.len() == 2 {
+                    let .Some((_, es)) = viz.edges_of(t.values, v) else { assert false; return }
+                    if !es.is_empty() {
+                        saw_partial = true
+                    }
+                }
+            }
+        }
+        assert saw_partial
+    }
+}

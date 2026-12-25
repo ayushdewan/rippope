@@ -202,6 +202,17 @@ pub fn edges_of_matrix(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64,
     .Some((n, move out))
 }
 
+fn dense_bulk_limit(v: judge.Value, n: u64) -> u64 {
+    if v.hint_of("mode") == .Some("dense") {
+        if v.hint_of("cap") is .Some(cap_str) {
+            if parse_nonneg(cap_str) is .Some(cap) && cap > n {
+                return std.num.min(cap, 512)
+            }
+        }
+    }
+    n
+}
+
 /// Extracts edges from a single adjacency-list Value.
 pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
     if v.hint_of("mode") == .Some("sparse") {
@@ -217,6 +228,8 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                 }
                 return .None
             }
+            let limit = dense_bulk_limit(v, n)
+            let out_n = n
             for u in 0..n {
                 let cid = v.kids[u]
                 if cid >= values.len() {
@@ -227,15 +240,21 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                     .Seq | .Set | .Queue | .Stack | .Heap => {
                         for j in 0..child.items.len() {
                             let kid_opt: Option<u64> = if j < child.kids.len() { .Some(child.kids[j]) } else { .None }
-                            let .Some(edge) = parse_neighbor_item(values, n, u, child.items[j], kid_opt) else { return .None }
+                            let .Some(edge) = parse_neighbor_item(values, limit, u, child.items[j], kid_opt) else { return .None }
+                            if edge.to + 1 > out_n {
+                                out_n = edge.to + 1
+                            }
                             out.push(move edge)
                         }
                     },
                     .Map => {
                         for j in 0..child.keys.len() {
                             let .Some(t) = parse_nonneg(child.keys[j]) else { return .None }
-                            if t >= n {
+                            if t >= limit {
                                 return .None
+                            }
+                            if t + 1 > out_n {
+                                out_n = t + 1
                             }
                             let lbl = if j < child.items.len() { child.items[j].clone() } else { "" }
                             out.push(GraphEdge { from: u, to: t, label: move lbl })
@@ -244,13 +263,15 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                     _ => return .None,
                 }
             }
-            .Some((n, move out))
+            .Some((out_n, move out))
         },
         .Grid => {
             let n = v.rows.len()
             if n == 0 {
                 return .Some((0, out))
             }
+            let limit = dense_bulk_limit(v, n)
+            let out_n = n
             let off: u64 = 0
             for u in 0..n {
                 let w = v.rows[u]
@@ -260,12 +281,15 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                         return .None
                     }
                     let kid_opt: Option<u64> = if flat < v.kids.len() { .Some(v.kids[flat]) } else { .None }
-                    let .Some(edge) = parse_neighbor_item(values, n, u, v.items[flat], kid_opt) else { return .None }
+                    let .Some(edge) = parse_neighbor_item(values, limit, u, v.items[flat], kid_opt) else { return .None }
+                    if edge.to + 1 > out_n {
+                        out_n = edge.to + 1
+                    }
                     out.push(move edge)
                 }
                 off += w
             }
-            .Some((n, move out))
+            .Some((out_n, move out))
         },
         .Map => {
             let labels: Vec<str> = []
