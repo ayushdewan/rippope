@@ -169,6 +169,14 @@ pub fn State.floor_open(s: State, i: u64) -> bool {
     if s.after[f.chapter] is .Some(before) { s.chapter_passed(before) } else { true }
 }
 
+/// Floor the entrance stairs on `floor` ascend to (floors 2 and beyond within a realm).
+pub fn State.entrance_target(s: State, floor: u64) -> Option<u64> {
+    if floor == 0 || floor >= s.floors.len() || s.floors[floor].depth == 0 {
+        return .None
+    }
+    .Some(floor - 1)
+}
+
 /// Floor the stairs on `floor` descend to once it is open and passed.
 pub fn State.stairs_target(s: State, floor: u64) -> Option<u64> {
     if floor >= s.floors.len() || !s.floor_open(floor) || !s.passed(s.floors[floor]) {

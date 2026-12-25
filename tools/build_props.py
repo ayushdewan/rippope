@@ -127,6 +127,7 @@ def bake_rooms():
         save(unlit(baked), f"{name}_dark")
     save(dim(bake_room(load("landing"), LANDING_HALF)), "landing")
     save(dim(bake_room(load("landing_stairs"), LANDING_HALF)), "stairs")
+    save(dim(bake_room(load("landing_stairs_up"), LANDING_HALF)), "stairs_up")
     save(unlit(bake_room(load("landing_sealed"), LANDING_HALF), 0.68), "stairs_dark")
 
 

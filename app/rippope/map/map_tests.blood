@@ -107,3 +107,65 @@ test "hovering and clicking stairs tracks hover, rejects sealed stairs, and desc
     assert update(mut s, .Click { x: lsx, y: lsy, w: 1010.0, h: 604.0 }, c, mut out) == .None
     assert s.view_floor == next_realm && s.selected == c.next_room(next_realm)
 }
+
+test "entrance hit test covers the platform and label while missing rooms, stairs, and empty space" {
+    let c = campaign.State.new(content.load())
+    for f in c.floors {
+        let (ex, ey) = map_entrance_xy(f, 1010.0, 604.0)
+        let (sx, sy) = map_stairs_xy(f, 1010.0, 604.0)
+        assert hit_test_map_entrance(f, ex, ey, 1010.0, 604.0)
+        assert hit_test_map_entrance(f, ex, ey + 54.0, 1010.0, 604.0)
+        assert hit_test_map_entrance(f, ex + 60.0, ey + 56.0, 1010.0, 604.0)
+        assert !hit_test_map_entrance(f, 0.0, 0.0, 1010.0, 604.0)
+        assert !hit_test_map_entrance(f, sx, sy, 1010.0, 604.0)
+        for room in 0..f.count {
+            let (rx, ry) = map_room_xy(f, room, 1010.0, 604.0)
+            assert !hit_test_map_entrance(f, rx, ry, 1010.0, 604.0)
+        }
+    }
+}
+
+test "hovering and clicking the entrance is inactive on floor 1 and ascends on floors 2 and beyond" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+
+    // Floor 1 has no stairs going up.
+    let f0 = c.floors[0]
+    let (e0x, e0y) = map_entrance_xy(f0, 1010.0, 604.0)
+    let before_f0 = out.effects.len()
+    assert update(mut s, .Hover { x: e0x, y: e0y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert !s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
+    assert update(mut s, .Click { x: e0x, y: e0y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == 0 && out.effects.len() == before_f0
+
+    // Floor 2 has selectable ascending stairs back to Floor 1.
+    assert update(mut s, .View { floor: 1 }, c, mut out) == .None
+    let f1 = c.floors[1]
+    let (e1x, e1y) = map_entrance_xy(f1, 1010.0, 604.0)
+    let (r1x, r1y) = map_room_xy(f1, 0, 1010.0, 604.0)
+    assert update(mut s, .Hover { x: e1x, y: e1y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
+
+    assert update(mut s, .Hover { x: r1x, y: r1y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert !s.hovered_entrance && s.hovered == .Some(f1.first)
+
+    assert update(mut s, .Hover { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.hovered_entrance
+    assert update(mut s, .Leave, c, mut out) == .None
+    assert !s.hovered_entrance
+
+    assert update(mut s, .Hover { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    let before_up = out.effects.len()
+    assert update(mut s, .Click { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == 0
+    assert s.selected == c.next_room(0)
+    assert !s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
+    assert out.effects.len() == before_up + 1
+
+    // Floor 3 ascends to Floor 2.
+    assert update(mut s, .View { floor: 2 }, c, mut out) == .None
+    let (e2x, e2y) = map_entrance_xy(c.floors[2], 1010.0, 604.0)
+    assert update(mut s, .Click { x: e2x, y: e2y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.view_floor == 1 && s.selected == c.next_room(1)
+}

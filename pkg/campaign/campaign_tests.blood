@@ -116,3 +116,19 @@ test "stairs_target descends within a realm, crosses to an unpassed downstream r
     assert s.floors[leaf_last].chapter == 11 && s.floor_open(leaf_last) && s.passed(s.floors[leaf_last])
     assert s.stairs_target(leaf_last) == .None
 }
+
+test "entrance_target ascends only on floors 2 and beyond within a realm" {
+    let s = State.new(content.load())
+    assert s.entrance_target(0) == .None
+    assert s.entrance_target(999) == .None
+    assert s.floors[1].chapter == 0 && s.floors[1].depth == 1
+    assert s.entrance_target(1) == .Some(0)
+    assert s.floors[2].chapter == 0 && s.floors[2].depth == 2
+    assert s.entrance_target(2) == .Some(1)
+
+    let ch1_first = first_floor_of(s, 1)
+    assert s.floors[ch1_first].depth == 0
+    assert s.entrance_target(ch1_first) == .None
+    assert s.floors[ch1_first + 1].chapter == 1 && s.floors[ch1_first + 1].depth == 1
+    assert s.entrance_target(ch1_first + 1) == .Some(ch1_first)
+}

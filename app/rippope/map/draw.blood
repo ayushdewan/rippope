@@ -39,6 +39,11 @@ pub fn map_room_xy(f: campaign.Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
     }
 }
 
+/// Center of the entrance platform on floor `f` in canvas-local points.
+pub fn map_entrance_xy(f: campaign.Floor, w: f32, h: f32) -> (f32, f32) {
+    slot_xy(f, 0, false, w, h)
+}
+
 /// Center of the stairs platform on floor `f` in canvas-local points.
 pub fn map_stairs_xy(f: campaign.Floor, w: f32, h: f32) -> (f32, f32) {
     slot_xy(f, 0, true, w, h)
@@ -63,17 +68,26 @@ pub fn hit_test_map_room(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> O
     .None
 }
 
-/// Whether `(x, y)` lies on the stairs platform or its label plaque.
-pub fn hit_test_map_stairs(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
-    let k = map_scale(w, h)
+priv fn hit_test_landing(cx: f32, cy: f32, x: f32, y: f32, k: f32) -> bool {
     let half_w = LANDING_HALF * 2.0 * rippope.ISO_HALF_W * k
-    let (sx, sy) = map_stairs_xy(f, w, h)
-    let dx = if x > sx { x - sx } else { sx - x }
-    let up_y = sy - 6.0 * k
+    let dx = if x > cx { x - cx } else { cx - x }
+    let up_y = cy - 6.0 * k
     let dy = if y > up_y { y - up_y } else { up_y - y }
     let on_floor = dx / half_w + dy / (half_w * 0.62) <= 1.0
-    let on_plate = dx <= 66.0 && y >= sy + 44.0 * k && y <= sy + 44.0 * k + 24.0
+    let on_plate = dx <= 66.0 && y >= cy + 44.0 * k && y <= cy + 44.0 * k + 24.0
     on_floor || on_plate
+}
+
+/// Whether `(x, y)` lies on the entrance platform or its label plaque.
+pub fn hit_test_map_entrance(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let (ex, ey) = map_entrance_xy(f, w, h)
+    hit_test_landing(ex, ey, x, y, map_scale(w, h))
+}
+
+/// Whether `(x, y)` lies on the stairs platform or its label plaque.
+pub fn hit_test_map_stairs(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let (sx, sy) = map_stairs_xy(f, w, h)
+    hit_test_landing(sx, sy, x, y, map_scale(w, h))
 }
 
 /// Distance from a room's center down to its name plate.
@@ -171,7 +185,13 @@ priv fn draw_floor(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                 let left = col % 2 == 0
                 let right = (left && col < up) || (lower && col == up)
                 let name = if col == 0 {
-                    if lower { "stairs" } else { "landing" }
+                    if lower {
+                        "stairs"
+                    } else if world.campaign.entrance_target(s.view_floor).is_some() {
+                        "stairs_up"
+                    } else {
+                        "landing"
+                    }
                 } else if left && right {
                     "room_both"
                 } else if left {
@@ -227,6 +247,12 @@ priv fn build_light_mesh(s: State, world: rippope.World, look: rippope.Look, pal
             m.glow(cx, foot - 22.0 * k, 58.0 * k, rippope.rgb(rippope.GOLD), 0.26 + rippope.wave(look.now_ns, 3100, room.to_f32() * 0.19) * 0.04)
         }
     }
+    if s.hovered_entrance && world.campaign.entrance_target(s.view_floor).is_some() {
+        let (ex, ey) = map_entrance_xy(f, w, h)
+        m.move_to(ex, ey)
+        m.rim(LANDING_HALF, pal.warning)
+        m.glow(ex, ey - 6.0 * k, 56.0 * k, pal.warning, 0.28)
+    }
     if s.hovered_stairs {
         let (sx, sy) = map_stairs_xy(f, w, h)
         m.move_to(sx, sy)
@@ -271,14 +297,21 @@ priv fn paint_plaque(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, font: ui
 priv fn paint_plates(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, f: campaign.Floor, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
     let k = map_scale(w, h)
     let font = ui.Font { align: .Center, ..rippope.font(14.5, rippope.FACE_DISPLAY) }
-    let (ex, ey) = slot_xy(f, 0, false, w, h)
+    let (ex, ey) = map_entrance_xy(f, w, h)
     let (sx, sy) = map_stairs_xy(f, w, h)
     let ph = 23.0 * std.num.clamp(k, 0.85, 1.05)
-    let _ = v.paint_text("Entrance", ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
+    let sw = 132.0 * std.num.clamp(k, 0.85, 1.0)
+    let sh = 23.0 * std.num.clamp(k, 0.85, 1.04)
+    if world.campaign.entrance_target(s.view_floor).is_some() {
+        let fill = if s.hovered_entrance { rippope.tint(pal.bg_panel, pal.warning, 0.22) } else { pal.bg_panel }
+        let edge = if s.hovered_entrance { pal.warning } else { pal.trim }
+        let ink = if s.hovered_entrance { pal.trim_lit } else { pal.warning }
+        paint_plaque(mut v, pal, font, ex, ey + 44.0 * k, sw, sh, fill, edge, "Stairs up", ink)
+    } else {
+        let _ = v.paint_text("Entrance", ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
+    }
     let target = world.campaign.stairs_target(s.view_floor)
     if target.is_some() {
-        let sw = 132.0 * std.num.clamp(k, 0.85, 1.0)
-        let sh = 23.0 * std.num.clamp(k, 0.85, 1.04)
         let fill = if s.hovered_stairs { rippope.tint(pal.bg_panel, pal.warning, 0.22) } else { pal.bg_panel }
         let edge = if s.hovered_stairs { pal.warning } else { pal.trim }
         let ink = if s.hovered_stairs { pal.trim_lit } else { pal.warning }

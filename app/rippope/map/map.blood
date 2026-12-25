@@ -6,6 +6,7 @@ pub struct State {
     pub view_floor: u64,
     pub hovered: Option<u64>,
     pub hovered_stairs: bool,
+    pub hovered_entrance: bool,
     /// Room she stands in.
     pub selected: u64,
 }
@@ -21,13 +22,14 @@ pub enum Msg {
 }
 
 pub fn State.new() -> State {
-    State { view_floor: 0, hovered: .None, hovered_stairs: false, selected: 0 }
+    State { view_floor: 0, hovered: .None, hovered_stairs: false, hovered_entrance: false, selected: 0 }
 }
 
 /// Puts Ca++erine in room `idx` and shows its floor.
 pub fn State.show(mut s: State, idx: u64, c: campaign.State) {
     s.hovered = .None
     s.hovered_stairs = false
+    s.hovered_entrance = false
     s.selected = idx
     s.view_floor = c.floor_of(idx)
 }
@@ -40,14 +42,21 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
             if hit_test_map_room(f, x, y, w, h) is .Some(idx) {
                 s.hovered = .Some(idx)
                 s.hovered_stairs = false
+                s.hovered_entrance = false
+            } else if hit_test_map_stairs(f, x, y, w, h) {
+                s.hovered = .None
+                s.hovered_stairs = true
+                s.hovered_entrance = false
             } else {
                 s.hovered = .None
-                s.hovered_stairs = hit_test_map_stairs(f, x, y, w, h)
+                s.hovered_stairs = false
+                s.hovered_entrance = c.entrance_target(s.view_floor).is_some() && hit_test_map_entrance(f, x, y, w, h)
             }
         },
         .Leave => {
             s.hovered = .None
             s.hovered_stairs = false
+            s.hovered_entrance = false
         },
         .Click { x, y, w, h } => {
             let f = c.floors[s.view_floor]
@@ -56,6 +65,7 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
                 let is_here = idx == s.selected
                 s.selected = idx
                 s.hovered_stairs = false
+                s.hovered_entrance = false
                 out.play(.UiClick, 0.55, 1.0)
                 if is_here && c.status(idx) != .Locked {
                     return .Some(idx)
@@ -65,10 +75,20 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
                     s.view_floor = next
                     s.hovered = .None
                     s.hovered_stairs = false
+                    s.hovered_entrance = false
                     s.selected = c.next_room(next)
                     out.play(.UiClick, 0.65, 1.15)
                 } else {
                     out.play(.Backspace, 0.35, 0.85)
+                }
+            } else if hit_test_map_entrance(f, x, y, w, h) {
+                if c.entrance_target(s.view_floor) is .Some(prev) {
+                    s.view_floor = prev
+                    s.hovered = .None
+                    s.hovered_stairs = false
+                    s.hovered_entrance = false
+                    s.selected = c.next_room(prev)
+                    out.play(.UiClick, 0.65, 1.15)
                 }
             }
         },
@@ -77,6 +97,7 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
                 s.view_floor = floor
                 s.hovered = .None
                 s.hovered_stairs = false
+                s.hovered_entrance = false
                 s.selected = c.next_room(floor)
                 out.play(.UiClick, 0.60, 1.0)
             }
