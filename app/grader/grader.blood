@@ -1,0 +1,365 @@
+namespace grader
+
+struct GraderBox {
+    lib: content.Library,
+    out: str,
+}
+
+@derive(std.Json)
+struct ProblemInputsOut {
+    ok: bool,
+    error: str = "",
+    problem_id: str = "",
+    time_limit_ms: u64 = 0,
+    memory_limit_mb: u64 = 0,
+    sample_count: u64 = 0,
+    hidden_count: u64 = 0,
+    inputs: Vec<str> = [],
+}
+
+@derive(std.Json)
+struct ParseBuildIn {
+    lang: str,
+    ok: bool,
+    log: str,
+    ms: u64,
+}
+
+@derive(std.Json)
+struct DiagOut {
+    line: u64,
+    col: u64,
+    severity: str,
+    message: str,
+}
+
+@derive(std.Json)
+struct ParseBuildOut {
+    ok: bool,
+    compile_ms: u64,
+    log: str,
+    diagnostics: Vec<DiagOut>,
+}
+
+@derive(std.Json)
+struct GradeCaseIn {
+    mode: str,
+    problem_id: str,
+    case_index: u64,
+    lang: str,
+    label: str = "",
+    input: str = "",
+    expected: str = "",
+    time_limit_ms: u64 = 1000,
+    memory_limit_mb: u64 = 512,
+    stdout: str,
+    stderr: str,
+    exit_code: i32,
+    timed_out: bool,
+    elapsed_ms: u64,
+    peak_kb: u64 = 0,
+    output_truncated: bool = false,
+}
+
+@derive(std.Json)
+struct DiffLineOut {
+    kind: str,
+    text: str,
+}
+
+@derive(std.Json)
+struct GradedCaseOut {
+    ok: bool,
+    error: str = "",
+    index: u64 = 0,
+    label: str = "",
+    is_hidden: bool = false,
+    verdict: str = "JudgeError",
+    runtime_ms: u64 = 0,
+    exit_code: i32 = 0,
+    actual: str = "",
+    stderr: str = "",
+    diff_lines: Vec<DiffLineOut> = [],
+    marks: Vec<u8> = [],
+    diagnostics: Vec<DiagOut> = [],
+}
+
+priv fn lang_by_id(id: str) -> Option<lang.Language> {
+    for l in lang.ALL {
+        if l.spec().id == id {
+            return .Some(l)
+        }
+    }
+    .None
+}
+
+priv fn verdict_name(v: judge.Verdict) -> str {
+    match v {
+        .Accepted => "Accepted",
+        .WrongAnswer => "WrongAnswer",
+        .TimeLimitExceeded => "TimeLimitExceeded",
+        .MemoryLimitExceeded => "MemoryLimitExceeded",
+        .RuntimeError => "RuntimeError",
+        .CompileError => "CompileError",
+        .JudgeError => "JudgeError",
+    }
+}
+
+priv fn diff_kind_name(k: judge.DiffLineKind) -> str {
+    match k {
+        .Same => "Same",
+        .Expected => "Expected",
+        .Actual => "Actual",
+    }
+}
+
+priv fn diag_severity_name(s: lang.DiagnosticSeverity) -> str {
+    match s {
+        .Error => "error",
+        .Warning => "warning",
+        .Info => "info",
+    }
+}
+
+priv fn encode_diags(diags: Vec<lang.Diagnostic>) -> Vec<DiagOut> {
+    let out: Vec<DiagOut> = []
+    for d in diags {
+        out.push(DiagOut { line: d.line, col: d.col, severity: diag_severity_name(d.severity), message: d.message.clone() })
+    }
+    out
+}
+
+priv fn split_tokens(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i == text.len() || text.byte(i) <= 32u8 {
+            if i > from {
+                out.push(text[from..i].clone())
+            }
+            from = i + 1
+        }
+    }
+    out
+}
+
+const MARK_HIT: u8 = 1u8
+const MARK_MISS: u8 = 2u8
+const MAX_HIDDEN_MARKS: u64 = 64u64
+
+priv fn compute_hidden_marks(checker: judge.Checker, expected: str, actual: str, verdict: judge.Verdict) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let mine = split_tokens(expected)
+    let cap = if mine.len() < MAX_HIDDEN_MARKS { mine.len() } else { MAX_HIDDEN_MARKS }
+    if verdict == .Accepted {
+        for _ in 0..cap {
+            out.push(MARK_HIT)
+        }
+        return out
+    }
+    if checker != .Exact {
+        return out
+    }
+    let theirs = split_tokens(actual)
+    for i in 0..cap {
+        out.push(if i < theirs.len() && mine[i] == theirs[i] { MARK_HIT } else { MARK_MISS })
+    }
+    out
+}
+
+priv fn safe_hidden_stderr(v: judge.Verdict, exit_code: i32, limit_ms: u64, memory_mb: u64) -> str {
+    match v {
+        .MemoryLimitExceeded => "Took more than the ${memory_mb} MB of memory allowed",
+        .TimeLimitExceeded => "Exceeded time limit of ${limit_ms} ms",
+        .RuntimeError => {
+            if exit_code < 0 {
+                "Terminated by signal ${-exit_code}"
+            } else {
+                "Exited with non-zero status ${exit_code}"
+            }
+        },
+        .WrongAnswer => "",
+        .Accepted => "",
+        .CompileError => "Compilation error",
+        .JudgeError => "Judge error",
+    }
+}
+
+priv fn set_out(mut b: GraderBox, move text: str) -> u32 {
+    b.out = move text
+    std.bytes.of_str(b.out).len().to_u32()
+}
+
+@export("rippope_grader_init")
+pub fn init() -> u64 {
+    std.hot.box_new(GraderBox { lib: content.load(), out: "" })
+}
+
+@export("rippope_grader_read_out")
+pub fn read_out(raw: u64, mut dst: [u8]) -> u32 {
+    let b = std.hot.box_take<GraderBox>(raw)
+    let src = std.bytes.of_str(b.out)
+    let n = if src.len() < dst.len() { src.len() } else { dst.len() }
+    for i in 0..n {
+        dst[i] = src[i]
+    }
+    std.hot.box_put(raw, move b)
+    n.to_u32()
+}
+
+@export("rippope_grader_problem_inputs")
+pub fn problem_inputs(raw: u64, problem_id: [u8]) -> u32 {
+    let b = std.hot.box_take<GraderBox>(raw)
+    let pid = std.text.from_utf8_lossy(problem_id)
+    let res = if b.lib.find(pid) is .Some(idx) {
+        let p = b.lib.problems[idx]
+        let inputs: Vec<str> = []
+        for c in p.cases() {
+            inputs.push(c.input.clone())
+        }
+        ProblemInputsOut {
+            ok: true,
+            problem_id: p.id.clone(),
+            time_limit_ms: p.time_limit_ms,
+            memory_limit_mb: p.memory_limit_mb,
+            sample_count: p.samples.len(),
+            hidden_count: p.hidden_cases.len(),
+            inputs: move inputs,
+        }
+    } else {
+        ProblemInputsOut { ok: false, error: "unknown problem id: ${pid}" }
+    }
+    let n = set_out(mut b, move std.json.encode(res))
+    std.hot.box_put(raw, move b)
+    n
+}
+
+@export("rippope_grader_parse_build")
+pub fn parse_build(raw: u64, req_bytes: [u8]) -> u32 {
+    let b = std.hot.box_take<GraderBox>(raw)
+    let decoded: Option<ParseBuildIn> = try { .Some(std.json.decode_bytes<ParseBuildIn>(req_bytes)?) } catch { std.json.Bad { .. } => .None }
+    let res = if decoded is .Some(req) {
+        let l = lang_by_id(req.lang) ?? lang.Language.Cpp
+        let dummy = judge.Request {
+            run: 1, problem_idx: 0, lang: l, source: "", time_limit_ms: 1000, memory_limit_mb: 512,
+            checker: .Exact, cases: [],
+        }
+        let g = judge.Grader.new(move dummy)
+        let diags = match g.built(req.ok, req.log, req.ms) {
+            .Done { report } => encode_diags(report.diagnostics),
+            _ => match g.finish() {
+                .Done { report } => encode_diags(report.diagnostics),
+                _ => [],
+            },
+        }
+        ParseBuildOut { ok: req.ok, compile_ms: req.ms, log: req.log, diagnostics: move diags }
+    } else {
+        ParseBuildOut { ok: false, compile_ms: 0, log: "invalid parse_build payload", diagnostics: [] }
+    }
+    let n = set_out(mut b, move std.json.encode(res))
+    std.hot.box_put(raw, move b)
+    n
+}
+
+@export("rippope_grader_grade_case")
+pub fn grade_case(raw: u64, req_bytes: [u8]) -> u32 {
+    let b = std.hot.box_take<GraderBox>(raw)
+    let decoded: Option<GradeCaseIn> = try { .Some(std.json.decode_bytes<GradeCaseIn>(req_bytes)?) } catch { std.json.Bad { .. } => .None }
+    let out = if decoded is .Some(req) {
+        if lang_by_id(req.lang) is .Some(l) {
+            let is_official = req.mode == "official"
+            let found_case: Option<(u64, judge.TestCaseInput, judge.Checker, u64, u64)> = if is_official {
+                if b.lib.find(req.problem_id) is .Some(pidx) {
+                    let p = b.lib.problems[pidx]
+                    let all = p.cases()
+                    if req.case_index < all.len() {
+                        .Some((pidx, all[req.case_index].clone(), p.checker, p.time_limit_ms, p.memory_limit_mb))
+                    } else {
+                        .None
+                    }
+                } else {
+                    .None
+                }
+            } else {
+                let pidx = b.lib.find(req.problem_id) ?? 0
+                let checker = if b.lib.find(req.problem_id) is .Some(i) { b.lib.problems[i].checker } else { judge.Checker.Exact }
+                let tc = judge.TestCaseInput { label: req.label.clone(), input: req.input.clone(), expected: req.expected.clone(), is_hidden: false }
+                .Some((pidx, move tc, checker, req.time_limit_ms, req.memory_limit_mb))
+            }
+
+            if found_case is .Some((pidx, tc, checker, limit_ms, mem_mb)) {
+                let tc_expected = tc.expected.clone()
+                let tc_hidden = tc.is_hidden
+                let tc_label = tc.label.clone()
+                if req.output_truncated {
+                    GradedCaseOut {
+                        ok: true,
+                        index: req.case_index,
+                        label: tc_label,
+                        is_hidden: tc_hidden,
+                        verdict: "WrongAnswer",
+                        runtime_ms: req.elapsed_ms,
+                        exit_code: req.exit_code,
+                        actual: "",
+                        stderr: "Output limit exceeded",
+                        diff_lines: [],
+                        marks: [],
+                        diagnostics: [],
+                    }
+                } else {
+                    let jreq = judge.Request {
+                        run: 1, problem_idx: pidx, lang: l, source: "", time_limit_ms: limit_ms, memory_limit_mb: mem_mb,
+                        checker, cases: [move tc],
+                    }
+                    let g = judge.Grader.new(move jreq)
+                    let ev = g.tested(judge.Run {
+                        stdout: req.stdout.clone(), stderr: req.stderr.clone(), exit_code: req.exit_code,
+                        timed_out: req.timed_out, elapsed_ms: req.elapsed_ms, peak_kb: req.peak_kb,
+                    })
+                    let fin = g.finish()
+                    let diags = match fin {
+                        .Done { report } => encode_diags(report.diagnostics),
+                        _ => [],
+                    }
+                    match move ev {
+                        .Tested { result } => {
+                            let redact = is_official && tc_hidden
+                            let marks = if redact { compute_hidden_marks(checker, tc_expected, req.stdout, result.verdict) } else { [] }
+                            let diffs: Vec<DiffLineOut> = []
+                            if !redact {
+                                for d in result.diff_lines {
+                                    diffs.push(DiffLineOut { kind: diff_kind_name(d.kind), text: d.text.clone() })
+                                }
+                            }
+                            let eff_limit = if limit_ms < 200 { 200u64 } else { limit_ms }
+                            GradedCaseOut {
+                                ok: true,
+                                index: req.case_index,
+                                label: tc_label,
+                                is_hidden: tc_hidden,
+                                verdict: verdict_name(result.verdict),
+                                runtime_ms: result.runtime_ms,
+                                exit_code: result.exit_code,
+                                actual: if redact { "" } else { result.actual.clone() },
+                                stderr: if redact { safe_hidden_stderr(result.verdict, result.exit_code, eff_limit, mem_mb) } else { result.stderr.clone() },
+                                diff_lines: move diffs,
+                                marks: move marks,
+                                diagnostics: if redact { [] } else { move diags },
+                            }
+                        },
+                        _ => GradedCaseOut { ok: false, error: "grader returned unexpected event" },
+                    }
+                }
+            } else {
+                GradedCaseOut { ok: false, error: "invalid problem_id or case_index" }
+            }
+        } else {
+            GradedCaseOut { ok: false, error: "unknown language: ${req.lang}" }
+        }
+    } else {
+        GradedCaseOut { ok: false, error: "invalid grade_case payload" }
+    }
+    let n = set_out(mut b, move std.json.encode(out))
+    std.hot.box_put(raw, move b)
+    n
+}

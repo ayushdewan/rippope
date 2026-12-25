@@ -2,6 +2,14 @@
 namespace web
 
 
+struct ActiveJudge {
+    run: u64,
+    problem_idx: u64,
+    lang: lang.Language,
+    total: u64,
+    cases: Vec<judge.TestCaseResult>,
+}
+
 /// The running app, kept between calls behind the number that `open` returns.
 struct Session {
     app: rippope.AppState,
@@ -11,8 +19,7 @@ struct Session {
     events: buf<ui.engine.HostEvent>,
     sound: sfx.Engine,
     fires: Set<u32>,
-    /// The run under way.
-    judging: Option<judge.Grader>,
+    judging: Option<ActiveJudge>,
     tracing: Option<judge.TraceRequest>,
     order: Vec<u32>,
     batches: Vec<render.Batch>,
@@ -94,7 +101,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     Page.shaders(std.bytes.of_str(render.SCENE), std.bytes.of_str(render.ROCK), std.bytes.of_str(render.BLUR), std.bytes.of_str(render.FINISH))
     let sh = ui.Window.open(w, h, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 0.0, min_h_pt: 0.0 })
     let char_w = sh.measure_text("MMMMMMMMMM", rippope.CODE_FONT_SIZE, ui.FACE_USER, "") / 10.0
-    let app = rippope.AppState.new(ui.FACE_USER, char_w)
+    let app = rippope.AppState.new_with(content.load_json(PACKS_DATA_WEB), ui.FACE_USER, char_w)
     app.look.output_face = rippope.FACE_OUTPUT
     app.look.math_faces = rippope.MathFaces {
         upright: rippope.FACE_MATH, italic: rippope.FACE_MATH_ITALIC, scale: rippope.MATH_SCALE,
@@ -141,13 +148,52 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     }
 }
 
-/// Starts a program on the page's compilers.
-priv fn send(kind: str, run: u64, l: lang.Language, source: str, move inputs: Vec<str>, limit_ms: u64) needs { Page } {
-    let spec = l.spec()
-    // The browser's compiler comes without this header too.
-    let shim = if spec.files.is_empty() { "" } else { spec.files[0].1.clone() }
-    let job = Job { kind: kind.clone(), run, lang: spec.id.clone(), source: source.clone(), shim: move shim, inputs: move inputs, limit_ms }
+priv fn send_job(job: Job) needs { Page } {
     Page.run(std.bytes.of_str(std.json.encode(job)))
+}
+
+priv fn parse_verdict(s: str) -> judge.Verdict {
+    if s == "Accepted" {
+        .Accepted
+    } else if s == "WrongAnswer" {
+        .WrongAnswer
+    } else if s == "TimeLimitExceeded" {
+        .TimeLimitExceeded
+    } else if s == "MemoryLimitExceeded" {
+        .MemoryLimitExceeded
+    } else if s == "RuntimeError" {
+        .RuntimeError
+    } else if s == "CompileError" {
+        .CompileError
+    } else {
+        .JudgeError
+    }
+}
+
+priv fn parse_diff_kind(s: str) -> judge.DiffLineKind {
+    if s == "Expected" {
+        .Expected
+    } else if s == "Actual" {
+        .Actual
+    } else {
+        .Same
+    }
+}
+
+priv fn parse_diags(raw: Vec<DiagAnswer>) -> Vec<lang.Diagnostic> {
+    let out: Vec<lang.Diagnostic> = []
+    for d in raw {
+        let sev: lang.DiagnosticSeverity = if d.severity == "warning" { .Warning } else if d.severity == "info" { .Info } else { .Error }
+        out.push(lang.Diagnostic { line: d.line, col: d.col, severity: sev, message: d.message.clone() })
+    }
+    out
+}
+
+priv fn refuse_report(problem_idx: u64, l: lang.Language, total: u64, why: str) -> judge.Report {
+    judge.Report {
+        problem_idx, lang: l, overall: .JudgeError, compile_ms: 0, max_runtime_ms: 0, passed: 0, total,
+        compile_stderr: why.clone(), diagnostics: [], cases: [],
+    }
 }
 
 /// Does what the app asked for since the last frame.
@@ -157,16 +203,23 @@ priv fn perform(mut s: Session) needs { Hosts } {
         match move e {
             .Judge { req } => {
                 let run = req.run
-                let g = judge.Grader.new(move req)
-                if g.req.lang.spec().in_browser {
-                    let inputs: Vec<str> = []
-                    for c in g.req.cases {
-                        inputs.push(c.input.clone())
+                let total = req.cases.len()
+                if req.lang.spec().in_browser {
+                    let custom_cases: Vec<JobCase> = []
+                    if !req.is_official {
+                        for c in req.cases {
+                            custom_cases.push(JobCase { label: c.label.clone(), input: c.input.clone(), expected: c.expected.clone() })
+                        }
                     }
-                    send("judge", run, g.req.lang, g.req.source, move inputs, g.req.time_limit_ms)
-                    s.judging = .Some(move g)
+                    let kind = if req.is_official { "judge_official" } else { "judge_custom" }
+                    let pid = if !req.problem_id.is_empty() { req.problem_id.clone() } else { s.app.world.lib.problems[req.problem_idx].id.clone() }
+                    send_job(Job {
+                        kind, run, lang: req.lang.spec().id.clone(), problem_id: pid, source: req.source.clone(),
+                        custom_cases: move custom_cases, trace_input: "", limit_ms: req.time_limit_ms, memory_limit_mb: req.memory_limit_mb,
+                    })
+                    s.judging = .Some(ActiveJudge { run, problem_idx: req.problem_idx, lang: req.lang, total, cases: [] })
                 } else {
-                    s.app.judged(run, g.refuse("The browser can judge ${lang.list_labels({ spec => spec.in_browser })}. Pick one of them in Preferences, or use the desktop app."))
+                    s.app.judged(run, .Done { report: refuse_report(req.problem_idx, req.lang, total, "The web judge supports ${lang.list_labels({ spec => spec.in_browser })}. Pick one in Preferences, or use the desktop app.") })
                 }
             },
             .StopJudge { .. } => {
@@ -175,10 +228,14 @@ priv fn perform(mut s: Session) needs { Hosts } {
             },
             .Trace { req } => {
                 if req.lang.spec().traces_in_browser {
-                    send("trace", req.run, req.lang, req.source, [req.input.clone()], judge.TRACE_TIMEOUT_NS / 1_000_000)
+                    let pid = s.app.world.lib.problems[req.problem_idx].id.clone()
+                    send_job(Job {
+                        kind: "trace", run: req.run, lang: req.lang.spec().id.clone(), problem_id: pid, source: req.source.clone(),
+                        custom_cases: [], trace_input: req.input.clone(), limit_ms: judge.TRACE_TIMEOUT_NS / 1_000_000, memory_limit_mb: 512,
+                    })
                     s.tracing = .Some(move req)
                 } else {
-                    s.app.traced(judge.trace_from(req, "In the browser the debugger follows ${lang.list_labels({ spec => spec.traces_in_browser })} only. Pick it in Preferences, or use the desktop app.", "", "", ""))
+                    s.app.traced(judge.trace_from(req, "On the web the debugger follows ${lang.list_labels({ spec => spec.traces_in_browser })} for now. Pick it in Preferences, or use the desktop app.", "", "", ""))
                 }
             },
             .StopTrace { .. } => {
@@ -188,12 +245,7 @@ priv fn perform(mut s: Session) needs { Hosts } {
             .Play { cue } => s.sound.play(cue),
             .Mute { on } => s.sound.set_muted(on),
             .Keep { parcel } => {
-                let trouble: Option<str> = match Page.save(std.bytes.of_str(parcel.key), std.bytes.of_str(parcel.text)) {
-                    1 => .None,
-                    2 => .Some("the browser's storage for this page is full"),
-                    _ => .Some("the browser does not let this page store anything"),
-                }
-                s.app.kept(parcel.key, parcel.rev, trouble)
+                Page.save(std.bytes.of_str(parcel.key), std.bytes.of_str(parcel.text), parcel.rev)
             },
             .Copy { text } => {
                 let _ = s.sh.clipboard_write(text)
@@ -310,23 +362,35 @@ pub fn note(raw: u64, text: [u8]) {
     std.hot.box_put(raw, move s)
 }
 
-/// Takes a `JudgeAnswer`: the next step of the run under way.
+/// Takes a `KeptAnswer` once cloud/local persistence settles.
+@export("rippope_web_kept")
+pub fn kept_done(raw: u64, answer: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    let decoded: Option<KeptAnswer> = try { .Some(std.json.decode_bytes<KeptAnswer>(answer)?) } catch { std.json.Bad { .. } => .None }
+    if decoded is .Some(a) {
+        let trouble: Option<str> = if a.trouble.is_empty() { .None } else { .Some(a.trouble) }
+        s.app.kept(a.key, a.rev, trouble)
+        s.w.invalidate()
+    }
+    std.hot.box_put(raw, move s)
+}
+
+/// Takes a `JudgeAnswer`: the next server-graded step of the run under way.
 @export("rippope_web_judged")
 pub fn judged(raw: u64, answer: [u8]) {
     let s = std.hot.box_take<Session>(raw)
-    if move std.mem.replace(mut s.judging, .None) is .Some(g) {
-        let run = g.req.run
+    if move std.mem.replace(mut s.judging, .None) is .Some(active) {
+        let run = active.run
         let a: Option<JudgeAnswer> = try { .Some(std.json.decode_bytes<JudgeAnswer>(answer)?) } catch { std.json.Bad { .. } => .None }
         if a is .None {
-            s.app.judged(run, g.refuse("The browser's judge gave an answer that makes no sense"))
+            s.app.judged(run, .Done { report: refuse_report(active.problem_idx, active.lang, active.total, "The cloud judge returned an unreadable answer") })
         } else if a is .Some(a) {
             if a.run != run {
-                // It is about a run that was given up.
-                s.judging = .Some(move g)
+                s.judging = .Some(move active)
             } else {
-                let is_over = tell(mut s.app, mut g, a)
+                let is_over = tell(mut s.app, mut active, a)
                 if !is_over {
-                    s.judging = .Some(move g)
+                    s.judging = .Some(move active)
                 }
             }
         }
@@ -335,22 +399,47 @@ pub fn judged(raw: u64, answer: [u8]) {
     std.hot.box_put(raw, move s)
 }
 
-/// Grades one step and tells the app. Returns whether that was the last.
-priv fn tell(mut app: rippope.AppState, mut g: judge.Grader, a: JudgeAnswer) -> bool {
-    let run = g.req.run
+priv fn tell(mut app: rippope.AppState, mut active: ActiveJudge, a: JudgeAnswer) -> bool {
+    let run = active.run
     if !a.trouble.is_empty() {
-        app.judged(run, g.refuse(a.trouble))
+        app.judged(run, .Done { report: refuse_report(active.problem_idx, active.lang, active.total, a.trouble) })
         return true
     }
     if a.built is .Some(b) {
-        app.judged(run, g.built(b.ok, b.log, b.ms))
-        return !b.ok
+        if b.ok {
+            app.judged(run, .Built { ms: b.ms })
+            return false
+        }
+        app.judged(run, .Done { report: judge.Report {
+            problem_idx: active.problem_idx, lang: active.lang, overall: .CompileError,
+            compile_ms: b.ms, max_runtime_ms: 0, passed: 0, total: active.total,
+            compile_stderr: b.log.clone(), diagnostics: parse_diags(b.diagnostics), cases: [],
+        } })
+        return true
     }
-    if a.ran is .Some(r) {
-        app.judged(run, g.tested(judge.Run { stdout: r.stdout.clone(), stderr: r.stderr.clone(), exit_code: r.exit_code, timed_out: r.timed_out, elapsed_ms: r.elapsed_ms, peak_kb: r.peak_kb }))
+    if a.tested is .Some(t) {
+        let diffs: Vec<judge.DiffLine> = []
+        for d in t.diff_lines {
+            diffs.push(judge.DiffLine { kind: parse_diff_kind(d.kind), text: d.text.clone() })
+        }
+        let res = judge.TestCaseResult {
+            index: t.index, label: t.label.clone(), is_hidden: t.is_hidden, verdict: parse_verdict(t.verdict),
+            runtime_ms: t.runtime_ms, exit_code: t.exit_code, actual: t.actual.clone(), stderr: t.stderr.clone(),
+            diff_lines: move diffs, marks: t.marks.clone(),
+        }
+        active.cases.push(res.clone())
+        app.judged(run, .Tested { result: move res })
         return false
     }
-    app.judged(run, g.finish())
+    if a.done is .Some(d) {
+        app.judged(run, .Done { report: judge.Report {
+            problem_idx: active.problem_idx, lang: active.lang, overall: parse_verdict(d.overall),
+            compile_ms: d.compile_ms, max_runtime_ms: d.max_runtime_ms, passed: d.passed, total: d.total,
+            compile_stderr: d.compile_stderr.clone(), diagnostics: parse_diags(d.diagnostics), cases: active.cases.clone(),
+        } })
+        return true
+    }
+    app.judged(run, .Done { report: refuse_report(active.problem_idx, active.lang, active.total, "The cloud judge ended without a summary") })
     true
 }
 

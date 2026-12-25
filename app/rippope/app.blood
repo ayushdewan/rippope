@@ -61,14 +61,17 @@ pub fn editor_viewport_id() -> ui.Id {
 }
 
 pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
-    let lib = content.load()
+    AppState.new_with(content.load(), code_face, char_w)
+}
+
+pub fn AppState.new_with(move lib: content.Library, code_face: u8, char_w: f32) -> AppState {
     let edit = rippope.edit.State.new(lib.starter(lib.problems[0], .Cpp), .Cpp)
     let s = AppState {
         view: .Editor, look: Look.new(code_face, char_w), out: Outbox.new(), vault: vault.State.new(), stashed: edit.ed.version(),
         map: rippope.map.State.new(), run: rippope.run.State.new(lib.problems.len()), debug: rippope.debug.State.new(), prefs: rippope.prefs.State.new(), dev: rippope.dev.State.new(),
         left_open: true, right_open: true, edit: move edit, world: World { campaign: campaign.State.new(lib), lib: move lib, room: 0 },
     }
-    s.out.say("⌘↵: Run Local Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
+    s.out.say("⌘↵: Run Judge  •  ⌘S: Save  •  ⌘M: Dungeon Map  •  ⌘⇧F: Format")
     s
 }
 
