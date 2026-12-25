@@ -50,6 +50,13 @@ pub enum IterState {
     Detached,
 }
 
+@derive(Copy, Eq, Show)
+pub enum OverloadCause {
+    Grew,
+    Used,
+    Filled,
+}
+
 /// Details of the variable that exceeded `MAX_ELEMENTS` and broke the factory.
 @derive(Eq, Show)
 pub struct OverloadInfo {
@@ -57,6 +64,8 @@ pub struct OverloadInfo {
     pub kind: ValueKind,
     pub count: u64,
     pub limit: u64,
+    pub cap: u64,
+    pub cause: OverloadCause,
 }
 
 /// Something a variable or nested child held at some point.
@@ -82,6 +91,21 @@ pub struct Value {
     pub iter_state: IterState,
     pub iter_target: str,
     pub iter_path: Vec<u64>,
+    /// Optional metadata hint from the tracer (`k=v;k=v`).
+    pub hint: str,
+}
+
+pub fn Value.hint_of(v: Value, key: str) -> Option<str> {
+    if v.hint.is_empty() {
+        return .None
+    }
+    for part in v.hint.split(";") {
+        let eq = "${key}="
+        if part.starts_with(eq) {
+            return .Some(part[eq.len()..part.len()].clone())
+        }
+    }
+    .None
 }
 
 pub fn Value.is_scalar(v: Value) -> bool {
@@ -95,7 +119,7 @@ pub fn Value.is_nested(v: Value) -> bool {
 pub fn Value.empty(kind: ValueKind) -> Value {
     Value {
         name: "", kind, size: 0, elements: 0, items: [], keys: [], rows: [], kids: [], key_kids: [],
-        iter_state: .None, iter_target: "", iter_path: [],
+        iter_state: .None, iter_target: "", iter_path: [], hint: "",
     }
 }
 
@@ -282,11 +306,11 @@ priv fn format_iter_label(state: IterState, target: str, path: Vec<u64>, elem: s
     }
 }
 
-priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, values: Vec<Value>) -> Value {
+priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, hint: str, values: Vec<Value>) -> Value {
     let v = Value {
         name: name.clone(), kind, size, elements: if size == 0 { 1 } else { size },
         items: [], keys: [], rows: [], kids: [], key_kids: [],
-        iter_state: .None, iter_target: "", iter_path: [],
+        iter_state: .None, iter_target: "", iter_path: [], hint: hint.clone(),
     }
     if kind == .Iter {
         let parts = body.split("\u{1f}")
@@ -439,8 +463,9 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
     t.ending = .Limit
     for line in raw.split("\n") {
         let f = line.split("\t")
-        if f[0] == "N" && f.len() == 6 && number(f[1]) == t.values.len() {
-            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5], t.values))
+        if f[0] == "N" && (f.len() == 6 || f.len() == 7) && number(f[1]) == t.values.len() {
+            let hint = if f.len() == 7 { f[6] } else { "" }
+            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5], hint, t.values))
         } else if f[0] == "S" && f.len() == 6 {
             let ids: Vec<u64> = []
             if !f[5].is_empty() {
@@ -459,8 +484,21 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
                 let vname = if parts.len() > 0 { parts[0].clone() } else { "variable" }
                 let vkind: ValueKind = if parts.len() > 1 { kind_of(parts[1]) } else { ValueKind.Seq }
                 let vcount = if parts.len() > 2 { number(parts[2]) } else { MAX_ELEMENTS }
-                t.overload = .Some(OverloadInfo { name: vname.clone(), kind: vkind, count: vcount, limit: MAX_ELEMENTS })
-                t.message = "${vname} reached ${vcount} elements (factory limit: ${MAX_ELEMENTS})"
+                let vcap = if parts.len() > 3 { number(parts[3]) } else { vcount }
+                let vcause: OverloadCause = if parts.len() > 4 {
+                    match parts[4] {
+                        "used" => .Used,
+                        "filled" => .Filled,
+                        _ => .Grew,
+                    }
+                } else {
+                    .Grew
+                }
+                t.overload = .Some(OverloadInfo { name: vname.clone(), kind: vkind, count: vcount, limit: MAX_ELEMENTS, cap: vcap, cause: vcause })
+                t.message = match vcause {
+                    .Used | .Filled => "${vname} used ${vcount} of its ${vcap} slots (factory limit: ${MAX_ELEMENTS})",
+                    .Grew => "${vname} reached ${vcount} elements (factory limit: ${MAX_ELEMENTS})",
+                }
             } else {
                 t.ending = if f[1] == "ok" { .Finished } else if f[1] == "crash" { .Crashed } else { .Limit }
                 t.message = f[4].clone()
@@ -490,13 +528,91 @@ priv fn command(program: str, move args: Vec<str>, cwd: str, timeout_ns: u64) ->
     std.sys.Command { program: program.clone(), args: move args, cwd: cwd.clone(), stdout: .Capture, stderr: .Capture, timeout_ns }
 }
 
+priv struct TracePlan {
+    helpers: Vec<str>,
+    run_cmd: str,
+}
+
+priv fn trace_plan(l: lang.Language, spec: lang.Spec, py: str) -> Option<TracePlan> {
+    if spec.tracer == .None {
+        return .None
+    }
+    match l {
+        .Cpp => .Some(TracePlan { helpers: ["trace.hpp", "instrument.py"], run_cmd: "exec ./traced" }),
+        .Python => .Some(TracePlan { helpers: ["trace_py.py"], run_cmd: "exec ${py} trace_py.py" }),
+        .Rust => .Some(TracePlan { helpers: ["trace_rs.rs", "instrument_rs.py"], run_cmd: "exec ./traced" }),
+        .Blood => .Some(TracePlan { helpers: ["trace_blood.c", "trace_blood.tmpl", "instrument_blood.py"], run_cmd: "exec ./traced" }),
+        .Plain => .None,
+    }
+}
+
+priv fn parse_source_line(text: str, source_name: str) -> Option<u64> {
+    let needle = "${source_name}:"
+    let nlen = needle.len()
+    if nlen == 0 || text.len() < nlen {
+        return .None
+    }
+    let last = text.len() - nlen + 1
+    for i in 0..last {
+        let matched = true
+        for j in 0..nlen {
+            if text.byte(i + j) != needle.byte(j) {
+                matched = false
+                break
+            }
+        }
+        if matched {
+            let k = i + nlen
+            let start = k
+            while k < text.len() && text.byte(k) >= '0' && text.byte(k) <= '9' {
+                k += 1
+            }
+            if k > start {
+                let n = number(text[start..k])
+                if n > 0 {
+                    return .Some(n - 1)
+                }
+            }
+        }
+    }
+    .None
+}
+
+priv fn first_non_empty_line(text: str) -> str {
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if !trimmed.is_empty() {
+            return trimmed
+        }
+    }
+    ""
+}
+
+priv fn synthesize_trap_ending(mut t: Trace, exit_code: i32, err_text: str, source_name: str) {
+    if t.steps.is_empty() || t.ending != .Limit || exit_code == 0 {
+        return
+    }
+    let trimmed = err_text.trim()
+    if trimmed.is_empty() {
+        return
+    }
+    if trimmed.contains("blood trap:") || trimmed.contains("panicked at") {
+        t.ending = .Crashed
+        t.end_line = parse_source_line(trimmed, source_name) ?? t.steps[t.steps.len() - 1].line
+        t.message = truncate_preview(first_non_empty_line(trimmed), MAX_CAPTURED_PREVIEW)
+    }
+}
+
+priv fn command_with_env(program: str, move args: Vec<str>, cwd: str, timeout_ns: u64, move env: Option<Vec<str>>) -> std.sys.Command {
+    std.sys.Command { program: program.clone(), args: move args, cwd: cwd.clone(), env: move env, stdout: .Capture, stderr: .Capture, timeout_ns }
+}
+
 /// Runs `req.source` on `req.input` and records it, or returns nothing once `stop` gives the recording up.
 pub fn run_trace(req: TraceRequest, env: Env, stop: Stop) -> Option<Trace> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Meter } {
     let spec = req.lang.spec()
-    let helpers: Vec<str> = match spec.tracer {
-        .None => return .Some(failed_trace(req, "The debugger follows ${lang.list_labels({ s => s.tracer != .None })}. Pick one of them in Preferences.")),
-        .Instrumented => ["trace.hpp", "instrument.py"],
-        .Interpreted => ["trace_py.py"],
+    let py = pick_program(lang.Language.Python.spec().run.programs, env)
+    let .Some(plan) = trace_plan(req.lang, spec, py) else {
+        return .Some(failed_trace(req, "The debugger follows ${lang.list_labels({ s => s.tracer != .None })}. Pick one of them in Preferences."))
     }
     let work_dir = "${env.tmp_dir}/rippope_trace_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
     if !make_dir_quiet(work_dir) {
@@ -505,7 +621,7 @@ pub fn run_trace(req: TraceRequest, env: Env, stop: Stop) -> Option<Trace> needs
     defer {
         let _ = remove_tree_quiet(work_dir)
     }
-    for name in helpers {
+    for name in plan.helpers {
         let .Some(text) = read_text_file("${req.helpers}/${name}") else {
             return .Some(failed_trace(req, "The debugger's ${name} is missing from ${req.helpers}."))
         }
@@ -515,24 +631,26 @@ pub fn run_trace(req: TraceRequest, env: Env, stop: Stop) -> Option<Trace> needs
         return .Some(failed_trace(req, "Could not write the program to ${work_dir}."))
     }
 
-    let py = pick_program(lang.Language.Python.spec().run.programs, env)
     let ready = if spec.tracer == .Instrumented { build_traced(req, spec, env, work_dir, py, stop) } else { check_source(req, spec, env, work_dir, stop) }
     match move ready {
         .Ready => {},
         .Stopped => return .None,
         .Failed { trace } => return .Some(move trace),
     }
-    let run = if spec.tracer == .Instrumented { "exec ./traced" } else { "exec ${py} trace_py.py" }
     // Output goes to a file rather than a pipe, so the program can tell how much it has printed.
-    match watch(command("/bin/sh", ["-c", "${run} < input.txt > output.txt 2> errors.txt"], work_dir, TRACE_TIMEOUT_NS), "", req.run, stop, 0).end {
+    let exit_code: i32 = 0
+    match watch(command("/bin/sh", ["-c", "${plan.run_cmd} < input.txt > output.txt 2> errors.txt"], work_dir, TRACE_TIMEOUT_NS), "", req.run, stop, 0).end {
         .Stopped => return .None,
         .Lost => return .Some(failed_trace(req, "Failed to start the program")),
+        .Exited { code } => { exit_code = code },
         _ => {},
     }
     let raw = read_text_file("${work_dir}/trace.txt") ?? ""
+    let err_text = read_text_file("${work_dir}/errors.txt") ?? ""
     let t = read_trace(req, raw, read_text_file("${work_dir}/output.txt") ?? "")
+    synthesize_trap_ending(mut t, exit_code, err_text, req.lang.source_name())
     if t.ending == .Failed && raw.is_empty() {
-        t.message = truncate_preview(read_text_file("${work_dir}/errors.txt") ?? "The program did not start.", MAX_CAPTURED_PREVIEW)
+        t.message = truncate_preview(if err_text.is_empty() { "The program did not start." } else { err_text }, MAX_CAPTURED_PREVIEW)
     }
     .Some(move t)
 }
@@ -562,23 +680,35 @@ priv fn check_source(req: TraceRequest, spec: lang.Spec, env: Env, work_dir: str
     }
 }
 
-/// Instruments and compiles a C++ program.
+/// Instruments and compiles a C++, Rust, or Blood program.
 priv fn build_traced(req: TraceRequest, spec: lang.Spec, env: Env, work_dir: str, py: str, stop: Stop) -> Prepared needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Meter } {
     let .Some(tool) = spec.build else { return .Ready }
-    let cxx = pick_program(tool.programs, env)
-    let steps: [Vec<str>; 2] = [
-        [py.clone(), "instrument.py", "solution.cpp", "traced.cpp", work_dir.clone()],
-        [
-            // Checks turn mistakes that would silently corrupt memory into a stop on the right line.
-            cxx.clone(), "-std=c++20", "-O0", "-w", "-I", work_dir.clone(), "-ftrivial-auto-var-init=pattern",
-            "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE",
-            "-fsanitize=bounds,signed-integer-overflow,integer-divide-by-zero",
-            "-fsanitize-trap=bounds,signed-integer-overflow,integer-divide-by-zero",
-            "traced.cpp", "-o", "traced",
+    let compiler = pick_program(tool.programs, env)
+    let env_vars = tool_env(tool, env)
+    let timeout_ns = if tool.limit_ms > 0 { tool.limit_ms * 1_000_000u64 } else { 20_000_000_000u64 }
+    let steps: Vec<Vec<str>> = match req.lang {
+        .Cpp => [
+            [py.clone(), "instrument.py", "solution.cpp", "traced.cpp", work_dir.clone()],
+            [
+                // Checks turn mistakes that would silently corrupt memory into a stop on the right line.
+                compiler.clone(), "-std=c++20", "-O0", "-w", "-I", work_dir.clone(), "-ftrivial-auto-var-init=pattern",
+                "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE",
+                "-fsanitize=bounds,signed-integer-overflow,integer-divide-by-zero",
+                "-fsanitize-trap=bounds,signed-integer-overflow,integer-divide-by-zero",
+                "traced.cpp", "-o", "traced",
+            ],
         ],
-    ]
+        .Rust => [
+            [py.clone(), "instrument_rs.py", "solution.rs", "traced.rs", compiler.clone(), work_dir.clone(), "traced"],
+        ],
+        .Blood => [
+            [py.clone(), "instrument_blood.py", "solution.blood", compiler.clone(), work_dir.clone(), "traced"],
+        ],
+        _ => return .Failed { trace: failed_trace(req, "No instrumented tracer is configured for ${spec.label}.") },
+    }
     for step in steps {
-        match watch(command(step[0], step.slice(1, step.len()), work_dir, 20_000_000_000u64), "", req.run, stop, 0).end {
+        let cmd = command_with_env(step[0], step.slice(1, step.len()), work_dir, timeout_ns, env_vars.clone())
+        match watch(cmd, "", req.run, stop, 0).end {
             .Exited { code: 0 } => continue,
             .Stopped => return .Stopped,
             _ => {},

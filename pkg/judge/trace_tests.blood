@@ -48,7 +48,7 @@ test "C++ is recorded line by line with its containers" {
         assert t.output == "3\n"
         assert history(t, "n") == ["", "3", "2", "1", "0"]
         assert history(t, "v") == ["", "0", "0 1", "0 1 4"]
-        assert history(t, "pq") == ["", "0", "1 0", "4 1 0"]
+        assert history(t, "pq") == ["", "0", "1 0", "4 0 1"]
         assert history(t, "b") == ["7"]
         assert kind(t, "st") == .Stack && kind(t, "q") == .Queue && kind(t, "pq") == .Heap
         assert kind(t, "s") == .Set && kind(t, "m") == .Map && kind(t, "p") == .Rec && kind(t, "g") == .Grid
@@ -241,16 +241,206 @@ test "overload breaker catches nested string grids and map keys, tags bitsets as
         let py_key = trace(.Python, "x = 1\nd = {tuple(range(1000)): 1}\nprint(len(d))\n", "")
         assert py_key.ending == .Overload
 
-        let bs = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    bitset<600> b;\n    cout << b.count() << '\\n';\n}\n", "")
-        let .Some(bs_info) = bs.overload else { assert false }
-        assert bs.ending == .Overload && bs_info.kind == .Seq && bs_info.count == 600
+        let bs_empty = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    bitset<600> b;\n    cout << b.count() << '\\n';\n}\n", "")
+        assert bs_empty.ending == .Finished
 
-        let vec_big = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n", "")
+        let bs = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    bitset<600> b;\n    b.set();\n    cout << b.count() << '\\n';\n}\n", "")
+        let .Some(bs_info) = bs.overload else { assert false }
+        assert bs.ending == .Overload && bs_info.kind == .Seq && bs_info.count == 600 && bs_info.cause == .Filled
+
+        let vec_uniform = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n", "")
+        assert vec_uniform.ending == .Finished
+        let .Some(vu) = latest(vec_uniform, "big") else { assert false }
+        assert vu.hint_of("cap") == .Some("600") && vu.hint_of("base") == .Some("7")
+
+        let vec_big = trace(.Cpp, "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600);\n    iota(big.begin(), big.end(), 1);\n    cout << big.size() << '\\n';\n}\n", "")
         let .Some(v_info) = vec_big.overload else { assert false }
-        assert vec_big.ending == .Overload && v_info.count == 600 && vec_big.end_line == 4
+        assert vec_big.ending == .Overload && v_info.count == 600 && v_info.cause == .Filled && vec_big.end_line == 5
 
         let py_big = trace(.Python, "x = 1\nbig = list(range(600))\nprint(len(big))\n", "")
         let .Some(p_info) = py_big.overload else { assert false }
-        assert py_big.ending == .Overload && p_info.count == 600 && py_big.end_line == 1
+        assert py_big.ending == .Overload && p_info.count >= MAX_ELEMENTS && py_big.end_line == 1
+    }
+}
+
+test "read_trace keeps 7-field hints and parses 5-part overload cap and cause" {
+    let req = TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: "", input: "" }
+    let raw = "N\t0\ta\tseq\t2\t1\u{1f}2\tcap=1000005;mode=dense;base=7\nS\t2\t1\t0\tmain\t0\nE\toverload\t5\t0\ta\u{1f}seq\u{1f}520\u{1f}1000005\u{1f}used\n"
+    let t = read_trace(req, raw, "")
+    assert t.values.len() == 1
+    assert t.values[0].hint_of("cap") == .Some("1000005")
+    assert t.values[0].hint_of("mode") == .Some("dense")
+    assert t.values[0].hint_of("base") == .Some("7")
+    assert t.ending == .Overload
+    let .Some(info) = t.overload else { assert false }
+    assert info.name == "a" && info.count == 520 && info.cap == 1000005 && info.cause == .Used
+    assert t.message == "a used 520 of its 1000005 slots (factory limit: ${MAX_ELEMENTS})"
+}
+
+test "big buffers for C arrays, vectors, and Python lists track active slots without jamming" {
+    provide { std.sys.Host, Meter } {
+        let limit_ns: u64 = 8_000_000_000u64
+
+        let cses_1144 = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\ntypedef pair<ll, ll> pll;\nconst int MAXN = 1000000 + 5;\nint n, q;\nll p[MAXN], segtree[4*MAXN];\npair<int, pll> queries[MAXN];\nvector<ll> comp;\nll query(int k, int l, int r, int i, int j) {\n    if (j < l || i > r) return 0;\n    if (i <= l && r <= j) return segtree[k];\n    int m = (l + r) / 2;\n    return query(2 * k, l, m, i, j) + query(2 * k + 1, m + 1, r, i, j);\n}\nvoid update(int k, int i, int j, int pos, ll new_val) {\n    if (i == j) segtree[k] += new_val;\n    else {\n        int m = (i + j) / 2;\n        if (pos <= m) update(2 * k, i, m, pos, new_val);\n        else update(2 * k + 1, m + 1, j, pos, new_val);\n        segtree[k] = segtree[2 * k] + segtree[2 * k + 1];\n    }\n}\nint find_idx(ll val) {\n    return lower_bound(comp.begin(), comp.end(), val) - comp.begin();\n}\nint main() {\n    cin >> n >> q;\n    for (int i = 0; i < n; i++) { cin >> p[i]; comp.push_back(p[i]); }\n    for (int i = 0; i < q; i++) {\n        char c;\n        cin >> c >> queries[i].second.first >> queries[i].second.second;\n        queries[i].first = (c == '!');\n        comp.push_back(queries[i].second.second);\n        if (c == '?') comp.push_back(queries[i].second.first);\n    }\n    comp.push_back(0);\n    sort(comp.begin(), comp.end());\n    int comp_idx = (int)comp.size() - 1;\n    for (int i = 0; i < n; i++) update(1, 0, comp_idx, find_idx(p[i]), 1);\n    for (int i = 0; i < q; i++) {\n        if (queries[i].first) {\n            ll k = queries[i].second.first - 1, x = queries[i].second.second;\n            update(1, 0, comp_idx, find_idx(p[k]), -1);\n            p[k] = x;\n            update(1, 0, comp_idx, find_idx(p[k]), 1);\n        } else {\n            cout << query(1, 0, comp_idx, find_idx(queries[i].second.first), find_idx(queries[i].second.second)) << '\\n';\n        }\n    }\n}\n"
+        let sample = "5 3\n3 7 2 2 5\n? 2 3\n! 3 6\n? 2 4\n"
+
+        let t0 = std.sys.Clock.now()
+        let t1144 = trace(.Cpp, cses_1144, sample)
+        assert std.sys.Clock.now() - t0 < limit_ns
+        assert t1144.ending == .Finished && t1144.output == "3\n2\n"
+        let .Some(p_val) = latest(t1144, "p") else { assert false }
+        assert p_val.hint_of("cap") == .Some("1000005") && p_val.items.len() >= 5
+        assert p_val.items[0] == "3" && p_val.items[1] == "7" && p_val.items[2] == "6" && p_val.items[3] == "2" && p_val.items[4] == "5"
+        let .Some(q_val) = latest(t1144, "queries") else { assert false }
+        assert q_val.kids.len() == 3
+        let .Some(seg_val) = latest(t1144, "segtree") else { assert false }
+        assert seg_val.size < 64
+
+        let cses_vec = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nconst int MAXN = 1000000 + 5;\nvector<ll> segtree(4 * MAXN);\nint main() {\n    segtree[1] = 5;\n    segtree[2] = 3;\n    cout << segtree[1] + segtree[2] << '\\n';\n}\n"
+        let t1 = std.sys.Clock.now()
+        let tv = trace(.Cpp, cses_vec, "")
+        assert std.sys.Clock.now() - t1 < limit_ns
+        assert tv.ending == .Finished && tv.output == "8\n"
+
+        let t2 = std.sys.Clock.now()
+        let py_seg = trace(.Python, "seg = [0] * (4 * 10**6)\nseg[1] = 5\nseg[3] = 2\nprint(seg[1] + seg[3])\n", "")
+        assert std.sys.Clock.now() - t2 < limit_ns
+        assert py_seg.ending == .Finished && py_seg.output == "7\n"
+    }
+}
+
+test "big buffers track uniform bases, sparse indices, pointer params, and 2D grids" {
+    provide { std.sys.Host, Meter } {
+        let limit_ns: u64 = 8_000_000_000u64
+
+        let bfs = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nconst ll INF = 1000000000000LL;\nint main() {\n    vector<vector<int>> adj = {{1, 2}, {3}, {3}, {}};\n    vector<ll> dist(1000005, INF);\n    queue<int> q;\n    dist[0] = 0; q.push(0);\n    while (!q.empty()) {\n        int u = q.front(); q.pop();\n        for (int v : adj[u]) if (dist[v] == INF) { dist[v] = dist[u] + 1; q.push(v); }\n    }\n    cout << dist[3] << '\\n';\n}\n"
+        let t3 = std.sys.Clock.now()
+        let tbfs = trace(.Cpp, bfs, "")
+        assert std.sys.Clock.now() - t3 < limit_ns
+        assert tbfs.ending == .Finished
+        let .Some(dv) = latest(tbfs, "dist") else { assert false }
+        assert dv.hint_of("base").is_some()
+
+        let sparse = "#include <bits/stdc++.h>\nusing namespace std;\nint cnt[1000005];\nint main() {\n    cnt[700000]++;\n    cnt[5]++;\n    cout << cnt[5] + cnt[700000] << '\\n';\n}\n"
+        let t4 = std.sys.Clock.now()
+        let tsp = trace(.Cpp, sparse, "")
+        assert std.sys.Clock.now() - t4 < limit_ns
+        assert tsp.ending == .Finished
+        let .Some(cv) = latest(tsp, "cnt") else { assert false }
+        assert cv.kind == .Map && cv.keys == ["5", "700000"] && cv.hint_of("mode") == .Some("sparse")
+
+        let ptr = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nll seg[4000020];\nvoid build(ll* t, int k) { t[k] = 42; }\nint main() {\n    build(seg, 7);\n    cout << seg[7] << '\\n';\n}\n"
+        let t5 = std.sys.Clock.now()
+        let tptr = trace(.Cpp, ptr, "")
+        assert std.sys.Clock.now() - t5 < limit_ns
+        assert tptr.ending == .Finished
+        let .Some(ps) = latest(tptr, "seg") else { assert false }
+        assert ps.size == 8 && ps.items[7] == "42"
+
+        let dp2d = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nll dp[5005][5005];\nint main() {\n    dp[1][2] = 10;\n    dp[3][4] = 20;\n    cout << dp[1][2] + dp[3][4] << '\\n';\n}\n"
+        let t6 = std.sys.Clock.now()
+        let tdp = trace(.Cpp, dp2d, "")
+        assert std.sys.Clock.now() - t6 < limit_ns
+        assert tdp.ending == .Finished
+        let .Some(dpv) = latest(tdp, "dp") else { assert false }
+        assert dpv.kind == .Grid && dpv.rows == [5, 5, 5, 5]
+    }
+}
+
+test "big buffers handle iota, used overload, iterators, Python heapq, and Python classes" {
+    provide { std.sys.Host, Meter } {
+        let limit_ns: u64 = 8_000_000_000u64
+
+        let iota_src = "#include <bits/stdc++.h>\nusing namespace std;\nint par[1000005];\nint main() {\n    int n = 5;\n    iota(par, par + n, 0);\n    cout << par[4] << '\\n';\n}\n"
+        let t7 = std.sys.Clock.now()
+        let tiota = trace(.Cpp, iota_src, "")
+        assert std.sys.Clock.now() - t7 < limit_ns
+        assert tiota.ending == .Finished
+        let .Some(pv) = latest(tiota, "par") else { assert false }
+        assert pv.kind == .Seq && pv.size == 5
+
+        let used_ov = "#include <bits/stdc++.h>\nusing namespace std;\nint a[1000005];\nint main() {\n    for (int i = 0; i < 600; i++) a[i] = 1;\n    cout << a[0] << '\\n';\n}\n"
+        let t8 = std.sys.Clock.now()
+        let tov = trace(.Cpp, used_ov, "")
+        assert std.sys.Clock.now() - t8 < limit_ns
+        assert tov.ending == .Overload
+        let .Some(ovi) = tov.overload else { assert false }
+        assert ovi.cause == .Used
+
+        let iter_src = "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\ntypedef pair<ll, ll> pll;\nconst int MAXN = 1000005;\npair<int, pll> queries[MAXN];\nint main() {\n    vector<int> v(1000000, 0);\n    v[0] = 1; v[1] = 3; v[2] = 5;\n    auto it = lower_bound(v.begin(), v.end(), 3);\n    queries[0].first = 1;\n    cout << (it - v.begin()) << '\\n';\n}\n"
+        let t9 = std.sys.Clock.now()
+        let titer = trace(.Cpp, iter_src, "")
+        assert std.sys.Clock.now() - t9 < limit_ns
+        assert titer.ending == .Finished
+
+        let py_hq = trace(.Python, "import heapq\nh = []\nheapq.heappush(h, 4)\nheapq.heappush(h, 1)\nheapq.heappush(h, 3)\nheapq.heappush(h, 0)\nprint(h[0])\n", "")
+        assert py_hq.ending == .Finished
+        let .Some(hv) = latest(py_hq, "h") else { assert false }
+        assert hv.kind == .Heap && hv.items == ["0", "1", "3", "4"]
+
+        let py_cls = trace(.Python, "class Box:\n    def __init__(self):\n        self.a = [0] * (10**5)\n    def set(self, i, v):\n        self.a[i] = v\n    def get(self, i):\n        return self.a[i]\n    def __priv(self, i):\n        return self.a[i]\nb = Box()\nb.set(3, 99)\nprint(b.get(3))\n", "")
+        assert py_cls.ending == .Finished && py_cls.output == "99\n"
+    }
+}
+
+test "Rust is recorded with containers, borrows, big buffers, crashes, and limits" {
+    provide { std.sys.Host, Meter } {
+        let src = "use std::collections::{BinaryHeap, BTreeMap, BTreeSet, VecDeque};\nuse std::cmp::Reverse;\nuse std::io::{self, Read};\nstruct Pt { x: i64, y: i64 }\nfn update(t: &mut [i64], k: usize, val: i64) { t[k] = val; }\nfn main() {\n    let mut buf = String::new();\n    io::stdin().read_to_string(&mut buf).unwrap();\n    let mut it = buf.split_whitespace();\n    let n: i64 = it.next().unwrap().parse().unwrap();\n    let mut v: Vec<i64> = Vec::new();\n    for i in 0..n { v.push(i * i); }\n    let mut q: VecDeque<i64> = VecDeque::new();\n    let mut pq: BinaryHeap<i64> = BinaryHeap::new();\n    let mut min_pq: BinaryHeap<Reverse<i64>> = BinaryHeap::new();\n    let mut s: BTreeSet<i64> = BTreeSet::new();\n    let mut m: BTreeMap<&str, i64> = BTreeMap::new();\n    for &x in &v { q.push_back(x); pq.push(x); min_pq.push(Reverse(x)); s.insert(x); }\n    m.insert(\"a\", 1);\n    let pt = Pt { x: 1, y: 2 };\n    let mut moved = vec![10i64, 20];\n    let kept = moved;\n    let mut seg = vec![0i64; 1_000_005];\n    update(&mut seg, 5, 42);\n    let mut cnt = vec![0i64; 1_000_005];\n    cnt[700_000] += 1;\n    cnt[5] += 1;\n    let _ = (pt.x, kept.len(), min_pq.len());\n    println!(\"{} {}\", v.len(), seg[5]);\n}\n"
+        let t = trace(.Rust, src, "3\n")
+        assert t.ending == .Finished
+        assert t.output == "3 42\n"
+        assert history(t, "v") == ["", "0", "0 1", "0 1 4"]
+        assert history(t, "pq") == ["", "0", "1 0", "4 0 1"]
+        assert kind(t, "q") == .Queue && kind(t, "pq") == .Heap && kind(t, "min_pq") == .Heap
+        assert kind(t, "s") == .Set && kind(t, "m") == .Map && kind(t, "pt") == .Rec
+        let .Some(sv) = latest(t, "seg") else { assert false }
+        assert sv.kind == .Seq && sv.size == 6 && sv.items[5] == "42" && sv.hint_of("cap") == .Some("1000005")
+        let .Some(cv) = latest(t, "cnt") else { assert false }
+        assert cv.kind == .Map && cv.keys == ["5", "700000"] && cv.hint_of("mode") == .Some("sparse")
+
+        let crash = trace(.Rust, "fn main() {\n    let v = vec![1i64, 2, 3];\n    let x = v[99];\n    println!(\"{}\", x);\n}\n", "")
+        assert crash.ending == .Crashed && crash.end_line == 2
+
+        let endless = trace(.Rust, "fn main() {\n    let mut x = 0i64;\n    while x >= 0 { x += 1; }\n}\n", "")
+        assert endless.ending == .Limit && endless.steps.len() > 1000
+
+        let ov = trace(.Rust, "fn main() {\n    let mut a = vec![0i64; 2000];\n    for i in 0..600 { a[i] = 1; }\n    println!(\"{}\", a[0]);\n}\n", "")
+        assert ov.ending == .Overload
+        let .Some(ovi) = ov.overload else { assert false }
+        assert ovi.cause == .Used
+
+        let broken = trace(.Rust, "fn main() {\n    let x: i64 = \"bad\";\n}\n", "")
+        assert broken.ending == .Failed && !broken.diagnostics.is_empty() && broken.diagnostics[0].line == 1
+    }
+}
+
+test "Blood is recorded with containers, 4-ary heap, big buffers, traps, and limits" {
+    provide { std.sys.Host, Meter } {
+        let src = "namespace solution\nstruct Pt { x: i64, y: i64 }\nfn update(mut t: Vec<i64>, k: u64, v: i64) { t[k] = v }\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let n = std.num.parse_u64((buf.to_str() ?? \"0\").trim()) ?? 0u64\n        let v: Vec<i64> = []\n        let q = std.VecDeque.new<i64>()\n        let pq = std.BinaryHeap.new<i64>()\n        let s = std.BTreeSet.new<i64>()\n        let m = Map.new<str, i64>()\n        for i in 0..n {\n            let sq = (i * i).to_i64()\n            v.push(sq)\n            q.push_back(sq)\n            pq.push(sq)\n            s.insert(sq)\n        }\n        m.insert(\"a\", 1i64)\n        let pt = Pt { x: 1, y: 2 }\n        let seg = std.Vec.filled(1_000_005u64, 0i64)\n        update(mut seg, 5u64, 42i64)\n        let cnt = std.Vec.filled(1_000_005u64, 0i64)\n        cnt[700_000] += 1\n        cnt[5] += 1\n        let out = std.bytes.Bytes.new()\n        out.push_u64(v.len())\n        out.push_str(\" \")\n        out.push_i64(seg[5])\n        out.push_str(\"\\n\")\n        let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => () }\n        let _ = pt.x\n        0u8\n    }\n}\n"
+        let t = trace(.Blood, src, "3\n")
+        assert t.ending == .Finished
+        assert t.output == "3 42\n"
+        assert kind(t, "v") == .Seq && kind(t, "q") == .Queue && kind(t, "pq") == .Heap
+        assert kind(t, "s") == .Set && kind(t, "m") == .Map && kind(t, "pt") == .Rec
+        let .Some(hv) = latest(t, "pq") else { assert false }
+        assert hv.hint_of("arity") == .Some("4")
+        let .Some(sv) = latest(t, "seg") else { assert false }
+        assert sv.kind == .Seq && sv.size == 6 && sv.items[5] == "42" && sv.hint_of("cap") == .Some("1000005")
+        let .Some(cv) = latest(t, "cnt") else { assert false }
+        assert cv.kind == .Map && cv.keys == ["5", "700000"] && cv.hint_of("mode") == .Some("sparse")
+
+        let trap = trace(.Blood, "namespace solution\npub fn main() -> u8 {\n    let v: Vec<i64> = [1, 2, 3]\n    let x = v[99]\n    let _ = x\n    0u8\n}\n", "")
+        assert trap.ending == .Crashed && trap.end_line == 3 && trap.message.contains("bounds_check")
+
+        let endless = trace(.Blood, "namespace solution\npub fn main() -> u8 {\n    let x: i64 = 0\n    while x >= 0 { x += 1 }\n    0u8\n}\n", "")
+        assert endless.ending == .Limit && endless.steps.len() > 1000
+
+        let ov = trace(.Blood, "namespace solution\npub fn main() -> u8 {\n    let a = std.Vec.filled(2000u64, 0i64)\n    for i in 0..600u64 { a[i] = 1 }\n    0u8\n}\n", "")
+        assert ov.ending == .Overload
+        let .Some(ovi) = ov.overload else { assert false }
+        assert ovi.cause == .Used
+
+        let broken = trace(.Blood, "namespace solution\npub fn main() -> u8 {\n    let x: i64 = \"bad\"\n    0u8\n}\n", "")
+        assert broken.ending == .Failed && !broken.diagnostics.is_empty() && broken.diagnostics[0].line == 2
     }
 }

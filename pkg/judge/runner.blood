@@ -102,12 +102,8 @@ priv fn filled(text: str, dir: str, name: str) -> str {
     text.replace("{src}", "${dir}/${name}").replace("{bin}", "${dir}/solution").replace("{dir}", dir)
 }
 
-/// The command that runs `tool` on the source called `name` in `dir`.
-priv fn tool_command(tool: lang.Tool, env: Env, dir: str, name: str, limit_ms: u64) -> std.sys.Command needs { std.sys.Fs } {
-    let args: Vec<str> = []
-    for a in tool.args {
-        args.push(filled(a, dir, name))
-    }
+/// Environment variables with any missing `tool.defaults` filled in when the target file exists.
+priv fn tool_env(tool: lang.Tool, env: Env) -> Option<Vec<str>> needs { std.sys.Fs } {
     let vars: Option<Vec<str>> = .None
     for (key, path) in tool.defaults {
         let is_set = false
@@ -120,6 +116,16 @@ priv fn tool_command(tool: lang.Tool, env: Env, dir: str, name: str, limit_ms: u
             vars = .Some(move all)
         }
     }
+    vars
+}
+
+/// The command that runs `tool` on the source called `name` in `dir`.
+priv fn tool_command(tool: lang.Tool, env: Env, dir: str, name: str, limit_ms: u64) -> std.sys.Command needs { std.sys.Fs } {
+    let args: Vec<str> = []
+    for a in tool.args {
+        args.push(filled(a, dir, name))
+    }
+    let vars = tool_env(tool, env)
     std.sys.Command {
         program: filled(pick_program(tool.programs, env), dir, name), args: move args, cwd: dir.clone(), env: move vars,
         stdout: .Capture, stderr: .Capture, timeout_ns: limit_ms * 1_000_000u64,

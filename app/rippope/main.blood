@@ -224,7 +224,14 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
                         return 4u8
                     },
                 }
-                app.edit.open(code, if path.ends_with(".py") { .Python } else { .Cpp })
+                let picked: lang.Language = .Cpp
+                for candidate in lang.ALL {
+                    if path.ends_with(".${candidate.ext()}") {
+                        picked = candidate
+                        break
+                    }
+                }
+                app.edit.open(code, picked)
             }
             app.toggle_debug()
             app.perform_headless()
@@ -365,7 +372,14 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
                     return 4u8
                 },
             }
-            app.edit.open(code, if path.ends_with(".py") { .Python } else { .Cpp })
+            let picked: lang.Language = .Cpp
+            for candidate in lang.ALL {
+                if path.ends_with(".${candidate.ext()}") {
+                    picked = candidate
+                    break
+                }
+            }
+            app.edit.open(code, picked)
         }
         app.toggle_debug()
         app.perform_headless()

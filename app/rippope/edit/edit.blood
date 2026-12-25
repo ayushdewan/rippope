@@ -4,6 +4,12 @@ namespace rippope.edit
 /// Half-period of the idle cursor blink cycle (530 ms ON, 530 ms OFF).
 pub const CURSOR_BLINK_HALF_NS: u64 = 530_000_000u64
 
+@derive(Copy, Eq)
+priv struct LintKey {
+    ver: (u64, u64),
+    lang: lang.Language,
+}
+
 pub struct State {
     pub ed: editor.Editor,
     pub snap: RenderSnapshot,
@@ -19,6 +25,12 @@ pub struct State {
     /// The caret shows again at once, and the blinking starts over.
     blink_reset: bool,
     pub fx: game.JuiceState,
+    pub lint: Vec<viz.HintIssue>,
+    lint_key: Option<LintKey>,
+    lint_lines: Vec<str>,
+    pub viz_help: Option<viz.HintHelp>,
+    pub viz_help_hover: bool,
+    pub cursor_on_viz: bool,
 }
 
 @derive(Eq)
@@ -32,17 +44,56 @@ pub enum Msg {
     Text { text: str, vw: f32 = 0.0, vh: f32 },
     Focus { focused: bool },
     Format,
+    VizHelpHover { hovered: bool },
 }
 
 pub fn State.new(code: str, l: lang.Language) -> State {
     let ed = editor.Editor.new(code, l)
     ed.buf.set_cursor(ed.buf.line_col_to_byte(8, 4), false)
     let viewport_h: f32 = 680.0
-    let snap = build_render_snapshot(mut ed, 0.0, viewport_h)
-    State {
+    let snap = build_render_snapshot(mut ed, [], 0.0, viewport_h)
+    let s = State {
         ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 696.0, viewport_h, char_w: 9.0, focused: true, dragging: false,
-        blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(),
+        blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(), lint: [], lint_key: .None,
+        lint_lines: [], viz_help: .None, viz_help_hover: false, cursor_on_viz: false,
     }
+    s.refresh_lint()
+    s.snap = build_render_snapshot(mut s.ed, s.lint, 0.0, viewport_h)
+    s.refresh_viz_help()
+    s
+}
+
+priv fn State.refresh_lint(mut s: State) {
+    let key = LintKey { ver: s.ed.version(), lang: s.ed.lang }
+    if s.lint_key == .Some(key) {
+        return
+    }
+    s.lint_key = .Some(key)
+    let spec = s.ed.lang.spec()
+    if spec.tracer == .None || spec.comment.is_empty() {
+        s.lint = []
+        s.lint_lines = []
+        return
+    }
+    let lines: Vec<str> = []
+    for i in 0..s.ed.buf.line_count() {
+        lines.push(s.ed.buf.line_text(i))
+    }
+    s.lint = viz.lint_document(lines, spec.comment)
+    s.lint_lines = move lines
+}
+
+priv fn State.refresh_viz_help(mut s: State) {
+    let spec = s.ed.lang.spec()
+    if spec.tracer == .None || spec.comment.is_empty() {
+        s.cursor_on_viz = false
+        s.viz_help = .None
+        s.viz_help_hover = false
+        return
+    }
+    let cur = s.snap.cursor_line
+    s.cursor_on_viz = cur < s.lint_lines.len() && viz.line_has_viz_hint(s.lint_lines[cur], spec.comment)
+    s.viz_help = .Some(viz.describe_help(s.lint_lines, cur, spec.comment))
 }
 
 /// Returns what a key asks of the rest of the app, if it does.
@@ -121,6 +172,7 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             }
         },
         .Format => s.format(look, mut out),
+        .VizHelpHover { hovered } => s.viz_help_hover = hovered,
     }
     .None
 }
@@ -140,6 +192,7 @@ pub fn State.open(mut s: State, code: str, l: lang.Language) {
     s.ed.set_text(code)
     s.scroll_x = 0.0
     s.scroll_y = 0.0
+    s.viz_help_hover = false
     s.sync(false)
 }
 
@@ -178,6 +231,7 @@ fn State.format(mut s: State, look: rippope.Look, mut out: rippope.Outbox) {
 /// Lets go of a selection that is still being dragged.
 pub fn State.release(mut s: State) {
     s.dragging = false
+    s.viz_help_hover = false
 }
 
 /// Refreshes what is on show, scrolling the caret into view if asked to.
@@ -189,7 +243,9 @@ pub fn State.sync(mut s: State, keep_caret_visible: bool) {
         let total = s.ed.buf.line_count()
         s.scroll_y = scroll_to_keep_cursor_visible(s.scroll_y, lc.line, total, s.viewport_h)
     }
-    s.snap = build_render_snapshot(mut s.ed, s.scroll_y, s.viewport_h)
+    s.refresh_lint()
+    s.snap = build_render_snapshot(mut s.ed, s.lint, s.scroll_y, s.viewport_h)
+    s.refresh_viz_help()
     if keep_caret_visible {
         s.scroll_x = scroll_x_to_keep_cursor_visible(s.scroll_x, s.snap.cursor_col, s.char_w, s.viewport_w)
     }

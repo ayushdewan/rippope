@@ -1,0 +1,1306 @@
+/// Calm, simple painters for specialized factory views.
+namespace rippope.debug
+
+@derive(Copy, Eq)
+priv enum NodeState {
+    Normal,
+    Hollow,
+    Current,
+}
+
+fn is_custom(lens: viz.Lens) -> bool {
+    lens is .Graph | .Forest | .Segtree | .Tree | .Fenwick
+}
+
+priv fn count_shown_nodes(g: viz.GraphLayout) -> u64 {
+    let n: u64 = 0
+    for s in g.shown {
+        if s {
+            n += 1
+        }
+    }
+    n
+}
+
+fn graph_size(g: viz.GraphLayout, full: f32) -> (f32, f32) {
+    let n = count_shown_nodes(g)
+    if g.circular {
+        let w = capped(220.0 + n.to_f32() * 6.0, 260.0, full)
+        let h = capped(HEAD_H + 40.0 + 200.0, 140.0, 560.0)
+        return (w, h)
+    }
+    let w = capped(g.cols.to_f32() * 96.0 + 60.0, 260.0, full)
+    let r = if g.rows > 1.0 { g.rows } else { 1.0 }
+    let h = capped(HEAD_H + 40.0 + r * 64.0, 140.0, 560.0)
+    (w, h)
+}
+
+fn tree_size(ti: viz.TreeInfo, full: f32) -> (f32, f32) {
+    let w = capped(ti.slots.to_f32() * 46.0 + 40.0, 260.0, full)
+    let h = capped(HEAD_H + 36.0 + ti.levels.to_f32() * 58.0 + 18.0, 140.0, 560.0)
+    (w, h)
+}
+
+fn bars_size(bi: viz.BarsInfo, full: f32) -> (f32, f32) {
+    let w = capped(bi.count.to_f32() * 46.0 + 40.0, 260.0, full)
+    let h = HEAD_H + 30.0 + bi.levels.to_f32() * 44.0 + 30.0
+    (w, h)
+}
+
+fn custom_size(s: Shape, choice: viz.Choice, full: f32) -> Option<(f32, f32)> {
+    match s.lens {
+        .Graph => if choice.graph is .Some(g) {
+            return .Some(graph_size(g, full))
+        } else {
+            .None
+        },
+        .Forest | .Segtree | .Tree => if choice.tree is .Some(ti) {
+            return .Some(tree_size(ti, full))
+        } else {
+            .None
+        },
+        .Fenwick => if choice.bars is .Some(bi) {
+            .Some(bars_size(bi, full))
+        } else {
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn view_value(t: judge.Trace, m: Machine, raw: judge.Value) -> Option<judge.Value> {
+    viz.unwrap_field(t.values, raw, m.choice.field)
+}
+
+fn custom_tag(m: Machine, value_size: u64) -> str {
+    let base = match m.shape.lens {
+        .Graph => if m.choice.graph is .Some(g) {
+            let dir = if g.directed { "directed" } else { "undirected" }
+            let sc = count_shown_nodes(g)
+            "graph ${sc} · ${dir}"
+        } else {
+            "graph"
+        },
+        .Forest => "forest",
+        .Segtree => "segtree",
+        .Fenwick => "fenwick",
+        .Tree => "set ${value_size} · tree (sorted order)",
+        _ => "",
+    }
+    if m.choice.field is .Some(fname) && !base.is_empty() {
+        "${base} · .${fname}"
+    } else {
+        base
+    }
+}
+
+fn draw_custom(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    match m.shape.lens {
+        .Graph => draw_graph(mut v, face, t, m, a, at, d, now_ns),
+        .Forest => draw_forest(mut v, face, t, m, a, at, d, now_ns),
+        .Segtree => draw_array_tree(mut v, face, t, m, a, at, d, now_ns),
+        .Fenwick => draw_bars(mut v, face, t, m, a, at, d, now_ns),
+        .Tree => draw_sorted_tree(mut v, face, t, m, a, at, d, now_ns),
+        _ => {},
+    }
+}
+
+fn draw_custom_marks(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    match m.shape.lens {
+        .Graph => draw_graph_weights(mut v, face, t, m, a, at),
+        _ => {},
+    }
+}
+
+priv fn current_nodes(d: State, t: judge.Trace, m: Machine, now_ns: u64) -> Vec<u64> {
+    let active_nodes: Vec<u64> = []
+    if d.pos < t.steps.len() && d.progress(now_ns) >= 0.9 {
+        let line = t.steps[d.pos].line
+        if line < d.lines.len() {
+            let ltext = d.lines[line].text
+            for sub in subscripts(ltext) {
+                let matched = sub.name == m.name || if m.choice.field is .Some(fname) {
+                    sub.name == fname && (ltext.contains("${m.name}.${fname}[") || ltext.contains("self.${fname}["))
+                } else {
+                    false
+                }
+                if matched {
+                    if eval_index(sub.index, d, d.pos) is .Some(idx) {
+                        if !active_nodes.contains(idx) {
+                            active_nodes.push(idx)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    active_nodes
+}
+
+priv fn pointer_flags(d: State, containers: Vec<str>) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let seen: Vec<str> = []
+    for (cname, vname, which) in d.pointers {
+        if which != 0 || !containers.contains(cname) || seen.contains(vname) {
+            continue
+        }
+        if d.value_at(d.pos, vname) is .Some(pv) {
+            if pv.kind == .Int {
+                let parsed: Option<i64> = try { .Some(std.num.parse_i64(pv.text())?) } catch { _ => .None }
+                if parsed is .Some(n) {
+                    if n >= 0 {
+                        seen.push(vname.clone())
+                        out.push((vname.clone(), n.to_u64()))
+                        if out.len() >= 3 {
+                            return out
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn draw_flag(mut v: ui.View<rippope.Msg>, face: u8, cx: f32, y: f32, text: str) {
+    let gold = rippope.rgb(rippope.GOLD)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let fw = capped(text_width(text).to_f32() * 6.0 + 8.0, 16.0, 44.0)
+    rippope.slab(mut v, cx - fw * 0.5, y, fw, 13.0, gold, 3.0)
+    words_at(mut v, text, ui.Rect { x: cx - fw * 0.5, y, w: fw, h: 13.0 }, 9.0, face, ink_bg)
+}
+
+priv fn draw_circle_node(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    x: f32,
+    y: f32,
+    r: f32,
+    label: str,
+    hue: ui.Color,
+    state: NodeState,
+) {
+    let ink_bg = rippope.rgb(rippope.INK)
+    let steel = rippope.rgb(0x1A1521u32)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let gold = rippope.rgb(rippope.GOLD)
+    let fill = match state {
+        .Hollow => steel,
+        .Normal | .Current => rippope.blend(hue, ink_bg, 0.55),
+    }
+    let rim_col = match state {
+        .Current => gold,
+        .Hollow => rippope.blend(hue, ink_bg, 0.60),
+        .Normal => rippope.blend(hue, white, 0.15),
+    }
+    let rim_w: f32 = if state == .Current { 2.2 } else { 1.4 }
+    let text_col = if state == .Hollow { rippope.rgb(0x9A8DA0u32) } else { white }
+    rippope.slab(mut v, x - r - rim_w, y - r - rim_w, (r + rim_w) * 2.0, (r + rim_w) * 2.0, rim_col, r + rim_w)
+    rippope.slab(mut v, x - r, y - r, r * 2.0, r * 2.0, fill, r)
+    let fit = (r * 1.7) / (std.num.max(text_width(label), 1).to_f32() * 0.6)
+    words_at(mut v, label, ui.Rect { x: x - r, y: y - r, w: r * 2.0, h: r * 2.0 }, capped(fit, 7.5, 12.0), face, text_col)
+}
+
+priv fn draw_box_node(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    label: str,
+    hue: ui.Color,
+    current: bool,
+) {
+    let ink_bg = rippope.rgb(rippope.INK)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let gold = rippope.rgb(rippope.GOLD)
+    let fill = rippope.blend(hue, ink_bg, 0.55)
+    let rim_col = if current { gold } else { rippope.blend(hue, white, 0.15) }
+    let rim_w: f32 = if current { 2.0 } else { 1.2 }
+    rippope.slab(mut v, x - rim_w, y - rim_w, w + rim_w * 2.0, h + rim_w * 2.0, rim_col, 5.0)
+    rippope.slab(mut v, x, y, w, h, fill, 4.0)
+    let fit = (w - 6.0) / (std.num.max(text_width(label), 1).to_f32() * 0.62)
+    words_at(mut v, label, ui.Rect { x: x + 2.0, y, w: w - 4.0, h }, capped(fit, 7.5, 11.5), face, white)
+}
+
+priv fn node_positions(g: viz.GraphLayout, at: ui.Rect, right_pad: f32 = 30.0) -> (Vec<(f32, f32)>, f32) {
+    let pts: Vec<(f32, f32)> = []
+    let n = g.labels.len()
+    for _ in 0..n {
+        pts.push((at.x + at.w * 0.5, at.y + at.h * 0.5))
+    }
+    if n == 0 {
+        return (pts, 15.0)
+    }
+    if g.circular {
+        let n_shown = std.num.max(count_shown_nodes(g), 1)
+        let inner_w = std.num.max(at.w - 28.0, 40.0)
+        let inner_h = std.num.max(at.h - HEAD_H - 28.0, 40.0)
+        let cx = at.x + at.w * 0.5
+        let cy = at.y + HEAD_H + 14.0 + inner_h * 0.5
+        let rad = std.num.max(std.num.min(inner_w, inner_h) * 0.5 - 24.0, 18.0)
+        let spacing = 6.2831853 * rad / n_shown.to_f32()
+        let node_r: f32 = if spacing < 48.0 { 12.0 } else { 15.0 }
+        for i in 0..n {
+            if i < g.shown.len() && g.shown[i] {
+                let ang = -1.5707963 + g.row[i] * 6.2831853 / n_shown.to_f32()
+                pts[i] = (cx + std.f32.cos(ang) * rad, cy + std.f32.sin(ang) * rad)
+            }
+        }
+        return (pts, node_r)
+    }
+    let dx: f32 = if g.cols > 1 { (at.w - 30.0 - right_pad) / (g.cols - 1).to_f32() } else { 0.0 }
+    let max_dy: f32 = if g.rows > 1.0 { (at.h - HEAD_H - 56.0) / (g.rows - 1.0) } else { 0.0 }
+    let dy: f32 = if g.rows > 1.0 { std.num.min(64.0, std.num.max(max_dy, 0.0)) } else { 0.0 }
+    let min_gap: f32 = 999.0
+    if g.cols > 1 && dx < min_gap {
+        min_gap = dx
+    }
+    if g.rows > 1.0 && dy < min_gap {
+        min_gap = dy
+    }
+    let node_r: f32 = if min_gap < 48.0 { 12.0 } else { 15.0 }
+    let content = if g.rows > 1.0 { (g.rows - 1.0) * dy } else { 0.0 }
+    let top = at.y + HEAD_H + (at.h - HEAD_H - content) * 0.5
+    for i in 0..n {
+        if i < g.shown.len() && g.shown[i] {
+            let x = if g.cols <= 1 {
+                at.x + at.w * 0.5
+            } else {
+                at.x + 30.0 + g.col[i].to_f32() * dx
+            }
+            let y = if g.rows <= 1.0 {
+                at.y + HEAD_H + (at.h - HEAD_H) * 0.5
+            } else {
+                top + g.row[i] * dy
+            }
+            pts[i] = (x, y)
+        }
+    }
+    (pts, node_r)
+}
+
+priv fn add_seg(mut m: rippope.Mesh, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, ink: ui.Color) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    if len < 0.5 {
+        return
+    }
+    let hw = width * 0.5
+    let nx = -dy / len * hw
+    let ny = dx / len * hw
+    m.quad(
+        ui.canvas.Pt.new(x0 + nx, y0 + ny),
+        ui.canvas.Pt.new(x0 - nx, y0 - ny),
+        ui.canvas.Pt.new(x1 - nx, y1 - ny),
+        ui.canvas.Pt.new(x1 + nx, y1 + ny),
+        ink, ink, ink, ink,
+    )
+}
+
+priv fn add_clipped_seg(mut m: rippope.Mesh, x0: f32, y0: f32, x1: f32, y1: f32, r0: f32, r1: f32, width: f32, ink: ui.Color) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    if len <= r0 + r1 + 0.5 {
+        return
+    }
+    let ux = dx / len
+    let uy = dy / len
+    add_seg(mut m, x0 + ux * r0, y0 + uy * r0, x1 - ux * r1, y1 - uy * r1, width, ink)
+}
+
+priv fn add_head(mut m: rippope.Mesh, sx: f32, sy: f32, tx: f32, ty: f32, r_end: f32, ink: ui.Color) {
+    let dx = tx - sx
+    let dy = ty - sy
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    if len < r_end + 4.0 {
+        return
+    }
+    let ux = dx / len
+    let uy = dy / len
+    let tip_x = tx - ux * r_end
+    let tip_y = ty - uy * r_end
+    let hl: f32 = 7.0
+    let hw: f32 = 3.8
+    let bx = tip_x - ux * hl
+    let by = tip_y - uy * hl
+    m.wedge(
+        ui.canvas.Pt.new(tip_x, tip_y),
+        ui.canvas.Pt.new(bx - uy * hw, by + ux * hw),
+        ui.canvas.Pt.new(bx + uy * hw, by - ux * hw),
+        ink, ink, ink,
+    )
+}
+
+priv fn edge_index_of(edges: Vec<viz.GraphEdge>, u: u64, v: u64) -> Option<u64> {
+    for i in 0..edges.len() {
+        if edges[i].from == u && edges[i].to == v {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv struct RoutedEdge {
+    from: u64,
+    to: u64,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    cx: f32,
+    cy: f32,
+    mx: f32,
+    my: f32,
+    label: str,
+    alpha: f32,
+    self_rank: u64,
+    is_curved: bool,
+}
+
+priv fn pt_dist(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax
+    let dy = by - ay
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+priv fn add_curved_edge(
+    mut m: rippope.Mesh,
+    x0: f32,
+    y0: f32,
+    cx: f32,
+    cy: f32,
+    x1: f32,
+    y1: f32,
+    r_clip: f32,
+    width: f32,
+    ink: ui.Color,
+    directed: bool,
+) {
+    let steps: u64 = 12
+    let head_ax = cx
+    let head_ay = cy
+    let head_tx = x1
+    let head_ty = y1
+    let have_head = false
+    let px = x0
+    let py = y0
+    for s in 1..steps + 1 {
+        let t = s.to_f32() / steps.to_f32()
+        let omt = 1.0 - t
+        let qx = omt * omt * x0 + 2.0 * omt * t * cx + t * t * x1
+        let qy = omt * omt * y0 + 2.0 * omt * t * cy + t * t * y1
+
+        let d0p = pt_dist(px, py, x0, y0)
+        let d0q = pt_dist(qx, qy, x0, y0)
+        let d1p = pt_dist(px, py, x1, y1)
+        let d1q = pt_dist(qx, qy, x1, y1)
+
+        if !(d0p < r_clip && d0q < r_clip) && !(d1p < r_clip && d1q < r_clip) {
+            let sx = px
+            let sy = py
+            let ex = qx
+            let ey = qy
+            if d0p < r_clip && d0q > d0p {
+                let frac = (r_clip - d0p) / (d0q - d0p)
+                sx = px + (qx - px) * frac
+                sy = py + (qy - py) * frac
+            }
+            if d1q < r_clip && d1p > d1q {
+                let frac = (d1p - r_clip) / (d1p - d1q)
+                ex = px + (qx - px) * frac
+                ey = py + (qy - py) * frac
+                head_ax = sx
+                head_ay = sy
+                head_tx = ex
+                head_ty = ey
+                have_head = true
+            }
+            add_seg(mut m, sx, sy, ex, ey, width, ink)
+        }
+        px = qx
+        py = qy
+    }
+    if directed {
+        if have_head {
+            let dx = head_tx - head_ax
+            let dy = head_ty - head_ay
+            let len = std.f32.sqrt(dx * dx + dy * dy)
+            if len >= 0.5 {
+                let ux = dx / len
+                let uy = dy / len
+                let hl: f32 = 7.0
+                let hw: f32 = 3.8
+                let bx = head_tx - ux * hl
+                let by = head_ty - uy * hl
+                m.wedge(
+                    ui.canvas.Pt.new(head_tx, head_ty),
+                    ui.canvas.Pt.new(bx - uy * hw, by + ux * hw),
+                    ui.canvas.Pt.new(bx + uy * hw, by - ux * hw),
+                    ink, ink, ink,
+                )
+            }
+        } else {
+            add_head(mut m, cx, cy, x1, y1, r_clip, ink)
+        }
+    }
+}
+
+priv fn draw_pointer_flags_at(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    flags: Vec<(str, u64)>,
+    pts: Vec<(f32, f32)>,
+    shown: Vec<bool>,
+    y_offset: f32,
+) {
+    let groups: Vec<(u64, str)> = []
+    for (fname, idx) in flags {
+        if idx >= pts.len() || idx >= shown.len() || !shown[idx] {
+            continue
+        }
+        let merged = false
+        for gi in 0..groups.len() {
+            if groups[gi].0 == idx {
+                groups[gi].1 = "${groups[gi].1},${fname}"
+                merged = true
+                break
+            }
+        }
+        if !merged {
+            groups.push((idx, fname.clone()))
+        }
+    }
+    for (idx, text) in groups {
+        let (x, y) = pts[idx]
+        draw_flag(mut v, face, x, y + y_offset, text)
+    }
+}
+
+priv fn graph_frame_edges(
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    g: viz.GraphLayout,
+) -> Option<(Vec<(f32, f32)>, f32, Vec<(viz.GraphEdge, f32)>)> {
+    let .Some(raw_now) = a.now else { return .None }
+    let .Some(now) = view_value(t, m, raw_now) else { return .None }
+    let moving = a.changed && a.land < 1.0
+    let u = ease(a.land)
+    let now_edges: Vec<viz.GraphEdge> = match g.source {
+        .Matrix => if viz.edges_of_matrix(t.values, now) is .Some((_, es)) { es } else { [] },
+        .Lists => if viz.edges_of(t.values, now) is .Some((_, es)) { es } else { [] },
+    }
+    let old_edges: Vec<viz.GraphEdge> = if moving {
+        if a.before is .Some(raw_b) {
+            if view_value(t, m, raw_b) is .Some(b) {
+                match g.source {
+                    .Matrix => if viz.edges_of_matrix(t.values, b) is .Some((_, es)) { es } else { [] },
+                    .Lists => if viz.edges_of(t.values, b) is .Some((_, es)) { es } else { [] },
+                }
+            } else {
+                []
+            }
+        } else {
+            []
+        }
+    } else {
+        []
+    }
+
+    let (pts, node_r) = node_positions(g, at, 30.0)
+
+    let draw_e: Vec<(viz.GraphEdge, f32)> = []
+    for e in now_edges {
+        if moving {
+            let alpha: f32 = if edge_index_of(old_edges, e.from, e.to).is_some() { 1.0 } else { u }
+            draw_e.push((e.clone(), alpha))
+        } else {
+            draw_e.push((e.clone(), 1.0))
+        }
+    }
+    if moving {
+        for e in old_edges {
+            if edge_index_of(now_edges, e.from, e.to).is_none() {
+                draw_e.push((e.clone(), 1.0 - u))
+            }
+        }
+    }
+    .Some((move pts, node_r, move draw_e))
+}
+
+priv fn graph_routed_edges(
+    g: viz.GraphLayout,
+    pts: Vec<(f32, f32)>,
+    node_r: f32,
+    draw_e: Vec<(viz.GraphEdge, f32)>,
+) -> Vec<RoutedEdge> {
+    let kept: Vec<(viz.GraphEdge, f32)> = []
+    let matched_rev: Vec<bool> = []
+    if !g.directed {
+        for _ in 0..draw_e.len() {
+            matched_rev.push(false)
+        }
+    }
+    for i in 0..draw_e.len() {
+        let (e, alpha) = draw_e[i]
+        if alpha <= 0.02 || e.from >= pts.len() || e.to >= pts.len() {
+            continue
+        }
+        if !g.shown[e.from] || !g.shown[e.to] {
+            continue
+        }
+        if !g.directed && e.from > e.to {
+            let paired = false
+            for j in 0..draw_e.len() {
+                if matched_rev[j] {
+                    continue
+                }
+                let (o, o_alpha) = draw_e[j]
+                if o_alpha > 0.02 && o.from == e.to && o.to == e.from && o.label == e.label {
+                    matched_rev[j] = true
+                    paired = true
+                    break
+                }
+            }
+            if paired {
+                continue
+            }
+        }
+        kept.push((e.clone(), alpha))
+    }
+
+    let out: Vec<RoutedEdge> = []
+    let self_counts: Vec<(u64, u64)> = []
+    let pair_keys: Vec<(u64, u64)> = []
+    let pair_fwd: Vec<Vec<u64>> = []
+    let pair_rev: Vec<Vec<u64>> = []
+
+    for i in 0..kept.len() {
+        let (e, alpha) = kept[i]
+        let (x0, y0) = pts[e.from]
+        if e.from == e.to {
+            let rank: u64 = 0
+            let found = false
+            for si in 0..self_counts.len() {
+                if self_counts[si].0 == e.from {
+                    rank = self_counts[si].1
+                    self_counts[si].1 += 1
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                self_counts.push((e.from, 1))
+            }
+            let ly = y0 - node_r - 12.0 - rank.to_f32() * 14.0
+            out.push(RoutedEdge {
+                from: e.from,
+                to: e.to,
+                x0,
+                y0,
+                x1: x0,
+                y1: y0,
+                cx: x0,
+                cy: ly,
+                mx: x0,
+                my: ly - 8.0,
+                label: e.label.clone(),
+                alpha,
+                self_rank: rank,
+                is_curved: false,
+            })
+            continue
+        }
+        let lo = if e.from < e.to { e.from } else { e.to }
+        let hi = if e.from < e.to { e.to } else { e.from }
+        let pidx: Option<u64> = .None
+        for pi in 0..pair_keys.len() {
+            if pair_keys[pi].0 == lo && pair_keys[pi].1 == hi {
+                pidx = .Some(pi)
+                break
+            }
+        }
+        let p = if pidx is .Some(existing) {
+            existing
+        } else {
+            let np = pair_keys.len()
+            pair_keys.push((lo, hi))
+            pair_fwd.push([])
+            pair_rev.push([])
+            np
+        }
+        if e.from == lo {
+            pair_fwd[p].push(i)
+        } else {
+            pair_rev[p].push(i)
+        }
+    }
+
+    for p in 0..pair_keys.len() {
+        let (lo, hi) = pair_keys[p]
+        let order: Vec<u64> = []
+        for idx in pair_fwd[p] {
+            order.push(idx)
+        }
+        for idx in pair_rev[p] {
+            order.push(idx)
+        }
+        let total = order.len()
+        let (lx, ly) = pts[lo]
+        let (hx, hy) = pts[hi]
+        let dx = hx - lx
+        let dy = hy - ly
+        let len = std.f32.sqrt(dx * dx + dy * dy)
+        let nx: f32 = if len >= 1.0 { -dy / len } else { 0.0 }
+        let ny: f32 = if len >= 1.0 { dx / len } else { 1.0 }
+        let step: f32 = if total <= 2 { 26.0 } else if total == 3 { 22.0 } else { 18.0 }
+
+        for slot in 0..total {
+            let (e, alpha) = kept[order[slot]]
+            let (x0, y0) = pts[e.from]
+            let (x1, y1) = pts[e.to]
+            let mid_x = (x0 + x1) * 0.5
+            let mid_y = (y0 + y1) * 0.5
+            if total == 1 || len < 1.0 {
+                out.push(RoutedEdge {
+                    from: e.from,
+                    to: e.to,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    cx: mid_x,
+                    cy: mid_y,
+                    mx: mid_x,
+                    my: mid_y,
+                    label: e.label.clone(),
+                    alpha,
+                    self_rank: 0,
+                    is_curved: false,
+                })
+            } else {
+                let offset = (slot.to_f32() - (total - 1).to_f32() * 0.5) * step
+                let mx = mid_x + nx * offset
+                let my = mid_y + ny * offset
+                let cx = mid_x + nx * (offset * 2.0)
+                let cy = mid_y + ny * (offset * 2.0)
+                out.push(RoutedEdge {
+                    from: e.from,
+                    to: e.to,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    cx,
+                    cy,
+                    mx,
+                    my,
+                    label: e.label.clone(),
+                    alpha,
+                    self_rank: 0,
+                    is_curved: true,
+                })
+            }
+        }
+    }
+    out
+}
+
+priv fn draw_graph_weights(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+) {
+    let .Some(g) = m.choice.graph else { return }
+    let .Some((pts, node_r, draw_e)) = graph_frame_edges(t, m, a, at, g) else { return }
+    let routed = graph_routed_edges(g, pts, node_r, draw_e)
+    let steel = rippope.rgb(0x1A1521u32)
+    let weight_ink = rippope.rgb(0xFFFFFFu32)
+    for re in routed {
+        if re.label.is_empty() {
+            continue
+        }
+        let pw = capped(text_width(re.label).to_f32() * 6.5 + 8.0, 16.0, 56.0)
+        rippope.slab(mut v, re.mx - pw * 0.5, re.my - 7.5, pw, 15.0, ui.Color.with_alpha(steel, re.alpha), 3.0)
+        words_at(mut v, re.label, ui.Rect { x: re.mx - pw * 0.5, y: re.my - 7.5, w: pw, h: 15.0 }, 10.0, face, ui.Color.with_alpha(weight_ink, re.alpha))
+    }
+}
+
+priv fn draw_graph(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(g) = m.choice.graph else { return }
+    let .Some((pts, node_r, draw_e)) = graph_frame_edges(t, m, a, at, g) else { return }
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let edge_base = rippope.blend(hue, ink_bg, 0.40)
+    let gold = rippope.rgb(rippope.GOLD)
+
+    let flags = pointer_flags(d, [m.name.clone()])
+    let active_nodes = current_nodes(d, t, m, now_ns)
+    let glow_nodes: Vec<u64> = []
+    for idx in active_nodes {
+        glow_nodes.push(idx)
+    }
+    if d.pos < t.steps.len() && d.progress(now_ns) >= 0.9 {
+        let line = t.steps[d.pos].line
+        if line < d.lines.len() {
+            let ltext = d.lines[line].text
+            let lings = ingredients(ltext)
+            for (fname, fidx) in flags {
+                if lings.contains(fname) && !glow_nodes.contains(fidx) {
+                    glow_nodes.push(fidx)
+                }
+            }
+        }
+    }
+
+    let routed = graph_routed_edges(g, pts, node_r, draw_e)
+    let mesh = rippope.Mesh.new(1.0)
+    for re in routed {
+        let is_glow = d.progress(now_ns) >= 0.9 && glow_nodes.len() >= 2 && glow_nodes.contains(re.from) && glow_nodes.contains(re.to) && re.from != re.to
+        let ew: f32 = if is_glow { 2.5 } else { 1.8 }
+        let col = if is_glow { ui.Color.with_alpha(gold, re.alpha) } else { ui.Color.with_alpha(edge_base, re.alpha) }
+        if re.from == re.to {
+            let hw = 9.0 + re.self_rank.to_f32() * 5.0
+            let lx = re.x0
+            let ly = re.cy
+            add_seg(mut mesh, re.x0 - 6.0, re.y0 - node_r + 1.0, lx - hw, ly, ew, col)
+            add_seg(mut mesh, lx - hw, ly, lx + hw, ly, ew, col)
+            add_seg(mut mesh, lx + hw, ly, re.x0 + 6.0, re.y0 - node_r + 1.0, ew, col)
+        } else if re.is_curved {
+            add_curved_edge(mut mesh, re.x0, re.y0, re.cx, re.cy, re.x1, re.y1, node_r + 1.8, ew, col, g.directed)
+        } else {
+            add_clipped_seg(mut mesh, re.x0, re.y0, re.x1, re.y1, node_r + 1.8, node_r + 1.8, ew, col)
+            if g.directed {
+                add_head(mut mesh, re.x0, re.y0, re.x1, re.y1, node_r + 1.8, col)
+            }
+        }
+    }
+    v.tris(mesh.tris)
+
+    for i in 0..g.labels.len() {
+        if i >= g.shown.len() || !g.shown[i] {
+            continue
+        }
+        let (x, y) = pts[i]
+        let st: NodeState = if active_nodes.contains(i) { .Current } else { .Normal }
+        draw_circle_node(mut v, face, x, y, node_r, g.labels[i], hue, st)
+    }
+    draw_pointer_flags_at(mut v, face, flags, pts, g.shown, node_r + 4.0)
+}
+
+priv fn forest_screen_pts(
+    x_norm: Vec<f32>,
+    depth: Vec<u64>,
+    shown: Vec<bool>,
+    slots: u64,
+    levels: u64,
+    at: ui.Rect,
+) -> (Vec<(f32, f32)>, f32) {
+    let n = x_norm.len()
+    let pts: Vec<(f32, f32)> = []
+    let inner_w = std.num.max(at.w - 48.0, 40.0)
+    let inner_h = std.num.max(at.h - HEAD_H - 48.0, 40.0)
+    let dx: f32 = if slots > 1 { inner_w / (slots - 1).to_f32() } else { 0.0 }
+    let max_dy: f32 = if levels > 1 { inner_h / (levels - 1).to_f32() } else { 0.0 }
+    let dy: f32 = if levels > 1 { std.num.min(58.0, std.num.max(max_dy, 0.0)) } else { 0.0 }
+    let content_h = if levels > 1 { (levels - 1).to_f32() * dy } else { 0.0 }
+    let top = at.y + HEAD_H + (at.h - HEAD_H - content_h) * 0.5
+    let min_gap: f32 = 999.0
+    if slots > 1 && dx < min_gap {
+        min_gap = dx
+    }
+    if levels > 1 && dy < min_gap {
+        min_gap = dy
+    }
+    let node_r: f32 = if min_gap < 42.0 { 11.5 } else { 14.5 }
+    for i in 0..n {
+        if i < shown.len() && shown[i] {
+            let x = if slots <= 1 {
+                at.x + at.w * 0.5
+            } else {
+                at.x + 24.0 + x_norm[i] * dx
+            }
+            let y = if levels <= 1 {
+                at.y + HEAD_H + (at.h - HEAD_H) * 0.5
+            } else {
+                top + depth[i].to_f32() * dy
+            }
+            pts.push((x, y))
+        } else {
+            pts.push((at.x + at.w * 0.5, at.y + at.h * 0.5))
+        }
+    }
+    (pts, node_r)
+}
+
+priv fn draw_forest(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(ti) = m.choice.tree else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let .Some(par_now) = viz.parents_of(t.values, now) else { return }
+    if par_now.is_empty() {
+        return
+    }
+    let shown: Vec<bool> = []
+    for i in 0..par_now.len() {
+        shown.push(if i < ti.shown.len() { ti.shown[i] } else { true })
+    }
+    let (xn, dp, slots, levels) = viz.forest_layout(par_now, shown)
+    let (pts_now, node_r) = forest_screen_pts(xn, dp, shown, slots, levels, at)
+    let moving = a.changed && a.land < 1.0
+    let u = ease(a.land)
+    let pts: Vec<(f32, f32)> = []
+    if moving {
+        if a.before is .Some(raw_b) {
+            if view_value(t, m, raw_b) is .Some(b) {
+                if viz.parents_of(t.values, b) is .Some(par_old) && par_old.len() == par_now.len() {
+                    let (xo, dpo, so, lo) = viz.forest_layout(par_old, shown)
+                    let (pts_old, _) = forest_screen_pts(xo, dpo, shown, so, lo, at)
+                    for i in 0..pts_now.len() {
+                        let (ox, oy) = pts_old[i]
+                        let (nx, ny) = pts_now[i]
+                        pts.push((ox + (nx - ox) * u, oy + (ny - oy) * u))
+                    }
+                } else {
+                    pts = pts_now
+                }
+            } else {
+                pts = pts_now
+            }
+        } else {
+            pts = pts_now
+        }
+    } else {
+        pts = pts_now
+    }
+
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let edge_col = rippope.blend(hue, ink_bg, 0.40)
+    let mesh = rippope.Mesh.new(1.0)
+    for i in 0..par_now.len() {
+        if !shown[i] {
+            continue
+        }
+        let p = par_now[i]
+        if p >= 0 && p.to_u64() < par_now.len() && p.to_u64() != i && shown[p.to_u64()] {
+            let (x0, y0) = pts[i]
+            let (x1, y1) = pts[p.to_u64()]
+            add_clipped_seg(mut mesh, x0, y0, x1, y1, node_r + 1.8, node_r + 1.8, 1.8, edge_col)
+            add_head(mut mesh, x0, y0, x1, y1, node_r + 1.8, edge_col)
+        }
+    }
+    v.tris(mesh.tris)
+
+    let flags = pointer_flags(d, [m.name.clone()])
+    let active_nodes = current_nodes(d, t, m, now_ns)
+    for i in 0..par_now.len() {
+        if !shown[i] {
+            continue
+        }
+        let (x, y) = pts[i]
+        let st: NodeState = if active_nodes.contains(i) { .Current } else { .Normal }
+        draw_circle_node(mut v, face, x, y, node_r, "${i}", hue, st)
+    }
+    let has_child: Vec<bool> = []
+    for _ in 0..par_now.len() {
+        has_child.push(false)
+    }
+    for i in 0..par_now.len() {
+        let p = par_now[i]
+        if shown[i] && p >= 0 && p.to_u64() < par_now.len() && p.to_u64() != i && shown[p.to_u64()] {
+            has_child[p.to_u64()] = true
+        }
+    }
+    let below_flags: Vec<(str, u64)> = []
+    for (fname, fidx) in flags {
+        if fidx < has_child.len() && has_child[fidx] && fidx < shown.len() && shown[fidx] {
+            let (fx, fy) = pts[fidx]
+            let fw = capped(text_width(fname).to_f32() * 6.0 + 8.0, 16.0, 44.0)
+            draw_flag(mut v, face, fx + node_r + fw * 0.5 + 5.0, fy - 6.5, fname)
+        } else {
+            below_flags.push((fname.clone(), fidx))
+        }
+    }
+    draw_pointer_flags_at(mut v, face, below_flags, pts, shown, node_r + 4.0)
+}
+
+priv fn array_tree_ranges(max_n: u64, total_nodes: u64) -> Vec<(u64, u64, bool)> {
+    let lo: Vec<u64> = []
+    let hi: Vec<u64> = []
+    let has: Vec<bool> = []
+    for _ in 0..total_nodes {
+        lo.push(0)
+        hi.push(0)
+        has.push(false)
+    }
+    if total_nodes > 1 && max_n > 0 {
+        lo[1] = 0
+        hi[1] = max_n - 1
+        has[1] = true
+        for i in 1..total_nodes {
+            if has[i] && lo[i] < hi[i] && i * 2 < total_nodes {
+                let mid = (lo[i] + hi[i]) / 2
+                lo[i * 2] = lo[i]
+                hi[i * 2] = mid
+                has[i * 2] = true
+                if i * 2 + 1 < total_nodes {
+                    lo[i * 2 + 1] = mid + 1
+                    hi[i * 2 + 1] = hi[i]
+                    has[i * 2 + 1] = true
+                }
+            }
+        }
+    }
+    let out: Vec<(u64, u64, bool)> = []
+    for i in 0..total_nodes {
+        out.push((lo[i], hi[i], has[i]))
+    }
+    out
+}
+
+priv fn draw_array_tree(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(ti) = m.choice.tree else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let n = ti.shown.len()
+    if n <= 1 {
+        return
+    }
+    let inner_w = std.num.max(at.w - 36.0, 60.0)
+    let levels = std.num.max(ti.levels, 1)
+    let inner_h = std.num.max(at.h - HEAD_H - 46.0, 40.0)
+    let max_dy: f32 = if levels > 1 { inner_h / (levels - 1).to_f32() } else { 0.0 }
+    let dy: f32 = if levels > 1 { std.num.min(58.0, std.num.max(max_dy, 0.0)) } else { 0.0 }
+    let content_h = if levels > 1 { (levels - 1).to_f32() * dy } else { 0.0 }
+    let top = at.y + HEAD_H + (at.h - HEAD_H - content_h) * 0.5
+    let slots_last = 1u64 << (levels - 1)
+    let box_w = capped(inner_w / slots_last.to_f32() - 8.0, 26.0, 44.0)
+    let box_h: f32 = 24.0
+
+    let pts: Vec<(f32, f32)> = []
+    for _ in 0..n {
+        pts.push((at.x + at.w * 0.5, at.y + at.h * 0.5))
+    }
+    for i in 1..n {
+        if ti.shown[i] {
+            let (lvl, slot) = viz.heap_level_slot(i - 1)
+            let across = 1u64 << lvl
+            let step = inner_w / across.to_f32()
+            let x = at.x + 18.0 + (slot.to_f32() + 0.5) * step
+            let y = if levels <= 1 {
+                at.y + HEAD_H + (at.h - HEAD_H) * 0.5
+            } else {
+                top + lvl.to_f32() * dy
+            }
+            pts[i] = (x, y)
+        }
+    }
+
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let edge_col = rippope.blend(hue, ink_bg, 0.40)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let ranges: Vec<(u64, u64, bool)> = if ti.n is .Some(nv) { array_tree_ranges(nv, n) } else { [] }
+    let mesh = rippope.Mesh.new(1.0)
+    for i in 2..n {
+        if ti.shown[i] && ti.shown[i / 2] {
+            let (x0, y0) = pts[i / 2]
+            let (x1, y1) = pts[i]
+            let top_pad: f32 = if !ranges.is_empty() && i / 2 < ranges.len() && ranges[i / 2].2 { box_h * 0.5 + 13.0 } else { box_h * 0.5 + 1.2 }
+            add_seg(mut mesh, x0, y0 + top_pad, x1, y1 - box_h * 0.5 - 1.2, 1.8, edge_col)
+        }
+    }
+    v.tris(mesh.tris)
+
+    let active_nodes = current_nodes(d, t, m, now_ns)
+    let steel = rippope.rgb(0x1A1521u32)
+    for i in 1..n {
+        if !ti.shown[i] {
+            continue
+        }
+        let (x, y) = pts[i]
+        let lbl = if i < now.items.len() { now.items[i].clone() } else { "0" }
+        let is_cur = active_nodes.contains(i)
+        draw_box_node(mut v, face, x - box_w * 0.5, y - box_h * 0.5, box_w, box_h, lbl, hue, is_cur)
+        words_at(mut v, "${i}", ui.Rect { x: x - box_w * 0.5 + 1.0, y: y - box_h * 0.5 - 11.0, w: 22.0, h: 11.0 }, 8.5, face, muted, .Left)
+        if !ranges.is_empty() && i < ranges.len() {
+            let (lo, hi, has_r) = ranges[i]
+            if has_r {
+                let rtxt = if lo == hi { "${lo}" } else { "[${lo},${hi}]" }
+                let rw = capped(text_width(rtxt).to_f32() * 5.6 + 6.0, 12.0, 44.0)
+                let ry = y + box_h * 0.5 + 1.5
+                rippope.slab(mut v, x - rw * 0.5, ry, rw, 11.0, steel, 2.0)
+                words_at(mut v, rtxt, ui.Rect { x: x - rw * 0.5, y: ry, w: rw, h: 11.0 }, 8.5, face, muted)
+            }
+        }
+    }
+    let flags = pointer_flags(d, [m.name.clone()])
+    draw_pointer_flags_at(mut v, face, flags, pts, ti.shown, box_h * 0.5 + (if ranges.is_empty() { 4.0 } else { 14.0 }))
+}
+
+priv fn lowbit_u64(x: u64) -> u64 {
+    let lb: u64 = 1
+    let v = x
+    while v > 0 && (v % 2) == 0 {
+        v = v / 2
+        lb = lb * 2
+    }
+    lb
+}
+
+priv fn level_of_lowbit(lb: u64) -> u64 {
+    let l: u64 = 0
+    let v = lb
+    while v > 1 {
+        v = v / 2
+        l += 1
+    }
+    l
+}
+
+priv fn draw_bars(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(bi) = m.choice.bars else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let count = bi.count
+    if count == 0 {
+        return
+    }
+    let levels = std.num.max(bi.levels, 1)
+    let left = at.x + 20.0
+    let inner_w = std.num.max(at.w - 40.0, 60.0)
+    let col_w = inner_w / count.to_f32()
+    let axis_y = at.y + at.h - 36.0
+    let row_h = std.num.min(44.0, std.num.max((axis_y - (at.y + HEAD_H + 14.0)) / levels.to_f32(), 24.0))
+    let bar_h = std.num.min(26.0, row_h - 8.0)
+
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let gold = rippope.rgb(rippope.GOLD)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let bar_fill = rippope.blend(hue, ink_bg, 0.55)
+    let bar_rim = rippope.blend(hue, white, 0.15)
+    let cur_fill = rippope.blend(gold, ink_bg, 0.15)
+    let active_nodes = current_nodes(d, t, m, now_ns)
+
+    // Axis line.
+    rippope.slab(mut v, left, axis_y, inner_w, 1.2, muted, 0.5)
+
+    let col_pts: Vec<(f32, f32)> = [(left, axis_y + 14.0)]
+    let col_shown: Vec<bool> = [false]
+    for i in 1..count + 1 {
+        let cx = left + (i.to_f32() - 0.5) * col_w
+        words_at(mut v, "${i}", ui.Rect { x: cx - col_w * 0.5, y: axis_y + 2.0, w: col_w, h: 12.0 }, 9.0, face, muted)
+        col_pts.push((cx, axis_y + 14.0))
+        col_shown.push(true)
+    }
+
+    for i in 1..count + 1 {
+        if i >= now.items.len() {
+            continue
+        }
+        let lb = lowbit_u64(i)
+        let lvl = level_of_lowbit(lb)
+        let start_col = if lb <= i { i - lb } else { 0 }
+        let bx = left + start_col.to_f32() * col_w + 2.0
+        let bw = std.num.max(lb.to_f32() * col_w - 4.0, 12.0)
+        let by = axis_y - 8.0 - lvl.to_f32() * row_h - bar_h
+        let is_cur = active_nodes.contains(i)
+        let fill = if is_cur { cur_fill } else { bar_fill }
+        let rim = if is_cur { gold } else { bar_rim }
+        let val_col = if is_cur { ink_bg } else { white }
+        let idx_col = if is_cur { rippope.blend(ink_bg, gold, 0.25) } else { muted }
+        rippope.slab(mut v, bx - 1.2, by - 1.2, bw + 2.4, bar_h + 2.4, rim, 4.5)
+        rippope.slab(mut v, bx, by, bw, bar_h, fill, 3.5)
+        let val_txt = now.items[i].clone()
+        if bw >= 34.0 {
+            words_at(mut v, "${i}", ui.Rect { x: bx + 5.0, y: by, w: 18.0, h: bar_h }, 8.5, face, idx_col, .Left)
+            words_at(mut v, val_txt, ui.Rect { x: bx + 16.0, y: by, w: bw - 21.0, h: bar_h }, 10.5, face, val_col, .Right)
+        } else {
+            words_at(mut v, val_txt, ui.Rect { x: bx + 1.0, y: by, w: bw - 2.0, h: bar_h }, 9.5, face, val_col)
+        }
+    }
+
+    let flags = pointer_flags(d, [m.name.clone()])
+    draw_pointer_flags_at(mut v, face, flags, col_pts, col_shown, 0.0)
+}
+
+priv fn draw_sorted_tree(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let n = now.items.len()
+    if n == 0 {
+        return
+    }
+    let shown: Vec<bool> = []
+    for _ in 0..n {
+        shown.push(true)
+    }
+    let (xn, dp, par) = viz.sorted_tree_layout(n)
+    let max_d: u64 = 0
+    for dd in dp {
+        if dd > max_d {
+            max_d = dd
+        }
+    }
+    let levels = max_d + 1
+    let (pts_now, node_r) = forest_screen_pts(xn, dp, shown, n, levels, at)
+    let moving = a.changed && a.land < 1.0
+    let u = ease(a.land)
+    let pts: Vec<(f32, f32)> = []
+    if moving {
+        if a.before is .Some(raw_b) {
+            if view_value(t, m, raw_b) is .Some(b) && b.items.len() > 0 {
+                let bn = b.items.len()
+                let bshown: Vec<bool> = []
+                for _ in 0..bn {
+                    bshown.push(true)
+                }
+                let (bxn, bdp, _) = viz.sorted_tree_layout(bn)
+                let bmd: u64 = 0
+                for dd in bdp {
+                    if dd > bmd {
+                        bmd = dd
+                    }
+                }
+                let (pts_old, _) = forest_screen_pts(bxn, bdp, bshown, bn, bmd + 1, at)
+                for i in 0..n {
+                    let matched_old: Option<u64> = .None
+                    for j in 0..bn {
+                        if b.items[j] == now.items[i] {
+                            matched_old = .Some(j)
+                            break
+                        }
+                    }
+                    if matched_old is .Some(oj) {
+                        let (ox, oy) = pts_old[oj]
+                        let (nx, ny) = pts_now[i]
+                        pts.push((ox + (nx - ox) * u, oy + (ny - oy) * u))
+                    } else {
+                        pts.push(pts_now[i])
+                    }
+                }
+            } else {
+                pts = pts_now
+            }
+        } else {
+            pts = pts_now
+        }
+    } else {
+        pts = pts_now
+    }
+
+    let hue = kind_ink(.Set)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let edge_col = rippope.blend(hue, ink_bg, 0.40)
+    let mesh = rippope.Mesh.new(1.0)
+    for i in 0..n {
+        let p = par[i]
+        if p >= 0 && p.to_u64() < n {
+            let (x0, y0) = pts[p.to_u64()]
+            let (x1, y1) = pts[i]
+            add_clipped_seg(mut mesh, x0, y0, x1, y1, node_r + 1.8, node_r + 1.8, 1.8, edge_col)
+        }
+    }
+    v.tris(mesh.tris)
+
+    let active_nodes = current_nodes(d, t, m, now_ns)
+    let iter_flags: Vec<(str, u64)> = []
+    if d.pos < t.steps.len() {
+        for vid in t.steps[d.pos].values {
+            if vid >= t.values.len() {
+                continue
+            }
+            let it = t.values[vid]
+            if it.kind == .Iter && it.iter_target == m.name && it.iter_state == .At && !it.iter_path.is_empty() {
+                let idx = it.iter_path[0]
+                if idx < n {
+                    if !active_nodes.contains(idx) {
+                        active_nodes.push(idx)
+                    }
+                    iter_flags.push((it.name.clone(), idx))
+                }
+            }
+        }
+    }
+
+    for i in 0..n {
+        let (x, y) = pts[i]
+        let st: NodeState = if active_nodes.contains(i) { .Current } else { .Normal }
+        draw_circle_node(mut v, face, x, y, node_r, now.items[i], hue, st)
+    }
+    draw_pointer_flags_at(mut v, face, iter_flags, pts, shown, node_r + 4.0)
+}

@@ -1,0 +1,656 @@
+namespace viz
+
+pub struct Hint {
+    pub var: str,
+    pub field: Option<str> = .None,
+    pub lens: Lens,
+    pub directed: Option<bool>,
+    pub n: Option<u64>,
+    pub base: Option<u64>,
+}
+
+@derive(Eq)
+pub struct HintIssue {
+    pub line: u64,
+    pub start: u64,
+    pub end: u64,
+    pub message: str,
+}
+
+@derive(Eq)
+pub struct HintHelp {
+    pub title: str,
+    pub lines: Vec<str>,
+    pub on_viz_line: bool,
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn is_ident_start(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+priv fn is_ident_cont(b: u8) -> bool {
+    is_ident_start(b) || is_digit(b)
+}
+
+priv fn is_valid_var(s: str) -> bool {
+    if s.is_empty() || !is_ident_start(s.byte(0)) {
+        return false
+    }
+    for i in 1..s.len() {
+        if !is_ident_cont(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Splits `<var>` or `<var>.<field>`. Returns `(var, field, ok)` where `ok` is false if there are multiple dots or empty halves.
+priv fn split_target(token: str) -> (str, Option<str>, bool) {
+    let dot: Option<u64> = .None
+    for i in 0..token.len() {
+        if token.byte(i) == '.' {
+            if dot.is_some() {
+                return (token.clone(), .None, false)
+            }
+            dot = .Some(i)
+        }
+    }
+    if dot is .Some(d) {
+        if d == 0 || d + 1 >= token.len() {
+            return (token.clone(), .None, false)
+        }
+        return (token[0..d].clone(), .Some(token[d + 1..token.len()].clone()), true)
+    }
+    (token.clone(), .None, true)
+}
+
+priv fn is_keyword(s: str) -> bool {
+    match s {
+        "if" | "else" | "for" | "while" | "do" | "switch" | "case" | "break" | "continue" | "return"
+        | "int" | "long" | "short" | "char" | "bool" | "void" | "float" | "double" | "auto" | "const"
+        | "static" | "struct" | "class" | "enum" | "typedef" | "using" | "namespace" | "public" | "private"
+        | "template" | "typename" | "true" | "false" | "nullptr"
+        | "fn" | "let" | "mut" | "pub" | "priv" | "use" | "mod" | "impl" | "match" | "in" | "as"
+        | "def" | "import" | "from" | "pass" | "None" | "True" | "False" | "and" | "or" | "not" | "lambda" | "self" => true,
+        _ => false,
+    }
+}
+
+priv fn is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r'
+}
+
+priv fn find_comment(line: str, comment: str) -> Option<u64> {
+    if comment.is_empty() || comment.len() > line.len() {
+        return .None
+    }
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if quote != 0u8 {
+            if c == '\\' {
+                i += 2
+                continue
+            }
+            if c == quote {
+                quote = 0u8
+            }
+            i += 1
+            continue
+        }
+        if c == '"' {
+            quote = '"'
+            i += 1
+            continue
+        }
+        if c == '\'' && !(i > 0 && is_digit(line.byte(i - 1))) {
+            quote = '\''
+            i += 1
+            continue
+        }
+        if i + comment.len() <= line.len() {
+            let ok = true
+            for j in 0..comment.len() {
+                if line.byte(i + j) != comment.byte(j) {
+                    ok = false
+                    break
+                }
+            }
+            if ok {
+                return .Some(i)
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn collect_code_idents(lines: Vec<str>, comment: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let has_block = comment == "//"
+    let in_block = false
+    for line in lines {
+        let end = find_comment(line, comment) ?? line.len()
+        let quote: u8 = 0u8
+        let i: u64 = 0
+        while i < end {
+            let c = line.byte(i)
+            if in_block {
+                if c == '*' && i + 1 < end && line.byte(i + 1) == '/' {
+                    in_block = false
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            if quote != 0u8 {
+                if c == '\\' {
+                    i += 2
+                    continue
+                }
+                if c == quote {
+                    quote = 0u8
+                }
+                i += 1
+                continue
+            }
+            if has_block && c == '/' && i + 1 < end && line.byte(i + 1) == '*' {
+                in_block = true
+                i += 2
+                continue
+            }
+            if c == '"' {
+                quote = '"'
+                i += 1
+                continue
+            }
+            if c == '\'' && !(i > 0 && is_digit(line.byte(i - 1))) {
+                quote = '\''
+                i += 1
+                continue
+            }
+            if is_ident_start(c) {
+                let start = i
+                i += 1
+                while i < end && is_ident_cont(line.byte(i)) {
+                    i += 1
+                }
+                out.insert(line[start..i].clone())
+                continue
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn parse_lens_word(word: str) -> Option<Lens> {
+    match word {
+        "graph" => .Some(.Graph),
+        "tree" => .Some(.Tree),
+        "heap" => .Some(.Heap),
+        "segtree" => .Some(.Segtree),
+        "fenwick" => .Some(.Fenwick),
+        "forest" => .Some(.Forest),
+        "list" => .Some(.List),
+        "grid" => .Some(.Grid),
+        "plain" => .Some(.Plain),
+        _ => .None,
+    }
+}
+
+priv fn split_word_spans(line: str, from: u64, to: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i = from
+    while i < to {
+        while i < to && is_ws(line.byte(i)) {
+            i += 1
+        }
+        let start = i
+        while i < to && !is_ws(line.byte(i)) {
+            i += 1
+        }
+        if i > start {
+            out.push((start, i))
+        }
+    }
+    out
+}
+
+priv fn viz_prefix_pos(line: str, comment: str) -> Option<u64> {
+    if comment.is_empty() {
+        return .None
+    }
+    let .Some(ci) = find_comment(line, comment) else { return .None }
+    let at = ci + comment.len()
+    while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '\t') {
+        at += 1
+    }
+    if at + 4 > line.len() || line[at..at + 4] != "viz:" {
+        return .None
+    }
+    .Some(at)
+}
+
+pub fn line_has_viz_hint(line: str, comment: str) -> bool {
+    viz_prefix_pos(line, comment).is_some()
+}
+
+priv fn scan_line(
+    line_idx: u64,
+    line: str,
+    comment: str,
+    check_idents: bool,
+    code_idents: Set<str>,
+    mut hints: Vec<Hint>,
+    mut issues: Vec<HintIssue>,
+) {
+    let .Some(at) = viz_prefix_pos(line, comment) else { return }
+    let body_start = at + 4
+    let body_end = line.len()
+    while body_end > body_start && is_ws(line.byte(body_end - 1)) {
+        body_end -= 1
+    }
+    let first_non_ws = body_start
+    while first_non_ws < body_end && is_ws(line.byte(first_non_ws)) {
+        first_non_ws += 1
+    }
+    if first_non_ws >= body_end {
+        issues.push(HintIssue {
+            line: line_idx,
+            start: at,
+            end: at + 4,
+            message: "expected \"<var> <view> [args]\"",
+        })
+        return
+    }
+    let clause_start = body_start
+    let pos = body_start
+    while pos <= line.len() {
+        if pos == line.len() || line.byte(pos) == ',' {
+            let parts = split_word_spans(line, clause_start, pos)
+            if parts.is_empty() {
+                let (e0, e1) = if pos < line.len() {
+                    (pos, pos + 1)
+                } else if clause_start > body_start {
+                    (clause_start - 1, clause_start)
+                } else {
+                    (at, at + 4)
+                }
+                issues.push(HintIssue { line: line_idx, start: e0, end: e1, message: "empty clause" })
+                clause_start = pos + 1
+                pos += 1
+                continue
+            }
+            let (v0, v1) = parts[0]
+            let target = line[v0..v1].clone()
+            let (var, field, target_ok) = split_target(target)
+            let var_bad = false
+            if !target_ok || !is_valid_var(var) {
+                issues.push(HintIssue {
+                    line: line_idx,
+                    start: v0,
+                    end: v1,
+                    message: "\"${target}\" is not a valid variable or field name",
+                })
+                var_bad = true
+            } else if is_keyword(var) {
+                issues.push(HintIssue {
+                    line: line_idx,
+                    start: v0,
+                    end: v1,
+                    message: "\"${var}\" is a keyword, not a variable name",
+                })
+                var_bad = true
+            } else if check_idents && !code_idents.contains(var) {
+                issues.push(HintIssue {
+                    line: line_idx,
+                    start: v0,
+                    end: v1,
+                    message: "unknown variable \"${var}\" (not found in code)",
+                })
+                var_bad = true
+            } else if field is .Some(fld) {
+                if !is_valid_var(fld) {
+                    issues.push(HintIssue {
+                        line: line_idx,
+                        start: v0,
+                        end: v1,
+                        message: "\"${target}\" is not a valid variable or field name",
+                    })
+                    var_bad = true
+                } else if is_keyword(fld) {
+                    issues.push(HintIssue {
+                        line: line_idx,
+                        start: v0,
+                        end: v1,
+                        message: "\"${fld}\" is a keyword, not a field name",
+                    })
+                    var_bad = true
+                } else if check_idents && !code_idents.contains(fld) {
+                    issues.push(HintIssue {
+                        line: line_idx,
+                        start: v0,
+                        end: v1,
+                        message: "unknown field \"${fld}\" (not found in code)",
+                    })
+                    var_bad = true
+                }
+            }
+            if parts.len() < 2 {
+                if !var_bad {
+                    issues.push(HintIssue {
+                        line: line_idx,
+                        start: v0,
+                        end: v1,
+                        message: "missing view after \"${target}\" (graph, segtree, fenwick, forest, heap, tree, grid, or plain)",
+                    })
+                }
+                clause_start = pos + 1
+                pos += 1
+                continue
+            }
+            let (l0, l1) = parts[1]
+            let lens_word = line[l0..l1].clone()
+            let .Some(lens) = parse_lens_word(lens_word) else {
+                issues.push(HintIssue {
+                    line: line_idx,
+                    start: l0,
+                    end: l1,
+                    message: "unknown view \"${lens_word}\"",
+                })
+                clause_start = pos + 1
+                pos += 1
+                continue
+            }
+            if lens == .List {
+                issues.push(HintIssue {
+                    line: line_idx,
+                    start: l0,
+                    end: l1,
+                    message: "view \"list\" is not implemented yet",
+                })
+            }
+            let directed: Option<bool> = .None
+            let n: Option<u64> = .None
+            let base: Option<u64> = .None
+            let bad = var_bad
+            for k in 2..parts.len() {
+                let (t0, t1) = parts[k]
+                let tok = line[t0..t1].clone()
+                if tok == "directed" || tok == "undirected" {
+                    if directed.is_some() {
+                        issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" })
+                    } else if lens != .Graph {
+                        issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "\"${tok}\" only applies to graph" })
+                    }
+                    directed = .Some(tok == "directed")
+                } else if tok.starts_with("n=") {
+                    let parsed: Option<u64> = try { .Some(std.num.parse_u64(tok[2..tok.len()].clone())?) } catch { _ => .None }
+                    if parsed is .Some(v) && v > 0 {
+                        if n.is_some() {
+                            issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" })
+                        } else if lens != .Segtree {
+                            issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "\"n=...\" only applies to segtree" })
+                        }
+                        n = .Some(v)
+                    } else {
+                        issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "expected positive integer in \"${tok}\"" })
+                        bad = true
+                    }
+                } else if tok.starts_with("base=") {
+                    if tok == "base=0" || tok == "base=1" {
+                        if base.is_some() {
+                            issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" })
+                        } else if !(lens is .Graph | .Forest | .Segtree) {
+                            issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "\"base=...\" only applies to graph, forest, or segtree" })
+                        }
+                        base = .Some(if tok == "base=0" { 0 } else { 1 })
+                    } else {
+                        issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "base must be 0 or 1" })
+                        bad = true
+                    }
+                } else {
+                    issues.push(HintIssue { line: line_idx, start: t0, end: t1, message: "unknown option \"${tok}\"" })
+                    bad = true
+                }
+            }
+            if !bad {
+                let replaced = false
+                for i in 0..hints.len() {
+                    if hints[i].var == var {
+                        hints[i] = Hint { var: var.clone(), field: field.clone(), lens, directed, n, base }
+                        replaced = true
+                    }
+                }
+                if !replaced {
+                    hints.push(Hint { var: move var, field: move field, lens, directed, n, base })
+                }
+            }
+            clause_start = pos + 1
+        }
+        pos += 1
+    }
+}
+
+pub fn parse_hints(lines: Vec<str>, comment: str) -> Vec<Hint> {
+    let hints: Vec<Hint> = []
+    let issues: Vec<HintIssue> = []
+    let empty: Set<str> = Set.new()
+    for i in 0..lines.len() {
+        scan_line(i, lines[i], comment, false, empty, mut hints, mut issues)
+    }
+    hints
+}
+
+pub fn lint_line(line_idx: u64, line: str, comment: str, mut out: Vec<HintIssue>) {
+    let hints: Vec<Hint> = []
+    let empty: Set<str> = Set.new()
+    scan_line(line_idx, line, comment, false, empty, mut hints, mut out)
+}
+
+pub fn lint_document(lines: Vec<str>, comment: str) -> Vec<HintIssue> {
+    let issues: Vec<HintIssue> = []
+    if comment.is_empty() {
+        return issues
+    }
+    let idents = collect_code_idents(lines, comment)
+    let hints: Vec<Hint> = []
+    for i in 0..lines.len() {
+        scan_line(i, lines[i], comment, true, idents, mut hints, mut issues)
+    }
+    issues
+}
+
+pub fn lint_hints(lines: Vec<str>, comment: str) -> Vec<HintIssue> {
+    lint_document(lines, comment)
+}
+
+priv fn general_help(comment: str, on_viz_line: bool) -> HintHelp {
+    let p = if comment.is_empty() { "//" } else { comment }
+    HintHelp {
+        title: "viz: <var> <view> [args]",
+        lines: [
+            "Visualize a variable (or struct field <var>.<field>) in the debugger factory:",
+            "Views: graph · segtree · fenwick · forest · heap · tree · grid · plain",
+            "Examples: ${p} viz: adj graph directed   |   ${p} viz: bit.tree fenwick",
+            "Separate multiple hints with commas (,).",
+        ],
+        on_viz_line,
+    }
+}
+
+priv fn view_args_help(var: str, lens: Lens, comment: str, line_issues: Vec<HintIssue>, on_viz_line: bool) -> HintHelp {
+    let p = if comment.is_empty() { "//" } else { comment }
+    let out: Vec<str> = []
+    for iss in line_issues {
+        out.push("Issue: ${iss.message}")
+    }
+    match lens {
+        .Graph => {
+            out.push("directed | undirected   override edge direction")
+            out.push("base=0 | base=1         force showing or hiding vertex 0")
+            out.push("Example: ${p} viz: ${var} graph directed base=1")
+            HintHelp { title: "Args for \"${var} graph\"", lines: move out, on_viz_line }
+        },
+        .Segtree => {
+            out.push("n=<size>   input size so nodes display [l, r] ranges")
+            out.push("base=1     1-indexed root (default)")
+            out.push("Example: ${p} viz: ${var} segtree n=8")
+            HintHelp { title: "Args for \"${var} segtree\"", lines: move out, on_viz_line }
+        },
+        .Forest => {
+            out.push("base=0 | base=1   force showing or hiding root 0")
+            out.push("Example: ${p} viz: ${var} forest base=1")
+            HintHelp { title: "Args for \"${var} forest\"", lines: move out, on_viz_line }
+        },
+        .Fenwick => {
+            out.push("No extra args for fenwick (draws 1-indexed range bars).")
+            out.push("Example: ${p} viz: ${var} fenwick")
+            HintHelp { title: "Args for \"${var} fenwick\"", lines: move out, on_viz_line }
+        },
+        .Heap => {
+            out.push("No extra args for heap (draws array as a heap tree).")
+            out.push("Example: ${p} viz: ${var} heap")
+            HintHelp { title: "Args for \"${var} heap\"", lines: move out, on_viz_line }
+        },
+        .Tree => {
+            out.push("No extra args for tree (draws std::set / BTreeSet as a balanced tree).")
+            out.push("Example: ${p} viz: ${var} tree")
+            HintHelp { title: "Args for \"${var} tree\"", lines: move out, on_viz_line }
+        },
+        .Grid => {
+            out.push("No extra args for grid (keeps a 2D container as a grid).")
+            out.push("Example: ${p} viz: ${var} grid")
+            HintHelp { title: "Args for \"${var} grid\"", lines: move out, on_viz_line }
+        },
+        .Plain => {
+            out.push("No extra args for plain (disables automatic heap view).")
+            out.push("Example: ${p} viz: ${var} plain")
+            HintHelp { title: "Args for \"${var} plain\"", lines: move out, on_viz_line }
+        },
+        .List => {
+            out.push("View \"list\" is not implemented yet.")
+            out.push("Views: graph · segtree · fenwick · forest · heap · tree · grid · plain")
+            HintHelp { title: "View \"list\"", lines: move out, on_viz_line }
+        },
+    }
+}
+
+pub fn describe_help(lines: Vec<str>, cursor_line: u64, comment: str) -> HintHelp {
+    if comment.is_empty() {
+        return general_help("//", false)
+    }
+    let idents = collect_code_idents(lines, comment)
+    let target_line: Option<u64> = .None
+    let on_viz = false
+    if cursor_line < lines.len() && line_has_viz_hint(lines[cursor_line], comment) {
+        target_line = .Some(cursor_line)
+        on_viz = true
+    } else {
+        let all_issues = lint_document(lines, comment)
+        if !all_issues.is_empty() {
+            target_line = .Some(all_issues[0].line)
+        }
+    }
+    let .Some(li) = target_line else { return general_help(comment, false) }
+    if li >= lines.len() {
+        return general_help(comment, false)
+    }
+    let line = lines[li]
+    let .Some(at) = viz_prefix_pos(line, comment) else { return general_help(comment, false) }
+    let line_issues: Vec<HintIssue> = []
+    let tmp_hints: Vec<Hint> = []
+    scan_line(li, line, comment, true, idents, mut tmp_hints, mut line_issues)
+
+    let body_start = at + 4
+    let last_clause_start = body_start
+    for i in body_start..line.len() {
+        if line.byte(i) == ',' {
+            last_clause_start = i + 1
+        }
+    }
+    let parts = split_word_spans(line, last_clause_start, line.len())
+    if parts.is_empty() {
+        return general_help(comment, on_viz)
+    }
+
+    let target = line[parts[0].0..parts[0].1].clone()
+    let (var, field, target_ok) = split_target(target)
+    let var_err: Option<str> = if !target_ok || !is_valid_var(var) {
+        .Some("\"${target}\" is not a valid variable or field name.")
+    } else if is_keyword(var) {
+        .Some("\"${var}\" is a language keyword, not a variable name.")
+    } else if !idents.contains(var) {
+        .Some("\"${var}\" was not found in your code.")
+    } else if field is .Some(fld) {
+        if !is_valid_var(fld) {
+            .Some("\"${target}\" is not a valid variable or field name.")
+        } else if is_keyword(fld) {
+            .Some("\"${fld}\" is a language keyword, not a field name.")
+        } else if !idents.contains(fld) {
+            .Some("Field \"${fld}\" was not found in your code.")
+        } else {
+            .None
+        }
+    } else {
+        .None
+    }
+    if var_err is .Some(why) {
+        let out: Vec<str> = [why, "Use an exact variable name (or <var>.<field> for a struct) declared in this file."]
+        if parts.len() >= 2 {
+            let lw = line[parts[1].0..parts[1].1].clone()
+            if parse_lens_word(lw).is_none() {
+                out.push("Also unknown view \"${lw}\" (use graph, segtree, fenwick, forest, heap, tree, grid, plain).")
+            }
+        }
+        out.push("Format: ${comment} viz: <var> <view> [args]")
+        return HintHelp { title: "Invalid target \"${target}\"", lines: move out, on_viz_line: on_viz }
+    }
+
+    if parts.len() < 2 {
+        return HintHelp {
+            title: "Next after \"${target}\": pick a <view>",
+            lines: [
+                "graph    adjacency list or matrix as nodes & edges",
+                "segtree  1-indexed array as a segment tree",
+                "fenwick  Fenwick (BIT) array as range bars",
+                "forest   parent array (DSU) as trees",
+                "heap     array as a binary/4-ary heap tree",
+                "tree     std::set / BTreeSet as a balanced tree",
+                "grid     keep a 2D container as a grid",
+                "plain    disable automatic view",
+            ],
+            on_viz_line: on_viz,
+        }
+    }
+
+    let lw = line[parts[1].0..parts[1].1].clone()
+    let .Some(lens) = parse_lens_word(lw) else {
+        return HintHelp {
+            title: "Unknown view \"${lw}\"",
+            lines: [
+                "Valid views: graph · segtree · fenwick · forest · heap · tree · grid · plain",
+                "Example: ${comment} viz: ${target} graph   or   ${comment} viz: ${target} segtree n=8",
+            ],
+            on_viz_line: on_viz,
+        }
+    }
+
+    view_args_help(target, lens, comment, line_issues, on_viz)
+}
+
+pub fn find_hint(hints: Vec<Hint>, name: str) -> Option<Hint> {
+    for h in hints {
+        if h.var == name {
+            return .Some(h.clone())
+        }
+    }
+    .None
+}

@@ -359,7 +359,12 @@ priv fn draw_debug_wait(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
                 v.text("t", "The factory jammed!", v.style(rippope.text_style(pal.warning, rippope.TYPE_TITLE, rippope.FACE_DISPLAY)))
                 v.col("why", ui.Box { w: .Fixed { pt: std.num.min(w - 80.0, 620.0) }, h: .Hug, gap: 6.0, style: v.style(rippope.box_style(pal.bg_well, rippope.tint(pal.bg_well, pal.warning, 0.55), ui.Insets.all(14.0))) }) { v =>
                     v.text("m", t.message, v.style(rippope.text_style(pal.text_primary, 13.5, look.output_face)))
-                    v.text("tip", "Debug with a smaller test input (under ${judge.MAX_ELEMENTS} elements per data structure) so every machine fits on the floor.", v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_BODY, ui.FACE_REGULAR)))
+                    let tip = if t.overload is .Some(info) && (info.cause is .Used | .Filled) {
+                        "Large preallocated arrays are fine: only the slots your program uses count. Debug with a smaller test input so fewer than ${judge.MAX_ELEMENTS} are used."
+                    } else {
+                        "Debug with a smaller test input (under ${judge.MAX_ELEMENTS} elements per data structure) so every machine fits on the floor."
+                    }
+                    v.text("tip", tip, v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_BODY, ui.FACE_REGULAR)))
                 }
                 v.button_styled("back", "Back to the code", v.style(rippope.button_primary_style(pal)), .ToggleDebug)
             } else {

@@ -87,6 +87,8 @@ class Instrumenter:
             raise RuntimeError("could not parse the program")
         self.inserts = []
         self.stepped = set()
+        self.bodies = []
+        self.rewritten = set()
         self.count = 0
         self.tree = [c for c in self.children(self.lib.clang_getTranslationUnitCursor(self.unit))
                      if self.lib.clang_Location_isFromMainFile(self.lib.clang_getCursorLocation(c))]
@@ -226,7 +228,12 @@ class Instrumenter:
             counts = ", ".join("this->%s" % f for f in own)
             shows = " ".join('rp_::rec_field(b, n, d, "%s", this->%s);' % (f, f) for f in own)
             locs = " || ".join("rp_::rec_loc(i, t, p, h, d, this->%s)" % f for f in own)
-            self.put(brace, " public: size_t rp_count_(int d) const { return rp_::rec_count(d, %s); } void rp_show_(std::string& b, size_t& n, int d) const { %s } bool rp_locate_(const void* t, const void* p, rp_::IterHit& h, int d) const { size_t i = 0; return %s; } " % (counts, shows, locs))
+            cls_name = self.name(cur).split("<")[0].strip()
+            same_fn = ""
+            if re.fullmatch(r"[A-Za-z_]\w*", cls_name):
+                sames = " && ".join("rp_::same(this->%s, o.%s)" % (f, f) for f in own)
+                same_fn = " bool rp_same_(const %s& o) const { return %s; }" % (cls_name, sames)
+            self.put(brace, " public: size_t rp_count_(int d) const { return rp_::rec_count(d, %s); } void rp_show_(std::string& b, size_t& n, int d) const { %s } bool rp_locate_(const void* t, const void* p, rp_::IterHit& h, int d) const { size_t i = 0; return %s; }%s " % (counts, shows, locs, same_fn))
 
     def step(self, cur):
         off, line, _ = self.start(cur)
@@ -359,6 +366,7 @@ class Instrumenter:
         seen = [f for f in fields if f not in params] + params
         self.put(begin + 1, ' rp_::Frame rp_f("%s", "%s");' % (name, parent) + "".join(self.var(n) for n in seen))
         self.block(body, name)
+        self.bodies.append(body)
         inside = self.children(body)
         if not inside or inside[-1].kind != RETURN:
             off, line, _ = self.end(body)
@@ -393,12 +401,54 @@ class Instrumenter:
             if b"extern" not in self.src[self.start(cur)[0]:self.end(cur)[0]]:
                 self.put(i + 1, "".join(" static" + self.var(n) for n in self.names(cur)))
 
+    def outside_macro(self, off):
+        return not any(a <= off < b for a, b in self.macros)
+
+    def next_code(self, i):
+        while i < len(self.src):
+            if self.src[i:i + 1].isspace() or self.src[i:i + 2] in (b"//", b"/*"):
+                i = self.skip(i)
+            else:
+                return i
+        return i
+
+    def rewrite_subscripts(self, cur):
+        kind = cur.kind
+        is_sub = kind == 113 or (kind == 103 and self.name(cur) == "operator[]")
+        if is_sub:
+            start, _, plain_s = self.start(cur)
+            end, _, plain_e = self.end(cur)
+            span = (start, end)
+            if span not in self.rewritten:
+                self.rewritten.add(span)
+                kids = self.children(cur)
+                if kind == 103:
+                    kids = [k for k in kids if self.name(k) != "operator[]"]
+                base = None
+                for k in kids:
+                    if self.start(k)[0] == start:
+                        base = k
+                        break
+                if base is not None and end > start + 2 and self.src[end - 1:end] == b"]":
+                    lb = self.next_code(self.end(base)[0])
+                    if lb < end - 1 and self.src[lb:lb + 1] == b"[":
+                        if plain_s and plain_e and self.outside_macro(start) and self.outside_macro(lb) and self.outside_macro(end - 1):
+                            idx_text = self.src[lb + 1:end - 1].lstrip()
+                            if not idx_text.startswith(b"{"):
+                                self.put(start, "rp_::sub(")
+                                self.put(lb, ", (", 1)
+                                self.put(end - 1, "))", 1)
+        for kid in self.children(cur):
+            self.rewrite_subscripts(kid)
+
     def decls(self, cursors):
         for cur in cursors:
             self.top(cur)
 
     def result(self):
         self.decls(self.tree)
+        for b in self.bodies:
+            self.rewrite_subscripts(b)
         out, at = [b'#include "trace.hpp"\n#line 1\n'], 0
         for off, _, drop, text in sorted(self.inserts):
             out += [self.src[at:off], text.encode()]

@@ -34,3 +34,65 @@ test "cursor blinks at 530ms half-period when idle and resets solid ON on typing
     assert app.edit.blink(3_130_000_000u64, true)
     assert !app.edit.blink_on
 }
+
+test "inline viz lint updates live, validates vars, drives ? hover docs, and survives mark()" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.edit.open("// viz: adj bogus\nint adj;\n", .Cpp)
+    assert app.edit.lint.len() == 1
+    assert app.edit.lint[0].message.contains("unknown view")
+    assert app.edit.snap.lines[0].has_warning
+    assert app.edit.snap.lint_marks.len() == 1
+    assert app.edit.snap.lint_marks[0].col_start == 12 && app.edit.snap.lint_marks[0].col_end == 17
+
+    app.edit.mark([])
+    assert app.edit.lint.len() == 1
+    assert app.edit.snap.lint_marks.len() == 1
+
+    let comp_diag = lang.Diagnostic { line: 1, col: 0, severity: .Error, message: "compile error" }
+    app.edit.mark([comp_diag])
+    assert app.edit.ed.diagnostics.len() == 1
+    assert app.edit.lint.len() == 1
+    assert app.edit.snap.lines[0].has_warning && !app.edit.snap.lines[0].has_error
+    assert app.edit.snap.lines[1].has_error
+
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let k = w.step(app, mut sh, text)
+    assert !(k is ui.engine.FrameKind.Idle)
+
+    // Undeclared variable is flagged.
+    app.edit.ed.set_text("// viz: typo graph\nint adj;\n")
+    app.edit.sync(false)
+    assert app.edit.lint.len() == 1 && app.edit.lint[0].message.contains("unknown variable")
+    let .Some(h_bad) = app.edit.viz_help else { assert false; return }
+    assert h_bad.title.contains("Invalid target")
+
+    // Valid var + view clears lint, keeps cursor_on_viz active, and hover renders quick docs.
+    app.edit.ed.set_text("// viz: adj graph directed\nint adj;\n")
+    app.edit.ed.buf.set_cursor(0, false)
+    app.edit.sync(false)
+    assert app.edit.lint.is_empty()
+    assert app.edit.snap.lint_marks.is_empty()
+    assert !app.edit.snap.lines[0].has_warning
+    assert app.edit.cursor_on_viz
+    let .Some(h_ok) = app.edit.viz_help else { assert false; return }
+    assert h_ok.title.contains("adj graph")
+    let _ = update(mut app.edit, .VizHelpHover { hovered: true }, app.look, mut app.out)
+    assert app.edit.viz_help_hover
+    w.invalidate()
+    let _ = w.step(app, mut sh, text)
+    let _ = update(mut app.edit, .VizHelpHover { hovered: false }, app.look, mut app.out)
+    assert !app.edit.viz_help_hover
+
+    app.edit.open("pq = []\n# viz: pq heap directed\n", .Python)
+    assert app.edit.lint.len() == 1
+    assert app.edit.lint[0].message.contains("only applies to graph")
+
+    app.edit.open("let x = 0;\n// viz: x bogus\n", .Rust)
+    assert app.edit.lint.len() == 1 && app.edit.lint[0].message.contains("unknown view")
+    app.edit.open("let x = 0\n// viz: x bogus\n", .Blood)
+    assert app.edit.lint.len() == 1 && app.edit.lint[0].message.contains("unknown view")
+    app.edit.open("// viz: x bogus\n", .Plain)
+    assert app.edit.lint.is_empty() && app.edit.viz_help.is_none()
+}

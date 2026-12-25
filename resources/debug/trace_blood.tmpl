@@ -1,0 +1,1164 @@
+// Pure Blood serialization runtime for rippope's debugger.
+// Traits in Blood 0.0.19 cannot declare `needs`, so `__rp_Trace` encodes nodes into
+// an in-memory `__rp_Buf` and only top-level `__rp_record*` / `__rp_touch*` call `extern service __rp_Rp`.
+namespace solution
+
+pub extern service __rp_Rp {
+    fn frame_enter(name: [u8]) = "rp_frame_enter"
+    fn frame_leave() = "rp_frame_leave"
+    fn finish_ok() = "rp_finish_ok"
+    fn step_begin(line: u64) = "rp_step_begin"
+    fn step_end() = "rp_step_end"
+    fn emit_tree(name: [u8], buf: [u8]) = "rp_emit_tree"
+    fn overload(name: [u8], kind: [u8], count: u64, cap: u64, cause: u8) = "rp_overload"
+
+    fn rec_i8(name: [u8], xs: [i8]) = "rp_rec_i8"
+    fn rec_i16(name: [u8], xs: [i16]) = "rp_rec_i16"
+    fn rec_i32(name: [u8], xs: [i32]) = "rp_rec_i32"
+    fn rec_i64(name: [u8], xs: [i64]) = "rp_rec_i64"
+    fn rec_u8(name: [u8], xs: [u8]) = "rp_rec_u8"
+    fn rec_u16(name: [u8], xs: [u16]) = "rp_rec_u16"
+    fn rec_u32(name: [u8], xs: [u32]) = "rp_rec_u32"
+    fn rec_u64(name: [u8], xs: [u64]) = "rp_rec_u64"
+    fn rec_f32(name: [u8], xs: [f32]) = "rp_rec_f32"
+    fn rec_f64(name: [u8], xs: [f64]) = "rp_rec_f64"
+    fn rec_bool(name: [u8], xs: [bool]) = "rp_rec_bool"
+
+    fn touch_i8(xs: [i8], idx: u64) -> u64 = "rp_touch_i8"
+    fn touch_i16(xs: [i16], idx: u64) -> u64 = "rp_touch_i16"
+    fn touch_i32(xs: [i32], idx: u64) -> u64 = "rp_touch_i32"
+    fn touch_i64(xs: [i64], idx: u64) -> u64 = "rp_touch_i64"
+    fn touch_u8(xs: [u8], idx: u64) -> u64 = "rp_touch_u8"
+    fn touch_u16(xs: [u16], idx: u64) -> u64 = "rp_touch_u16"
+    fn touch_u32(xs: [u32], idx: u64) -> u64 = "rp_touch_u32"
+    fn touch_u64(xs: [u64], idx: u64) -> u64 = "rp_touch_u64"
+    fn touch_f32(xs: [f32], idx: u64) -> u64 = "rp_touch_f32"
+    fn touch_f64(xs: [f64], idx: u64) -> u64 = "rp_touch_f64"
+    fn touch_bool(xs: [bool], idx: u64) -> u64 = "rp_touch_bool"
+
+    fn touch(reg: u64, idx: u64) -> u64 = "rp_touch"
+    fn lin_sync(name: [u8], reg: u64, len: u64) -> u8 = "rp_lin_sync"
+    fn lin_old_len(reg: u64) -> u64 = "rp_lin_old_len"
+    fn lin_mark_active(reg: u64, idx: u64, from_scan: u8) -> u64 = "rp_lin_mark_active"
+    fn lin_set_base(reg: u64, text: [u8]) = "rp_lin_set_base"
+    fn lin_active_len(reg: u64) -> u64 = "rp_lin_active_len"
+    fn lin_active_at(reg: u64, pos: u64) -> u64 = "rp_lin_active_at"
+    fn lin_over_count(reg: u64) -> u64 = "rp_lin_over_count"
+    fn lin_is_filled(reg: u64) -> u8 = "rp_lin_is_filled"
+    fn lin_hint(reg: u64, dense: u8, m: u64, mut out: [u8]) -> u64 = "rp_lin_hint"
+}
+
+pub const __RP_MAX_ELEMENTS: u64 = 512
+pub const __RP_MAX_DEPTH: u64 = 6
+pub const __RP_MAX_TEXT: u64 = 32
+pub const __RP_RESCAN_ITEMS: u64 = 2048
+
+pub struct __rp_Buf {
+    pub out: std.bytes.Bytes
+}
+
+pub fn __rp_buf_new() -> __rp_Buf {
+    __rp_Buf { out: std.bytes.Bytes.with_capacity(128) }
+}
+
+pub fn __rp_buf_leaf(mut b: __rp_Buf, kind: str, size: u64, body: str, hint: str) {
+    b.out.push_byte(1u8)
+    b.out.push_byte(kind.len().to_u8())
+    b.out.push_str(kind)
+    b.out.push_u64_le(size)
+    b.out.push_u32_le(body.len().to_u32())
+    b.out.push_str(body)
+    b.out.push_u16_le(hint.len().to_u16())
+    b.out.push_str(hint)
+}
+
+pub fn __rp_buf_seq_head(mut b: __rp_Buf, kind: str, size: u64, hint: str, n_kids: u64) {
+    b.out.push_byte(2u8)
+    b.out.push_byte(kind.len().to_u8())
+    b.out.push_str(kind)
+    b.out.push_u64_le(size)
+    b.out.push_u16_le(hint.len().to_u16())
+    b.out.push_str(hint)
+    b.out.push_u32_le(n_kids.to_u32())
+}
+
+pub fn __rp_buf_map_head(mut b: __rp_Buf, size: u64, hint: str, n_pairs: u64) {
+    b.out.push_byte(3u8)
+    b.out.push_u64_le(size)
+    b.out.push_u16_le(hint.len().to_u16())
+    b.out.push_str(hint)
+    b.out.push_u32_le(n_pairs.to_u32())
+}
+
+pub fn __rp_buf_rec_head(mut b: __rp_Buf, size: u64, hint: str, n_fields: u64) {
+    b.out.push_byte(4u8)
+    b.out.push_u64_le(size)
+    b.out.push_u16_le(hint.len().to_u16())
+    b.out.push_str(hint)
+    b.out.push_u32_le(n_fields.to_u32())
+}
+
+pub fn __rp_buf_rec_field_name(mut b: __rp_Buf, name: str) {
+    b.out.push_u16_le(name.len().to_u16())
+    b.out.push_str(name)
+}
+
+pub fn __rp_buf_grid_head(mut b: __rp_Buf, n_rows: u64, n_cols: u64, hint: str) {
+    b.out.push_byte(5u8)
+    b.out.push_u32_le(n_rows.to_u32())
+    b.out.push_u32_le(n_cols.to_u32())
+    b.out.push_u16_le(hint.len().to_u16())
+    b.out.push_str(hint)
+}
+
+pub fn __rp_clean_text(s: str, most: u64) -> str {
+    let lim = if s.len() > most { s.floor_char_boundary(most) } else { s.len() }
+    let out = std.bytes.Bytes.with_capacity(lim + 4)
+    let i: u64 = 0
+    while i < lim {
+        let c = s.byte(i)
+        if c == 10u8 {
+            out.push_str("\\n")
+            i += 1
+        } else if c == 9u8 {
+            out.push_str("\\t")
+            i += 1
+        } else if c == 0u8 {
+            out.push_str("\\0")
+            i += 1
+        } else if c < 32u8 || c == 127u8 {
+            out.push_byte(63u8)
+            i += 1
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    if lim < s.len() {
+        out.push_str("…")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn __rp_bytes_eq(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+pub trait __rp_Trace {
+    fn rp_kind(x: Self) -> str
+    fn rp_count(x: Self, depth: u64) -> u64
+    fn rp_fill(x: Self, mut b: __rp_Buf, depth: u64)
+
+    // 0 = none, 1 = scalar, 2 = str grid row, 3 = scalar-seq grid row
+    fn rp_grid_tag(x: Self) -> u8 { 0u8 }
+    fn rp_grid_len(x: Self) -> u64 { 0 }
+    fn rp_grid_fill(x: Self, mut b: __rp_Buf, depth: u64) {}
+
+    // Linear bulk container hooks (>0 only for Vec, [], [T; N], buf)
+    fn rp_lin_len(x: Self) -> u64 { 0 }
+    fn rp_lin_elem_diff(x: Self, i: u64, j: u64) -> bool { false }
+    fn rp_lin_elem_count(x: Self, i: u64, depth: u64) -> u64 { 1 }
+    fn rp_lin_elem_fill(x: Self, i: u64, mut b: __rp_Buf, depth: u64) {}
+    fn rp_lin_base_text(x: Self, i: u64) -> str { "" }
+    fn rp_overload_cap(x: Self) -> u64 { 0 }
+    fn rp_overload_cause(x: Self) -> u8 { 0u8 }
+}
+
+pub fn __rp_view_count<T: __rp_Trace>(x: T, depth: u64) -> u64 {
+    __rp_Trace.rp_count(x, depth)
+}
+
+pub fn __rp_view_fill<T: __rp_Trace>(x: T, mut b: __rp_Buf, depth: u64) {
+    __rp_Trace.rp_fill(x, mut b, depth)
+}
+
+pub fn __rp_view_kind<T: __rp_Trace>(x: T) -> str {
+    __rp_Trace.rp_kind(x)
+}
+
+pub fn __rp_elem_base_text<T: __rp_Trace>(x: T) -> str {
+    let tag = __rp_Trace.rp_grid_tag(x)
+    if tag == 1u8 {
+        let b = __rp_buf_new()
+        __rp_Trace.rp_fill(x, mut b, 0)
+        // Extract body text from leaf header: tag(1) + klen(1) + kind + size(8) + blen(4) + body
+        let v = b.out.view_of()
+        if v.len() > 14 && v[0] == 1u8 {
+            let klen = v[1].to_u64()
+            let boff = 2 + klen + 8
+            if boff + 4 <= v.len() {
+                let blen = v[boff].to_u64() | (v[boff + 1].to_u64() << 8) | (v[boff + 2].to_u64() << 16) | (v[boff + 3].to_u64() << 24)
+                if boff + 4 + blen <= v.len() {
+                    let txt = std.text.from_utf8_lossy(v[boff + 4..boff + 4 + blen])
+                    if txt == "0" || txt == "0.0" || txt == "false" || txt.is_empty() {
+                        return ""
+                    }
+                    return txt
+                }
+            }
+        }
+        return ""
+    }
+    if __rp_Trace.rp_lin_len(x) > 0 {
+        return "…"
+    }
+    ""
+}
+
+impl __rp_Trace for () {
+    fn rp_kind(x: ()) -> str { let _ = x; "tuple" }
+    fn rp_count(x: (), depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: (), mut b: __rp_Buf, depth: u64) {
+        let _ = (x, depth)
+        __rp_buf_seq_head(mut b, "tuple", 0, "", 0)
+    }
+}
+
+impl __rp_Trace for i8 {
+    fn rp_kind(x: i8) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: i8) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: i8, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: i8, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_i64(mut s, x.to_i64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for i16 {
+    fn rp_kind(x: i16) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: i16) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: i16, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: i16, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_i64(mut s, x.to_i64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for i32 {
+    fn rp_kind(x: i32) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: i32) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: i32, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: i32, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_i64(mut s, x.to_i64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for i64 {
+    fn rp_kind(x: i64) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: i64) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: i64, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: i64, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_i64(mut s, x)
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for u8 {
+    fn rp_kind(x: u8) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: u8) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: u8, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: u8, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_u64(mut s, x.to_u64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for u16 {
+    fn rp_kind(x: u16) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: u16) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: u16, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: u16, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_u64(mut s, x.to_u64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for u32 {
+    fn rp_kind(x: u32) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: u32) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: u32, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: u32, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_u64(mut s, x.to_u64())
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for u64 {
+    fn rp_kind(x: u64) -> str { let _ = x; "int" }
+    fn rp_grid_tag(x: u64) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: u64, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: u64, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_u64(mut s, x)
+        __rp_buf_leaf(mut b, "int", 1, s, "")
+    }
+}
+
+impl __rp_Trace for f32 {
+    fn rp_kind(x: f32) -> str { let _ = x; "float" }
+    fn rp_grid_tag(x: f32) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: f32, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: f32, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_f32_shortest(mut s, x)
+        __rp_buf_leaf(mut b, "float", 1, s, "")
+    }
+}
+
+impl __rp_Trace for f64 {
+    fn rp_kind(x: f64) -> str { let _ = x; "float" }
+    fn rp_grid_tag(x: f64) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: f64, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: f64, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let s = ""
+        std.text.push_f64_shortest_compact(mut s, x)
+        __rp_buf_leaf(mut b, "float", 1, s, "")
+    }
+}
+
+impl __rp_Trace for bool {
+    fn rp_kind(x: bool) -> str { let _ = x; "bool" }
+    fn rp_grid_tag(x: bool) -> u8 { let _ = x; 1u8 }
+    fn rp_count(x: bool, depth: u64) -> u64 { let _ = (x, depth); 1 }
+    fn rp_fill(x: bool, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        __rp_buf_leaf(mut b, "bool", 1, if x { "true" } else { "false" }, "")
+    }
+}
+
+impl __rp_Trace for str {
+    fn rp_kind(x: str) -> str { "str" }
+    fn rp_grid_tag(x: str) -> u8 { 2u8 }
+    fn rp_grid_len(x: str) -> u64 { std.text.char_count(x) }
+    fn rp_grid_fill(x: str, mut b: __rp_Buf, depth: u64) {
+        let _ = depth
+        let i: u64 = 0
+        while i < x.len() {
+            let d = std.text.decode_char(x, i)
+            let next = i + d.len
+            let cell = __rp_clean_text(x[i..next].clone(), 8)
+            __rp_buf_leaf(mut b, "char", 1, cell, "")
+            i = next
+        }
+    }
+    fn rp_count(x: str, depth: u64) -> u64 {
+        if depth == 0 { x.len() } else { 1 }
+    }
+    fn rp_fill(x: str, mut b: __rp_Buf, depth: u64) {
+        let most = if depth == 0 { __RP_MAX_ELEMENTS } else { __RP_MAX_TEXT }
+        __rp_buf_leaf(mut b, "str", x.len(), __rp_clean_text(x, most), "")
+    }
+}
+
+impl __rp_Trace for std.bytes.Bytes {
+    fn rp_kind(x: std.bytes.Bytes) -> str { "str" }
+    fn rp_count(x: std.bytes.Bytes, depth: u64) -> u64 {
+        if depth == 0 { x.len() } else { 1 }
+    }
+    fn rp_fill(x: std.bytes.Bytes, mut b: __rp_Buf, depth: u64) {
+        let most = if depth == 0 { __RP_MAX_ELEMENTS } else { __RP_MAX_TEXT }
+        let s = std.text.from_utf8_lossy(x.view_of())
+        __rp_buf_leaf(mut b, "str", x.len(), __rp_clean_text(s, most), "")
+    }
+}
+
+impl<T: __rp_Trace> __rp_Trace for Option<T> {
+    fn rp_kind(x: Option<T>) -> str {
+        match x {
+            .None => "unset",
+            .Some(v) => __rp_Trace.rp_kind(v),
+        }
+    }
+    fn rp_count(x: Option<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        match x {
+            .None => 1,
+            .Some(v) => __rp_Trace.rp_count(v, depth),
+        }
+    }
+    fn rp_fill(x: Option<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH {
+            __rp_buf_leaf(mut b, "str", 1, "…", "")
+            return
+        }
+        match x {
+            .None => {
+                if depth == 0 {
+                    __rp_buf_leaf(mut b, "unset", 0, "", "")
+                } else {
+                    __rp_buf_leaf(mut b, "str", 4, "None", "")
+                }
+            },
+            .Some(v) => {
+                __rp_Trace.rp_fill(v, mut b, depth)
+            },
+        }
+    }
+}
+
+impl<T: __rp_Trace, E: __rp_Trace> __rp_Trace for Result<T, E> {
+    fn rp_kind(x: Result<T, E>) -> str { "rec" }
+    fn rp_count(x: Result<T, E>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        match x {
+            .Ok(v) => __rp_Trace.rp_count(v, depth + 1),
+            .Err(e) => __rp_Trace.rp_count(e, depth + 1),
+        }
+    }
+    fn rp_fill(x: Result<T, E>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH {
+            __rp_buf_leaf(mut b, "str", 1, "…", "")
+            return
+        }
+        __rp_buf_rec_head(mut b, 1, "", 1)
+        match x {
+            .Ok(v) => {
+                __rp_buf_rec_field_name(mut b, "ok")
+                __rp_Trace.rp_fill(v, mut b, depth + 1)
+            },
+            .Err(e) => {
+                __rp_buf_rec_field_name(mut b, "err")
+                __rp_Trace.rp_fill(e, mut b, depth + 1)
+            },
+        }
+    }
+}
+
+impl<T: __rp_Trace> __rp_Trace for std.Reverse<T> {
+    fn rp_kind(x: std.Reverse<T>) -> str { __rp_Trace.rp_kind(x.value) }
+    fn rp_grid_tag(x: std.Reverse<T>) -> u8 { __rp_Trace.rp_grid_tag(x.value) }
+    fn rp_count(x: std.Reverse<T>, depth: u64) -> u64 { __rp_Trace.rp_count(x.value, depth) }
+    fn rp_fill(x: std.Reverse<T>, mut b: __rp_Buf, depth: u64) {
+        __rp_Trace.rp_fill(x.value, mut b, depth)
+    }
+}
+
+impl<T: __rp_Trace> __rp_Trace for Box<T> {
+    fn rp_kind(x: Box<T>) -> str {
+        if x.is_empty() { "ptr" } else { __rp_view_kind<T>(x.view()) }
+    }
+    fn rp_count(x: Box<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH || x.is_empty() { 1 } else { __rp_view_count<T>(x.view(), depth) }
+    }
+    fn rp_fill(x: Box<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH {
+            __rp_buf_leaf(mut b, "str", 1, "…", "")
+            return
+        }
+        if x.is_empty() {
+            __rp_buf_leaf(mut b, "ptr", 1, "null", "")
+        } else {
+            __rp_view_fill<T>(x.view(), mut b, depth)
+        }
+    }
+}
+
+impl<A: __rp_Trace, B: __rp_Trace> __rp_Trace for (A, B) {
+    fn rp_kind(x: (A, B)) -> str { "tuple" }
+    fn rp_count(x: (A, B), depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let c0 = __rp_Trace.rp_count(x.0, depth + 1)
+        let tot = if c0 == 0 { 1 } else { c0 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c1 = __rp_Trace.rp_count(x.1, depth + 1)
+        tot + (if c1 == 0 { 1 } else { c1 })
+    }
+    fn rp_fill(x: (A, B), mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        __rp_buf_seq_head(mut b, "tuple", 2, "", 2)
+        __rp_Trace.rp_fill(x.0, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.1, mut b, depth + 1)
+    }
+}
+
+impl<A: __rp_Trace, B: __rp_Trace, C: __rp_Trace> __rp_Trace for (A, B, C) {
+    fn rp_kind(x: (A, B, C)) -> str { "tuple" }
+    fn rp_count(x: (A, B, C), depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let c0 = __rp_Trace.rp_count(x.0, depth + 1)
+        let tot = if c0 == 0 { 1 } else { c0 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c1 = __rp_Trace.rp_count(x.1, depth + 1)
+        tot += if c1 == 0 { 1 } else { c1 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c2 = __rp_Trace.rp_count(x.2, depth + 1)
+        tot + (if c2 == 0 { 1 } else { c2 })
+    }
+    fn rp_fill(x: (A, B, C), mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        __rp_buf_seq_head(mut b, "tuple", 3, "", 3)
+        __rp_Trace.rp_fill(x.0, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.1, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.2, mut b, depth + 1)
+    }
+}
+
+impl<A: __rp_Trace, B: __rp_Trace, C: __rp_Trace, D: __rp_Trace> __rp_Trace for (A, B, C, D) {
+    fn rp_kind(x: (A, B, C, D)) -> str { "tuple" }
+    fn rp_count(x: (A, B, C, D), depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let c0 = __rp_Trace.rp_count(x.0, depth + 1)
+        let tot = if c0 == 0 { 1 } else { c0 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c1 = __rp_Trace.rp_count(x.1, depth + 1)
+        tot += if c1 == 0 { 1 } else { c1 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c2 = __rp_Trace.rp_count(x.2, depth + 1)
+        tot += if c2 == 0 { 1 } else { c2 }
+        if tot >= __RP_MAX_ELEMENTS { return tot }
+        let c3 = __rp_Trace.rp_count(x.3, depth + 1)
+        tot + (if c3 == 0 { 1 } else { c3 })
+    }
+    fn rp_fill(x: (A, B, C, D), mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        __rp_buf_seq_head(mut b, "tuple", 4, "", 4)
+        __rp_Trace.rp_fill(x.0, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.1, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.2, mut b, depth + 1)
+        __rp_Trace.rp_fill(x.3, mut b, depth + 1)
+    }
+}
+
+pub fn __rp_slice_is_grid<T: __rp_Trace>(xs: [T]) -> (bool, u64) {
+    let n = xs.len()
+    if n < 2 || n >= __RP_MAX_ELEMENTS {
+        return (false, 0)
+    }
+    let tag0 = __rp_Trace.rp_grid_tag(xs[0])
+    if tag0 != 2u8 && tag0 != 3u8 {
+        return (false, 0)
+    }
+    let w = __rp_Trace.rp_grid_len(xs[0])
+    if (tag0 == 2u8 && w < 2) || w == 0 || w >= __RP_MAX_ELEMENTS {
+        return (false, 0)
+    }
+    for i in 1..n {
+        if __rp_Trace.rp_grid_tag(xs[i]) != tag0 || __rp_Trace.rp_grid_len(xs[i]) != w {
+            return (false, 0)
+        }
+    }
+    (true, w)
+}
+
+pub fn __rp_slice_kind<T: __rp_Trace>(xs: [T]) -> str {
+    let (g, _) = __rp_slice_is_grid<T>(xs)
+    if g { "grid" } else { "seq" }
+}
+
+pub fn __rp_slice_grid_tag<T: __rp_Trace>(xs: [T]) -> u8 {
+    if xs.len() == 0 { return 0u8 }
+    if __rp_Trace.rp_grid_tag(xs[0]) == 1u8 { 3u8 } else { 0u8 }
+}
+
+pub fn __rp_slice_grid_fill<T: __rp_Trace>(xs: [T], mut b: __rp_Buf, depth: u64) {
+    for i in 0..xs.len() {
+        __rp_Trace.rp_fill(xs[i], mut b, depth + 1)
+    }
+}
+
+pub fn __rp_slice_count<T: __rp_Trace>(xs: [T], depth: u64) -> u64 {
+    if depth > __RP_MAX_DEPTH { return 1 }
+    let (is_g, w) = __rp_slice_is_grid<T>(xs)
+    if is_g {
+        return xs.len() * w
+    }
+    let n = xs.len()
+    if n >= __RP_MAX_ELEMENTS { return n }
+    let tot: u64 = 0
+    for i in 0..n {
+        let c = __rp_Trace.rp_count(xs[i], depth + 1)
+        tot += if c == 0 { 1 } else { c }
+        if tot >= __RP_MAX_ELEMENTS {
+            return if tot > n { tot } else { n }
+        }
+    }
+    tot
+}
+
+pub fn __rp_slice_fill<T: __rp_Trace>(xs: [T], mut b: __rp_Buf, depth: u64) {
+    if depth > __RP_MAX_DEPTH {
+        __rp_buf_leaf(mut b, "str", 1, "…", "")
+        return
+    }
+    let (is_g, w) = __rp_slice_is_grid<T>(xs)
+    if is_g {
+        __rp_buf_grid_head(mut b, xs.len(), w, "")
+        for i in 0..xs.len() {
+            __rp_Trace.rp_grid_fill(xs[i], mut b, depth)
+        }
+        return
+    }
+    let n = xs.len()
+    __rp_buf_seq_head(mut b, "seq", n, "", n)
+    for i in 0..n {
+        __rp_Trace.rp_fill(xs[i], mut b, depth + 1)
+    }
+}
+
+pub fn __rp_slice_elem_diff<T: __rp_Trace>(xs: [T], i: u64, j: u64) -> bool {
+    if __rp_Trace.rp_lin_len(xs[i]) == 0 && __rp_Trace.rp_lin_len(xs[j]) == 0 {
+        // Fast check for empty nested Vecs (e.g. adjacency lists filled with []).
+        let ki = __rp_Trace.rp_kind(xs[i])
+        if ki == "seq" {
+            return false
+        }
+    }
+    let ba = __rp_buf_new()
+    let bb = __rp_buf_new()
+    __rp_Trace.rp_fill(xs[i], mut ba, 1)
+    __rp_Trace.rp_fill(xs[j], mut bb, 1)
+    !__rp_bytes_eq(ba.out.view_of(), bb.out.view_of())
+}
+
+impl<T: __rp_Trace> __rp_Trace for [T] {
+    fn rp_kind(x: [T]) -> str { __rp_slice_kind<T>(x) }
+    fn rp_grid_tag(x: [T]) -> u8 { __rp_slice_grid_tag<T>(x) }
+    fn rp_grid_len(x: [T]) -> u64 { x.len() }
+    fn rp_grid_fill(x: [T], mut b: __rp_Buf, depth: u64) { __rp_slice_grid_fill<T>(x, mut b, depth) }
+    fn rp_count(x: [T], depth: u64) -> u64 { __rp_slice_count<T>(x, depth) }
+    fn rp_fill(x: [T], mut b: __rp_Buf, depth: u64) { __rp_slice_fill<T>(x, mut b, depth) }
+    fn rp_lin_len(x: [T]) -> u64 { x.len() }
+    fn rp_lin_elem_diff(x: [T], i: u64, j: u64) -> bool { __rp_slice_elem_diff<T>(x, i, j) }
+    fn rp_lin_elem_count(x: [T], i: u64, depth: u64) -> u64 { __rp_Trace.rp_count(x[i], depth) }
+    fn rp_lin_elem_fill(x: [T], i: u64, mut b: __rp_Buf, depth: u64) { __rp_Trace.rp_fill(x[i], mut b, depth) }
+    fn rp_lin_base_text(x: [T], i: u64) -> str { __rp_elem_base_text<T>(x[i]) }
+}
+
+impl<T: __rp_Trace> __rp_Trace for Vec<T> {
+    fn rp_kind(x: Vec<T>) -> str { __rp_slice_kind<T>(x.view_of()) }
+    fn rp_grid_tag(x: Vec<T>) -> u8 { __rp_slice_grid_tag<T>(x.view_of()) }
+    fn rp_grid_len(x: Vec<T>) -> u64 { x.len() }
+    fn rp_grid_fill(x: Vec<T>, mut b: __rp_Buf, depth: u64) { __rp_slice_grid_fill<T>(x.view_of(), mut b, depth) }
+    fn rp_count(x: Vec<T>, depth: u64) -> u64 { __rp_slice_count<T>(x.view_of(), depth) }
+    fn rp_fill(x: Vec<T>, mut b: __rp_Buf, depth: u64) { __rp_slice_fill<T>(x.view_of(), mut b, depth) }
+    fn rp_lin_len(x: Vec<T>) -> u64 { x.len() }
+    fn rp_lin_elem_diff(x: Vec<T>, i: u64, j: u64) -> bool { __rp_slice_elem_diff<T>(x.view_of(), i, j) }
+    fn rp_lin_elem_count(x: Vec<T>, i: u64, depth: u64) -> u64 { __rp_Trace.rp_count(x[i], depth) }
+    fn rp_lin_elem_fill(x: Vec<T>, i: u64, mut b: __rp_Buf, depth: u64) { __rp_Trace.rp_fill(x[i], mut b, depth) }
+    fn rp_lin_base_text(x: Vec<T>, i: u64) -> str { __rp_elem_base_text<T>(x[i]) }
+}
+
+impl<T: __rp_Trace> __rp_Trace for buf<T> {
+    fn rp_kind(x: buf<T>) -> str { __rp_slice_kind<T>(std.buf.slice(x, 0, std.buf.len(x))) }
+    fn rp_grid_tag(x: buf<T>) -> u8 { __rp_slice_grid_tag<T>(std.buf.slice(x, 0, std.buf.len(x))) }
+    fn rp_grid_len(x: buf<T>) -> u64 { std.buf.len(x) }
+    fn rp_grid_fill(x: buf<T>, mut b: __rp_Buf, depth: u64) { __rp_slice_grid_fill<T>(std.buf.slice(x, 0, std.buf.len(x)), mut b, depth) }
+    fn rp_count(x: buf<T>, depth: u64) -> u64 { __rp_slice_count<T>(std.buf.slice(x, 0, std.buf.len(x)), depth) }
+    fn rp_fill(x: buf<T>, mut b: __rp_Buf, depth: u64) { __rp_slice_fill<T>(std.buf.slice(x, 0, std.buf.len(x)), mut b, depth) }
+    fn rp_lin_len(x: buf<T>) -> u64 { std.buf.len(x) }
+    fn rp_lin_elem_diff(x: buf<T>, i: u64, j: u64) -> bool { __rp_slice_elem_diff<T>(std.buf.slice(x, 0, std.buf.len(x)), i, j) }
+    fn rp_lin_elem_count(x: buf<T>, i: u64, depth: u64) -> u64 { __rp_Trace.rp_count(std.buf.slice(x, 0, std.buf.len(x))[i], depth) }
+    fn rp_lin_elem_fill(x: buf<T>, i: u64, mut b: __rp_Buf, depth: u64) { __rp_Trace.rp_fill(std.buf.slice(x, 0, std.buf.len(x))[i], mut b, depth) }
+    fn rp_lin_base_text(x: buf<T>, i: u64) -> str { __rp_elem_base_text<T>(std.buf.slice(x, 0, std.buf.len(x))[i]) }
+}
+
+// Common fixed-size array impls (larger [T; N] sizes are synthesized by instrument_blood.py on demand).
+impl<T: __rp_Trace> __rp_Trace for [T; 0] {
+    fn rp_kind(x: [T; 0]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_count(x: [T; 0], depth: u64) -> u64 { 0 }
+    fn rp_fill(x: [T; 0], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 1] {
+    fn rp_kind(x: [T; 1]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 1]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 1]) -> u64 { 1 }
+    fn rp_grid_fill(x: [T; 1], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 1], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 1], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 2] {
+    fn rp_kind(x: [T; 2]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 2]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 2]) -> u64 { 2 }
+    fn rp_grid_fill(x: [T; 2], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 2], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 2], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 3] {
+    fn rp_kind(x: [T; 3]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 3]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 3]) -> u64 { 3 }
+    fn rp_grid_fill(x: [T; 3], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 3], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 3], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 4] {
+    fn rp_kind(x: [T; 4]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 4]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 4]) -> u64 { 4 }
+    fn rp_grid_fill(x: [T; 4], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 4], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 4], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 5] {
+    fn rp_kind(x: [T; 5]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 5]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 5]) -> u64 { 5 }
+    fn rp_grid_fill(x: [T; 5], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 5], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 5], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 6] {
+    fn rp_kind(x: [T; 6]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 6]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 6]) -> u64 { 6 }
+    fn rp_grid_fill(x: [T; 6], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 6], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 6], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 7] {
+    fn rp_kind(x: [T; 7]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 7]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 7]) -> u64 { 7 }
+    fn rp_grid_fill(x: [T; 7], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 7], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 7], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 8] {
+    fn rp_kind(x: [T; 8]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 8]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 8]) -> u64 { 8 }
+    fn rp_grid_fill(x: [T; 8], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 8], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 8], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+impl<T: __rp_Trace> __rp_Trace for [T; 16] {
+    fn rp_kind(x: [T; 16]) -> str { let s: [T] = x; __rp_slice_kind<T>(s) }
+    fn rp_grid_tag(x: [T; 16]) -> u8 { let s: [T] = x; __rp_slice_grid_tag<T>(s) }
+    fn rp_grid_len(x: [T; 16]) -> u64 { 16 }
+    fn rp_grid_fill(x: [T; 16], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_grid_fill<T>(s, mut b, depth) }
+    fn rp_count(x: [T; 16], depth: u64) -> u64 { let s: [T] = x; __rp_slice_count<T>(s, depth) }
+    fn rp_fill(x: [T; 16], mut b: __rp_Buf, depth: u64) { let s: [T] = x; __rp_slice_fill<T>(s, mut b, depth) }
+}
+
+impl<T: __rp_Trace> __rp_Trace for std.VecDeque<T> {
+    fn rp_kind(x: std.VecDeque<T>) -> str { "queue" }
+    fn rp_count(x: std.VecDeque<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        for i in 0..n {
+            match x.get(i) {
+                .Some(v) => {
+                    let c = __rp_view_count<T>(v, depth + 1)
+                    tot += if c == 0 { 1 } else { c }
+                },
+                .None => { tot += 1 },
+            }
+            if tot >= __RP_MAX_ELEMENTS {
+                return if tot > n { tot } else { n }
+            }
+        }
+        tot
+    }
+    fn rp_fill(x: std.VecDeque<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_seq_head(mut b, "queue", n, "", n)
+        for i in 0..n {
+            match x.get(i) {
+                .Some(v) => __rp_view_fill<T>(v, mut b, depth + 1),
+                .None => __rp_buf_leaf(mut b, "unset", 0, "", ""),
+            }
+        }
+    }
+}
+
+impl<T: __rp_Trace + std.Clone> __rp_Trace for std.BinaryHeap<T> {
+    fn rp_kind(x: std.BinaryHeap<T>) -> str { "heap" }
+    fn rp_count(x: std.BinaryHeap<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        // Check limit before cloning into_vec.
+        if n >= __RP_MAX_ELEMENTS { return n }
+        if n == 0 { return 0 }
+        let v = x.clone().into_vec()
+        let tot: u64 = 0
+        for i in 0..n {
+            let c = __rp_Trace.rp_count(v[i], depth + 1)
+            tot += if c == 0 { 1 } else { c }
+            if tot >= __RP_MAX_ELEMENTS {
+                return if tot > n { tot } else { n }
+            }
+        }
+        tot
+    }
+    fn rp_fill(x: std.BinaryHeap<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        if n == 0 {
+            __rp_buf_seq_head(mut b, "heap", 0, "arity=4", 0)
+            return
+        }
+        let v = x.clone().into_vec()
+        __rp_buf_seq_head(mut b, "heap", n, "arity=4", n)
+        for i in 0..n {
+            __rp_Trace.rp_fill(v[i], mut b, depth + 1)
+        }
+    }
+}
+
+impl<T: __rp_Trace> __rp_Trace for Set<T> {
+    fn rp_kind(x: Set<T>) -> str { "set" }
+    fn rp_count(x: Set<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        x.for_each { e =>
+            if tot < __RP_MAX_ELEMENTS {
+                let c = __rp_Trace.rp_count(e, depth + 1)
+                tot += if c == 0 { 1 } else { c }
+            }
+        }
+        if tot >= __RP_MAX_ELEMENTS && n > tot { n } else { tot }
+    }
+    fn rp_fill(x: Set<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_seq_head(mut b, "set", n, "", n)
+        x.for_each { e =>
+            __rp_Trace.rp_fill(e, mut b, depth + 1)
+        }
+    }
+}
+
+impl<T: __rp_Trace> __rp_Trace for std.BTreeSet<T> {
+    fn rp_kind(x: std.BTreeSet<T>) -> str { "set" }
+    fn rp_count(x: std.BTreeSet<T>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        x.for_each { e =>
+            if tot < __RP_MAX_ELEMENTS {
+                let c = __rp_Trace.rp_count(e, depth + 1)
+                tot += if c == 0 { 1 } else { c }
+            }
+        }
+        if tot >= __RP_MAX_ELEMENTS && n > tot { n } else { tot }
+    }
+    fn rp_fill(x: std.BTreeSet<T>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_seq_head(mut b, "set", n, "", n)
+        x.for_each { e =>
+            __rp_Trace.rp_fill(e, mut b, depth + 1)
+        }
+    }
+}
+
+impl<K: __rp_Trace, V: __rp_Trace> __rp_Trace for Map<K, V> {
+    fn rp_kind(x: Map<K, V>) -> str { "map" }
+    fn rp_count(x: Map<K, V>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        x.for_each { k, v =>
+            if tot < __RP_MAX_ELEMENTS {
+                let ck = __rp_Trace.rp_count(k, depth + 1)
+                let cv = __rp_Trace.rp_count(v, depth + 1)
+                let ek = if ck == 0 { 1 } else { ck }
+                let ev = if cv == 0 { 1 } else { cv }
+                tot += ek + ev - 1
+            }
+        }
+        if tot >= __RP_MAX_ELEMENTS && n > tot { n } else { tot }
+    }
+    fn rp_fill(x: Map<K, V>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_map_head(mut b, n, "", n)
+        x.for_each { k, v =>
+            __rp_Trace.rp_fill(k, mut b, depth + 1)
+            __rp_Trace.rp_fill(v, mut b, depth + 1)
+        }
+    }
+}
+
+impl<K: __rp_Trace, V: __rp_Trace> __rp_Trace for std.OrderedMap<K, V> {
+    fn rp_kind(x: std.OrderedMap<K, V>) -> str { "map" }
+    fn rp_count(x: std.OrderedMap<K, V>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        x.for_each { k, v =>
+            if tot < __RP_MAX_ELEMENTS {
+                let ck = __rp_Trace.rp_count(k, depth + 1)
+                let cv = __rp_Trace.rp_count(v, depth + 1)
+                let ek = if ck == 0 { 1 } else { ck }
+                let ev = if cv == 0 { 1 } else { cv }
+                tot += ek + ev - 1
+            }
+        }
+        if tot >= __RP_MAX_ELEMENTS && n > tot { n } else { tot }
+    }
+    fn rp_fill(x: std.OrderedMap<K, V>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_map_head(mut b, n, "", n)
+        x.for_each { k, v =>
+            __rp_Trace.rp_fill(k, mut b, depth + 1)
+            __rp_Trace.rp_fill(v, mut b, depth + 1)
+        }
+    }
+}
+
+impl<K: __rp_Trace, V: __rp_Trace> __rp_Trace for std.BTreeMap<K, V> {
+    fn rp_kind(x: std.BTreeMap<K, V>) -> str { "map" }
+    fn rp_count(x: std.BTreeMap<K, V>, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let n = x.len()
+        if n >= __RP_MAX_ELEMENTS { return n }
+        let tot: u64 = 0
+        x.for_each { k, v =>
+            if tot < __RP_MAX_ELEMENTS {
+                let ck = __rp_Trace.rp_count(k, depth + 1)
+                let cv = __rp_Trace.rp_count(v, depth + 1)
+                let ek = if ck == 0 { 1 } else { ck }
+                let ev = if cv == 0 { 1 } else { cv }
+                tot += ek + ev - 1
+            }
+        }
+        if tot >= __RP_MAX_ELEMENTS && n > tot { n } else { tot }
+    }
+    fn rp_fill(x: std.BTreeMap<K, V>, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let n = x.len()
+        __rp_buf_map_head(mut b, n, "", n)
+        x.for_each { k, v =>
+            __rp_Trace.rp_fill(k, mut b, depth + 1)
+            __rp_Trace.rp_fill(v, mut b, depth + 1)
+        }
+    }
+}
+
+impl __rp_Trace for std.BitSet {
+    fn rp_kind(x: std.BitSet) -> str { "seq" }
+    fn rp_overload_cap(x: std.BitSet) -> u64 { x.word_len() * 64 }
+    fn rp_overload_cause(x: std.BitSet) -> u8 {
+        if x.word_len() * 64 >= __RP_MAX_ELEMENTS { 2u8 } else { 0u8 }
+    }
+    fn rp_count(x: std.BitSet, depth: u64) -> u64 {
+        if depth > __RP_MAX_DEPTH { return 1 }
+        let cap = x.word_len() * 64
+        if cap == 0 { return 0 }
+        if cap >= __RP_MAX_ELEMENTS {
+            return x.count_ones()
+        }
+        cap
+    }
+    fn rp_fill(x: std.BitSet, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let cap = x.word_len() * 64
+        if cap == 0 {
+            __rp_buf_leaf(mut b, "seq", 0, "", "")
+            return
+        }
+        if cap < __RP_MAX_ELEMENTS {
+            let body = std.bytes.Bytes.with_capacity(cap * 2)
+            for i in 0..cap {
+                if i > 0 { body.push_byte(31u8) }
+                body.push_byte(if x.get(i) { 49u8 } else { 48u8 })
+            }
+            __rp_buf_leaf(mut b, "seq", cap, std.text.from_utf8_lossy(body.view_of()), "")
+            return
+        }
+        let ones = x.count_ones()
+        let m: u64 = match x.last_set() {
+            .Some(hi) => hi + 1,
+            .None => 0,
+        }
+        if m < __RP_MAX_ELEMENTS {
+            let hint = "cap=${cap};mode=dense"
+            if ones != m {
+                let act = std.bytes.Bytes.new()
+                let first = true
+                x.for_each_set { idx =>
+                    if idx < m {
+                        if !first { act.push_byte(44u8) }
+                        first = false
+                        act.push_u64(idx)
+                    }
+                }
+                hint = "${hint};act=${std.text.from_utf8_lossy(act.view_of())}"
+            }
+            __rp_buf_seq_head(mut b, "seq", m, hint, m)
+            for i in 0..m {
+                __rp_buf_leaf(mut b, "bool", 1, if x.get(i) { "true" } else { "false" }, "")
+            }
+        } else {
+            let hint = "cap=${cap};mode=sparse"
+            __rp_buf_map_head(mut b, ones, hint, ones)
+            x.for_each_set { idx =>
+                let ks = ""
+                std.text.push_u64(mut ks, idx)
+                __rp_buf_leaf(mut b, "int", 1, ks, "")
+                __rp_buf_leaf(mut b, "bool", 1, "true", "")
+            }
+        }
+    }
+}
+
+impl __rp_Trace for std.BitSet64 {
+    fn rp_kind(x: std.BitSet64) -> str { let _ = x; "seq" }
+    fn rp_count(x: std.BitSet64, depth: u64) -> u64 { let _ = (x, depth); 64 }
+    fn rp_fill(x: std.BitSet64, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let body = std.bytes.Bytes.with_capacity(128)
+        for i in 0..64 {
+            if i > 0 { body.push_byte(31u8) }
+            body.push_byte(if x.get(i) { 49u8 } else { 48u8 })
+        }
+        __rp_buf_leaf(mut b, "seq", 64, std.text.from_utf8_lossy(body.view_of()), "")
+    }
+}
+
+impl __rp_Trace for std.BitSet128 {
+    fn rp_kind(x: std.BitSet128) -> str { let _ = x; "seq" }
+    fn rp_count(x: std.BitSet128, depth: u64) -> u64 { let _ = (x, depth); 128 }
+    fn rp_fill(x: std.BitSet128, mut b: __rp_Buf, depth: u64) {
+        if depth > __RP_MAX_DEPTH { __rp_buf_leaf(mut b, "str", 1, "…", ""); return }
+        let body = std.bytes.Bytes.with_capacity(256)
+        for i in 0..128 {
+            if i > 0 { body.push_byte(31u8) }
+            body.push_byte(if x.get(i) { 49u8 } else { 48u8 })
+        }
+        __rp_buf_leaf(mut b, "seq", 128, std.text.from_utf8_lossy(body.view_of()), "")
+    }
+}
+
+pub fn __rp_record<T: __rp_Trace>(name: str, reg: u64, x: T) needs { __rp_Rp } {
+    let nb = std.bytes.of_str(name)
+    let lin_n = __rp_Trace.rp_lin_len(x)
+    if lin_n > 0 && reg > 0 {
+        let mode = __rp_Rp.lin_sync(nb, reg, lin_n)
+        if mode != 0u8 {
+            let base_idx = lin_n - 1
+            if mode == 1u8 || mode == 2u8 {
+                let bt = __rp_Trace.rp_lin_base_text(x, base_idx)
+                __rp_Rp.lin_set_base(reg, std.bytes.of_str(bt))
+            }
+            let lo: u64 = if mode == 1u8 { __rp_Rp.lin_old_len(reg) } else { 0 }
+            let hi: u64 = if mode == 3u8 {
+                if lin_n < __RP_RESCAN_ITEMS { lin_n } else { __RP_RESCAN_ITEMS }
+            } else {
+                lin_n
+            }
+            let i = lo
+            while i < hi {
+                if __rp_Rp.lin_active_len(reg) > __RP_MAX_ELEMENTS {
+                    break
+                }
+                if __rp_Trace.rp_lin_elem_diff(x, i, base_idx) {
+                    let _ = __rp_Rp.lin_mark_active(reg, i, 1u8)
+                }
+                i += 1
+            }
+            let alen = __rp_Rp.lin_active_len(reg)
+            if alen >= __RP_MAX_ELEMENTS {
+                let oc = __rp_Rp.lin_over_count(reg)
+                let cause = if __rp_Rp.lin_is_filled(reg) != 0u8 { 2u8 } else { 1u8 }
+                __rp_Rp.overload(nb, std.bytes.of_str("seq"), oc, lin_n, cause)
+            }
+            let tot: u64 = 0
+            for ai in 0..alen {
+                let idx = __rp_Rp.lin_active_at(reg, ai)
+                let c = __rp_Trace.rp_lin_elem_count(x, idx, 1)
+                tot += if c == 0 { 1 } else { c }
+                if tot >= __RP_MAX_ELEMENTS {
+                    let cause = if __rp_Rp.lin_is_filled(reg) != 0u8 { 2u8 } else { 1u8 }
+                    __rp_Rp.overload(nb, std.bytes.of_str("seq"), tot, lin_n, cause)
+                }
+            }
+            let m: u64 = if alen == 0 { 0 } else { __rp_Rp.lin_active_at(reg, alen - 1) + 1 }
+            let dense = m < __RP_MAX_ELEMENTS
+            let hbuf: Vec<u8> = std.Vec.zeroed_u8(4096)
+            let hlen = __rp_Rp.lin_hint(reg, if dense { 1u8 } else { 0u8 }, m, mut hbuf.slice_mut(0, 4096))
+            let hint = std.text.from_utf8_lossy(hbuf.view_range(0, hlen))
+            let b = __rp_buf_new()
+            if !dense {
+                __rp_buf_map_head(mut b, alen, hint, alen)
+                for ai in 0..alen {
+                    let idx = __rp_Rp.lin_active_at(reg, ai)
+                    let ks = ""
+                    std.text.push_u64(mut ks, idx)
+                    __rp_buf_leaf(mut b, "int", 1, ks, "")
+                    __rp_Trace.rp_lin_elem_fill(x, idx, mut b, 1)
+                }
+            } else {
+                __rp_buf_seq_head(mut b, "seq", m, hint, m)
+                for k in 0..m {
+                    __rp_Trace.rp_lin_elem_fill(x, k, mut b, 1)
+                }
+            }
+            __rp_Rp.emit_tree(nb, b.out.view_of())
+            return
+        }
+    }
+
+    let n = __rp_Trace.rp_count(x, 0)
+    if n >= __RP_MAX_ELEMENTS {
+        let cap = __rp_Trace.rp_overload_cap(x)
+        let real_cap = if cap > 0 { cap } else { n }
+        let cause = __rp_Trace.rp_overload_cause(x)
+        __rp_Rp.overload(nb, std.bytes.of_str(__rp_Trace.rp_kind(x)), n, real_cap, cause)
+    }
+    let b = __rp_buf_new()
+    __rp_Trace.rp_fill(x, mut b, 0)
+    __rp_Rp.emit_tree(nb, b.out.view_of())
+}
+
+pub fn __rp_record_i8(name: str, xs: [i8]) needs { __rp_Rp } { __rp_Rp.rec_i8(std.bytes.of_str(name), xs) }
+pub fn __rp_record_i16(name: str, xs: [i16]) needs { __rp_Rp } { __rp_Rp.rec_i16(std.bytes.of_str(name), xs) }
+pub fn __rp_record_i32(name: str, xs: [i32]) needs { __rp_Rp } { __rp_Rp.rec_i32(std.bytes.of_str(name), xs) }
+pub fn __rp_record_i64(name: str, xs: [i64]) needs { __rp_Rp } { __rp_Rp.rec_i64(std.bytes.of_str(name), xs) }
+pub fn __rp_record_u8(name: str, xs: [u8]) needs { __rp_Rp } { __rp_Rp.rec_u8(std.bytes.of_str(name), xs) }
+pub fn __rp_record_u16(name: str, xs: [u16]) needs { __rp_Rp } { __rp_Rp.rec_u16(std.bytes.of_str(name), xs) }
+pub fn __rp_record_u32(name: str, xs: [u32]) needs { __rp_Rp } { __rp_Rp.rec_u32(std.bytes.of_str(name), xs) }
+pub fn __rp_record_u64(name: str, xs: [u64]) needs { __rp_Rp } { __rp_Rp.rec_u64(std.bytes.of_str(name), xs) }
+pub fn __rp_record_f32(name: str, xs: [f32]) needs { __rp_Rp } { __rp_Rp.rec_f32(std.bytes.of_str(name), xs) }
+pub fn __rp_record_f64(name: str, xs: [f64]) needs { __rp_Rp } { __rp_Rp.rec_f64(std.bytes.of_str(name), xs) }
+pub fn __rp_record_bool(name: str, xs: [bool]) needs { __rp_Rp } { __rp_Rp.rec_bool(std.bytes.of_str(name), xs) }
+
+pub fn __rp_touch(reg: u64, idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch(reg, idx) }
+pub fn __rp_touch_i8(xs: [i8], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_i8(xs, idx) }
+pub fn __rp_touch_i16(xs: [i16], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_i16(xs, idx) }
+pub fn __rp_touch_i32(xs: [i32], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_i32(xs, idx) }
+pub fn __rp_touch_i64(xs: [i64], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_i64(xs, idx) }
+pub fn __rp_touch_u8(xs: [u8], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_u8(xs, idx) }
+pub fn __rp_touch_u16(xs: [u16], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_u16(xs, idx) }
+pub fn __rp_touch_u32(xs: [u32], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_u32(xs, idx) }
+pub fn __rp_touch_u64(xs: [u64], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_u64(xs, idx) }
+pub fn __rp_touch_f32(xs: [f32], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_f32(xs, idx) }
+pub fn __rp_touch_f64(xs: [f64], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_f64(xs, idx) }
+pub fn __rp_touch_bool(xs: [bool], idx: u64) -> u64 needs { __rp_Rp } { __rp_Rp.touch_bool(xs, idx) }

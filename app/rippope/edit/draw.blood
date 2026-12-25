@@ -1,16 +1,28 @@
 /// Center pane around the code viewport.
 namespace rippope.edit
 
-priv fn active_diagnostic(diags: Vec<lang.Diagnostic>, cursor_line: u64) -> Option<lang.Diagnostic> {
-    if diags.is_empty() {
-        return .None
-    }
+priv fn lint_as_diag(h: viz.HintIssue) -> lang.Diagnostic {
+    lang.Diagnostic { line: h.line, col: h.start, severity: .Warning, message: "viz: ${h.message}" }
+}
+
+priv fn active_diagnostic(diags: Vec<lang.Diagnostic>, lint: Vec<viz.HintIssue>, cursor_line: u64) -> Option<lang.Diagnostic> {
     for d in diags {
         if d.line == cursor_line {
             return .Some(d.clone())
         }
     }
-    .Some(diags[0].clone())
+    for h in lint {
+        if h.line == cursor_line {
+            return .Some(lint_as_diag(h))
+        }
+    }
+    if !diags.is_empty() {
+        return .Some(diags[0].clone())
+    }
+    if !lint.is_empty() {
+        return .Some(lint_as_diag(lint[0]))
+    }
+    .None
 }
 
 /// What the workspace shows that it does not own.
@@ -59,6 +71,31 @@ priv fn draw_file_bar(name: str, status: vault.Status, look: rippope.Look, mut v
     }
 }
 
+priv fn draw_viz_help_badge(
+    mut v: ui.View<rippope.Msg>,
+    pal: rippope.Palette,
+    hovered: bool,
+    accent: ui.Color,
+    label: str,
+) {
+    let badge = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_codex, accent, if hovered { 0.32 } else { 0.14 }), 1.0)),
+        border: .Some(ui.Color.with_alpha(accent, if hovered { 0.95 } else { 0.60 })),
+        radius: 9.0,
+        pad: ui.Insets.xy(7.0, 1.0),
+    })
+    v.row("viz_help_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: badge }) { v =>
+        v.text("lbl", label, v.style(rippope.text_style(accent, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
+        v.on_input { move ev =>
+            match move ev.kind {
+                .Move => .Send(.Edit { msg: .VizHelpHover { hovered: true } }),
+                .Leave => .Send(.Edit { msg: .VizHelpHover { hovered: false } }),
+                _ => .Pass,
+            }
+        }
+    }
+}
+
 /// The file bar, the code, the diagnostic nearest the cursor, and the status bar.
 pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
@@ -67,21 +104,38 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
     let quiet = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_MEDIUM))
     let hot = v.style(rippope.text_style(pal.accent, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD))
 
+    let active_diag = active_diagnostic(s.ed.diagnostics, s.lint, s.snap.cursor_line)
+    let diag_is_viz = if active_diag is .Some(d) { d.message.starts_with("viz: ") } else { false }
+    let show_viz_strip_badge = s.viz_help.is_some() && (diag_is_viz || (active_diag.is_none() && s.cursor_on_viz))
+
     v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { v =>
         draw_file_bar(around.file, around.status, look, mut v)
         draw_code_viewport(s, look, around.relative_lines, mut v)
-        if active_diagnostic(s.ed.diagnostics, s.snap.cursor_line) is .Some(d) {
+        if active_diag is .Some(d) {
             let ink = match d.severity {
                 .Error => pal.danger,
                 .Warning => pal.warning,
                 .Info => pal.accent,
             }
             let bar = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_codex, ink, 0.16), 1.0)), pad: ui.Insets.xy(14.0, 6.0) })
-            let others = s.ed.diagnostics.len() - 1
-            v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, style: bar }) { v =>
+            let total_issues = s.ed.diagnostics.len() + s.lint.len()
+            let others = total_issues - 1
+            v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0, style: bar }) { v =>
                 rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true)
                 rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true, .End)
                 v.text("diag_msg", "Line ${d.line + 1}: ${d.message}${if others > 0 { "  (+${others} more)" } else { "" }}", v.style(rippope.text_style(ink, rippope.TYPE_SMALL, look.code_face)))
+                if show_viz_strip_badge {
+                    draw_viz_help_badge(mut v, pal, s.viz_help_hover, ink, "?")
+                }
+            }
+        } else if s.cursor_on_viz && s.viz_help.is_some() {
+            let ink = pal.accent
+            let bar = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_codex, ink, 0.12), 1.0)), pad: ui.Insets.xy(14.0, 6.0) })
+            v.row("diag_strip", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0, style: bar }) { v =>
+                rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true)
+                rippope.rail(mut v, pal, 0.0, 0.0, 40.0, true, .End)
+                v.text("diag_msg", "Line ${s.snap.cursor_line + 1}: viz hint active", v.style(rippope.text_style(ink, rippope.TYPE_SMALL, look.code_face)))
+                draw_viz_help_badge(mut v, pal, s.viz_help_hover, ink, "?")
             }
         }
         v.row("status_bar", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0, style: strip }) { v =>
@@ -99,6 +153,9 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
                 }
                 if s.snap.has_selection {
                     v.text("sel", "${s.snap.selected_bytes} selected", hot)
+                }
+                if s.viz_help.is_some() && !show_viz_strip_badge {
+                    draw_viz_help_badge(mut v, pal, s.viz_help_hover, pal.text_secondary, "viz ?")
                 }
                 v.text("pos", "Ln ${s.snap.cursor_line + 1}, Col ${s.snap.cursor_col + 1}", quiet)
                 v.text("lang", s.ed.lang.label(), quiet)

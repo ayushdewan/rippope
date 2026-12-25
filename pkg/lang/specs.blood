@@ -166,7 +166,7 @@ const BLOOD: Spec = Spec {
     }),
     run: Tool { programs: ["{bin}"], args: [] },
     errors: .ColonsThenArrows,
-    tracer: .None,
+    tracer: .Instrumented,
     in_browser: false,
     traces_in_browser: false,
 }
@@ -197,7 +197,7 @@ const RUST: Spec = Spec {
     build: .Some(Tool { programs: ["~/.cargo/bin/rustc", "rustc"], args: ["-O", "--color=never", "{src}", "-o", "{bin}"], limit_ms: 20_000 }),
     run: Tool { programs: ["{bin}"], args: [] },
     errors: .ArrowsThenColons,
-    tracer: .None,
+    tracer: .Instrumented,
     in_browser: false,
     traces_in_browser: false,
 }

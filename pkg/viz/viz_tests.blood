@@ -1,0 +1,568 @@
+/// Unit tests for `viz`: hint parsing, linting, context help, deterministic lenses, and layouts.
+namespace viz
+
+priv fn push_val(mut values: Vec<judge.Value>, v: judge.Value) -> u64 {
+    let id = values.len()
+    values.push(v.clone())
+    id
+}
+
+priv fn int_val(text: str) -> judge.Value {
+    judge.Value { kind: .Int, size: 1, elements: 1, items: [text.clone()], ..judge.Value.empty(.Int) }
+}
+
+priv fn pair_val(mut values: Vec<judge.Value>, a: str, b: str) -> judge.Value {
+    let a_id = push_val(mut values, int_val(a))
+    let b_id = push_val(mut values, int_val(b))
+    judge.Value {
+        kind: .Tuple, size: 2, elements: 2, items: [a.clone(), b.clone()], kids: [a_id, b_id],
+        ..judge.Value.empty(.Tuple)
+    }
+}
+
+priv fn seq_ints(mut values: Vec<judge.Value>, kind: judge.ValueKind, nums: Vec<str>) -> judge.Value {
+    let kids: Vec<u64> = []
+    let items: Vec<str> = []
+    for s in nums {
+        kids.push(push_val(mut values, int_val(s)))
+        items.push(s.clone())
+    }
+    judge.Value { kind, size: items.len(), elements: items.len(), items, kids, ..judge.Value.empty(kind) }
+}
+
+priv fn seq_of_kids(kind: judge.ValueKind, kids: Vec<u64>) -> judge.Value {
+    let items: Vec<str> = []
+    for _ in 0..kids.len() {
+        items.push("[]")
+    }
+    judge.Value { kind, size: kids.len(), elements: kids.len(), items, kids: kids.clone(), ..judge.Value.empty(kind) }
+}
+
+priv fn hint_for(var: str, lens: Lens, directed: Option<bool> = .None, n: Option<u64> = .None, base: Option<u64> = .None) -> Option<Hint> {
+    .Some(Hint { var: var.clone(), lens, directed, n, base })
+}
+
+test "parse_hints parses C++ and Python viz comments, multiple clauses, args, and ignores junk" {
+    let cpp = parse_hints([
+        "int main() {",
+        "  // viz: adj graph directed, t segtree n=8 base=1, badclause, x bogus, y graph nope=2",
+        "  // viz: adj graph undirected",
+        "  // not a hint",
+        "}",
+    ], "//")
+    assert cpp.len() == 2
+    assert cpp[0].var == "adj" && cpp[0].lens == .Graph && cpp[0].directed == .Some(false)
+    assert cpp[1].var == "t" && cpp[1].lens == .Segtree && cpp[1].n == .Some(8) && cpp[1].base == .Some(1)
+
+    let py = parse_hints(["# viz: g graph, pq heap, a plain"], "#")
+    assert py.len() == 3
+    assert py[0].var == "g" && py[0].lens == .Graph
+    assert py[1].var == "pq" && py[1].lens == .Heap
+    assert py[2].var == "a" && py[2].lens == .Plain
+}
+
+test "lint_hints accepts valid C++ and Python hints for declared variables" {
+    let cpp = lint_hints([
+        "int adj, t, pq, par, bit, g, s, raw;",
+        "  // viz: adj graph directed, t segtree n=8 base=1",
+        "  // viz: adj graph undirected base=0",
+        "  // viz: pq heap, par forest base=1, bit fenwick, g grid, s tree, raw plain",
+        "  // not a viz directive",
+    ], "//")
+    assert cpp.is_empty()
+
+    let py = lint_hints([
+        "g = []; pq = []; a = []; t = []",
+        "# viz: g graph directed, pq heap, a plain",
+        "  # viz: t segtree n=16 base=0",
+    ], "#")
+    assert py.is_empty()
+}
+
+test "lint_hints validates unknown variables, keywords, malformed clauses, bad options, and exact spans" {
+    let line_empty = "  // viz:   "
+    let e_empty = lint_hints([line_empty.clone()], "//")
+    assert e_empty.len() == 1 && e_empty[0].line == 0
+    assert line_empty[e_empty[0].start..e_empty[0].end] == "viz:"
+
+    let line_commas = "int adj, t; // viz: , adj graph, , t segtree,"
+    let e_commas = lint_hints([line_commas.clone()], "//")
+    assert e_commas.len() == 3
+    for iss in e_commas {
+        assert line_commas[iss.start..iss.end] == ","
+        assert iss.message.contains("empty clause")
+    }
+
+    let bad_lines: Vec<str> = [
+        "int adj, x, xs, t, y, pq, g;",
+        "// viz: 123 graph",
+        "// viz: n=8 segtree",
+        "// viz: adj",
+        "// viz: x bogus nope=2",
+        "// viz: xs list",
+        "// viz: t segtree n=abc n=0 n=",
+        "// viz: t segtree base=2 base=",
+        "// viz: y graph nope=2",
+        "// viz: pq heap directed, g graph n=8, pq heap base=1",
+        "// viz: g graph directed undirected, t segtree n=4 n=8 base=0 base=1",
+        "// viz: missing_var graph, int graph",
+    ]
+    let issues = lint_hints(bad_lines, "//")
+    let slices: Vec<str> = []
+    for iss in issues {
+        slices.push(bad_lines[iss.line][iss.start..iss.end].clone())
+    }
+    assert slices == [
+        "123",
+        "n=8",
+        "adj",
+        "bogus",
+        "list",
+        "n=abc",
+        "n=0",
+        "n=",
+        "base=2",
+        "base=",
+        "nope=2",
+        "directed",
+        "n=8",
+        "base=1",
+        "undirected",
+        "n=8",
+        "base=1",
+        "missing_var",
+        "int",
+    ]
+    assert issues[0].message.contains("not a valid variable or field name")
+    assert issues[2].message.contains("missing view")
+    assert issues[3].message.contains("unknown view")
+    assert issues[4].message.contains("not implemented")
+    assert issues[5].message.contains("positive integer")
+    assert issues[8].message.contains("base must be 0 or 1")
+    assert issues[10].message.contains("unknown option")
+    assert issues[11].message.contains("only applies to graph")
+    assert issues[12].message.contains("only applies to segtree")
+    assert issues[13].message.contains("only applies to graph, forest, or segtree")
+    assert issues[14].message.contains("duplicate option")
+    assert issues[15].message.contains("duplicate option")
+    assert issues[16].message.contains("duplicate option")
+    assert issues[17].message.contains("unknown variable")
+    assert issues[18].message.contains("keyword")
+
+    let utf8_line = "const char* s = \"é→\"; int x; // viz: x bogus"
+    let e_utf8 = lint_hints([utf8_line.clone()], "//")
+    assert e_utf8.len() == 1
+    assert utf8_line[e_utf8[0].start..e_utf8[0].end] == "bogus"
+}
+
+test "lint_hints ignores string literals and handles C++20 digit separators" {
+    let cpp = lint_hints([
+        "int a, y; cout << \"// viz: x bogus\";",
+        "const char* q = \"\\\\\"; // viz: a bogus",
+        "char c = '/'; // \"// viz: ignored\" still comment: // viz: ok",
+        "const int M = 1'000'000'007; // viz: y nope",
+    ], "//")
+    assert cpp.len() == 2
+    assert cpp[0].line == 1
+    assert cpp[0].message.contains("unknown view \"bogus\"")
+    assert cpp[1].line == 3
+    assert cpp[1].message.contains("unknown view \"nope\"")
+
+    let py = lint_hints([
+        "z = 0; s = \"# viz: x bogus\"",
+        "t = '# viz: y bogus'",
+        "x = 1 # viz: z bogus",
+    ], "#")
+    assert py.len() == 1
+    assert py[0].line == 2
+    assert py[0].message.contains("unknown view \"bogus\"")
+}
+
+test "describe_help adapts to empty, invalid var, var-only, invalid view, per-view args, and general lines" {
+    let h_empty = describe_help(["int adj;", "// viz: "], 1, "//")
+    assert h_empty.on_viz_line && h_empty.title.contains("<var> <view>")
+
+    let h_badvar = describe_help(["int adj;", "// viz: segtre"], 1, "//")
+    assert h_badvar.on_viz_line && h_badvar.title.contains("Invalid target")
+
+    let h_needview = describe_help(["int segtree;", "// viz: segtree"], 1, "//")
+    assert h_needview.on_viz_line && h_needview.title.contains("pick a <view>")
+
+    let h_badview = describe_help(["int segtree;", "// viz: segtree nope"], 1, "//")
+    assert h_badview.on_viz_line && h_badview.title.contains("Unknown view")
+
+    let h_graph = describe_help(["int adj;", "// viz: adj graph"], 1, "//")
+    assert h_graph.on_viz_line && h_graph.title.contains("adj graph")
+    assert h_graph.lines[0].contains("directed")
+
+    let h_seg = describe_help(["int t;", "// viz: t segtree"], 1, "//")
+    assert h_seg.on_viz_line && h_seg.title.contains("t segtree")
+    assert h_seg.lines[0].contains("n=<size>")
+
+    let h_badarg = describe_help(["int t;", "// viz: t segtree directed"], 1, "//")
+    assert h_badarg.on_viz_line && h_badarg.lines[0].starts_with("Issue: ")
+
+    let h_gen = describe_help(["int x = 1;"], 0, "//")
+    assert !h_gen.on_viz_line && h_gen.title.contains("<var> <view>")
+}
+
+test "graph lens requires explicit hint and supports uneven, 1-indexed, base overrides, weighted tuples, sets, and maps" {
+    let vals: Vec<judge.Value> = []
+    let r0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "2"]))
+    let r1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let r2 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let g1 = push_val(mut vals, seq_of_kids(.Seq, [r0, r1, r2]))
+
+    // Without a hint, even `adj` stays plain deterministically.
+    let c_plain = choose(vals, [g1], "adj", .None, .None, [])
+    assert c_plain.lens == .Plain && c_plain.pick == .None && c_plain.options.is_empty()
+
+    let c1 = choose(vals, [g1], "adj", hint_for("adj", .Graph), .None, [])
+    assert c1.lens == .Graph && c1.pick == .Hinted
+    let .Some(gl1) = c1.graph else { assert false; return }
+    assert !gl1.directed && !gl1.weighted && gl1.shown == [true, true, true]
+
+    // 1-indexed with empty row 0: hidden by default, shown with base=0, hidden with base=1.
+    let z0 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let z1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["2"]))
+    let z2 = push_val(mut vals, seq_ints(mut vals, .Seq, ["3"]))
+    let z3 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let g2 = push_val(mut vals, seq_of_kids(.Seq, [z0, z1, z2, z3]))
+    let c2 = choose(vals, [g2], "adj", hint_for("adj", .Graph), .None, [])
+    assert c2.lens == .Graph && c2.pick == .Hinted
+    let .Some(gl2) = c2.graph else { assert false; return }
+    assert gl2.directed && gl2.shown == [false, true, true, true]
+    let c2_b0 = choose(vals, [g2], "adj", hint_for("adj", .Graph, .None, .None, .Some(0)), .None, [])
+    let .Some(gl2_b0) = c2_b0.graph else { assert false; return }
+    assert gl2_b0.shown == [true, true, true, true]
+
+    // Weighted tuples (both (to, w) and (w, to))
+    let p01 = push_val(mut vals, pair_val(mut vals, "1", "99"))
+    let p10 = push_val(mut vals, pair_val(mut vals, "77", "0"))
+    let wr0 = push_val(mut vals, judge.Value { kind: .Seq, size: 1, elements: 1, items: ["(1, 99)"], kids: [p01], ..judge.Value.empty(.Seq) })
+    let wr1 = push_val(mut vals, judge.Value { kind: .Seq, size: 1, elements: 1, items: ["(77, 0)"], kids: [p10], ..judge.Value.empty(.Seq) })
+    let g3 = push_val(mut vals, seq_of_kids(.Seq, [wr0, wr1]))
+    let c3 = choose(vals, [g3], "adj", hint_for("adj", .Graph), .None, [])
+    assert c3.lens == .Graph && c3.pick == .Hinted
+    let .Some(gl3) = c3.graph else { assert false; return }
+    assert gl3.weighted && !gl3.directed
+
+    // vector<set<int>>
+    let s0 = push_val(mut vals, seq_ints(mut vals, .Set, ["1"]))
+    let s1 = push_val(mut vals, seq_ints(mut vals, .Set, ["0"]))
+    let g4 = push_val(mut vals, seq_of_kids(.Seq, [s0, s1]))
+    let c4 = choose(vals, [g4], "g", hint_for("g", .Graph), .None, [])
+    assert c4.lens == .Graph && c4.pick == .Hinted
+
+    // map<int, vector<int>> (dict of lists)
+    let m0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["20"]))
+    let m1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["10"]))
+    let gm = push_val(mut vals, judge.Value {
+        kind: .Map, size: 2, elements: 2, keys: ["10", "20"], items: ["[20]", "[10]"], kids: [m0, m1],
+        ..judge.Value.empty(.Map)
+    })
+    let cm = choose(vals, [gm], "graph", hint_for("graph", .Graph), .None, [])
+    assert cm.lens == .Graph && cm.pick == .Hinted
+    let .Some(glm) = cm.graph else { assert false; return }
+    assert glm.labels == ["10", "20"] && glm.shown == [true, true] && !glm.directed
+}
+
+test "graph lens rejects out-of-range ints, mixed steps, and oversized graphs when hinted" {
+    let vals: Vec<judge.Value> = []
+    let oor0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["5"]))
+    let oor1 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let g_oor = push_val(mut vals, seq_of_kids(.Seq, [oor0, oor1]))
+    let c_oor = choose(vals, [g_oor], "adj", hint_for("adj", .Graph), .None, [])
+    assert c_oor.lens == .Plain && c_oor.pick == .HintFailed
+
+    let ok0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1"]))
+    let ok1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let g_ok = push_val(mut vals, seq_of_kids(.Seq, [ok0, ok1]))
+    let c_mix = choose(vals, [g_ok, g_oor], "adj", hint_for("adj", .Graph), .None, [])
+    assert c_mix.lens == .Plain && c_mix.pick == .HintFailed
+
+    let big_kids: Vec<u64> = []
+    for i in 0..42u64 {
+        let nxt = if i + 1 < 42 { "${i + 1}" } else { "0" }
+        big_kids.push(push_val(mut vals, seq_ints(mut vals, .Seq, [nxt])))
+    }
+    let g_big = push_val(mut vals, seq_of_kids(.Seq, big_kids))
+    let c_big = choose(vals, [g_big], "adj", hint_for("adj", .Graph), .None, [])
+    assert c_big.lens == .Plain && c_big.pick == .HintFailed && c_big.note.contains("graph too large")
+}
+
+test "heap lens qualifies from Heap kind and push_heap source text" {
+    let vals: Vec<judge.Value> = []
+    let h_id = push_val(mut vals, seq_ints(mut vals, .Heap, ["4", "0", "1"]))
+    let c1 = choose(vals, [h_id], "pq", .None, .None, [])
+    assert c1.lens == .Heap && c1.pick == .Auto && c1.options == [.Plain, .Heap]
+
+    let s_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["4", "0", "1"]))
+    let c2 = choose(vals, [s_id], "arr", .None, .None, ["push_heap(arr.begin(), arr.end());"])
+    assert c2.lens == .Heap && c2.pick == .Auto && c2.options == [.Plain, .Heap]
+
+    let c3 = choose(vals, [s_id], "arr", .None, .None, ["sort(arr.begin(), arr.end());"])
+    assert c3.lens == .Plain && c3.pick == .None
+}
+
+test "layered layout is deterministic, hides node 0 when isolated, stacks components, and uses circular for dense graphs" {
+    let edges: Vec<GraphEdge> = [
+        GraphEdge { from: 1, to: 2, label: "" },
+        GraphEdge { from: 2, to: 1, label: "" },
+        GraphEdge { from: 3, to: 4, label: "" },
+        GraphEdge { from: 4, to: 3, label: "" },
+    ]
+    let shown: Vec<bool> = [true, true, true, true, true]
+    let (c1, r1, col1, row1, circ1) = layered(5, edges, shown)
+    let (c2, r2, col2, row2, circ2) = layered(5, edges, shown)
+    assert !circ1 && !circ2 && c1 == c2 && r1 == r2 && col1 == col2 && row1 == row2
+    assert row1[1] != row1[3]
+    for i in 1..5u64 {
+        for j in (i + 1)..5u64 {
+            assert !(col1[i] == col1[j] && row1[i] == row1[j])
+        }
+    }
+
+    let k7: Vec<GraphEdge> = []
+    let k7_shown: Vec<bool> = []
+    for i in 0..7u64 {
+        k7_shown.push(true)
+        for j in (i + 1)..7u64 {
+            k7.push(GraphEdge { from: i, to: j, label: "" })
+        }
+    }
+    let (dc, dr, _, _, dcirc) = layered(7, k7, k7_shown)
+    assert dcirc && dc == 0 && dr == 7.0
+}
+
+priv fn grid_ints(mut values: Vec<judge.Value>, rows: Vec<Vec<str>>) -> judge.Value {
+    let kids: Vec<u64> = []
+    let items: Vec<str> = []
+    let row_lens: Vec<u64> = []
+    for r in rows {
+        row_lens.push(r.len())
+        for s in r {
+            kids.push(push_val(mut values, int_val(s)))
+            items.push(s.clone())
+        }
+    }
+    judge.Value { kind: .Grid, size: items.len(), elements: items.len(), rows: row_lens, items, kids, ..judge.Value.empty(.Grid) }
+}
+
+test "edges_of_matrix handles 0/1, INF weighted, non-square rejection, and requires hint" {
+    let vals: Vec<judge.Value> = []
+    let m01 = push_val(mut vals, grid_ints(mut vals, [
+        ["0", "1", "0"],
+        ["1", "0", "1"],
+        ["0", "1", "0"],
+    ]))
+    let .Some((n1, es1)) = edges_of_matrix(vals, vals[m01]) else { assert false; return }
+    assert n1 == 3 && es1.len() == 4 && es1[0].label.is_empty()
+
+    // Unhinted matrix stays plain regardless of variable name.
+    let c_plain = choose(vals, [m01], "adj", .None, .None, [])
+    assert c_plain.lens == .Plain && c_plain.pick == .None && c_plain.options.is_empty()
+
+    let c_hint = choose(vals, [m01], "board", hint_for("board", .Graph), .None, [])
+    assert c_hint.lens == .Graph && c_hint.pick == .Hinted
+    let .Some(gl_h) = c_hint.graph else { assert false; return }
+    assert gl_h.source == .Matrix && !gl_h.directed && !gl_h.weighted
+
+    let m_inf = push_val(mut vals, grid_ints(mut vals, [
+        ["0", "5", "1000000000"],
+        ["1000000000", "0", "2"],
+        ["1000000000", "1000000000", "0"],
+    ]))
+    let .Some((n2, es2)) = edges_of_matrix(vals, vals[m_inf]) else { assert false; return }
+    assert n2 == 3 && es2.len() == 2 && es2[0].label == "5" && es2[1].label == "2"
+
+    let non_sq = push_val(mut vals, grid_ints(mut vals, [["0", "1", "0"], ["1", "0", "1"]]))
+    assert edges_of_matrix(vals, vals[non_sq]).is_none()
+}
+
+test "parents_of and forest_layout require hint and handle roots, base, cycles, and determinism" {
+    let vals: Vec<judge.Value> = []
+    let p_ok = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "1", "1", "2", "4", "4"]))
+    let .Some(par) = parents_of(vals, vals[p_ok]) else { assert false; return }
+    assert par.len() == 6
+    let shown: Vec<bool> = [false, true, true, true, true, true]
+    let (x1, d1, s1, l1) = forest_layout(par, shown)
+    let (x2, d2, s2, l2) = forest_layout(par, shown)
+    assert x1 == x2 && d1 == d2 && s1 == s2 && l1 == l2
+    assert x1[2] < x1[5] && d1[1] == 0 && d1[3] == 2
+    for i in 1..6u64 {
+        for j in (i + 1)..6u64 {
+            if d1[i] == d1[j] {
+                assert x1[i] != x1[j]
+            }
+        }
+    }
+
+    assert choose(vals, [p_ok], "par", .None, .None, []).lens == .Plain
+    let cf = choose(vals, [p_ok], "par", hint_for("par", .Forest), .None, [])
+    assert cf.lens == .Forest && cf.pick == .Hinted
+    let .Some(ti) = cf.tree else { assert false; return }
+    assert ti.kind == .Forest && ti.shown[0] == false
+
+    let cf_b0 = choose(vals, [p_ok], "par", hint_for("par", .Forest, .None, .None, .Some(0)), .None, [])
+    let .Some(ti_b0) = cf_b0.tree else { assert false; return }
+    assert ti_b0.shown[0] == true
+
+    let p_cyc = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "0"]))
+    assert parents_of(vals, vals[p_cyc]).is_none()
+    let p_oor = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "5"]))
+    assert parents_of(vals, vals[p_oor]).is_none()
+}
+
+test "segtree and fenwick require explicit hints and validate depth/size" {
+    let vals: Vec<judge.Value> = []
+    let items: Vec<str> = []
+    for i in 0..16u64 {
+        items.push(if i == 1 || i == 9 { "5" } else { "0" })
+    }
+    let st_id = push_val(mut vals, seq_ints(mut vals, .Seq, items))
+    assert choose(vals, [st_id], "t", .None, .None, ["t[v] = t[2*v] + t[2*v+1];"]).lens == .Plain
+    let c_seg = choose(vals, [st_id], "t", hint_for("t", .Segtree, .None, .Some(8)), .None, [])
+    assert c_seg.lens == .Segtree && c_seg.pick == .Hinted
+    let .Some(ti) = c_seg.tree else { assert false; return }
+    assert ti.kind == .ArrayTree && ti.shown[9] && ti.shown[4] && ti.shown[2] && ti.shown[1] && ti.levels == 4 && ti.n == .Some(8)
+
+    let deep: Vec<str> = []
+    for i in 0..40u64 {
+        deep.push(if i == 35 { "1" } else { "0" })
+    }
+    let d_id = push_val(mut vals, seq_ints(mut vals, .Seq, deep))
+    let c_deep = choose(vals, [d_id], "t", hint_for("t", .Segtree), .None, [])
+    assert c_deep.lens == .Plain && c_deep.pick == .HintFailed && c_deep.note.contains("too deep")
+
+    let b_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "3", "5", "2", "10", "1", "4", "7", "20"]))
+    assert choose(vals, [b_id], "bit", .None, .None, ["for (; i <= n; i += i & -i) bit[i] += v;"]).lens == .Plain
+    let c_fen = choose(vals, [b_id], "bit", hint_for("bit", .Fenwick), .None, [])
+    assert c_fen.lens == .Fenwick && c_fen.pick == .Hinted
+    let .Some(bi) = c_fen.bars else { assert false; return }
+    assert bi.count == 8 && bi.levels == 4
+}
+
+test "sorted set tree is opt-in via hint and balanced by midpoint" {
+    let vals: Vec<judge.Value> = []
+    let s_id = push_val(mut vals, seq_ints(mut vals, .Set, ["1", "3", "5", "7", "9"]))
+    let c_plain = choose(vals, [s_id], "s", .None, .None, [])
+    assert c_plain.lens == .Plain && c_plain.options.is_empty()
+
+    let c_tree = choose(vals, [s_id], "s", hint_for("s", .Tree), .None, [])
+    assert c_tree.lens == .Tree && c_tree.pick == .Hinted && c_tree.options == [.Plain, .Tree]
+
+    let (x, d, p) = sorted_tree_layout(5)
+    assert d[2] == 0 && p[2] == -1 && d[0] == 1 && d[3] == 1 && x[0] < x[2] && x[2] < x[4]
+}
+
+test "explicit heap hint, 4-ary heap layout, and u64::MAX matrix INF" {
+    let vals: Vec<judge.Value> = []
+    let seq_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["9", "4", "7", "1"]))
+    let ch = choose(vals, [seq_id], "h", hint_for("h", .Heap), .None, [])
+    assert ch.lens == .Heap && ch.pick == .Hinted
+
+    assert heap_level_slot_arity(0, 4) == (0, 0)
+    assert heap_level_slot_arity(1, 4) == (1, 0)
+    assert heap_level_slot_arity(4, 4) == (1, 3)
+    assert heap_level_slot_arity(5, 4) == (2, 0)
+    assert heap_levels_arity(1, 4) == 1 && heap_levels_arity(5, 4) == 2 && heap_levels_arity(6, 4) == 3
+
+    let mvals: Vec<judge.Value> = []
+    let inf = "18446744073709551615"
+    let mv = judge.Value {
+        kind: .Grid, size: 2, elements: 4, rows: [2, 2],
+        items: ["0", "5", inf.clone(), "0"],
+        ..judge.Value.empty(.Grid)
+    }
+    let mid = push_val(mut mvals, mv)
+    let cm = choose(mvals, [mid], "adj", hint_for("adj", .Graph), .None, [])
+    assert cm.lens == .Graph && cm.pick == .Hinted && cm.options == [.Plain, .Graph]
+}
+
+test "struct wrapper resolution is deterministic for single-container records and var.field hints" {
+    let vals: Vec<judge.Value> = []
+    let tree_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "1", "2", "3", "4", "5"]))
+    let n_id = push_val(mut vals, judge.Value { kind: .Int, size: 1, elements: 1, items: ["5"], ..judge.Value.empty(.Int) })
+
+    // 1. Single-field struct { tree: Vec<i32> } unwraps deterministically for `// viz: bit fenwick`.
+    let rec1 = judge.Value {
+        kind: .Rec, size: 1, elements: 6,
+        keys: ["tree"], items: ["[0, 1, 2, 3, 4, 5]"], kids: [tree_id],
+        ..judge.Value.empty(.Rec)
+    }
+    let r1_id = push_val(mut vals, rec1)
+    let c1 = choose(vals, [r1_id], "bit", hint_for("bit", .Fenwick), .None, [])
+    assert c1.lens == .Fenwick && c1.pick == .Hinted && c1.field == .Some("tree")
+    let .Some(bi1) = c1.bars else { assert false; return }
+    assert bi1.count == 5 && bi1.levels == 3
+    let .Some(uw1) = unwrap_field(vals, vals[r1_id], c1.field) else { assert false; return }
+    assert uw1.kind == .Seq && uw1.items.len() == 6
+
+    // 2. Struct with scalar metadata { n: 5, tree: Vec<i32> } still has 1 container field -> unwraps deterministically.
+    let rec2 = judge.Value {
+        kind: .Rec, size: 2, elements: 7,
+        keys: ["n", "tree"], items: ["5", "[0, 1, 2, 3, 4, 5]"], kids: [n_id, tree_id],
+        ..judge.Value.empty(.Rec)
+    }
+    let r2_id = push_val(mut vals, rec2)
+    let c2 = choose(vals, [r2_id], "bit", hint_for("bit", .Fenwick), .None, [])
+    assert c2.lens == .Fenwick && c2.pick == .Hinted && c2.field == .Some("tree")
+
+    // 3. Multi-container struct { parent: [...], size: [...] } refuses to guess without `.field`.
+    let par_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "0", "1"]))
+    let sz_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["3", "1", "1"]))
+    let rec3 = judge.Value {
+        kind: .Rec, size: 2, elements: 6,
+        keys: ["parent", "size"], items: ["[0, 0, 1]", "[3, 1, 1]"], kids: [par_id, sz_id],
+        ..judge.Value.empty(.Rec)
+    }
+    let r3_id = push_val(mut vals, rec3)
+    let c3_ambig = choose(vals, [r3_id], "dsu", hint_for("dsu", .Forest), .None, [])
+    assert c3_ambig.lens == .Plain && c3_ambig.pick == .HintFailed && c3_ambig.note.contains("dsu.<field>")
+
+    // 4. Explicit `// viz: dsu.parent forest` resolves deterministically.
+    let h_par = Hint { var: "dsu", field: .Some("parent"), lens: .Forest, directed: .None, n: .None, base: .None }
+    let c3_ok = choose(vals, [r3_id], "dsu", .Some(h_par), .None, [])
+    assert c3_ok.lens == .Forest && c3_ok.pick == .Hinted && c3_ok.field == .Some("parent")
+
+    // 5. Missing explicit field fails with clear note.
+    let h_miss = Hint { var: "bit", field: .Some("nope"), lens: .Fenwick, directed: .None, n: .None, base: .None }
+    let c_miss = choose(vals, [r1_id], "bit", .Some(h_miss), .None, [])
+    assert c_miss.lens == .Plain && c_miss.pick == .HintFailed && c_miss.note.contains("nope")
+    assert picker_label(.Plain, .Rec) == "struct"
+}
+
+test "hint parser, linter, and hover help support var.field targets" {
+    let parsed = parse_hints(["// viz: bit.tree fenwick, dsu.parent forest base=1"], "//")
+    assert parsed.len() == 2
+    assert parsed[0].var == "bit" && parsed[0].field == .Some("tree") && parsed[0].lens == .Fenwick
+    assert parsed[1].var == "dsu" && parsed[1].field == .Some("parent") && parsed[1].lens == .Forest && parsed[1].base == .Some(1)
+
+    let ok_doc: Vec<str> = [
+        "struct Fenwick { tree: Vec<i32> }",
+        "let mut bit = Fenwick::new(5);",
+        "// viz: bit.tree fenwick",
+    ]
+    assert lint_document(ok_doc, "//").is_empty()
+
+    let bad_doc: Vec<str> = [
+        "struct Fenwick { tree: Vec<i32> }",
+        "let mut bit = Fenwick::new(5);",
+        "// viz: bit.missing fenwick",
+        "// viz: bit.tree.extra fenwick",
+        "// viz: bit.if fenwick",
+    ]
+    let issues = lint_document(bad_doc, "//")
+    assert issues.len() == 3
+    assert issues[0].message.contains("unknown field")
+    assert issues[1].message.contains("not a valid variable or field name")
+    assert issues[2].message.contains("keyword")
+
+    let help_view = describe_help([
+        "struct Fenwick { tree: Vec<i32> }",
+        "let mut bit = Fenwick::new(5);",
+        "// viz: bit.tree",
+    ], 2, "//")
+    assert help_view.on_viz_line && help_view.title.contains("bit.tree")
+}

@@ -1,0 +1,367 @@
+/// Hinted visualization builders for forest (DSU/parent), segment tree, Fenwick bars, and sorted set tree.
+namespace viz
+
+priv fn floor_log2(x: u64) -> u64 {
+    let l: u64 = 0
+    let v = x
+    while v > 1 {
+        v = v / 2
+        l += 1
+    }
+    l
+}
+
+priv fn mark_ancestors(mut shown: Vec<bool>, idx: u64) {
+    let cur = idx
+    while cur >= 1 && cur < shown.len() {
+        shown[cur] = true
+        if cur == 1 {
+            break
+        }
+        cur = cur / 2
+    }
+}
+
+priv fn parse_act_indices(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if text.is_empty() {
+        return out
+    }
+    for part in text.split(",") {
+        if parse_nonneg(part) is .Some(idx) {
+            out.push(idx)
+        }
+    }
+    out
+}
+
+priv fn try_choose_segtree(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Segtree } else { false }
+    if !hinted {
+        return .None
+    }
+    let ok = true
+    let saw_seq = false
+    let max_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+            ok = false
+            break
+        }
+        for kid in v.kids {
+            if kid < values.len() && !values[kid].is_scalar() {
+                ok = false
+                break
+            }
+        }
+        if !ok {
+            break
+        }
+        saw_seq = true
+        if v.items.len() > max_len {
+            max_len = v.items.len()
+        }
+    }
+    if !ok || !saw_seq || max_len < 2 {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    }
+    let shown: Vec<bool> = []
+    for _ in 0..max_len {
+        shown.push(false)
+    }
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind != .Seq {
+            continue
+        }
+        if v.hint_of("act") is .Some(act_str) {
+            for idx in parse_act_indices(act_str) {
+                if idx >= 1 && idx < max_len {
+                    mark_ancestors(mut shown, idx)
+                }
+            }
+        }
+        for i in 1..v.items.len() {
+            if v.items[i] != "0" && !v.items[i].is_empty() {
+                mark_ancestors(mut shown, i)
+            }
+        }
+    }
+    let max_shown: u64 = 0
+    for i in 1..shown.len() {
+        if shown[i] {
+            max_shown = i
+        }
+    }
+    if max_shown == 0 {
+        shown[1] = true
+        max_shown = 1
+    }
+    let levels = floor_log2(max_shown) + 1
+    if levels > 5 {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "segtree too deep", graph: .None, tree: .None, bars: .None })
+    }
+    let n_hint: Option<u64> = if hint is .Some(h) { h.n } else { .None }
+    let base_idx: u64 = if hint is .Some(h) { h.base ?? 1 } else { 1 }
+    let slots = 1u64 << (levels - 1)
+    let ti = TreeInfo { kind: .ArrayTree, base: base_idx, shown: move shown, slots, levels, n: n_hint }
+    let c = Choice {
+        lens: .Segtree,
+        pick: .Hinted,
+        options: [.Plain, .Segtree],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_fenwick(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Fenwick } else { false }
+    if !hinted {
+        return .None
+    }
+    let ok = true
+    let saw_seq = false
+    let max_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") || v.items.len() > 33 {
+            ok = false
+            break
+        }
+        for kid in v.kids {
+            if kid < values.len() && !values[kid].is_scalar() {
+                ok = false
+                break
+            }
+        }
+        if !ok {
+            break
+        }
+        saw_seq = true
+        if v.items.len() > max_len {
+            max_len = v.items.len()
+        }
+    }
+    if !ok || !saw_seq || max_len < 2 {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    }
+    let count = max_len - 1
+    let levels = floor_log2(count) + 1
+    let bi = BarsInfo { count, levels }
+    let c = Choice {
+        lens: .Fenwick,
+        pick: .Hinted,
+        options: [.Plain, .Fenwick],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .Some(move bi),
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+/// Parses a `.Seq` of integers as a valid acyclic parent array (`-1` or `p[i] == i` is a root).
+pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> {
+    if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let n = v.items.len()
+    let out: Vec<i64> = []
+    if n == 0 {
+        return .Some(out)
+    }
+    for i in 0..n {
+        if i < v.kids.len() && v.kids[i] < values.len() {
+            if !values[v.kids[i]].is_scalar() {
+                return .None
+            }
+        }
+        let .Some(p) = parse_int_strict(v.items[i]) else { return .None }
+        if p < -1 || p >= n.to_i64() {
+            return .None
+        }
+        out.push(p)
+    }
+    for i in 0..n {
+        let cur = i.to_i64()
+        let steps: u64 = 0
+        while cur >= 0 {
+            let nxt = out[cur.to_u64()]
+            if nxt == cur || nxt < 0 {
+                break
+            }
+            steps += 1
+            if steps >= n {
+                return .None
+            }
+            cur = nxt
+        }
+    }
+    .Some(out)
+}
+
+priv fn try_choose_forest(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Forest } else { false }
+    if !hinted {
+        return .None
+    }
+    let base_hint: Option<u64> = if hint is .Some(h) { h.base } else { .None }
+    let ok = true
+    let saw_non_empty = false
+    let last_par: Vec<i64> = []
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+            ok = false
+            break
+        }
+        if v.items.is_empty() {
+            continue
+        }
+        if v.items.len() > 40 {
+            ok = false
+            break
+        }
+        let .Some(par) = parents_of(values, v) else {
+            ok = false
+            break
+        }
+        saw_non_empty = true
+        last_par = move par
+    }
+    if !ok || !saw_non_empty {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    }
+    let n = last_par.len()
+    let shown: Vec<bool> = []
+    let has_child_zero = false
+    for i in 0..n {
+        shown.push(true)
+        if i != 0 && last_par[i] == 0 {
+            has_child_zero = true
+        }
+    }
+    if n > 1 {
+        if base_hint == .Some(1) {
+            shown[0] = false
+        } else if base_hint == .None && (last_par[0] == 0 || last_par[0] == -1) && !has_child_zero {
+            shown[0] = false
+        }
+    }
+    let (_, _, slots, levels) = forest_layout(last_par, shown)
+    let ti = TreeInfo { kind: .Forest, base: base_hint ?? 0, shown: move shown, slots, levels, n: .None }
+    let c = Choice {
+        lens: .Forest,
+        pick: .Hinted,
+        options: [.Plain, .Forest],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_sorted_tree(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Tree } else { false }
+    if !hinted {
+        return .None
+    }
+    let ok = true
+    let saw_set = false
+    let max_items: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Set || v.items.len() > 31 {
+            ok = false
+            break
+        }
+        saw_set = true
+        if v.items.len() > max_items {
+            max_items = v.items.len()
+        }
+    }
+    if !ok || !saw_set {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    }
+    let shown: Vec<bool> = []
+    for _ in 0..max_items {
+        shown.push(true)
+    }
+    let (_, depth, _) = sorted_tree_layout(max_items)
+    let max_d: u64 = 0
+    for d in depth {
+        if d > max_d {
+            max_d = d
+        }
+    }
+    let ti = TreeInfo {
+        kind: .Sorted,
+        base: 0,
+        shown: move shown,
+        slots: if max_items > 0 { max_items } else { 1 },
+        levels: max_d + 1,
+        n: .None,
+    }
+    let c = Choice {
+        lens: .Tree,
+        pick: .Hinted,
+        options: [.Plain, .Tree],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+    }
+    .Some(finish_choice(move c, chosen))
+}

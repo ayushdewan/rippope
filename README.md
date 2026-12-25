@@ -64,11 +64,10 @@ variables that index an array, and a bright frame shows what the next line will 
 Watched variables list every change, with buttons to jump between them; "Stop on change" pauses playback at
 each one. Besides the samples, the sidebar has an editable test input box for custom `stdin`.
 
-It follows C++ and Python, up to 3000 steps. The whole run is recorded first, so stepping back costs
-nothing. Python is traced by the interpreter. C++ is rewritten by `resources/debug/instrument.py`, which
-uses the libclang inside Xcode to add a recording call to each statement; it needs no special permissions.
-Nested containers, structs, pairs, and C++ iterators are tracked up to 511 elements per data structure (at 512
-elements the factory jams while keeping earlier steps playable), and `sort` comparators are not stepped into.
+It follows C++, Python, Rust, and Blood, up to 3000 steps. The whole run is recorded first, so stepping back costs
+nothing. Python is traced by the interpreter. C++, Rust, and Blood are rewritten by the instrumenters in
+`resources/debug/` to add a recording call to each statement; none need special permissions.
+Large preallocated arrays and vectors (such as `MAXN` buffers) are fine: only the slots your program uses count toward the 511-element limit (at 512 elements the factory jams while keeping earlier steps playable), scattered use is shown as index → value, and `sort` comparators are not stepped into.
 
 ## Ca++erine, Perry Thornberg, and the arena
 
@@ -132,7 +131,7 @@ flowchart TD
     Shell["Shell: app/rippope/app.blood (AppState, Msg, Outbox)"]
     Features["Features: map/, edit/, run/, debug/, prefs/, dev/"]
     State["State: pkg/campaign, pkg/vault, pkg/content, pkg/lang"]
-    Engines["Engines: pkg/editor, pkg/piece_table, pkg/judge, pkg/game, pkg/render, pkg/sfx"]
+    Engines["Engines: pkg/editor, pkg/piece_table, pkg/judge, pkg/viz, pkg/game, pkg/render, pkg/sfx"]
 
     Hosts -->|"events and answers"| Shell
     Shell -.->|"Effect queue"| Hosts
@@ -151,7 +150,7 @@ Everything that touches the outside world leaves `AppState` as an `Effect` in `O
 | Shell | `app/rippope/app.blood`, `session.blood`, `theme.blood` | Owns `AppState`, advances clocks and animations, and coordinates features |
 | Features | `map/`, `edit/`, `run/`, `debug/`, `prefs/`, `dev/` in `app/rippope` | Isolated namespaces, each with its own `State`, `Msg`, and `draw` function |
 | State | `pkg/campaign`, `pkg/vault`, `pkg/content`, `pkg/lang` | Progression rules, save revisions, problem packs, and language specs |
-| Engines | `pkg/editor`, `pkg/piece_table`, `pkg/judge`, `pkg/game`, `pkg/render`, `pkg/sfx` | Text buffer and formatting, local judging and tracing, particles, linear-light rendering, and sound synthesis |
+| Engines | `pkg/editor`, `pkg/piece_table`, `pkg/judge`, `pkg/viz`, `pkg/game`, `pkg/render`, `pkg/sfx` | Text buffer and formatting, local judging and tracing, data-structure visualization lenses and layouts, particles, linear-light rendering, and sound synthesis |
 
 Where common changes go:
 

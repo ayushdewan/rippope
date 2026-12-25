@@ -7,6 +7,13 @@ pub const CODE_PAD_TOP: f32 = 12.0
 pub const CODE_PAD_X: f32 = 14.0
 pub const GUTTER_WIDTH: f32 = 58.0
 
+pub struct LintMark {
+    pub line_idx: u64,
+    pub col_start: u64,
+    pub col_end: u64,
+    pub message: str,
+}
+
 /// Immutable frame snapshot derived from `editor.Editor` for zero-mutation rendering in `draw`.
 pub struct RenderSnapshot {
     pub total_lines: u64,
@@ -21,6 +28,7 @@ pub struct RenderSnapshot {
     pub bracket_open: Option<piece_table.LineCol>,
     pub bracket_close: Option<piece_table.LineCol>,
     pub lines: Vec<rippope.VisibleLine>,
+    pub lint_marks: Vec<LintMark>,
     pub first_line: u64,
 }
 
@@ -55,6 +63,7 @@ priv fn visual_col_to_byte(line_text: str, target_col: u64) -> u64 {
 /// Builds a virtualized `RenderSnapshot` covering the lines visible in `[scroll_y, scroll_y + view_h]`.
 pub fn build_render_snapshot(
     mut ed: editor.Editor,
+    lint: Vec<viz.HintIssue>,
     scroll_y: f32,
     view_h: f32,
 ) -> RenderSnapshot {
@@ -103,6 +112,7 @@ pub fn build_render_snapshot(
     }
 
     let lines: Vec<rippope.VisibleLine> = Vec.with_capacity(if end_line > first_line { end_line - first_line } else { 0 })
+    let lint_marks: Vec<LintMark> = []
     for line_idx in first_line..end_line {
         let text = ed.buf.line_text(line_idx)
         let spans = ed.line_spans(line_idx)
@@ -115,6 +125,19 @@ pub fn build_render_snapshot(
                     .Warning => has_warning = true,
                     .Info => {},
                 }
+            }
+        }
+        for issue in lint {
+            if issue.line == line_idx {
+                has_warning = true
+                let col_start = count_utf8_cols(text, issue.start)
+                let col_end = std.num.max(col_start + 1, count_utf8_cols(text, issue.end))
+                lint_marks.push(LintMark {
+                    line_idx,
+                    col_start,
+                    col_end,
+                    message: issue.message.clone(),
+                })
             }
         }
         lines.push(rippope.VisibleLine {
@@ -139,6 +162,7 @@ pub fn build_render_snapshot(
         bracket_open: b_open,
         bracket_close: b_close,
         lines: move lines,
+        lint_marks: move lint_marks,
         first_line,
     }
 }
@@ -264,6 +288,12 @@ pub fn draw_code_viewport(
     let pal = look.pal
     let code_font = ui.Font {
         size_pt: rippope.CODE_FONT_SIZE,
+        face: look.code_face,
+        align: .Left,
+        explicit_face: true,
+    }
+    let lint_font = ui.Font {
+        size_pt: rippope.TYPE_SMALL,
         face: look.code_face,
         align: .Left,
         explicit_face: true,
@@ -418,6 +448,41 @@ pub fn draw_code_viewport(
                             }
                         }
                     }
+
+                    let shown_note = false
+                    let line_cols = count_utf8_cols(vl.text, vl.text.len())
+                    for m in s.snap.lint_marks {
+                        if m.line_idx != vl.line_idx {
+                            continue
+                        }
+                        let ux = code_sx + m.col_start.to_f32() * look.char_w
+                        let uw = (m.col_end - m.col_start).to_f32() * look.char_w
+                        if ux + uw > 0.0 {
+                            let _ = v.paint_rect(ui.PaintRect {
+                                at: ui.Rect { x: ux, y: y + 2.0, w: uw, h: CODE_LINE_H - 4.0 },
+                                fill: ui.Color.with_alpha(pal.warning, 0.12),
+                                radius: 2.0,
+                            })
+                            let _ = v.paint_rect(ui.PaintRect {
+                                at: ui.Rect { x: ux, y: y + CODE_LINE_H - 3.0, w: uw, h: 2.0 },
+                                fill: pal.warning,
+                                radius: 1.0,
+                            })
+                        }
+                        if !shown_note {
+                            shown_note = true
+                            let note = "· ${m.message}"
+                            let gx = code_sx + (line_cols + 2).to_f32() * look.char_w
+                            let gw = count_utf8_cols(note, note.len()).to_f32() * look.char_w + 16.0
+                            if gx + gw > 0.0 {
+                                let _ = v.paint_text(note, ui.PaintText {
+                                    at: ui.Rect { x: gx, y: y + 4.0, w: gw, h: CODE_LINE_H },
+                                    color: ui.Color.with_alpha(pal.warning, 0.80),
+                                    font: lint_font,
+                                })
+                            }
+                        }
+                    }
                 }
 
                 if s.snap.bracket_open is .Some(bo) {
@@ -529,6 +594,29 @@ pub fn draw_code_viewport(
                             border_color: ui.Color.with_alpha(base_col, alpha * 0.70),
                         })
                     },
+                }
+            }
+        }
+
+        if s.viz_help_hover {
+            if s.viz_help is .Some(help) {
+                let card = v.style(ui.Style {
+                    bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.97)),
+                    border: .Some(pal.trim_lit),
+                    radius: 6.0,
+                    pad: ui.Insets.xy(12.0, 9.0),
+                    shadow_blur: 14.0,
+                    shadow_dy: 4.0,
+                    shadow_alpha: 0.55,
+                })
+                v.col("viz_help_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 14.0, top: 8.0, right: 14.0, bottom: 8.0 } }) { v =>
+                    v.col("viz_help_card", ui.Box { w: .Hug, h: .Hug, max_w: 540.0, gap: 4.0, style: card }) { v =>
+                        v.text("vh_title", help.title, v.style(rippope.text_style(pal.warning, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
+                        for i in 0..help.lines.len() {
+                            let line_col = if help.lines[i].starts_with("Issue: ") { pal.warning } else { pal.text_primary }
+                            v.text("vh_${i}", help.lines[i], v.style(rippope.text_style(line_col, rippope.TYPE_SMALL, look.code_face)))
+                        }
+                    }
                 }
             }
         }

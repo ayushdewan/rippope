@@ -31,10 +31,31 @@ test "machines never overlap and stay on the floor at any width" {
     let kinds: Vec<judge.ValueKind> = [.Int, .Bool, .Iter, .Tuple, .Seq, .Str, .Stack, .Queue, .Heap, .Set, .Map, .Rec, .Grid]
     let plants: Vec<Plant> = []
     for i in 0..kinds.len() {
-        plants.push(Plant { name: "m${i}", shape: Shape { kind: kinds[i], items: 1 + i * 3, chars: 1 + i % 9, key_chars: 4, rows: 5, cols: 24, layout: .Flat, sub_items: 0 } })
+        plants.push(Plant { name: "m${i}", shape: Shape { kind: kinds[i], items: 1 + i * 3, chars: 1 + i % 9, key_chars: 4, rows: 5, cols: 24, layout: .Flat, sub_items: 0, lens: .Plain }, choice: viz.Choice.plain() })
     }
-    plants.push(Plant { name: "nested_sets", shape: Shape { kind: .Seq, items: 4, chars: 10, key_chars: 2, rows: 0, cols: 0, layout: .Bays, sub_items: 5 } })
-    plants.push(Plant { name: "edge_table", shape: Shape { kind: .Seq, items: 4, chars: 12, key_chars: 3, rows: 0, cols: 0, layout: .Table { cols: 3 }, sub_items: 3 } })
+    plants.push(Plant { name: "nested_sets", shape: Shape { kind: .Seq, items: 4, chars: 10, key_chars: 2, rows: 0, cols: 0, layout: .Bays, sub_items: 5, lens: .Plain }, choice: viz.Choice.plain() })
+    plants.push(Plant { name: "edge_table", shape: Shape { kind: .Seq, items: 4, chars: 12, key_chars: 3, rows: 0, cols: 0, layout: .Table { cols: 3 }, sub_items: 3, lens: .Plain }, choice: viz.Choice.plain() })
+    let g_edges: Vec<viz.GraphEdge> = [
+        viz.GraphEdge { from: 0, to: 1, label: "" },
+        viz.GraphEdge { from: 1, to: 2, label: "" },
+        viz.GraphEdge { from: 2, to: 3, label: "" },
+        viz.GraphEdge { from: 3, to: 4, label: "" },
+        viz.GraphEdge { from: 4, to: 5, label: "" },
+        viz.GraphEdge { from: 5, to: 6, label: "" },
+    ]
+    let g_shown: Vec<bool> = [true, true, true, true, true, true, true]
+    let (gc, gr, gcol, grow, gcirc) = viz.layered(7, g_edges, g_shown)
+    let g_choice = viz.Choice {
+        lens: .Graph,
+        pick: .Auto,
+        options: [.Plain, .Graph],
+        note: "",
+        graph: .Some(viz.GraphLayout { labels: ["0", "1", "2", "3", "4", "5", "6"], shown: g_shown, col: gcol, row: grow, cols: gc, rows: gr, directed: false, weighted: false, circular: gcirc, source: .Lists }),
+        tree: .None,
+        bars: .None,
+    }
+    plants.push(Plant { name: "adj", shape: Shape { kind: .Seq, items: 7, chars: 4, key_chars: 0, rows: 0, cols: 0, layout: .Flat, sub_items: 0, lens: .Graph }, choice: g_choice })
+    plants.push(Plant { name: "pq_flat", shape: Shape { kind: .Heap, items: 5, chars: 2, key_chars: 0, rows: 0, cols: 0, layout: .Flat, sub_items: 0, lens: .Plain }, choice: viz.Choice.plain() })
     for width in [260.0f32, 434.0, 662.0, 1200.0] {
         let f = lay_factory(plants, width)
         assert f.machines.len() == plants.len() + 2
@@ -490,7 +511,7 @@ test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters
         }
         assert git_y > cell_20_y && std.f32.abs(git_x - cell_60_x) < 20.0
 
-        let src_jam = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600, 7);\n    cout << big.size() << '\\n';\n}\n"
+        let src_jam = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int x = 1;\n    vector<int> big(600);\n    iota(big.begin(), big.end(), 1);\n    cout << big.size() << '\\n';\n}\n"
         let .Some(tj) = judge.run_trace(judge.TraceRequest { run: 3, problem_idx: 0, lang: .Cpp, source: src_jam.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
         let app_j = rippope.AppState.new(ui.FACE_MONO, 9.0)
         app_j.edit.open(src_jam, .Cpp)
@@ -508,5 +529,256 @@ test "factory_wave3_nested_layouts_fit_bays_preserve_tuple_keys_place_grid_iters
             casings_j.push(s.clone())
         }
         assert casings_j.contains("JAMMED")
+    }
+}
+
+priv fn plant_named(d: State, name: str) -> Option<Plant> {
+    for p in d.plan() {
+        if p.name == name {
+            return .Some(Plant { name: p.name.clone(), shape: p.shape, choice: p.choice.clone() })
+        }
+    }
+    .None
+}
+
+test "viz_p1_graph_hinted_plain_default_and_heap_toggle_work_and_render_cleanly" {
+    provide { std.sys.Host, judge.Meter } {
+        let adj_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: adj graph\n    int n = 5;\n    vector<vector<int>> adj(n);\n    adj[0].push_back(1); adj[1].push_back(0);\n    adj[1].push_back(2); adj[2].push_back(1);\n    adj[3].push_back(4); adj[4].push_back(3);\n    for (int u = 0; u < n; u++) for (int v : adj[u]) cout << v;\n}\n"
+        let .Some(tg) = judge.run_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: adj_src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(adj_src, .Cpp)
+        app.view = .Debug
+        app.debug.load(move tg, .Cpp, 1_000_000_000u64)
+        let n = app.debug.step_count()
+        assert n > 5
+        app.debug.go(n - 1, 2_000_000_000u64)
+        let .Some(ap) = plant_named(app.debug, "adj") else { assert false; return }
+        assert ap.shape.lens == .Graph && ap.choice.pick == .Hinted
+        let .Some(gl) = ap.choice.graph else { assert false; return }
+        assert !gl.directed
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText { advance: 9.0 }
+        let w_big = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let w_sm = ui.Scene.open<rippope.Msg>(512, 960.0, 600.0)
+        for i in 0..n {
+            app.debug.seek(i, app.look.now_ns, mut app.out)
+            app.look.now_ns += 250_000_000u64
+            w_big.invalidate()
+            w_sm.invalidate()
+            let _ = w_big.step(app, mut sh, text)
+            let _ = w_sm.step(app, mut sh, text)
+        }
+
+        // Without a hint, even `adj` stays plain deterministically.
+        let rows_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int n = 5;\n    vector<vector<int>> adj(n);\n    adj[0].push_back(1); adj[1].push_back(0);\n    adj[1].push_back(2); adj[2].push_back(1);\n    for (int u = 0; u < n; u++) for (int v : adj[u]) cout << v;\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 2, problem_idx: 0, lang: .Cpp, source: rows_src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_r = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_r.edit.open(rows_src, .Cpp)
+        app_r.view = .Debug
+        app_r.debug.load(move tr, .Cpp, 1_000_000_000u64)
+        app_r.debug.go(app_r.debug.step_count() - 1, 2_000_000_000u64)
+        let .Some(rp0) = plant_named(app_r.debug, "adj") else { assert false; return }
+        assert rp0.shape.lens == .Plain && rp0.choice.pick == .None && rp0.choice.options.is_empty()
+
+        // Hint directed, toggle plain/graph, and hint that does not fit.
+        let hint_dir = "// viz: adj graph directed\n${rows_src}"
+        let .Some(td) = judge.run_trace(judge.TraceRequest { run: 3, problem_idx: 0, lang: .Cpp, source: hint_dir.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_d = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_d.edit.open(hint_dir, .Cpp)
+        app_d.debug.load(move td, .Cpp, 1_000_000_000u64)
+        app_d.debug.go(app_d.debug.step_count() - 1, 2_000_000_000u64)
+        let .Some(dp) = plant_named(app_d.debug, "adj") else { assert false; return }
+        assert dp.shape.lens == .Graph && dp.choice.pick == .Hinted
+        let .Some(dgl) = dp.choice.graph else { assert false; return }
+        assert dgl.directed
+        let _ = update(mut app_d.debug, .Lens { name: "adj", lens: .Plain }, app_d.look, mut app_d.out)
+        let .Some(dp1) = plant_named(app_d.debug, "adj") else { assert false; return }
+        assert dp1.shape.lens == .Plain && dp1.choice.pick == .Chosen
+        let _ = update(mut app_d.debug, .Lens { name: "adj", lens: .Graph }, app_d.look, mut app_d.out)
+        let .Some(dp2) = plant_named(app_d.debug, "adj") else { assert false; return }
+        assert dp2.shape.lens == .Graph
+
+        let hint_seg = "// viz: adj segtree\n${rows_src}"
+        let .Some(ts) = judge.run_trace(judge.TraceRequest { run: 4, problem_idx: 0, lang: .Cpp, source: hint_seg.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_s = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_s.edit.open(hint_seg, .Cpp)
+        app_s.debug.load(move ts, .Cpp, 1_000_000_000u64)
+        app_s.debug.go(app_s.debug.step_count() - 1, 2_000_000_000u64)
+        let .Some(sp) = plant_named(app_s.debug, "adj") else { assert false; return }
+        assert sp.shape.lens == .Plain && sp.choice.pick == .HintFailed
+
+        // Heap defaults to .Heap, toggles to .Plain array on one row.
+        let pq_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    priority_queue<int> pq;\n    pq.push(4); pq.push(1); pq.push(7); pq.push(2);\n    cout << pq.top() << '\\n';\n}\n"
+        let .Some(tpq) = judge.run_trace(judge.TraceRequest { run: 5, problem_idx: 0, lang: .Cpp, source: pq_src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_q = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_q.edit.open(pq_src, .Cpp)
+        app_q.debug.load(move tpq, .Cpp, 1_000_000_000u64)
+        app_q.debug.go(app_q.debug.step_count() - 1, 2_000_000_000u64)
+        let .Some(qp0) = plant_named(app_q.debug, "pq") else { assert false; return }
+        assert qp0.shape.lens == .Heap && qp0.choice.pick == .Auto
+        let _ = update(mut app_q.debug, .Lens { name: "pq", lens: .Plain }, app_q.look, mut app_q.out)
+        let .Some(qp1) = plant_named(app_q.debug, "pq") else { assert false; return }
+        assert qp1.shape.lens == .Plain
+        let .Some(pq_val) = app_q.debug.value_at(app_q.debug.pos, "pq") else { assert false; return }
+        let rs = cells(qp1.shape, 500.0, pq_val)
+        assert rs.len() == 4
+        for i in 1..rs.len() {
+            assert rs[i].y == rs[0].y
+        }
+    }
+}
+
+priv fn draw_all_steps_lang(l: lang.Language, source: str, run: u64) -> rippope.AppState needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, judge.Meter } {
+    let .Some(tr) = judge.run_trace(judge.TraceRequest { run, problem_idx: 0, lang: l, source: source.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else {
+        assert false
+        return rippope.AppState.new(ui.FACE_MONO, 9.0)
+    }
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    app.edit.open(source, l)
+    app.view = .Debug
+    app.debug.load(move tr, l, 1_000_000_000u64)
+    let n = app.debug.step_count()
+    assert n > 2
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let w_big = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let w_sm = ui.Scene.open<rippope.Msg>(512, 960.0, 600.0)
+    for i in 0..n {
+        app.debug.seek(i, app.look.now_ns, mut app.out)
+        app.look.now_ns += 800_000_000u64
+        w_big.invalidate()
+        w_sm.invalidate()
+        let _ = w_big.step(app, mut sh, text)
+        let _ = w_sm.step(app, mut sh, text)
+    }
+    app
+}
+
+priv fn draw_all_steps(source: str, run: u64) -> rippope.AppState needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, judge.Meter } {
+    draw_all_steps_lang(.Cpp, source, run)
+}
+
+test "viz_p2_bfs_forest_segtree_fenwick_matrix_and_settree_render_cleanly" {
+    provide { std.sys.Host, judge.Meter } {
+        let bfs_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: adj graph\n    int n = 6;\n    vector<vector<int>> adj(n);\n    vector<pair<int,int>> es = {{0,1},{0,2},{1,3},{2,3},{2,4},{4,5}};\n    for (auto [a,b] : es) { adj[a].push_back(b); adj[b].push_back(a); }\n    vector<int> vis(n, 0), dist(n, -1);\n    queue<int> q; q.push(0); vis[0] = 1; dist[0] = 0;\n    while (!q.empty()) {\n        int u = q.front(); q.pop();\n        for (int v : adj[u]) if (!vis[v]) {\n            vis[v] = 1; dist[v] = dist[u] + 1; q.push(v);\n        }\n    }\n    cout << dist[5] << '\\n';\n}\n"
+        let app_bfs = draw_all_steps(bfs_src, 10)
+        let .Some(bp) = plant_named(app_bfs.debug, "adj") else { assert false; return }
+        assert bp.shape.lens == .Graph && bp.choice.pick == .Hinted
+
+        let dsu_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: par forest\n    vector<int> par = {0, 1, 2, 3, 4, 5};\n    auto find_r = [&](int x) { while (par[x] != x) x = par[x]; return x; };\n    par[2] = 1; par[3] = 2; par[5] = 4;\n    int r = find_r(3);\n    par[4] = r;\n    cout << find_r(5) << '\\n';\n}\n"
+        let app_dsu = draw_all_steps(dsu_src, 11)
+        let .Some(dp) = plant_named(app_dsu.debug, "par") else { assert false; return }
+        assert dp.shape.lens == .Forest && dp.choice.pick == .Hinted
+
+        let seg_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: t segtree n=8\n    vector<int> a = {2, 1, 4, 3, 5, 2, 6, 1};\n    vector<int> t(32, 0);\n    function<void(int,int,int)> build = [&](int v, int tl, int tr) {\n        if (tl == tr) { t[v] = a[tl]; return; }\n        int tm = (tl + tr) / 2;\n        build(2*v, tl, tm); build(2*v+1, tm+1, tr);\n        t[v] = t[2*v] + t[2*v+1];\n    };\n    build(1, 0, 7);\n    cout << t[1] << '\\n';\n}\n"
+        let app_seg = draw_all_steps(seg_src, 12)
+        let .Some(sp) = plant_named(app_seg.debug, "t") else { assert false; return }
+        assert sp.shape.lens == .Segtree && sp.choice.pick == .Hinted
+
+        let fen_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: bit fenwick\n    int n = 8;\n    vector<int> bit(n + 1, 0);\n    auto add = [&](int i, int d) { for (; i <= n; i += i & -i) bit[i] += d; };\n    add(1, 3); add(2, 2); add(4, 5); add(6, 1); add(8, 4);\n    cout << bit[8] << '\\n';\n}\n"
+        let app_fen = draw_all_steps(fen_src, 13)
+        let .Some(fp) = plant_named(app_fen.debug, "bit") else { assert false; return }
+        assert fp.shape.lens == .Fenwick && fp.choice.pick == .Hinted
+
+        let mat_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: adj graph\n    vector<vector<int>> adj = {\n        {0, 1, 0, 0, 1},\n        {1, 0, 1, 0, 0},\n        {0, 1, 0, 1, 0},\n        {0, 0, 1, 0, 1},\n        {1, 0, 0, 1, 0}\n    };\n    cout << adj[0][1] << '\\n';\n}\n"
+        let app_mat = draw_all_steps(mat_src, 14)
+        let .Some(mp1) = plant_named(app_mat.debug, "adj") else { assert false; return }
+        assert mp1.shape.lens == .Graph && mp1.choice.pick == .Hinted
+        let .Some(mgl) = mp1.choice.graph else { assert false; return }
+        assert mgl.source == .Matrix
+
+        let set_src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: s tree\n    set<int> s;\n    s.insert(10); s.insert(3); s.insert(7); s.insert(15); s.insert(5);\n    auto it = s.lower_bound(7);\n    cout << *it << '\\n';\n}\n"
+        let app_set = draw_all_steps(set_src, 15)
+        let .Some(tp) = plant_named(app_set.debug, "s") else { assert false; return }
+        assert tp.shape.lens == .Tree && tp.choice.pick == .Hinted
+    }
+}
+
+test "rust and blood source scanners handle lifetimes, casts, loops, input reads, and 4-ary heaps" {
+    assert subscripts("#[inline] fn f<'a>(adj: &'a [Vec<usize>], u: usize) { let x = adj[u as usize]; }")
+        == [Subscript { name: "adj", index: "u", second: "" }]
+    assert subscripts("let y = self.t[(2 * v) as usize] + self.g[r.to_u64()][c.to_u64()]")
+        == [Subscript { name: "t", index: "2 * v", second: "" }, Subscript { name: "g", index: "r", second: "c" }]
+    assert ingredients("'outer: for i in 0..n { sum += a[i as usize]; }") == ["outer", "for", "i", "in", "n", "sum", "a"]
+    assert reads_input("while std.sys.Stdio.read_in(mut buf)? > 0 {}")
+    assert reads_input("reader.read_line(&mut line).unwrap();")
+    assert is_counted("cnt += 1", "cnt") && is_counting_loop("for i in 0..n {")
+
+    let h_shape = Shape { kind: .Heap, items: 9, chars: 3, key_chars: 0, rows: 0, cols: 0, layout: .Flat, sub_items: 0, lens: .Heap, heap_arity: 4 }
+    let plants: Vec<Plant> = [Plant { name: "pq", shape: h_shape, choice: viz.Choice { lens: .Heap, pick: .Auto, options: [.Plain, .Heap], ..viz.Choice.plain() } }]
+    for width in [260.0f32, 434.0, 662.0, 1200.0] {
+        let f = lay_factory(plants, width)
+        assert f.machines.len() == 3
+        let m = f.machines[2].at
+        assert m.x >= 0.0 && m.x + m.w <= width && m.y + m.h <= f.height
+    }
+
+    let umax = value(.Int, ["18446744073709551615"])
+    let zero = value(.Int, ["0"])
+    let act = Act { before: .Some(zero), now: .Some(umax), changed: true, land: 1.0, read: false, watched: false, hovered: false }
+    assert change_of(act).is_none()
+}
+
+test "rust factory visualizations render hinted graphs, heaps, forests, segtrees, fenwick, and set trees" {
+    provide { std.sys.Host, judge.Meter } {
+        let bfs_src = "use std::collections::VecDeque;\nfn main() {\n    // viz: adj graph\n    let n = 6usize;\n    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];\n    for &(a, b) in &[(0usize,1usize),(0,2),(1,3),(2,3),(2,4),(4,5)] { adj[a].push(b); adj[b].push(a); }\n    let mut vis = vec![0i32; n];\n    let mut dist = vec![-1i32; n];\n    let mut q = VecDeque::new();\n    q.push_back(0usize); vis[0] = 1; dist[0] = 0;\n    while let Some(u) = q.pop_front() {\n        for &v in &adj[u] {\n            if vis[v] == 0 { vis[v] = 1; dist[v] = dist[u] + 1; q.push_back(v); }\n        }\n    }\n    println!(\"{}\", dist[5]);\n}\n"
+        let app_bfs = draw_all_steps_lang(.Rust, bfs_src, 20)
+        let .Some(bp) = plant_named(app_bfs.debug, "adj") else { assert false; return }
+        assert bp.shape.lens == .Graph && bp.choice.pick == .Hinted
+
+        let dsu_src = "fn find_r(par: &Vec<usize>, mut x: usize) -> usize { while par[x] != x { x = par[x]; } x }\nfn main() {\n    // viz: par forest\n    let mut par = vec![0usize, 1, 2, 3, 4, 5];\n    par[2] = 1; par[3] = 2; par[5] = 4;\n    let r = find_r(&par, 3);\n    par[4] = r;\n    println!(\"{}\", find_r(&par, 5));\n}\n"
+        let app_dsu = draw_all_steps_lang(.Rust, dsu_src, 21)
+        let .Some(dp) = plant_named(app_dsu.debug, "par") else { assert false; return }
+        assert dp.shape.lens == .Forest && dp.choice.pick == .Hinted
+
+        let seg_src = "fn build(t: &mut [i64], a: &[i64], v: usize, tl: usize, tr: usize) {\n    if tl == tr { t[v] = a[tl]; return; }\n    let tm = (tl + tr) / 2;\n    build(t, a, 2*v, tl, tm); build(t, a, 2*v+1, tm+1, tr);\n    t[v] = t[2*v] + t[2*v+1];\n}\nfn main() {\n    // viz: t segtree n=8\n    let a = vec![2i64, 1, 4, 3, 5, 2, 6, 1];\n    let mut t = vec![0i64; 32];\n    build(&mut t, &a, 1, 0, 7);\n    println!(\"{}\", t[1]);\n}\n"
+        let app_seg = draw_all_steps_lang(.Rust, seg_src, 22)
+        let .Some(sp) = plant_named(app_seg.debug, "t") else { assert false; return }
+        assert sp.shape.lens == .Segtree && sp.choice.pick == .Hinted
+
+        let fen_src = "fn main() {\n    // viz: bit fenwick\n    let n = 8usize;\n    let mut bit = vec![0i64; n + 1];\n    for &(idx, d) in &[(1usize, 3i64), (2, 2), (4, 5), (6, 1), (8, 4)] {\n        let mut i = idx;\n        while i <= n { bit[i] += d; i += i & i.wrapping_neg(); }\n    }\n    println!(\"{}\", bit[8]);\n}\n"
+        let app_fen = draw_all_steps_lang(.Rust, fen_src, 23)
+        let .Some(fp) = plant_named(app_fen.debug, "bit") else { assert false; return }
+        assert fp.shape.lens == .Fenwick && fp.choice.pick == .Hinted
+
+        let heap_set_src = "use std::collections::{BinaryHeap, BTreeSet};\nfn main() {\n    // viz: s tree\n    let mut pq = BinaryHeap::new();\n    let mut s = BTreeSet::new();\n    for &x in &[10i64, 3, 7, 15, 5] { pq.push(x); s.insert(x); }\n    println!(\"{} {}\", pq.len(), s.len());\n}\n"
+        let app_hs = draw_all_steps_lang(.Rust, heap_set_src, 24)
+        let .Some(hp) = plant_named(app_hs.debug, "pq") else { assert false; return }
+        assert hp.shape.lens == .Heap && hp.choice.pick == .Auto && hp.shape.heap_arity == 2
+        let .Some(tp) = plant_named(app_hs.debug, "s") else { assert false; return }
+        assert tp.shape.lens == .Tree && tp.choice.pick == .Hinted
+    }
+}
+
+test "blood factory visualizations render hinted graphs, 4-ary heaps, forests, segtrees, fenwick, and set trees" {
+    provide { std.sys.Host, judge.Meter } {
+        let bfs_src = "namespace solution\npub fn main() -> u8 {\n    // viz: adj graph\n    let n: u64 = 6\n    let adj: Vec<Vec<u64>> = [[1, 2], [0, 3], [0, 3, 4], [1, 2], [2, 5], [4]]\n    let vis: Vec<i64> = [0, 0, 0, 0, 0, 0]\n    let dist: Vec<i64> = [-1, -1, -1, -1, -1, -1]\n    let q = std.VecDeque.new<u64>()\n    q.push_back(0u64)\n    vis[0] = 1\n    dist[0] = 0\n    while !q.is_empty() {\n        let .Some(u) = q.pop_front() else { break }\n        for v in adj[u] {\n            if vis[v] == 0 {\n                vis[v] = 1\n                dist[v] = dist[u] + 1\n                q.push_back(v)\n            }\n        }\n    }\n    let _ = n\n    0u8\n}\n"
+        let app_bfs = draw_all_steps_lang(.Blood, bfs_src, 30)
+        let .Some(bp) = plant_named(app_bfs.debug, "adj") else { assert false; return }
+        assert bp.shape.lens == .Graph && bp.choice.pick == .Hinted
+
+        let dsu_src = "namespace solution\nfn find_r(par: Vec<i64>, start: u64) -> u64 {\n    let x = start\n    while par[x].to_u64() != x { x = par[x].to_u64() }\n    x\n}\npub fn main() -> u8 {\n    // viz: par forest\n    let par: Vec<i64> = [0, 1, 2, 3, 4, 5]\n    par[2] = 1\n    par[3] = 2\n    par[5] = 4\n    let r = find_r(par, 3u64)\n    par[4] = r.to_i64()\n    let _ = find_r(par, 5u64)\n    0u8\n}\n"
+        let app_dsu = draw_all_steps_lang(.Blood, dsu_src, 31)
+        let .Some(dp) = plant_named(app_dsu.debug, "par") else { assert false; return }
+        assert dp.shape.lens == .Forest && dp.choice.pick == .Hinted
+
+        let seg_src = "namespace solution\nfn build(mut t: Vec<i64>, a: Vec<i64>, v: u64, tl: u64, tr: u64) {\n    if tl == tr { t[v] = a[tl]; return }\n    let tm = (tl + tr) / 2\n    build(mut t, a, 2 * v, tl, tm)\n    build(mut t, a, 2 * v + 1, tm + 1, tr)\n    t[v] = t[2 * v] + t[2 * v + 1]\n}\npub fn main() -> u8 {\n    // viz: t segtree n=8\n    let a: Vec<i64> = [2, 1, 4, 3, 5, 2, 6, 1]\n    let t = std.Vec.filled(32u64, 0i64)\n    build(mut t, a, 1u64, 0u64, 7u64)\n    0u8\n}\n"
+        let app_seg = draw_all_steps_lang(.Blood, seg_src, 32)
+        let .Some(sp) = plant_named(app_seg.debug, "t") else { assert false; return }
+        assert sp.shape.lens == .Segtree && sp.choice.pick == .Hinted
+
+        let fen_src = "namespace solution\npub fn main() -> u8 {\n    // viz: bit fenwick\n    let n: i64 = 8\n    let bit = std.Vec.filled(9u64, 0i64)\n    let updates: Vec<(i64, i64)> = [(1, 3), (2, 2), (4, 5), (6, 1), (8, 4)]\n    for (idx, d) in updates {\n        let i = idx\n        while i <= n {\n            bit[i.to_u64()] += d\n            i += i & -i\n        }\n    }\n    0u8\n}\n"
+        let app_fen = draw_all_steps_lang(.Blood, fen_src, 33)
+        let .Some(fp) = plant_named(app_fen.debug, "bit") else { assert false; return }
+        assert fp.shape.lens == .Fenwick && fp.choice.pick == .Hinted
+
+        let heap_set_src = "namespace solution\npub fn main() -> u8 {\n    // viz: s tree\n    let pq = std.BinaryHeap.new<i64>()\n    let s = std.BTreeSet.new<i64>()\n    let nums: Vec<i64> = [10, 3, 7, 15, 5, 12, 8]\n    for x in nums { pq.push(x); s.insert(x) }\n    0u8\n}\n"
+        let app_hs = draw_all_steps_lang(.Blood, heap_set_src, 34)
+        let .Some(hp) = plant_named(app_hs.debug, "pq") else { assert false; return }
+        assert hp.shape.lens == .Heap && hp.choice.pick == .Auto && hp.shape.heap_arity == 4
+        let .Some(tp) = plant_named(app_hs.debug, "s") else { assert false; return }
+        assert tp.shape.lens == .Tree && tp.choice.pick == .Hinted
     }
 }
