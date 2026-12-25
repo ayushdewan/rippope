@@ -1,0 +1,13 @@
+/// Pure WASM grader for trusted Convex V8 execution: loads unredacted `packs_data` and grades with `pkg/judge`.
+Package {
+    name: "grader"
+    deps: [
+        Dep { name: "content" },
+        Dep { name: "judge", allow_ffi: true, caps: [.Fs, .Env, .Process, .Clock] },
+        Dep { name: "lang" },
+    ]
+    ffi: Ffi {
+        symbols: ["rippope_grader_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

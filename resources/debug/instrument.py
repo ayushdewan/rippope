@@ -4,8 +4,10 @@ The program is parsed by the libclang that ships with Xcode, so statements, scop
 exactly what the compiler sees. Only text is inserted; `trace.hpp` has the functions being called.
 """
 import ctypes as C
+import ctypes.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -46,8 +48,13 @@ def run(*cmd):
 
 
 def load():
-    clang = run("/usr/bin/xcrun", "-f", "clang")
-    lib = C.CDLL(os.path.join(os.path.dirname(os.path.dirname(clang)), "lib", "libclang.dylib"))
+    if sys.platform == "darwin":
+        clang = run("/usr/bin/xcrun", "-f", "clang")
+        lib = C.CDLL(os.path.join(os.path.dirname(os.path.dirname(clang)), "lib", "libclang.dylib"))
+    else:
+        clang = os.environ.get("RIPPOPE_CLANG") or shutil.which("clang++") or shutil.which("clang") or "/usr/bin/clang"
+        lib_path = os.environ.get("RIPPOPE_LIBCLANG") or ctypes.util.find_library("clang") or "/usr/lib/llvm-19/lib/libclang.so.1"
+        lib = C.CDLL(lib_path)
     for name, res, args in [
         ("createIndex", C.c_void_p, [C.c_int, C.c_int]),
         ("parseTranslationUnit", C.c_void_p, [C.c_void_p, C.c_char_p, C.POINTER(C.c_char_p), C.c_int, C.c_void_p, C.c_uint, C.c_uint]),
@@ -78,8 +85,12 @@ class Instrumenter:
         self.lib, clang = load()
         with open(path, "rb") as f:
             self.src = f.read()
-        flags = ["-std=c++20", "-x", "c++", "-w", "-I", include, "-isysroot", run("/usr/bin/xcrun", "--show-sdk-path"),
-                 "-resource-dir", run(clang, "-print-resource-dir")]
+        flags = ["-std=c++20", "-x", "c++", "-w", "-I", include]
+        if sys.platform == "darwin":
+            flags += ["-isysroot", run("/usr/bin/xcrun", "--show-sdk-path")]
+        elif os.environ.get("RIPPOPE_CXX_STDLIB") == "libc++":
+            flags += ["-stdlib=libc++"]
+        flags += ["-resource-dir", run(clang, "-print-resource-dir")]
         argv = (C.c_char_p * len(flags))(*[f.encode() for f in flags])
         index = self.lib.clang_createIndex(0, 0)
         self.unit = self.lib.clang_parseTranslationUnit(index, path.encode(), argv, len(flags), None, 0, 1)  # 1 keeps a record of macros

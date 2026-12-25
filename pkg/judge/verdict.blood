@@ -73,6 +73,7 @@ pub struct TestCaseResult {
     pub actual: str,
     pub stderr: str,
     pub diff_lines: Vec<DiffLine>,
+    pub marks: Vec<u8> = [],
 }
 
 /// Full input payload sent from the UI to a background judge worker.
@@ -80,6 +81,8 @@ pub struct Request {
     /// Counts up from 1, so answers can be told apart and runs given up.
     pub run: u64,
     pub problem_idx: u64,
+    pub problem_id: str = "",
+    pub is_official: bool = true,
     pub lang: lang.Language,
     pub source: str,
     pub time_limit_ms: u64,
