@@ -1,0 +1,126 @@
+/// View types and picker metadata shared between lens inference and the factory painters.
+namespace viz
+
+@derive(Copy, Eq, Show)
+pub enum Lens {
+    Plain,
+    Heap,
+    Graph,
+    Tree,
+    Segtree,
+    Fenwick,
+    Forest,
+    List,
+    Grid,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pick {
+    Auto,
+    Suggested,
+    Hinted,
+    Chosen,
+    HintFailed,
+    TooLarge,
+    None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum TreeKind {
+    Forest,
+    ArrayTree,
+    Sorted,
+}
+
+pub struct TreeInfo {
+    pub kind: TreeKind,
+    pub base: u64,
+    pub shown: Vec<bool>,
+    pub slots: u64,
+    pub levels: u64,
+    pub n: Option<u64>,
+}
+
+pub struct BarsInfo {
+    pub count: u64,
+    pub levels: u64,
+}
+
+pub struct Overlay {
+    pub name: str,
+    pub fill: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub enum GraphSource {
+    Lists,
+    Matrix,
+}
+
+@derive(Eq)
+pub struct GraphEdge {
+    pub from: u64,
+    pub to: u64,
+    pub label: str,
+}
+
+pub struct GraphLayout {
+    pub labels: Vec<str>,
+    pub shown: Vec<bool>,
+    pub col: Vec<u64>,
+    pub row: Vec<f32>,
+    pub cols: u64,
+    pub rows: f32,
+    pub directed: bool,
+    pub weighted: bool,
+    pub circular: bool,
+    pub source: GraphSource = .Lists,
+}
+
+pub struct Choice {
+    pub lens: Lens,
+    pub pick: Pick,
+    pub options: Vec<Lens>,
+    pub note: str,
+    pub graph: Option<GraphLayout>,
+    pub tree: Option<TreeInfo>,
+    pub bars: Option<BarsInfo>,
+    pub overlays: Vec<Overlay>,
+}
+
+pub fn Choice.plain() -> Choice {
+    Choice { lens: .Plain, pick: .None, options: [], note: "", graph: .None, tree: .None, bars: .None, overlays: [] }
+}
+
+pub fn lens_name(lens: Lens) -> str {
+    match lens {
+        .Plain => "plain",
+        .Heap => "heap",
+        .Graph => "graph",
+        .Tree => "tree",
+        .Segtree => "segtree",
+        .Fenwick => "fenwick",
+        .Forest => "forest",
+        .List => "list",
+        .Grid => "grid",
+    }
+}
+
+pub fn picker_label(lens: Lens, kind: judge.ValueKind, as_graph: bool = false, suggested: bool = false) -> str {
+    match lens {
+        .Plain => match kind {
+            .Grid => "grid",
+            .Map => "map",
+            .Set => "rack",
+            _ => if as_graph { "lists" } else { "array" },
+        },
+        .Heap => "tree",
+        .Graph => if suggested { "graph?" } else { "graph" },
+        .Tree => "tree",
+        .Segtree => if suggested { "tree?" } else { "tree" },
+        .Fenwick => if suggested { "bars?" } else { "bars" },
+        .Forest => "forest",
+        .List => "list",
+        .Grid => "grid",
+    }
+}

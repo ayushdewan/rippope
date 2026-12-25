@@ -67,8 +67,7 @@ each one. Besides the samples, the sidebar has an editable test input box for cu
 It follows C++ and Python, up to 3000 steps. The whole run is recorded first, so stepping back costs
 nothing. Python is traced by the interpreter. C++ is rewritten by `resources/debug/instrument.py`, which
 uses the libclang inside Xcode to add a recording call to each statement; it needs no special permissions.
-Nested containers, structs, pairs, and C++ iterators are tracked up to 511 elements per data structure (at 512
-elements the factory jams while keeping earlier steps playable), and `sort` comparators are not stepped into.
+Large preallocated arrays and vectors (such as `MAXN` buffers) are fine: only the slots your program uses count toward the 511-element limit (at 512 elements the factory jams while keeping earlier steps playable), scattered use is shown as index → value, and `sort` comparators are not stepped into.
 
 ## Ca++erine, Perry Thornberg, and the arena
 

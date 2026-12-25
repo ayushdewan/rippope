@@ -1,0 +1,351 @@
+/// Deterministic layered and circular graph layouts, plus binary-heap slot math.
+namespace viz
+
+/// Level and horizontal slot of 0-based index `i` in a binary heap array.
+pub fn heap_level_slot(i: u64) -> (u64, u64) {
+    let level: u64 = 0
+    while (2u64 << level) <= i + 1 {
+        level += 1
+    }
+    (level, i + 1 - (1u64 << level))
+}
+
+priv fn has_edge_pair(pairs: Vec<(u64, u64)>, a: u64, b: u64) -> bool {
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    for p in pairs {
+        if p.0 == lo && p.1 == hi {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sort_layer_by_key(mut nodes: Vec<u64>, keys: Vec<f32>) {
+    let n = nodes.len()
+    for i in 1..n {
+        let cur = nodes[i]
+        let ck = keys[cur]
+        let j = i
+        while j > 0 {
+            let prev = nodes[j - 1]
+            let pk = keys[prev]
+            if pk > ck || (pk == ck && prev > cur) {
+                nodes[j] = prev
+                j -= 1
+            } else {
+                break
+            }
+        }
+        nodes[j] = cur
+    }
+}
+
+/// Computes a deterministic layered layout (or circular fallback for dense graphs).
+/// Returns `(cols, rows, col[], row[], circular)`.
+pub fn layered(n: u64, edges: Vec<GraphEdge>, shown: Vec<bool>, hide_zero: bool = true) -> (u64, f32, Vec<u64>, Vec<f32>, bool) {
+    let col: Vec<u64> = []
+    let row: Vec<f32> = []
+    let use_shown: Vec<bool> = []
+    for i in 0..n {
+        col.push(0)
+        row.push(0.0)
+        use_shown.push(if i < shown.len() { shown[i] } else { true })
+    }
+    if n == 0 {
+        return (0, 0.0, col, row, false)
+    }
+
+    let deg: Vec<u64> = []
+    for _ in 0..n {
+        deg.push(0)
+    }
+    let adj: Vec<Vec<u64>> = []
+    for _ in 0..n {
+        adj.push([])
+    }
+    let undir: Vec<(u64, u64)> = []
+    for e in edges {
+        if e.from >= n || e.to >= n {
+            continue
+        }
+        if !use_shown[e.from] || !use_shown[e.to] {
+            continue
+        }
+        let lo = if e.from < e.to { e.from } else { e.to }
+        let hi = if e.from < e.to { e.to } else { e.from }
+        if !has_edge_pair(undir, lo, hi) {
+            undir.push((lo, hi))
+        }
+        if e.from != e.to {
+            if !adj[e.from].contains(e.to) {
+                adj[e.from].push(e.to)
+            }
+            if !adj[e.to].contains(e.from) {
+                adj[e.to].push(e.from)
+            }
+        }
+        deg[e.from] += 1
+        deg[e.to] += 1
+    }
+
+    // Hide node 0 when it is isolated in a multi-node (1-indexed) graph.
+    if hide_zero && n > 1 && deg[0] == 0 {
+        use_shown[0] = false
+    }
+
+    let n_shown: u64 = 0
+    for i in 0..n {
+        if use_shown[i] {
+            n_shown += 1
+        }
+    }
+    if n_shown == 0 {
+        return (0, 0.0, col, row, false)
+    }
+
+    let distinct_edges: u64 = 0
+    for p in undir {
+        if use_shown[p.0] && use_shown[p.1] {
+            distinct_edges += 1
+        }
+    }
+    if distinct_edges * 2 > n_shown * 5 {
+        let k: u64 = 0
+        for i in 0..n {
+            if use_shown[i] {
+                col[i] = 0
+                row[i] = k.to_f32()
+                k += 1
+            }
+        }
+        return (0, n_shown.to_f32(), col, row, true)
+    }
+
+    let visited: Vec<bool> = []
+    for _ in 0..n {
+        visited.push(false)
+    }
+    let isolated: Vec<u64> = []
+    let max_layer: u64 = 0
+    let has_non_iso = false
+    let band_y: f32 = 0.0
+
+    for start in 0..n {
+        if !use_shown[start] || visited[start] {
+            continue
+        }
+        if deg[start] == 0 {
+            visited[start] = true
+            isolated.push(start)
+            continue
+        }
+        has_non_iso = true
+        let local_layer: Vec<u64> = []
+        for _ in 0..n {
+            local_layer.push(0)
+        }
+        let q: Vec<u64> = [start]
+        visited[start] = true
+        let qhead: u64 = 0
+        let comp_layers: u64 = 1
+        while qhead < q.len() {
+            let u = q[qhead]
+            qhead += 1
+            col[u] = local_layer[u]
+            if local_layer[u] + 1 > comp_layers {
+                comp_layers = local_layer[u] + 1
+            }
+            for nb in adj[u] {
+                if use_shown[nb] && !visited[nb] {
+                    visited[nb] = true
+                    local_layer[nb] = local_layer[u] + 1
+                    q.push(nb)
+                }
+            }
+        }
+        if comp_layers - 1 > max_layer {
+            max_layer = comp_layers - 1
+        }
+
+        let layers: Vec<Vec<u64>> = []
+        for _ in 0..comp_layers {
+            layers.push([])
+        }
+        for u in q {
+            layers[local_layer[u]].push(u)
+        }
+        let pos: Vec<f32> = []
+        for _ in 0..n {
+            pos.push(0.0)
+        }
+        for l in 0..comp_layers {
+            sort_layer_by_key(mut layers[l], pos)
+            for k in 0..layers[l].len() {
+                pos[layers[l][k]] = k.to_f32()
+            }
+        }
+
+        for sweep in 0..4u64 {
+            let ltr = (sweep % 2) == 0
+            for step in 1..comp_layers {
+                let l = if ltr { step } else { comp_layers - 1 - step }
+                let target_l = if ltr { l - 1 } else { l + 1 }
+                let keys: Vec<f32> = []
+                for i in 0..n {
+                    keys.push(pos[i])
+                }
+                for u in layers[l] {
+                    let sum: f32 = 0.0
+                    let cnt: u64 = 0
+                    for nb in adj[u] {
+                        if use_shown[nb] && local_layer[nb] == target_l {
+                            sum += pos[nb]
+                            cnt += 1
+                        }
+                    }
+                    if cnt > 0 {
+                        keys[u] = sum / cnt.to_f32()
+                    }
+                }
+                sort_layer_by_key(mut layers[l], keys)
+                for k in 0..layers[l].len() {
+                    pos[layers[l][k]] = k.to_f32()
+                }
+            }
+        }
+
+        let comp_h: u64 = 1
+        for l in 0..comp_layers {
+            if layers[l].len() > comp_h {
+                comp_h = layers[l].len()
+            }
+            for k in 0..layers[l].len() {
+                row[layers[l][k]] = band_y + k.to_f32()
+            }
+        }
+        band_y += comp_h.to_f32()
+    }
+
+    let total_cols: u64 = if has_non_iso { max_layer + 1 } else { 0 }
+    let total_rows = band_y
+    if !isolated.is_empty() {
+        let iso_col = if has_non_iso { max_layer + 1 } else { 0 }
+        for k in 0..isolated.len() {
+            let u = isolated[k]
+            col[u] = iso_col
+            row[u] = k.to_f32()
+        }
+        total_cols = iso_col + 1
+        if isolated.len().to_f32() > total_rows {
+            total_rows = isolated.len().to_f32()
+        }
+    }
+    (total_cols, total_rows, col, row, false)
+}
+
+priv fn forest_place(
+    u: u64,
+    depth_now: u64,
+    children: Vec<Vec<u64>>,
+    mut x: Vec<f32>,
+    mut depth: Vec<u64>,
+    next_slot: u64,
+    max_depth: u64,
+) -> (u64, u64) {
+    depth[u] = depth_now
+    let md = if depth_now > max_depth { depth_now } else { max_depth }
+    if children[u].is_empty() {
+        x[u] = next_slot.to_f32()
+        return (next_slot + 1, md)
+    }
+    let ns = next_slot
+    for ch in children[u] {
+        let (ns2, md2) = forest_place(ch, depth_now + 1, children, mut x, mut depth, ns, md)
+        ns = ns2
+        md = md2
+    }
+    let first = children[u][0]
+    let last = children[u][children[u].len() - 1]
+    x[u] = (x[first] + x[last]) * 0.5
+    (ns, md)
+}
+
+/// Deterministic forest layout: roots and children ordered by index, leaves on integer slots,
+/// parents centered over their first and last shown child.
+/// Returns `(x[], depth[], slots, levels)`.
+pub fn forest_layout(parent: Vec<i64>, shown: Vec<bool>) -> (Vec<f32>, Vec<u64>, u64, u64) {
+    let n = parent.len()
+    let x: Vec<f32> = []
+    let depth: Vec<u64> = []
+    let use_shown: Vec<bool> = []
+    let children: Vec<Vec<u64>> = []
+    for i in 0..n {
+        x.push(0.0)
+        depth.push(0)
+        use_shown.push(if i < shown.len() { shown[i] } else { true })
+        children.push([])
+    }
+    if n == 0 {
+        return (x, depth, 1, 1)
+    }
+    let roots: Vec<u64> = []
+    for i in 0..n {
+        if !use_shown[i] {
+            continue
+        }
+        let p = parent[i]
+        let is_root = p < 0 || p.to_u64() >= n || p.to_u64() == i || !use_shown[p.to_u64()]
+        if is_root {
+            roots.push(i)
+        } else {
+            children[p.to_u64()].push(i)
+        }
+    }
+    let next_slot: u64 = 0
+    let max_depth: u64 = 0
+    for r in roots {
+        let (ns, md) = forest_place(r, 0, children, mut x, mut depth, next_slot, max_depth)
+        next_slot = ns
+        max_depth = md
+    }
+    let slots = if next_slot > 0 { next_slot } else { 1 }
+    let levels = max_depth + 1
+    (x, depth, slots, levels)
+}
+
+priv fn sorted_tree_fill(
+    lo: i64,
+    hi: i64,
+    par: i64,
+    d: u64,
+    mut depth: Vec<u64>,
+    mut parent: Vec<i64>,
+) {
+    if lo > hi {
+        return
+    }
+    let mid = (lo + hi) / 2
+    let idx = mid.to_u64()
+    depth[idx] = d
+    parent[idx] = par
+    sorted_tree_fill(lo, mid - 1, mid, d + 1, mut depth, mut parent)
+    sorted_tree_fill(mid + 1, hi, mid, d + 1, mut depth, mut parent)
+}
+
+/// Balanced BST layout over sorted indices `0..n-1` (`mid = (lo + hi) / 2`).
+/// Returns `(x[], depth[], parent[])`.
+pub fn sorted_tree_layout(n: u64) -> (Vec<f32>, Vec<u64>, Vec<i64>) {
+    let x: Vec<f32> = []
+    let depth: Vec<u64> = []
+    let parent: Vec<i64> = []
+    for i in 0..n {
+        x.push(i.to_f32())
+        depth.push(0)
+        parent.push(-1)
+    }
+    if n > 0 {
+        sorted_tree_fill(0, n.to_i64() - 1, -1, 0, mut depth, mut parent)
+    }
+    (x, depth, parent)
+}

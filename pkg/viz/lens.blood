@@ -1,0 +1,815 @@
+/// Lens inference over a variable's recorded values, hints, source usage, and picker overrides.
+namespace viz
+
+priv fn parse_nonneg(text: str) -> Option<u64> {
+    if text.is_empty() {
+        return .None
+    }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' {
+            return .None
+        }
+    }
+    try { .Some(std.num.parse_u64(text)?) } catch { _ => .None }
+}
+
+priv fn is_strong_graph_name(name: str) -> bool {
+    match name {
+        "adj" | "g" | "G" | "graph" | "gr" | "nei" | "nbr" | "children" | "ch" | "tree" | "out" | "rev" | "radj" | "con" | "e" => true,
+        _ => false,
+    }
+}
+
+priv fn is_blocking_graph_name(name: str) -> bool {
+    if name.starts_with("dp") {
+        return true
+    }
+    match name {
+        "dp" | "cnt" | "memo" | "grid" | "dist" | "d" | "pos" | "a" | "b" | "c" => true,
+        _ => false,
+    }
+}
+
+priv fn has_ident_after(line: str, needle: str) -> bool {
+    if needle.len() > line.len() {
+        return false
+    }
+    let last = line.len() - needle.len() + 1
+    for i in 0..last {
+        let ok = true
+        for j in 0..needle.len() {
+            if line.byte(i + j) != needle.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if !ok {
+            continue
+        }
+        let after = i + needle.len()
+        if after >= line.len() {
+            return true
+        }
+        let b = line.byte(after)
+        if b == '.' || b == ',' || b == ')' || b == ' ' || b == '\t' {
+            return true
+        }
+    }
+    false
+}
+
+priv fn source_uses_heap(name: str, source: Vec<str>) -> bool {
+    let patterns: Vec<str> = [
+        "push_heap(${name}",
+        "make_heap(${name}",
+        "pop_heap(${name}",
+        "heapq.heappush(${name}",
+        "heapq.heapify(${name}",
+    ]
+    for line in source {
+        for p in patterns {
+            if has_ident_after(line, p) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn parse_neighbor_item(values: Vec<judge.Value>, n: u64, u: u64, text: str, kid_opt: Option<u64>) -> Option<GraphEdge> {
+    if kid_opt is .Some(kid) && kid < values.len() {
+        let kv = values[kid]
+        if kv.kind == .Tuple {
+            if kv.items.len() != 2 {
+                return .None
+            }
+            if parse_nonneg(kv.items[0]) is .Some(t0) && t0 < n {
+                return .Some(GraphEdge { from: u, to: t0, label: kv.items[1].clone() })
+            }
+            if parse_nonneg(kv.items[1]) is .Some(t1) && t1 < n {
+                return .Some(GraphEdge { from: u, to: t1, label: kv.items[0].clone() })
+            }
+            return .None
+        }
+        if kv.kind == .Int {
+            let .Some(t) = parse_nonneg(kv.text()) else { return .None }
+            if t < n {
+                return .Some(GraphEdge { from: u, to: t, label: "" })
+            }
+            return .None
+        }
+        return .None
+    }
+    let .Some(t) = parse_nonneg(text) else { return .None }
+    if t < n {
+        .Some(GraphEdge { from: u, to: t, label: "" })
+    } else {
+        .None
+    }
+}
+
+priv fn index_of_label(labels: Vec<str>, target: str) -> Option<u64> {
+    for i in 0..labels.len() {
+        if labels[i] == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn parse_map_neighbor_item(values: Vec<judge.Value>, labels: Vec<str>, u: u64, text: str, kid_opt: Option<u64>) -> Option<GraphEdge> {
+    if kid_opt is .Some(kid) && kid < values.len() {
+        let kv = values[kid]
+        if kv.kind == .Tuple {
+            if kv.items.len() != 2 {
+                return .None
+            }
+            if index_of_label(labels, kv.items[0]) is .Some(t0) {
+                return .Some(GraphEdge { from: u, to: t0, label: kv.items[1].clone() })
+            }
+            if index_of_label(labels, kv.items[1]) is .Some(t1) {
+                return .Some(GraphEdge { from: u, to: t1, label: kv.items[0].clone() })
+            }
+            return .None
+        }
+        if kv.kind == .Int {
+            let .Some(t) = index_of_label(labels, kv.text()) else { return .None }
+            return .Some(GraphEdge { from: u, to: t, label: "" })
+        }
+        return .None
+    }
+    let .Some(t) = index_of_label(labels, text) else { return .None }
+    .Some(GraphEdge { from: u, to: t, label: "" })
+}
+
+priv fn is_strong_matrix_name(name: str) -> bool {
+    if is_strong_graph_name(name) {
+        return true
+    }
+    match name {
+        "mat" | "w" | "cost" => true,
+        _ => false,
+    }
+}
+
+priv fn is_blocking_matrix_name(name: str) -> bool {
+    if is_blocking_graph_name(name) {
+        return true
+    }
+    match name {
+        "vis" | "visited" | "board" | "used" => true,
+        _ => false,
+    }
+}
+
+priv fn parse_int_strict(text: str) -> Option<i64> {
+    if text.is_empty() {
+        return .None
+    }
+    let start: u64 = if text.byte(0) == '-' { 1 } else { 0 }
+    if start >= text.len() {
+        return .None
+    }
+    for i in start..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' {
+            return .None
+        }
+    }
+    try { .Some(std.num.parse_i64(text)?) } catch { _ => .None }
+}
+
+priv fn matrix_shape_flags(v: judge.Value) -> Option<(u64, bool, bool)> {
+    if v.kind != .Grid || v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let n = v.rows.len()
+    if n < 2 || n > 40 {
+        return .None
+    }
+    for r in v.rows {
+        if r != n {
+            return .None
+        }
+    }
+    if v.items.len() != n * n {
+        return .None
+    }
+    let only_01 = true
+    let has_inf = false
+    for item in v.items {
+        let .Some(x) = parse_int_strict(item) else { return .None }
+        if x != 0 && x != 1 {
+            only_01 = false
+        }
+        if x >= 1_000_000_000 {
+            has_inf = true
+        }
+    }
+    .Some((n, only_01, has_inf))
+}
+
+/// Extracts edges from a square integer adjacency matrix Value (`0` or `>= 1e9` means no edge).
+pub fn edges_of_matrix(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
+    let .Some((n, only_01, _)) = matrix_shape_flags(v) else { return .None }
+    let out: Vec<GraphEdge> = []
+    for i in 0..n {
+        for j in 0..n {
+            let raw = v.items[i * n + j]
+            let .Some(x) = parse_int_strict(raw) else { return .None }
+            if x == 0 || x >= 1_000_000_000 {
+                continue
+            }
+            let lbl = if only_01 { "" } else { raw.clone() }
+            out.push(GraphEdge { from: i, to: j, label: move lbl })
+        }
+    }
+    .Some((n, move out))
+}
+
+/// Extracts edges from a single adjacency-list Value.
+pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
+    if v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let out: Vec<GraphEdge> = []
+    match v.kind {
+        .Seq => {
+            let n = v.kids.len()
+            if n == 0 {
+                if v.items.is_empty() {
+                    return .Some((0, out))
+                }
+                return .None
+            }
+            for u in 0..n {
+                let cid = v.kids[u]
+                if cid >= values.len() {
+                    return .None
+                }
+                let child = values[cid]
+                match child.kind {
+                    .Seq | .Set | .Queue | .Stack | .Heap => {
+                        for j in 0..child.items.len() {
+                            let kid_opt: Option<u64> = if j < child.kids.len() { .Some(child.kids[j]) } else { .None }
+                            let .Some(edge) = parse_neighbor_item(values, n, u, child.items[j], kid_opt) else { return .None }
+                            out.push(move edge)
+                        }
+                    },
+                    .Map => {
+                        for j in 0..child.keys.len() {
+                            let .Some(t) = parse_nonneg(child.keys[j]) else { return .None }
+                            if t >= n {
+                                return .None
+                            }
+                            let lbl = if j < child.items.len() { child.items[j].clone() } else { "" }
+                            out.push(GraphEdge { from: u, to: t, label: move lbl })
+                        }
+                    },
+                    _ => return .None,
+                }
+            }
+            .Some((n, move out))
+        },
+        .Grid => {
+            let n = v.rows.len()
+            if n == 0 {
+                return .Some((0, out))
+            }
+            let off: u64 = 0
+            for u in 0..n {
+                let w = v.rows[u]
+                for j in 0..w {
+                    let flat = off + j
+                    if flat >= v.items.len() {
+                        return .None
+                    }
+                    let kid_opt: Option<u64> = if flat < v.kids.len() { .Some(v.kids[flat]) } else { .None }
+                    let .Some(edge) = parse_neighbor_item(values, n, u, v.items[flat], kid_opt) else { return .None }
+                    out.push(move edge)
+                }
+                off += w
+            }
+            .Some((n, move out))
+        },
+        .Map => {
+            let labels: Vec<str> = []
+            for k in v.keys {
+                if index_of_label(labels, k).is_none() {
+                    labels.push(k.clone())
+                }
+            }
+            edges_of_map_with_labels(values, v, labels)
+        },
+        _ => .None,
+    }
+}
+
+priv fn edges_of_map_with_labels(values: Vec<judge.Value>, v: judge.Value, labels: Vec<str>) -> Option<(u64, Vec<GraphEdge>)> {
+    if v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let out: Vec<GraphEdge> = []
+    let n = labels.len()
+    for i in 0..v.keys.len() {
+        let .Some(u) = index_of_label(labels, v.keys[i]) else { return .None }
+        if i >= v.kids.len() || v.kids[i] >= values.len() {
+            return .None
+        }
+        let child = values[v.kids[i]]
+        match child.kind {
+            .Seq | .Set | .Queue | .Stack | .Heap => {
+                for j in 0..child.items.len() {
+                    let kid_opt: Option<u64> = if j < child.kids.len() { .Some(child.kids[j]) } else { .None }
+                    let .Some(edge) = parse_map_neighbor_item(values, labels, u, child.items[j], kid_opt) else { return .None }
+                    out.push(move edge)
+                }
+            },
+            .Map => {
+                for j in 0..child.keys.len() {
+                    let .Some(t) = index_of_label(labels, child.keys[j]) else { return .None }
+                    let lbl = if j < child.items.len() { child.items[j].clone() } else { "" }
+                    out.push(GraphEdge { from: u, to: t, label: move lbl })
+                }
+            },
+            _ => return .None,
+        }
+    }
+    .Some((n, move out))
+}
+
+priv fn has_dir_edge(edges: Vec<GraphEdge>, a: u64, b: u64) -> bool {
+    for e in edges {
+        if e.from == a && e.to == b {
+            return true
+        }
+    }
+    false
+}
+
+priv fn add_union_edge(mut union: Vec<GraphEdge>, move e: GraphEdge) {
+    for i in 0..union.len() {
+        if union[i].from == e.from && union[i].to == e.to {
+            if union[i].label.is_empty() && !e.label.is_empty() {
+                union[i].label = e.label.clone()
+            }
+            return
+        }
+    }
+    union.push(move e)
+}
+
+priv fn count_distinct_undir(edges: Vec<GraphEdge>) -> u64 {
+    let seen: Vec<(u64, u64)> = []
+    for e in edges {
+        let lo = if e.from < e.to { e.from } else { e.to }
+        let hi = if e.from < e.to { e.to } else { e.from }
+        let found = false
+        for s in seen {
+            if s.0 == lo && s.1 == hi {
+                found = true
+                break
+            }
+        }
+        if !found {
+            seen.push((lo, hi))
+        }
+    }
+    seen.len()
+}
+
+priv fn is_uniform_grid(v: judge.Value) -> bool {
+    if v.kind != .Grid || v.rows.is_empty() {
+        return false
+    }
+    let w = v.rows[0]
+    if w == 0 {
+        return false
+    }
+    for r in v.rows {
+        if r != w {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_symmetric(edges: Vec<GraphEdge>) -> bool {
+    for e in edges {
+        if e.from != e.to && !has_dir_edge(edges, e.to, e.from) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn finish_choice(move base: Choice, chosen: Option<Lens>) -> Choice {
+    if chosen is .Some(c) {
+        if base.options.contains(c) {
+            return Choice { lens: c, pick: .Chosen, ..move base }
+        }
+    }
+    base
+}
+
+priv fn is_fill_overlay_name(name: str) -> bool {
+    match name {
+        "vis" | "visited" | "used" | "seen" | "done" | "inq" => true,
+        _ => false,
+    }
+}
+
+priv fn is_label_overlay_name(name: str) -> bool {
+    match name {
+        "dist" | "d" | "par" | "parent" | "p" | "depth" | "dep" | "color" | "col" | "comp" | "sz" | "size" | "low" | "tin" | "tout" | "deg" | "indeg" => true,
+        _ => false,
+    }
+}
+
+/// Selects up to 1 fill overlay and 2 label overlays matching a graph or forest of size `graph_n`.
+/// Each candidate is `(name, length, is_buffer)`.
+pub fn pick_overlays(graph_n: u64, candidates: Vec<(str, u64, bool)>) -> Vec<Overlay> {
+    let out: Vec<Overlay> = []
+    let fills: u64 = 0
+    let labels: u64 = 0
+    for (name, len, is_buffer) in candidates {
+        let len_ok = is_buffer || (len > 0 && len + 1 >= graph_n && graph_n + 1 >= len)
+        if !len_ok {
+            continue
+        }
+        if fills < 1 && is_fill_overlay_name(name) {
+            out.push(Overlay { name: name.clone(), fill: true })
+            fills += 1
+        } else if labels < 2 && is_label_overlay_name(name) {
+            out.push(Overlay { name: name.clone(), fill: false })
+            labels += 1
+        }
+        if fills >= 1 && labels >= 2 {
+            break
+        }
+    }
+    out
+}
+
+/// Chooses the visualization lens and precomputes any layout for a variable across its function's values.
+pub fn choose(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    name: str,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+    source: Vec<str>,
+) -> Choice {
+    if hint is .Some(h) {
+        match h.lens {
+            .Plain => return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, overlays: [] },
+            .List => {
+                return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz ${lens_name(h.lens)} arrives in a later update", graph: .None, tree: .None, bars: .None, overlays: [] }
+            },
+            .Grid => {
+                let any_grid = false
+                for id in ids {
+                    if id < values.len() && values[id].kind == .Grid {
+                        any_grid = true
+                    }
+                }
+                if !any_grid {
+                    return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] }
+                }
+                return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, overlays: [] }
+            },
+            .Heap | .Graph | .Forest | .Segtree | .Fenwick | .Tree => {},
+        }
+    }
+
+    let is_heap_kind = false
+    let is_seq_kind = false
+    let max_items: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Heap {
+            is_heap_kind = true
+        }
+        if v.kind == .Seq {
+            is_seq_kind = true
+        }
+        if v.items.len() > max_items {
+            max_items = v.items.len()
+        }
+    }
+    let hinted_heap = if hint is .Some(h) { h.lens == .Heap } else { false }
+    let heap_qual = is_heap_kind || (is_seq_kind && source_uses_heap(name, source))
+    if heap_qual || hinted_heap {
+        if !heap_qual && hinted_heap {
+            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] }
+        }
+        if max_items > 31 {
+            let p = if hinted_heap { Pick.HintFailed } else { Pick.TooLarge }
+            return Choice { lens: .Plain, pick: p, options: [], note: "heap too large for a tree", graph: .None, tree: .None, bars: .None, overlays: [] }
+        }
+        let c = Choice {
+            lens: .Heap,
+            pick: if hinted_heap { .Hinted } else { .Auto },
+            options: [.Plain, .Heap],
+            note: "",
+            graph: .None,
+            tree: .None,
+            bars: .None,
+            overlays: [],
+        }
+        return finish_choice(move c, chosen)
+    }
+
+    if try_choose_sorted_tree(values, ids, hint, chosen) is .Some(tc) {
+        return tc
+    }
+
+    let seg = try_choose_segtree(values, ids, name, hint, .None, source)
+    let fen = try_choose_fenwick(values, ids, name, hint, .None, source)
+    let fst = try_choose_forest(values, ids, name, hint, .None)
+    let candidates: Vec<Option<Choice>> = [seg, fen, fst]
+    for tier in 0..4u64 {
+        for cand in candidates {
+            if cand is .Some(c) {
+                let matches = match tier {
+                    0 => c.pick is .Hinted | .HintFailed,
+                    1 => c.pick == .Auto,
+                    2 => c.pick == .Suggested,
+                    _ => c.pick == .TooLarge,
+                }
+                if matches {
+                    return finish_choice(c.clone(), chosen)
+                }
+            }
+        }
+    }
+
+    let hinted_graph = if hint is .Some(h) { h.lens == .Graph } else { false }
+    // Test square grids as adjacency matrix before the P1 adjacency-list path when values are {0,1} or include INF.
+    let mat_ok = true
+    let mat_saw = false
+    let mat_signal = false
+    let mat_any_edge = false
+    let mat_weighted = false
+    let mat_max_n: u64 = 0
+    let mat_union: Vec<GraphEdge> = []
+    let mat_last: Vec<GraphEdge> = []
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Grid {
+            mat_ok = false
+            break
+        }
+        if v.rows.is_empty() && v.items.is_empty() {
+            continue
+        }
+        let .Some((n_m, only_01, has_inf)) = matrix_shape_flags(v) else {
+            mat_ok = false
+            break
+        }
+        mat_saw = true
+        if only_01 || has_inf {
+            mat_signal = true
+        }
+        if edges_of_matrix(values, v) is .Some((_, es)) {
+            if n_m > mat_max_n {
+                mat_max_n = n_m
+            }
+            if !es.is_empty() {
+                mat_any_edge = true
+                mat_last = []
+                for e in es {
+                    if !e.label.is_empty() {
+                        mat_weighted = true
+                    }
+                    mat_last.push(e.clone())
+                    add_union_edge(mut mat_union, e.clone())
+                }
+            }
+        } else {
+            mat_ok = false
+            break
+        }
+    }
+    if mat_ok && mat_saw && mat_signal && mat_max_n >= 2 {
+        if !mat_any_edge {
+            if hinted_graph {
+                return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] }
+            }
+            return Choice.plain()
+        }
+        let labels: Vec<str> = []
+        let shown: Vec<bool> = []
+        let has_inc: Vec<bool> = []
+        for i in 0..mat_max_n {
+            labels.push("${i}")
+            shown.push(true)
+            has_inc.push(false)
+        }
+        for e in mat_union {
+            if e.from < mat_max_n {
+                has_inc[e.from] = true
+            }
+            if e.to < mat_max_n {
+                has_inc[e.to] = true
+            }
+        }
+        if mat_max_n > 1 && !has_inc[0] {
+            shown[0] = false
+        }
+        let distinct_edges = count_distinct_undir(mat_union)
+        if distinct_edges > 80 {
+            let p = if hinted_graph { Pick.HintFailed } else { Pick.TooLarge }
+            return Choice { lens: .Plain, pick: p, options: [], note: "graph too large · ${mat_max_n} nodes", graph: .None, tree: .None, bars: .None, overlays: [] }
+        }
+        let auto_directed = !is_symmetric(mat_last)
+        let directed = if hint is .Some(h) { h.directed ?? auto_directed } else { auto_directed }
+        let (cols, rows, col, row, circular) = layered(mat_max_n, mat_union, shown, true)
+        let gl = GraphLayout {
+            labels: move labels,
+            shown: move shown,
+            col: move col,
+            row: move row,
+            cols,
+            rows,
+            directed,
+            weighted: mat_weighted,
+            circular,
+            source: .Matrix,
+        }
+        if hinted_graph {
+            let c = Choice { lens: .Graph, pick: .Hinted, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None, overlays: [] }
+            return finish_choice(move c, chosen)
+        }
+        if is_strong_matrix_name(name) && !is_blocking_matrix_name(name) {
+            let c = Choice { lens: .Plain, pick: .Suggested, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None, overlays: [] }
+            return finish_choice(move c, chosen)
+        }
+        return Choice.plain()
+    }
+
+    let has_map = false
+    let map_labels: Vec<str> = []
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Map {
+            has_map = true
+            for k in v.keys {
+                if index_of_label(map_labels, k).is_none() {
+                    map_labels.push(k.clone())
+                }
+            }
+        }
+    }
+
+    let valid = true
+    let any_edge = false
+    let weighted = false
+    let max_nodes: u64 = map_labels.len()
+    let union_edges: Vec<GraphEdge> = []
+    let last_edges: Vec<GraphEdge> = []
+    let last_non_empty: Option<u64> = .None
+    let saw_container = false
+
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind is .Seq | .Grid | .Map {
+            saw_container = true
+        } else {
+            valid = false
+            break
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            valid = false
+            break
+        }
+        if v.size == 0 && v.items.is_empty() && v.keys.is_empty() && v.rows.is_empty() {
+            continue
+        }
+        let parsed: Option<(u64, Vec<GraphEdge>)> = if has_map {
+            if v.kind == .Map {
+                edges_of_map_with_labels(values, v, map_labels)
+            } else {
+                .None
+            }
+        } else {
+            edges_of(values, v)
+        }
+        let .Some((n_nodes, es)) = parsed else {
+            valid = false
+            break
+        }
+        if n_nodes > max_nodes {
+            max_nodes = n_nodes
+        }
+        if !es.is_empty() {
+            any_edge = true
+            last_non_empty = .Some(id)
+            last_edges = []
+            for e in es {
+                if !e.label.is_empty() {
+                    weighted = true
+                }
+                last_edges.push(e.clone())
+                add_union_edge(mut union_edges, e.clone())
+            }
+        }
+    }
+
+    if !valid || !saw_container || !any_edge || max_nodes == 0 {
+        if hinted_graph {
+            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] }
+        }
+        return Choice.plain()
+    }
+
+    let labels: Vec<str> = []
+    let shown: Vec<bool> = []
+    let has_inc: Vec<bool> = []
+    for i in 0..max_nodes {
+        labels.push(if has_map && i < map_labels.len() { map_labels[i].clone() } else { "${i}" })
+        shown.push(true)
+        has_inc.push(false)
+    }
+    for e in union_edges {
+        if e.from < max_nodes {
+            has_inc[e.from] = true
+        }
+        if e.to < max_nodes {
+            has_inc[e.to] = true
+        }
+    }
+    if !has_map && max_nodes > 1 && !has_inc[0] {
+        shown[0] = false
+    }
+    let shown_count: u64 = 0
+    for i in 0..max_nodes {
+        if shown[i] {
+            shown_count += 1
+        }
+    }
+    let distinct_edges = count_distinct_undir(union_edges)
+
+    if shown_count > 40 || distinct_edges > 80 {
+        let p = if hinted_graph { Pick.HintFailed } else { Pick.TooLarge }
+        return Choice { lens: .Plain, pick: p, options: [], note: "graph too large · ${shown_count} nodes", graph: .None, tree: .None, bars: .None, overlays: [] }
+    }
+
+    let uniform = if last_non_empty is .Some(lid) { is_uniform_grid(values[lid]) } else { false }
+    let strong = is_strong_graph_name(name)
+    let blocking = is_blocking_graph_name(name)
+
+    let auto_directed = !is_symmetric(last_edges)
+    let directed = if hint is .Some(h) {
+        h.directed ?? auto_directed
+    } else {
+        auto_directed
+    }
+
+    let (cols, rows, col, row, circular) = layered(max_nodes, union_edges, shown, !has_map)
+    let gl = GraphLayout {
+        labels: move labels,
+        shown: move shown,
+        col: move col,
+        row: move row,
+        cols,
+        rows,
+        directed,
+        weighted,
+        circular,
+        source: .Lists,
+    }
+
+    if hinted_graph {
+        let c = Choice { lens: .Graph, pick: .Hinted, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None, overlays: [] }
+        return finish_choice(move c, chosen)
+    }
+    if strong && !uniform {
+        let c = Choice { lens: .Graph, pick: .Auto, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None, overlays: [] }
+        return finish_choice(move c, chosen)
+    }
+    if !blocking {
+        let c = Choice { lens: .Plain, pick: .Suggested, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None, overlays: [] }
+        return finish_choice(move c, chosen)
+    }
+    Choice.plain()
+}

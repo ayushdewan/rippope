@@ -1,0 +1,138 @@
+/// Parser for `// viz: <var> <view> [args]` (C++) and `# viz: ...` (Python) comments.
+namespace viz
+
+pub struct Hint {
+    pub var: str,
+    pub lens: Lens,
+    pub directed: Option<bool>,
+    pub n: Option<u64>,
+    pub base: Option<u64>,
+}
+
+priv fn find_sub(hay: str, needle: str) -> Option<u64> {
+    if needle.is_empty() || needle.len() > hay.len() {
+        return .None
+    }
+    let last = hay.len() - needle.len() + 1
+    for i in 0..last {
+        let ok = true
+        for j in 0..needle.len() {
+            if hay.byte(i + j) != needle.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn parse_lens_word(word: str) -> Option<Lens> {
+    match word {
+        "graph" => .Some(.Graph),
+        "tree" => .Some(.Tree),
+        "heap" => .Some(.Heap),
+        "segtree" => .Some(.Segtree),
+        "fenwick" => .Some(.Fenwick),
+        "forest" => .Some(.Forest),
+        "list" => .Some(.List),
+        "grid" => .Some(.Grid),
+        "plain" => .Some(.Plain),
+        _ => .None,
+    }
+}
+
+priv fn split_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        while i < text.len() && (text.byte(i) == ' ' || text.byte(i) == '\t' || text.byte(i) == '\r') {
+            i += 1
+        }
+        let from = i
+        while i < text.len() && text.byte(i) != ' ' && text.byte(i) != '\t' && text.byte(i) != '\r' {
+            i += 1
+        }
+        if i > from {
+            out.push(text[from..i].clone())
+        }
+    }
+    out
+}
+
+pub fn parse_hints(lines: Vec<str>, comment: str) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    if comment.is_empty() {
+        return out
+    }
+    for line in lines {
+        let .Some(ci) = find_sub(line, comment) else { continue }
+        let at = ci + comment.len()
+        while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '\t') {
+            at += 1
+        }
+        let rest = line[at..line.len()].clone()
+        if !rest.starts_with("viz:") {
+            continue
+        }
+        let body = rest[4..rest.len()].clone()
+        for clause in body.split(",") {
+            let parts = split_words(clause)
+            if parts.len() < 2 {
+                continue
+            }
+            let var = parts[0].clone()
+            let .Some(lens) = parse_lens_word(parts[1]) else { continue }
+            let directed: Option<bool> = .None
+            let n: Option<u64> = .None
+            let base: Option<u64> = .None
+            let bad = false
+            for k in 2..parts.len() {
+                let tok = parts[k]
+                if tok == "directed" {
+                    directed = .Some(true)
+                } else if tok == "undirected" {
+                    directed = .Some(false)
+                } else if tok.starts_with("n=") {
+                    let parsed: Option<u64> = try { .Some(std.num.parse_u64(tok[2..tok.len()].clone())?) } catch { _ => .None }
+                    if parsed is .Some(v) {
+                        n = .Some(v)
+                    } else {
+                        bad = true
+                    }
+                } else if tok == "base=0" {
+                    base = .Some(0)
+                } else if tok == "base=1" {
+                    base = .Some(1)
+                } else {
+                    bad = true
+                }
+            }
+            if bad {
+                continue
+            }
+            let replaced = false
+            for i in 0..out.len() {
+                if out[i].var == var {
+                    out[i] = Hint { var: var.clone(), lens, directed, n, base }
+                    replaced = true
+                }
+            }
+            if !replaced {
+                out.push(Hint { var: move var, lens, directed, n, base })
+            }
+        }
+    }
+    out
+}
+
+pub fn find_hint(hints: Vec<Hint>, name: str) -> Option<Hint> {
+    for h in hints {
+        if h.var == name {
+            return .Some(h.clone())
+        }
+    }
+    .None
+}

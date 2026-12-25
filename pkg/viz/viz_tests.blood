@@ -1,0 +1,377 @@
+/// Unit tests for `viz`: hint parsing, heap/graph lens detection, direction, budget, and layouts.
+namespace viz
+
+priv fn push_val(mut values: Vec<judge.Value>, v: judge.Value) -> u64 {
+    let id = values.len()
+    values.push(v.clone())
+    id
+}
+
+priv fn int_val(text: str) -> judge.Value {
+    judge.Value { kind: .Int, size: 1, elements: 1, items: [text.clone()], ..judge.Value.empty(.Int) }
+}
+
+priv fn pair_val(mut values: Vec<judge.Value>, a: str, b: str) -> judge.Value {
+    let a_id = push_val(mut values, int_val(a))
+    let b_id = push_val(mut values, int_val(b))
+    judge.Value {
+        kind: .Tuple, size: 2, elements: 2, items: [a.clone(), b.clone()], kids: [a_id, b_id],
+        ..judge.Value.empty(.Tuple)
+    }
+}
+
+priv fn seq_ints(mut values: Vec<judge.Value>, kind: judge.ValueKind, nums: Vec<str>) -> judge.Value {
+    let kids: Vec<u64> = []
+    let items: Vec<str> = []
+    for s in nums {
+        kids.push(push_val(mut values, int_val(s)))
+        items.push(s.clone())
+    }
+    judge.Value { kind, size: items.len(), elements: items.len(), items, kids, ..judge.Value.empty(kind) }
+}
+
+priv fn seq_of_kids(kind: judge.ValueKind, kids: Vec<u64>) -> judge.Value {
+    let items: Vec<str> = []
+    for _ in 0..kids.len() {
+        items.push("[]")
+    }
+    judge.Value { kind, size: kids.len(), elements: kids.len(), items, kids: kids.clone(), ..judge.Value.empty(kind) }
+}
+
+test "parse_hints parses C++ and Python viz comments, multiple clauses, args, and ignores junk" {
+    let cpp = parse_hints([
+        "int main() {",
+        "  // viz: adj graph directed, t segtree n=8 base=1, badclause, x bogus, y graph nope=2",
+        "  // viz: adj graph undirected",
+        "  // not a hint",
+        "}",
+    ], "//")
+    assert cpp.len() == 2
+    assert cpp[0].var == "adj" && cpp[0].lens == .Graph && cpp[0].directed == .Some(false)
+    assert cpp[1].var == "t" && cpp[1].lens == .Segtree && cpp[1].n == .Some(8) && cpp[1].base == .Some(1)
+
+    let py = parse_hints(["# viz: g graph, pq heap, a plain"], "#")
+    assert py.len() == 3
+    assert py[0].var == "g" && py[0].lens == .Graph
+    assert py[1].var == "pq" && py[1].lens == .Heap
+    assert py[2].var == "a" && py[2].lens == .Plain
+}
+
+test "graph lens detects uneven, 1-indexed, weighted tuple, set, map-of-lists, and uniform grid graphs" {
+    // 1. vector<vector<int>> uneven, undirected
+    let vals: Vec<judge.Value> = []
+    let r0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "2"]))
+    let r1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let r2 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let g1 = push_val(mut vals, seq_of_kids(.Seq, [r0, r1, r2]))
+    let c1 = choose(vals, [g1], "adj", .None, .None, [])
+    assert c1.lens == .Graph && c1.pick == .Auto
+    let .Some(gl1) = c1.graph else { assert false; return }
+    assert !gl1.directed && !gl1.weighted && gl1.shown == [true, true, true]
+
+    // 2. 1-indexed with empty row 0 (node 0 hidden)
+    let z0 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let z1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["2"]))
+    let z2 = push_val(mut vals, seq_ints(mut vals, .Seq, ["3"]))
+    let z3 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let g2 = push_val(mut vals, seq_of_kids(.Seq, [z0, z1, z2, z3]))
+    let c2 = choose(vals, [g2], "adj", .None, .None, [])
+    assert c2.lens == .Graph && c2.pick == .Auto
+    let .Some(gl2) = c2.graph else { assert false; return }
+    assert gl2.directed && gl2.shown == [false, true, true, true]
+
+    // 3. Weighted tuples (both (to, w) and (w, to))
+    let p01 = push_val(mut vals, pair_val(mut vals, "1", "99"))
+    let p10 = push_val(mut vals, pair_val(mut vals, "77", "0"))
+    let wr0 = push_val(mut vals, judge.Value { kind: .Seq, size: 1, elements: 1, items: ["(1, 99)"], kids: [p01], ..judge.Value.empty(.Seq) })
+    let wr1 = push_val(mut vals, judge.Value { kind: .Seq, size: 1, elements: 1, items: ["(77, 0)"], kids: [p10], ..judge.Value.empty(.Seq) })
+    let g3 = push_val(mut vals, seq_of_kids(.Seq, [wr0, wr1]))
+    let c3 = choose(vals, [g3], "adj", .None, .None, [])
+    assert c3.lens == .Graph && c3.pick == .Auto
+    let .Some(gl3) = c3.graph else { assert false; return }
+    assert gl3.weighted && !gl3.directed
+
+    // 4. vector<set<int>>
+    let s0 = push_val(mut vals, seq_ints(mut vals, .Set, ["1"]))
+    let s1 = push_val(mut vals, seq_ints(mut vals, .Set, ["0"]))
+    let g4 = push_val(mut vals, seq_of_kids(.Seq, [s0, s1]))
+    let c4 = choose(vals, [g4], "g", .None, .None, [])
+    assert c4.lens == .Graph && c4.pick == .Auto
+
+    // 5. map<int, vector<int>> (dict of lists)
+    let m0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["20"]))
+    let m1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["10"]))
+    let gm = push_val(mut vals, judge.Value {
+        kind: .Map, size: 2, elements: 2, keys: ["10", "20"], items: ["[20]", "[10]"], kids: [m0, m1],
+        ..judge.Value.empty(.Map)
+    })
+    let cm = choose(vals, [gm], "graph", .None, .None, [])
+    assert cm.lens == .Graph && cm.pick == .Auto
+    let .Some(glm) = cm.graph else { assert false; return }
+    assert glm.labels == ["10", "20"] && glm.shown == [true, true] && !glm.directed
+
+    // 6. Uniform .Grid named `adj` is suggested (not auto)
+    let gi0 = push_val(mut vals, int_val("1"))
+    let gi1 = push_val(mut vals, int_val("0"))
+    let gg = push_val(mut vals, judge.Value {
+        kind: .Grid, size: 2, elements: 2, rows: [1, 1], items: ["1", "0"], kids: [gi0, gi1],
+        ..judge.Value.empty(.Grid)
+    })
+    let cg = choose(vals, [gg], "adj", .None, .None, [])
+    assert cg.lens == .Plain && cg.pick == .Suggested && cg.options == [.Plain, .Graph]
+}
+
+test "graph lens rejects DP grids, out-of-range ints, mixed steps, and oversized graphs" {
+    let vals: Vec<judge.Value> = []
+    let gi0 = push_val(mut vals, int_val("1"))
+    let gi1 = push_val(mut vals, int_val("0"))
+    let dp_grid = push_val(mut vals, judge.Value {
+        kind: .Grid, size: 2, elements: 2, rows: [1, 1], items: ["1", "0"], kids: [gi0, gi1],
+        ..judge.Value.empty(.Grid)
+    })
+    let c_dp = choose(vals, [dp_grid], "dp", .None, .None, [])
+    assert c_dp.lens == .Plain && c_dp.pick == .None && c_dp.options.is_empty()
+
+    // Out-of-range neighbor
+    let oor0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["5"]))
+    let oor1 = push_val(mut vals, seq_ints(mut vals, .Seq, []))
+    let g_oor = push_val(mut vals, seq_of_kids(.Seq, [oor0, oor1]))
+    assert choose(vals, [g_oor], "adj", .None, .None, []).options.is_empty()
+
+    // Valid on step 1, invalid on step 2
+    let ok0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1"]))
+    let ok1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["0"]))
+    let g_ok = push_val(mut vals, seq_of_kids(.Seq, [ok0, ok1]))
+    let c_mix = choose(vals, [g_ok, g_oor], "adj", .None, .None, [])
+    assert c_mix.lens == .Plain && c_mix.options.is_empty()
+
+    // TooLarge (> 40 shown nodes)
+    let big_kids: Vec<u64> = []
+    for i in 0..42u64 {
+        let nxt = if i + 1 < 42 { "${i + 1}" } else { "0" }
+        big_kids.push(push_val(mut vals, seq_ints(mut vals, .Seq, [nxt])))
+    }
+    let g_big = push_val(mut vals, seq_of_kids(.Seq, big_kids))
+    let c_big = choose(vals, [g_big], "adj", .None, .None, [])
+    assert c_big.lens == .Plain && c_big.pick == .TooLarge && c_big.note.contains("graph too large")
+}
+
+test "heap lens qualifies from Heap kind and push_heap source text" {
+    let vals: Vec<judge.Value> = []
+    let h_id = push_val(mut vals, seq_ints(mut vals, .Heap, ["4", "0", "1"]))
+    let c1 = choose(vals, [h_id], "pq", .None, .None, [])
+    assert c1.lens == .Heap && c1.pick == .Auto && c1.options == [.Plain, .Heap]
+
+    let s_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["4", "0", "1"]))
+    let c2 = choose(vals, [s_id], "arr", .None, .None, ["push_heap(arr.begin(), arr.end());"])
+    assert c2.lens == .Heap && c2.pick == .Auto && c2.options == [.Plain, .Heap]
+
+    let c3 = choose(vals, [s_id], "arr", .None, .None, ["sort(arr.begin(), arr.end());"])
+    assert c3.lens == .Plain && c3.pick == .None
+}
+
+test "layered layout is deterministic, hides node 0 when isolated, stacks components, and uses circular for dense graphs" {
+    let edges: Vec<GraphEdge> = [
+        GraphEdge { from: 1, to: 2, label: "" },
+        GraphEdge { from: 2, to: 1, label: "" },
+        GraphEdge { from: 3, to: 4, label: "" },
+        GraphEdge { from: 4, to: 3, label: "" },
+    ]
+    let shown: Vec<bool> = [true, true, true, true, true]
+    let (c1, r1, col1, row1, circ1) = layered(5, edges, shown)
+    let (c2, r2, col2, row2, circ2) = layered(5, edges, shown)
+    assert !circ1 && !circ2 && c1 == c2 && r1 == r2 && col1 == col2 && row1 == row2
+    // Node 0 had no edges, so nodes 1..4 are placed; components 1-2 and 3-4 occupy distinct row bands.
+    assert row1[1] != row1[3]
+    for i in 1..5u64 {
+        for j in (i + 1)..5u64 {
+            assert !(col1[i] == col1[j] && row1[i] == row1[j])
+        }
+    }
+
+    // Dense graph (K5 has 10 undirected edges, 10 > 2.5 * 5? No, K6 has 15 edges, 15 = 2.5 * 6; K7 has 21 > 17.5).
+    let k7: Vec<GraphEdge> = []
+    let k7_shown: Vec<bool> = []
+    for i in 0..7u64 {
+        k7_shown.push(true)
+        for j in (i + 1)..7u64 {
+            k7.push(GraphEdge { from: i, to: j, label: "" })
+        }
+    }
+    let (dc, dr, _, _, dcirc) = layered(7, k7, k7_shown)
+    assert dcirc && dc == 0 && dr == 7.0
+}
+
+priv fn grid_ints(mut values: Vec<judge.Value>, rows: Vec<Vec<str>>) -> judge.Value {
+    let kids: Vec<u64> = []
+    let items: Vec<str> = []
+    let row_lens: Vec<u64> = []
+    for r in rows {
+        row_lens.push(r.len())
+        for s in r {
+            kids.push(push_val(mut values, int_val(s)))
+            items.push(s.clone())
+        }
+    }
+    judge.Value { kind: .Grid, size: items.len(), elements: items.len(), rows: row_lens, items, kids, ..judge.Value.empty(.Grid) }
+}
+
+test "pick_overlays selects up to 1 fill and 2 labels within length +/- 1 or buffer flag" {
+    let ovs = pick_overlays(6, [
+        ("unused_x", 6, false),
+        ("vis", 6, false),
+        ("visited", 6, false),
+        ("dist", 7, false),
+        ("wrong_len", 10, false),
+        ("par", 100, true),
+        ("depth", 6, false),
+    ])
+    assert ovs.len() == 3
+    assert ovs[0].name == "vis" && ovs[0].fill
+    assert ovs[1].name == "dist" && !ovs[1].fill
+    assert ovs[2].name == "par" && !ovs[2].fill
+}
+
+test "edges_of_matrix handles 0/1, INF weighted, non-square rejection, and keeps list-like grids on P1 path" {
+    let vals: Vec<judge.Value> = []
+    let m01 = push_val(mut vals, grid_ints(mut vals, [
+        ["0", "1", "0"],
+        ["1", "0", "1"],
+        ["0", "1", "0"],
+    ]))
+    let .Some((n1, es1)) = edges_of_matrix(vals, vals[m01]) else { assert false; return }
+    assert n1 == 3 && es1.len() == 4 && es1[0].label.is_empty()
+    let c_sug = choose(vals, [m01], "adj", .None, .None, [])
+    assert c_sug.lens == .Plain && c_sug.pick == .Suggested && c_sug.options == [.Plain, .Graph]
+    let .Some(gl_sug) = c_sug.graph else { assert false; return }
+    assert gl_sug.source == .Matrix && !gl_sug.directed && !gl_sug.weighted
+    let c_blk = choose(vals, [m01], "board", .None, .None, [])
+    assert c_blk.lens == .Plain && c_blk.pick == .None
+    let h_g: Option<Hint> = .Some(Hint { var: "board", lens: .Graph, directed: .None, n: .None, base: .None })
+    let c_hint = choose(vals, [m01], "board", h_g, .None, [])
+    assert c_hint.lens == .Graph && c_hint.pick == .Hinted
+
+    let m_inf = push_val(mut vals, grid_ints(mut vals, [
+        ["0", "5", "1000000000"],
+        ["1000000000", "0", "2"],
+        ["1000000000", "1000000000", "0"],
+    ]))
+    let .Some((n2, es2)) = edges_of_matrix(vals, vals[m_inf]) else { assert false; return }
+    assert n2 == 3 && es2.len() == 2 && es2[0].label == "5" && es2[1].label == "2"
+
+    let non_sq = push_val(mut vals, grid_ints(mut vals, [["0", "1", "0"], ["1", "0", "1"]]))
+    assert edges_of_matrix(vals, vals[non_sq]).is_none()
+
+    // List-like grid (values not subset of {0,1} and no INF) stays on P1 path (uniform grid => Suggested, source Lists).
+    let list_g = push_val(mut vals, grid_ints(mut vals, [["1", "2"], ["0", "2"], ["0", "1"]]))
+    let c_list = choose(vals, [list_g], "adj", .None, .None, [])
+    assert c_list.lens == .Plain && c_list.pick == .Suggested
+    let .Some(gl_list) = c_list.graph else { assert false; return }
+    assert gl_list.source == .Lists
+}
+
+test "parents_of and forest_layout handle roots, cycles, determinism, and ordering" {
+    let vals: Vec<judge.Value> = []
+    let p_ok = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "1", "1", "2", "4", "4"]))
+    let .Some(par) = parents_of(vals, vals[p_ok]) else { assert false; return }
+    assert par.len() == 6
+    let shown: Vec<bool> = [false, true, true, true, true, true]
+    let (x1, d1, s1, l1) = forest_layout(par, shown)
+    let (x2, d2, s2, l2) = forest_layout(par, shown)
+    assert x1 == x2 && d1 == d2 && s1 == s2 && l1 == l2
+    assert x1[2] < x1[5] && d1[1] == 0 && d1[3] == 2
+    // No overlap within the same level.
+    for i in 1..6u64 {
+        for j in (i + 1)..6u64 {
+            if d1[i] == d1[j] {
+                assert x1[i] != x1[j]
+            }
+        }
+    }
+    let cf = choose(vals, [p_ok], "par", .None, .None, [])
+    assert cf.lens == .Forest && cf.pick == .Auto
+    let .Some(ti) = cf.tree else { assert false; return }
+    assert ti.kind == .Forest && ti.shown[0] == false
+
+    let p_cyc = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "0"]))
+    assert parents_of(vals, vals[p_cyc]).is_none()
+    let p_oor = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "5"]))
+    assert parents_of(vals, vals[p_oor]).is_none()
+}
+
+test "segtree detects indexing usage, shown ancestors, and TooLarge depth" {
+    assert source_uses_segtree("t", ["t[2*v] + t[2*v+1]"])
+    assert source_uses_segtree("st", ["build(st[v << 1]);"])
+    assert !source_uses_segtree("t", ["int x = st[2*v];"])
+    assert !source_uses_segtree("t", ["// t[2*v] comment only"])
+
+    let vals: Vec<judge.Value> = []
+    let items: Vec<str> = []
+    for i in 0..16u64 {
+        items.push(if i == 1 || i == 9 { "5" } else { "0" })
+    }
+    let st_id = push_val(mut vals, seq_ints(mut vals, .Seq, items))
+    let c_auto = choose(vals, [st_id], "t", .None, .None, ["t[v] = t[2*v] + t[2*v+1];"])
+    assert c_auto.lens == .Segtree && c_auto.pick == .Auto
+    let .Some(ti) = c_auto.tree else { assert false; return }
+    assert ti.kind == .ArrayTree && ti.shown[9] && ti.shown[4] && ti.shown[2] && ti.shown[1] && ti.levels == 4
+
+    let c_sug = choose(vals, [st_id], "vals", .None, .None, ["vals[v] = vals[2*v] + vals[2*v+1];"])
+    assert c_sug.lens == .Plain && c_sug.pick == .Suggested && c_sug.options == [.Plain, .Segtree]
+
+    let deep: Vec<str> = []
+    for i in 0..40u64 {
+        deep.push(if i == 35 { "1" } else { "0" })
+    }
+    let d_id = push_val(mut vals, seq_ints(mut vals, .Seq, deep))
+    let c_deep = choose(vals, [d_id], "t", .None, .None, ["t[v] = t[2*v];"])
+    assert c_deep.lens == .Plain && c_deep.pick == .TooLarge && c_deep.note.contains("too deep")
+}
+
+test "fenwick detects lowbit usage and strong vs weak names" {
+    assert source_uses_fenwick(["for (; i <= n; i += i & -i) bit[i] += v;"])
+    assert !source_uses_fenwick(["// i & -i"])
+    let vals: Vec<judge.Value> = []
+    let b_id = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "3", "5", "2", "10", "1", "4", "7", "20"]))
+    let c_auto = choose(vals, [b_id], "bit", .None, .None, ["for (; i <= n; i += i & -i) bit[i] += v;"])
+    assert c_auto.lens == .Fenwick && c_auto.pick == .Auto
+    let .Some(bi) = c_auto.bars else { assert false; return }
+    assert bi.count == 8 && bi.levels == 4
+
+    let c_sug = choose(vals, [b_id], "arr", .None, .None, ["for (; i <= n; i += i & -i) arr[i] += v;"])
+    assert c_sug.lens == .Plain && c_sug.pick == .Suggested && c_sug.options == [.Plain, .Fenwick]
+
+    // Negative case: lowbit line far from `vis[u] = 1;` must not suggest fenwick.
+    let far_src: Vec<str> = [
+        "bit[i] += d; i += i & -i;",
+        "", "", "", "", "", "", "", "", "",
+        "vis[u] = 1;",
+    ]
+    let c_far = choose(vals, [b_id], "vis", .None, .None, far_src)
+    assert c_far.lens == .Plain && c_far.pick == .None && c_far.options.is_empty()
+
+    // Precedence: DSU `par` Auto beats fenwick Suggested even when lowbit exists nearby/elsewhere.
+    let p_vals: Vec<judge.Value> = []
+    let p_id = push_val(mut p_vals, seq_ints(mut p_vals, .Seq, ["0", "0", "1", "1"]))
+    let prec_src: Vec<str> = [
+        "i += i & -i;",
+        "", "", "", "", "", "", "", "", "",
+        "int r = par[0];",
+    ]
+    let c_prec = choose(p_vals, [p_id], "par", .None, .None, prec_src)
+    assert c_prec.lens == .Forest && c_prec.pick == .Auto
+}
+
+test "sorted set tree is opt-in via hint and balanced by midpoint" {
+    let vals: Vec<judge.Value> = []
+    let s_id = push_val(mut vals, seq_ints(mut vals, .Set, ["1", "3", "5", "7", "9"]))
+    let c_plain = choose(vals, [s_id], "s", .None, .None, [])
+    assert c_plain.lens == .Plain && c_plain.options.is_empty()
+
+    let h_tree: Option<Hint> = .Some(Hint { var: "s", lens: .Tree, directed: .None, n: .None, base: .None })
+    let c_tree = choose(vals, [s_id], "s", h_tree, .None, [])
+    assert c_tree.lens == .Tree && c_tree.pick == .Hinted && c_tree.options == [.Plain, .Tree]
+
+    let (x, d, p) = sorted_tree_layout(5)
+    assert d[2] == 0 && p[2] == -1 && d[0] == 1 && d[3] == 1 && x[0] < x[2] && x[2] < x[4]
+}

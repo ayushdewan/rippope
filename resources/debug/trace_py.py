@@ -1,7 +1,10 @@
 """Runs `solution.py` from the current directory and records every step in `trace.txt`, in the format
 described in `pkg/judge/trace.blood`.
 """
+import ast
 import collections
+import copy
+import heapq
 import os
 import sys
 import threading
@@ -12,6 +15,7 @@ MAX_STEPS = 3000
 MAX_ELEMENTS = 512
 MAX_DEPTH = 6
 MAX_TEXT = 32
+RESCAN_ITEMS = 2048
 NAME = "solution.py"
 
 trace = open("trace.txt", "w", encoding="utf-8", errors="replace")
@@ -21,8 +25,233 @@ last_line = 0
 raising = None
 known = {}
 node_cache = {}
+regions = {}
+heap_refs = {}
+no_region = 0
 HIDDEN = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, types.MethodType, type, types.GeneratorType, types.CodeType)
 SCALAR = (bool, int, float, type(None))
+
+
+class Region:
+    __slots__ = ("obj", "len", "bulk", "base", "base_text", "active", "filled", "pending", "synced")
+
+    def __init__(self, obj, length=0, bulk=False, base=None, base_text="", pending=False):
+        self.obj = obj
+        self.len = length
+        self.bulk = bulk
+        self.base = base
+        self.base_text = base_text
+        self.active = set()
+        self.filled = False
+        self.pending = pending
+        self.synced = -1
+
+
+def is_linear(x):
+    return isinstance(x, (list, bytearray)) or type(x).__name__ == "array"
+
+
+def same_val(a, b):
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
+    try:
+        return bool(a == b)
+    except Exception:
+        return False
+
+
+def sanitize_hint(text):
+    return "".join("?" if c in "\t\n;= \r" and c != " " else c for c in text)
+
+
+def compute_base_text(b):
+    if b is None or b is False:
+        return ""
+    if isinstance(b, bool):
+        return "true"
+    if isinstance(b, int):
+        return "" if b == 0 else sanitize_hint(whole(b))
+    if isinstance(b, float):
+        return "" if b == 0.0 else sanitize_hint("%.6g" % b)
+    if isinstance(b, (list, dict, set, frozenset, tuple, str, bytes, bytearray)):
+        return "" if len(b) == 0 else "…"
+    return "…"
+
+
+def scan_range(o, g, lo, hi, base, mark_filled=True):
+    if lo >= hi or len(g.active) > MAX_ELEMENTS:
+        return
+    if isinstance(o, list):
+        sub = o if (lo == 0 and hi == len(o)) else o[lo:hi]
+        try:
+            if sub.count(base) == len(sub):
+                if type(base) is not bool and type(base) in (int, float, type(None)):
+                    return
+        except Exception:
+            pass
+    for i in range(lo, hi):
+        if len(g.active) > MAX_ELEMENTS:
+            break
+        if not same_val(o[i], base):
+            g.active.add(i)
+    if mark_filled and len(g.active) > MAX_ELEMENTS:
+        g.filled = True
+
+
+def sync_region(o):
+    if no_region > 0 or not is_linear(o):
+        return None
+    oid = id(o)
+    n = len(o)
+    g = regions.get(oid)
+    if g is None or g.obj is not o:
+        g = Region(o, length=0, bulk=False)
+        regions[oid] = g
+    if g.synced == steps and g.len == n:
+        return g
+    if n < g.len:
+        g.active = {i for i in g.active if i < n}
+        if n == 0:
+            g = Region(o, length=0, bulk=False)
+            g.synced = steps
+            regions[oid] = g
+            return g
+    if not g.bulk:
+        if n - g.len >= MAX_ELEMENTS:
+            old_len = g.len
+            g.bulk = True
+            for i in range(old_len):
+                if len(g.active) > MAX_ELEMENTS:
+                    break
+                g.active.add(i)
+            g.base = o[n - 1]
+            g.base_text = compute_base_text(g.base)
+            scan_range(o, g, old_len, n, g.base, True)
+    elif n > g.len:
+        if n - g.len >= MAX_ELEMENTS:
+            tail = o[n - 1]
+            scan_range(o, g, g.len, n, tail, True)
+        else:
+            for i in range(g.len, n):
+                if len(g.active) > MAX_ELEMENTS:
+                    break
+                g.active.add(i)
+    g.len = n
+    if g.bulk and g.pending:
+        g.pending = False
+        scan_range(o, g, 0, n, g.base, True)
+    elif g.bulk:
+        scan_range(o, g, 0, min(n, RESCAN_ITEMS), g.base, True)
+    g.synced = steps
+    return g
+
+
+def mark_touch(o, i):
+    if no_region > 0 or not is_linear(o):
+        return
+    if not isinstance(i, int) or isinstance(i, bool):
+        return
+    n = len(o)
+    if i < 0:
+        i += n
+    if i < 0 or i >= n:
+        return
+    oid = id(o)
+    g = regions.get(oid)
+    if g is not None and g.obj is o:
+        if g.bulk and i < g.len and len(g.active) <= MAX_ELEMENTS:
+            g.active.add(i)
+        return
+    if n >= MAX_ELEMENTS:
+        base = o[n - 1]
+        g = Region(o, length=n, bulk=True, base=base, base_text=compute_base_text(base), pending=True)
+        g.active.add(i)
+        regions[oid] = g
+
+
+def rp_sub(o, i):
+    v = o[i]
+    mark_touch(o, i)
+    return v
+
+
+def rp_touch(o, i):
+    mark_touch(o, i)
+    return i
+
+
+def is_pure_target(node):
+    if isinstance(node, (ast.Name, ast.Constant)):
+        return True
+    if isinstance(node, ast.Attribute):
+        return is_pure_target(node.value)
+    if isinstance(node, ast.Subscript):
+        return not isinstance(node.slice, ast.Slice) and is_pure_target(node.value) and is_pure_target(node.slice)
+    return False
+
+
+def to_load_copy(node):
+    cp = copy.deepcopy(node)
+    for sub in ast.walk(cp):
+        if hasattr(sub, "ctx"):
+            sub.ctx = ast.Load()
+    return cp
+
+
+class SubscriptRewriter(ast.NodeTransformer):
+    def visit_AnnAssign(self, node):
+        if node.value is not None:
+            node.value = self.visit(node.value)
+        node.target = self.visit(node.target)
+        return node
+
+    def visit_FunctionDef(self, node):
+        node.decorator_list = [self.visit(d) for d in node.decorator_list]
+        node.args.defaults = [self.visit(d) for d in node.args.defaults]
+        node.args.kw_defaults = [self.visit(d) if d is not None else None for d in node.args.kw_defaults]
+        node.body = [self.visit(s) for s in node.body]
+        return node
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Subscript(self, node):
+        if isinstance(node.slice, ast.Slice) or isinstance(node.ctx, ast.Del):
+            return self.generic_visit(node)
+        orig_value = node.value
+        if isinstance(node.ctx, ast.Store):
+            if is_pure_target(orig_value):
+                load_copy = to_load_copy(orig_value)
+                node.value = self.visit(node.value)
+                node.slice = self.visit(node.slice)
+                node.slice = ast.Call(
+                    func=ast.Name(id="__rp_touch__", ctx=ast.Load()),
+                    args=[load_copy, node.slice],
+                    keywords=[],
+                )
+                return node
+            return self.generic_visit(node)
+        node = self.generic_visit(node)
+        return ast.Call(
+            func=ast.Name(id="__rp_sub__", ctx=ast.Load()),
+            args=[node.value, node.slice],
+            keywords=[],
+        )
+
+
+def install_heapq_hooks():
+    def wrap_first(fn):
+        def wrapped(*args, **kwargs):
+            if args and isinstance(args[0], list):
+                heap_refs[id(args[0])] = args[0]
+            return fn(*args, **kwargs)
+        return wrapped
+
+    for fname in ("heappush", "heappop", "heapify", "heappushpop", "heapreplace"):
+        orig = getattr(heapq, fname, None)
+        if callable(orig):
+            setattr(heapq, fname, wrap_first(orig))
 
 
 def clean(text, most):
@@ -50,16 +279,20 @@ def object_fields(x):
 
 
 def is_true_grid(x):
-    if not isinstance(x, list) or len(x) < 2:
+    if not isinstance(x, list) or len(x) < 2 or len(x) >= MAX_ELEMENTS:
         return False
     if all(isinstance(r, str) for r in x):
-        return len(x[0]) > 1 and len({len(r) for r in x}) == 1
+        return 1 < len(x[0]) < MAX_ELEMENTS and len({len(r) for r in x}) == 1
     if all(isinstance(r, list) for r in x):
         w = len(x[0])
-        if w == 0 or any(len(r) != w for r in x):
+        if w == 0 or w >= MAX_ELEMENTS or any(len(r) != w for r in x):
             return False
         return all(isinstance(c, SCALAR) for r in x for c in r)
     return False
+
+
+def is_heap_list(x):
+    return isinstance(x, list) and heap_refs.get(id(x)) is x
 
 
 def kind_of(x):
@@ -77,6 +310,8 @@ def kind_of(x):
         return "queue"
     if isinstance(x, tuple):
         return "tuple"
+    if is_heap_list(x):
+        return "heap"
     if isinstance(x, (list, bytearray)) or type(x).__name__ == "array":
         return "grid" if is_true_grid(x) else "seq"
     if isinstance(x, (set, frozenset)):
@@ -89,11 +324,16 @@ def kind_of(x):
 
 
 def count_elements(x, depth=0, seen=None):
+    global no_region
     if depth > MAX_DEPTH:
         return 1
     if isinstance(x, SCALAR):
         return 1
     if isinstance(x, (str, bytes, bytearray)):
+        if isinstance(x, bytearray):
+            g = sync_region(x)
+            if g is not None and g.bulk:
+                return len(g.active)
         return len(x) if depth == 0 else 1
     if seen is None:
         seen = set()
@@ -108,12 +348,27 @@ def count_elements(x, depth=0, seen=None):
                 return base_n
             tot = 0
             for k, v in x.items():
-                ek = max(1, count_elements(k, depth + 1, seen))
+                no_region += 1
+                try:
+                    ek = max(1, count_elements(k, depth + 1, seen))
+                finally:
+                    no_region -= 1
                 ev = max(1, count_elements(v, depth + 1, seen))
                 tot += ek + ev - 1
                 if tot >= MAX_ELEMENTS:
                     return max(tot, base_n)
             return tot
+        if is_linear(x):
+            g = sync_region(x)
+            if g is not None and g.bulk:
+                if len(g.active) >= MAX_ELEMENTS:
+                    return len(g.active)
+                tot = 0
+                for idx in g.active:
+                    tot += max(1, count_elements(x[idx], depth + 1, seen))
+                    if tot >= MAX_ELEMENTS:
+                        return tot
+                return tot
         if isinstance(x, (list, tuple, set, frozenset, collections.deque)) or type(x).__name__ == "array":
             if is_true_grid(x):
                 return sum(len(r) for r in x)
@@ -121,10 +376,17 @@ def count_elements(x, depth=0, seen=None):
             if base_n >= MAX_ELEMENTS:
                 return base_n
             tot = 0
-            for e in x:
-                tot += max(1, count_elements(e, depth + 1, seen))
-                if tot >= MAX_ELEMENTS:
-                    return max(tot, base_n)
+            is_set = isinstance(x, (set, frozenset))
+            if is_set:
+                no_region += 1
+            try:
+                for e in x:
+                    tot += max(1, count_elements(e, depth + 1, seen))
+                    if tot >= MAX_ELEMENTS:
+                        return max(tot, base_n)
+            finally:
+                if is_set:
+                    no_region -= 1
             return tot
         fields = object_fields(x)
         if fields is not None:
@@ -168,7 +430,32 @@ def format_seq(items, depth, seen):
     return "\x01" + ",".join(str(emit_child(e, depth + 1, seen)) for e in items)
 
 
+def make_bulk_hint(g, dense, m):
+    h = "cap=%d;mode=%s" % (g.len, "dense" if dense else "sparse")
+    if g.base_text:
+        h += ";base=" + g.base_text
+    if dense and len(g.active) != m:
+        acts = sorted(i for i in g.active if i < m)
+        h += ";act=" + ",".join(str(i) for i in acts)
+    return h
+
+
+def format_bulk(x, g, depth, seen):
+    m = (max(g.active) + 1) if g.active else 0
+    dense = m < MAX_ELEMENTS
+    hint = make_bulk_hint(g, dense, m)
+    if not dense:
+        idxs = sorted(g.active)
+        pairs = "\x1f".join("%d\x1d%d" % (emit_body("int\t1\t%d" % idx), emit_child(x[idx], depth + 1, seen)) for idx in idxs)
+        body = ("\x01" + pairs) if pairs else ""
+        return "map\t%d\t%s\t%s" % (len(idxs), body, hint)
+    kind = "heap" if is_heap_list(x) else "seq"
+    items = [x[i] for i in range(m)]
+    return "%s\t%d\t%s\t%s" % (kind, m, format_seq(items, depth, seen), hint)
+
+
 def format_value(x, depth=0, seen=None):
+    global no_region
     if depth > MAX_DEPTH:
         return "str\t1\t…"
     if isinstance(x, bool):
@@ -181,7 +468,12 @@ def format_value(x, depth=0, seen=None):
         return "float\t1\t%.6g" % x
     if isinstance(x, str):
         return "str\t%d\t%s" % (len(x), clean(x, MAX_ELEMENTS if depth == 0 else MAX_TEXT))
-    if isinstance(x, (bytes, bytearray)):
+    if isinstance(x, bytes):
+        return "str\t%d\t%s" % (len(x), clean(repr(bytes(x[:MAX_TEXT])), MAX_TEXT))
+    if isinstance(x, bytearray):
+        g = sync_region(x)
+        if g is not None and g.bulk:
+            return format_bulk(x, g, depth, seen if seen is not None else set())
         return "str\t%d\t%s" % (len(x), clean(repr(bytes(x[:MAX_TEXT])), MAX_TEXT))
     if seen is None:
         seen = set()
@@ -195,18 +487,35 @@ def format_value(x, depth=0, seen=None):
         if isinstance(x, tuple):
             return "tuple\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
         if isinstance(x, list) or type(x).__name__ == "array":
+            g = sync_region(x)
+            if g is not None and g.bulk:
+                return format_bulk(x, g, depth, seen)
+            if is_heap_list(x):
+                return "heap\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
             if isinstance(x, list) and is_true_grid(x):
                 is_char_grid = isinstance(x[0], str)
                 rows = "\x1e".join(",".join(str(emit_char(c) if is_char_grid else emit_child(c, depth + 1, seen)) for c in r) for r in x)
                 return "grid\t%d\t\x01%s" % (len(x), rows)
             return "seq\t%d\t%s" % (len(x), format_seq(list(x), depth, seen))
         if isinstance(x, (set, frozenset)):
-            return "set\t%d\t%s" % (len(x), format_seq(sorted_if_possible(x), depth, seen))
+            no_region += 1
+            try:
+                return "set\t%d\t%s" % (len(x), format_seq(sorted_if_possible(x), depth, seen))
+            finally:
+                no_region -= 1
         if isinstance(x, dict):
             if not x:
                 return "map\t0\t"
-            pairs = "\x1f".join("%d\x1d%d" % (emit_child(k, depth + 1, seen), emit_child(v, depth + 1, seen)) for k, v in x.items())
-            return "map\t%d\t\x01%s" % (len(x), pairs)
+            out_pairs = []
+            for k, v in x.items():
+                no_region += 1
+                try:
+                    kid = emit_child(k, depth + 1, seen)
+                finally:
+                    no_region -= 1
+                vid = emit_child(v, depth + 1, seen)
+                out_pairs.append("%d\x1d%d" % (kid, vid))
+            return "map\t%d\t\x01%s" % (len(x), "\x1f".join(out_pairs))
         fields = object_fields(x)
         if fields is not None:
             pairs = "\x1f".join("%s\x1d%d" % (k, emit_child(v, depth + 1, seen)) for k, v in fields)
@@ -251,7 +560,14 @@ def record(frame, line):
                 continue
             n = count_elements(value)
             if n >= MAX_ELEMENTS:
-                finish("overload", fault_line, "%s\x1f%s\x1f%d" % (name, k, n))
+                g = regions.get(id(value))
+                if g is not None and g.obj is value and g.bulk:
+                    cause = "filled" if g.filled else "used"
+                    cap = g.len
+                else:
+                    cause = "grew"
+                    cap = g.len if (g is not None and g.obj is value) else n
+                finish("overload", fault_line, "%s\x1f%s\x1f%d\x1f%d\x1f%s" % (name, k, n, cap, cause))
             text = format_value(value)
             if text:
                 seen[name] = (owner, text)
@@ -295,9 +611,19 @@ def watch(frame, event, arg):
 
 def main():
     with open(NAME, encoding="utf-8") as f:
-        code = compile(f.read(), NAME, "exec")
+        src = f.read()
+    try:
+        tree = ast.parse(src, NAME)
+        tree = SubscriptRewriter().visit(tree)
+        ast.fix_missing_locations(tree)
+        code = compile(tree, NAME, "exec")
+    except SyntaxError:
+        code = compile(src, NAME, "exec")
+    install_heapq_hooks()
     module = types.ModuleType("__main__")
     module.__file__ = NAME
+    module.__dict__["__rp_sub__"] = rp_sub
+    module.__dict__["__rp_touch__"] = rp_touch
     sys.modules["__main__"] = module
     sys.argv = [NAME]
     threading.settrace(watch)

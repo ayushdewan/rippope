@@ -50,6 +50,13 @@ pub enum IterState {
     Detached,
 }
 
+@derive(Copy, Eq, Show)
+pub enum OverloadCause {
+    Grew,
+    Used,
+    Filled,
+}
+
 /// Details of the variable that exceeded `MAX_ELEMENTS` and broke the factory.
 @derive(Eq, Show)
 pub struct OverloadInfo {
@@ -57,6 +64,8 @@ pub struct OverloadInfo {
     pub kind: ValueKind,
     pub count: u64,
     pub limit: u64,
+    pub cap: u64,
+    pub cause: OverloadCause,
 }
 
 /// Something a variable or nested child held at some point.
@@ -82,6 +91,21 @@ pub struct Value {
     pub iter_state: IterState,
     pub iter_target: str,
     pub iter_path: Vec<u64>,
+    /// Optional metadata hint from the tracer (`k=v;k=v`).
+    pub hint: str,
+}
+
+pub fn Value.hint_of(v: Value, key: str) -> Option<str> {
+    if v.hint.is_empty() {
+        return .None
+    }
+    for part in v.hint.split(";") {
+        let eq = "${key}="
+        if part.starts_with(eq) {
+            return .Some(part[eq.len()..part.len()].clone())
+        }
+    }
+    .None
 }
 
 pub fn Value.is_scalar(v: Value) -> bool {
@@ -95,7 +119,7 @@ pub fn Value.is_nested(v: Value) -> bool {
 pub fn Value.empty(kind: ValueKind) -> Value {
     Value {
         name: "", kind, size: 0, elements: 0, items: [], keys: [], rows: [], kids: [], key_kids: [],
-        iter_state: .None, iter_target: "", iter_path: [],
+        iter_state: .None, iter_target: "", iter_path: [], hint: "",
     }
 }
 
@@ -282,11 +306,11 @@ priv fn format_iter_label(state: IterState, target: str, path: Vec<u64>, elem: s
     }
 }
 
-priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, values: Vec<Value>) -> Value {
+priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, hint: str, values: Vec<Value>) -> Value {
     let v = Value {
         name: name.clone(), kind, size, elements: if size == 0 { 1 } else { size },
         items: [], keys: [], rows: [], kids: [], key_kids: [],
-        iter_state: .None, iter_target: "", iter_path: [],
+        iter_state: .None, iter_target: "", iter_path: [], hint: hint.clone(),
     }
     if kind == .Iter {
         let parts = body.split("\u{1f}")
@@ -439,8 +463,9 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
     t.ending = .Limit
     for line in raw.split("\n") {
         let f = line.split("\t")
-        if f[0] == "N" && f.len() == 6 && number(f[1]) == t.values.len() {
-            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5], t.values))
+        if f[0] == "N" && (f.len() == 6 || f.len() == 7) && number(f[1]) == t.values.len() {
+            let hint = if f.len() == 7 { f[6] } else { "" }
+            t.values.push(read_value(f[2], kind_of(f[3]), number(f[4]), f[5], hint, t.values))
         } else if f[0] == "S" && f.len() == 6 {
             let ids: Vec<u64> = []
             if !f[5].is_empty() {
@@ -459,8 +484,21 @@ pub fn read_trace(req: TraceRequest, raw: str, output: str) -> Trace {
                 let vname = if parts.len() > 0 { parts[0].clone() } else { "variable" }
                 let vkind: ValueKind = if parts.len() > 1 { kind_of(parts[1]) } else { ValueKind.Seq }
                 let vcount = if parts.len() > 2 { number(parts[2]) } else { MAX_ELEMENTS }
-                t.overload = .Some(OverloadInfo { name: vname.clone(), kind: vkind, count: vcount, limit: MAX_ELEMENTS })
-                t.message = "${vname} reached ${vcount} elements (factory limit: ${MAX_ELEMENTS})"
+                let vcap = if parts.len() > 3 { number(parts[3]) } else { vcount }
+                let vcause: OverloadCause = if parts.len() > 4 {
+                    match parts[4] {
+                        "used" => .Used,
+                        "filled" => .Filled,
+                        _ => .Grew,
+                    }
+                } else {
+                    .Grew
+                }
+                t.overload = .Some(OverloadInfo { name: vname.clone(), kind: vkind, count: vcount, limit: MAX_ELEMENTS, cap: vcap, cause: vcause })
+                t.message = match vcause {
+                    .Used | .Filled => "${vname} used ${vcount} of its ${vcap} slots (factory limit: ${MAX_ELEMENTS})",
+                    .Grew => "${vname} reached ${vcount} elements (factory limit: ${MAX_ELEMENTS})",
+                }
             } else {
                 t.ending = if f[1] == "ok" { .Finished } else if f[1] == "crash" { .Crashed } else { .Limit }
                 t.message = f[4].clone()

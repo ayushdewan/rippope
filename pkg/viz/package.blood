@@ -1,0 +1,12 @@
+/// Pure data-structure visualization engine: view IR, `viz:` hints, lens inference, and layouts.
+Package {
+    name: "viz"
+    caps: []
+    deps: [
+        Dep { name: "judge", allow_ffi: true },
+    ]
+    batches: [
+        Batch { name: "viz", include: ["pkg/viz/*.blood"], exclude: ["pkg/viz/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/viz/*_tests.blood"] }
+    ]
+}

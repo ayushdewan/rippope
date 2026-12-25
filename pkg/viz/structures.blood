@@ -1,0 +1,579 @@
+/// Inference helpers for forest (DSU/parent), segment tree, Fenwick bars, and sorted set tree.
+namespace viz
+
+priv fn is_strong_segtree_name(name: str) -> bool {
+    match name {
+        "t" | "tree" | "seg" | "st" | "segtree" | "sum" | "mx" | "mn" | "lazy" => true,
+        _ => false,
+    }
+}
+
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn strip_line_comment(line: str) -> str {
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if quote != 0u8 {
+            if c == '\\' {
+                i += 1
+            } else if c == quote {
+                quote = 0u8
+            }
+        } else if c == '"' || c == '\'' {
+            quote = c
+        } else if c == '#' || (c == '/' && i + 1 < line.len() && line.byte(i + 1) == '/') {
+            return line[0..i].clone()
+        }
+        i += 1
+    }
+    line.clone()
+}
+
+priv fn contains_str(hay: str, needle: str) -> bool {
+    if needle.is_empty() || needle.len() > hay.len() {
+        return false
+    }
+    let last = hay.len() - needle.len() + 1
+    for i in 0..last {
+        let ok = true
+        for j in 0..needle.len() {
+            if hay.byte(i + j) != needle.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns true if `source` indexes `name[...]` with segment-tree arithmetic (`2*`, `*2`, `<<1`, `|1`).
+pub fn source_uses_segtree(name: str, source: Vec<str>) -> bool {
+    if name.is_empty() {
+        return false
+    }
+    let nlen = name.len()
+    for raw in source {
+        let line = strip_line_comment(raw)
+        if line.len() <= nlen + 1 {
+            continue
+        }
+        let last = line.len() - nlen
+        for i in 0..last {
+            if i > 0 && is_ident_byte(line.byte(i - 1)) {
+                continue
+            }
+            let ok = true
+            for j in 0..nlen {
+                if line.byte(i + j) != name.byte(j) {
+                    ok = false
+                    break
+                }
+            }
+            if !ok || line.byte(i + nlen) != '[' {
+                continue
+            }
+            let open = i + nlen
+            let depth: u64 = 0
+            let shut: u64 = 0
+            for k in open..line.len() {
+                let c = line.byte(k)
+                if c == '[' {
+                    depth += 1
+                } else if c == ']' {
+                    depth -= 1
+                    if depth == 0 {
+                        shut = k
+                        break
+                    }
+                }
+            }
+            if shut > open + 1 {
+                let inner = line[open + 1..shut].clone()
+                if contains_str(inner, "2*") || contains_str(inner, "2 *") || contains_str(inner, "*2") || contains_str(inner, "* 2") || contains_str(inner, "<<1") || contains_str(inner, "<< 1") || contains_str(inner, "|1") {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn floor_log2(x: u64) -> u64 {
+    let l: u64 = 0
+    let v = x
+    while v > 1 {
+        v = v / 2
+        l += 1
+    }
+    l
+}
+
+priv fn mark_ancestors(mut shown: Vec<bool>, idx: u64) {
+    let cur = idx
+    while cur >= 1 && cur < shown.len() {
+        shown[cur] = true
+        if cur == 1 {
+            break
+        }
+        cur = cur / 2
+    }
+}
+
+priv fn parse_act_indices(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if text.is_empty() {
+        return out
+    }
+    for part in text.split(",") {
+        if parse_nonneg(part) is .Some(idx) {
+            out.push(idx)
+        }
+    }
+    out
+}
+
+priv fn try_choose_segtree(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    name: str,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+    source: Vec<str>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Segtree } else { false }
+    let uses = source_uses_segtree(name, source)
+    let strong = is_strong_segtree_name(name)
+    if !hinted && !uses {
+        return .None
+    }
+    let ok = true
+    let saw_seq = false
+    let max_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+            ok = false
+            break
+        }
+        for kid in v.kids {
+            if kid < values.len() && !values[kid].is_scalar() {
+                ok = false
+                break
+            }
+        }
+        if !ok {
+            break
+        }
+        saw_seq = true
+        if v.items.len() > max_len {
+            max_len = v.items.len()
+        }
+    }
+    if !ok || !saw_seq || max_len < 2 {
+        if hinted {
+            return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] })
+        }
+        return .None
+    }
+    let shown: Vec<bool> = []
+    for _ in 0..max_len {
+        shown.push(false)
+    }
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind != .Seq {
+            continue
+        }
+        if v.hint_of("act") is .Some(act_str) {
+            for idx in parse_act_indices(act_str) {
+                if idx >= 1 && idx < max_len {
+                    mark_ancestors(mut shown, idx)
+                }
+            }
+        }
+        for i in 1..v.items.len() {
+            if v.items[i] != "0" && !v.items[i].is_empty() {
+                mark_ancestors(mut shown, i)
+            }
+        }
+    }
+    let max_shown: u64 = 0
+    for i in 1..shown.len() {
+        if shown[i] {
+            max_shown = i
+        }
+    }
+    if max_shown == 0 {
+        shown[1] = true
+        max_shown = 1
+    }
+    let levels = floor_log2(max_shown) + 1
+    if levels > 5 {
+        let p = if hinted { Pick.HintFailed } else { Pick.TooLarge }
+        return .Some(Choice { lens: .Plain, pick: p, options: [], note: "segtree too deep", graph: .None, tree: .None, bars: .None, overlays: [] })
+    }
+    let n_hint: Option<u64> = if hint is .Some(h) { h.n } else { .None }
+    let slots = 1u64 << (levels - 1)
+    let ti = TreeInfo { kind: .ArrayTree, base: 1, shown: move shown, slots, levels, n: n_hint }
+    let pick: Pick = if hinted {
+        .Hinted
+    } else if strong {
+        .Auto
+    } else {
+        .Suggested
+    }
+    let lens: Lens = if pick == .Suggested { .Plain } else { .Segtree }
+    let c = Choice {
+        lens,
+        pick,
+        options: [.Plain, .Segtree],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+        overlays: [],
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn is_strong_fenwick_name(name: str) -> bool {
+    match name {
+        "bit" | "fen" | "fenwick" | "BIT" | "ft" | "fw" | "tree" => true,
+        _ => false,
+    }
+}
+
+priv fn line_has_lowbit(line: str) -> bool {
+    contains_str(line, "& -") || contains_str(line, "&-") || contains_str(line, "&(-") || contains_str(line, "& (-") || contains_str(line, "lowbit")
+}
+
+priv fn line_indexes_name(line: str, name: str) -> bool {
+    let nlen = name.len()
+    if nlen == 0 || line.len() <= nlen {
+        return false
+    }
+    let last = line.len() - nlen
+    for i in 0..last {
+        if i > 0 && is_ident_byte(line.byte(i - 1)) {
+            continue
+        }
+        let ok = true
+        for j in 0..nlen {
+            if line.byte(i + j) != name.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if ok && line.byte(i + nlen) == '[' {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns true if `source` contains a Fenwick lowbit pattern (`& -`, `&-`, `&(-`, `& (-`, `lowbit`).
+pub fn source_uses_fenwick(source: Vec<str>) -> bool {
+    for raw in source {
+        let line = strip_line_comment(raw)
+        if line_has_lowbit(line) {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns true if `name[...]` appears within ±3 lines of a Fenwick lowbit pattern.
+pub fn source_uses_fenwick_near(name: str, source: Vec<str>) -> bool {
+    let n = source.len()
+    for i in 0..n {
+        let line = strip_line_comment(source[i])
+        if !line_has_lowbit(line) {
+            continue
+        }
+        let lo: u64 = if i >= 3 { i - 3 } else { 0 }
+        let hi: u64 = if i + 3 < n { i + 3 } else { n - 1 }
+        for j in lo..hi + 1 {
+            if line_indexes_name(strip_line_comment(source[j]), name) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn try_choose_fenwick(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    name: str,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+    source: Vec<str>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Fenwick } else { false }
+    let strong = is_strong_fenwick_name(name)
+    let auto_ok = strong && source_uses_fenwick(source)
+    let sug_ok = !strong && source_uses_fenwick_near(name, source)
+    if !hinted && !auto_ok && !sug_ok {
+        return .None
+    }
+    let ok = true
+    let saw_seq = false
+    let max_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") || v.items.len() > 33 {
+            ok = false
+            break
+        }
+        for kid in v.kids {
+            if kid < values.len() && !values[kid].is_scalar() {
+                ok = false
+                break
+            }
+        }
+        if !ok {
+            break
+        }
+        saw_seq = true
+        if v.items.len() > max_len {
+            max_len = v.items.len()
+        }
+    }
+    if !ok || !saw_seq || max_len < 2 {
+        if hinted {
+            return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] })
+        }
+        return .None
+    }
+    let count = max_len - 1
+    let levels = floor_log2(count) + 1
+    let bi = BarsInfo { count, levels }
+    let pick: Pick = if hinted {
+        .Hinted
+    } else if auto_ok {
+        .Auto
+    } else {
+        .Suggested
+    }
+    let lens: Lens = if pick == .Suggested { .Plain } else { .Fenwick }
+    let c = Choice {
+        lens,
+        pick,
+        options: [.Plain, .Fenwick],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .Some(move bi),
+        overlays: [],
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn is_strong_forest_name(name: str) -> bool {
+    match name {
+        "p" | "par" | "parent" | "fa" | "link" | "boss" | "up" | "dsu" | "root" | "f" => true,
+        _ => false,
+    }
+}
+
+/// Parses a `.Seq` of integers as a valid acyclic parent array (`-1` or `p[i] == i` is a root).
+pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> {
+    if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let n = v.items.len()
+    let out: Vec<i64> = []
+    if n == 0 {
+        return .Some(out)
+    }
+    for i in 0..n {
+        if i < v.kids.len() && v.kids[i] < values.len() {
+            if !values[v.kids[i]].is_scalar() {
+                return .None
+            }
+        }
+        let .Some(p) = parse_int_strict(v.items[i]) else { return .None }
+        if p < -1 || p >= n.to_i64() {
+            return .None
+        }
+        out.push(p)
+    }
+    // Check acyclicity.
+    for i in 0..n {
+        let cur = i.to_i64()
+        let steps: u64 = 0
+        while cur >= 0 {
+            let nxt = out[cur.to_u64()]
+            if nxt == cur || nxt < 0 {
+                break
+            }
+            steps += 1
+            if steps >= n {
+                return .None
+            }
+            cur = nxt
+        }
+    }
+    .Some(out)
+}
+
+priv fn try_choose_forest(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    name: str,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Forest } else { false }
+    let strong = is_strong_forest_name(name)
+    if !hinted && !strong {
+        return .None
+    }
+    let ok = true
+    let saw_non_empty = false
+    let last_par: Vec<i64> = []
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+            ok = false
+            break
+        }
+        if v.items.is_empty() {
+            continue
+        }
+        if v.items.len() > 40 {
+            ok = false
+            break
+        }
+        let .Some(par) = parents_of(values, v) else {
+            ok = false
+            break
+        }
+        saw_non_empty = true
+        last_par = move par
+    }
+    if !ok || !saw_non_empty {
+        if hinted {
+            return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] })
+        }
+        return .None
+    }
+    let n = last_par.len()
+    let shown: Vec<bool> = []
+    let has_child_zero = false
+    for i in 0..n {
+        shown.push(true)
+        if i != 0 && last_par[i] == 0 {
+            has_child_zero = true
+        }
+    }
+    if n > 1 && (last_par[0] == 0 || last_par[0] == -1) && !has_child_zero {
+        shown[0] = false
+    }
+    let (_, _, slots, levels) = forest_layout(last_par, shown)
+    let ti = TreeInfo { kind: .Forest, base: 0, shown: move shown, slots, levels, n: .None }
+    let c = Choice {
+        lens: .Forest,
+        pick: if hinted { .Hinted } else { .Auto },
+        options: [.Plain, .Forest],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+        overlays: [],
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_sorted_tree(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Tree } else { false }
+    if !hinted {
+        return .None
+    }
+    let ok = true
+    let saw_set = false
+    let max_items: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset {
+            continue
+        }
+        if v.kind != .Set || v.items.len() > 31 {
+            ok = false
+            break
+        }
+        saw_set = true
+        if v.items.len() > max_items {
+            max_items = v.items.len()
+        }
+    }
+    if !ok || !saw_set {
+        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, overlays: [] })
+    }
+    let shown: Vec<bool> = []
+    for _ in 0..max_items {
+        shown.push(true)
+    }
+    let (_, depth, _) = sorted_tree_layout(max_items)
+    let max_d: u64 = 0
+    for d in depth {
+        if d > max_d {
+            max_d = d
+        }
+    }
+    let ti = TreeInfo {
+        kind: .Sorted,
+        base: 0,
+        shown: move shown,
+        slots: if max_items > 0 { max_items } else { 1 },
+        levels: max_d + 1,
+        n: .None,
+    }
+    let c = Choice {
+        lens: .Tree,
+        pick: .Hinted,
+        options: [.Plain, .Tree],
+        note: "",
+        graph: .None,
+        tree: .Some(move ti),
+        bars: .None,
+        overlays: [],
+    }
+    .Some(finish_choice(move c, chosen))
+}
