@@ -7,6 +7,7 @@ pub struct Hint {
     pub directed: Option<bool>,
     pub n: Option<u64>,
     pub base: Option<u64>,
+    pub empty_val: Option<i64> = .None,
 }
 
 @derive(Eq)
@@ -73,9 +74,13 @@ priv fn is_keyword(s: str) -> bool {
         "if" | "else" | "for" | "while" | "do" | "switch" | "case" | "break" | "continue" | "return"
         | "int" | "long" | "short" | "char" | "bool" | "void" | "float" | "double" | "auto" | "const"
         | "static" | "struct" | "class" | "enum" | "typedef" | "using" | "namespace" | "public" | "private"
-        | "template" | "typename" | "true" | "false" | "nullptr"
-        | "fn" | "let" | "mut" | "pub" | "priv" | "use" | "mod" | "impl" | "match" | "in" | "as"
-        | "def" | "import" | "from" | "pass" | "None" | "True" | "False" | "and" | "or" | "not" | "lambda" | "self" => true,
+        | "template" | "typename" | "true" | "false" | "nullptr" | "std" | "size_t" | "int64_t" | "uint64_t"
+        | "cin" | "cout" | "endl" | "main" | "include" | "define"
+        | "fn" | "let" | "mut" | "pub" | "priv" | "use" | "mod" | "impl" | "match" | "in" | "as" | "trait"
+        | "usize" | "isize" | "i8" | "i16" | "i32" | "i64" | "i128" | "u8" | "u16" | "u32" | "u64" | "u128"
+        | "f32" | "f64" | "String" | "Vec" | "Option" | "Result" | "Some" | "Ok" | "Err" | "Box" | "println"
+        | "def" | "import" | "from" | "pass" | "None" | "True" | "False" | "and" | "or" | "not" | "lambda"
+        | "self" | "elif" | "with" | "yield" | "async" | "await" => true,
         _ => false,
     }
 }
@@ -435,6 +440,7 @@ priv fn scan_line_clauses(
             let directed: Option<bool> = .None
             let n: Option<u64> = .None
             let base: Option<u64> = .None
+            let empty_val: Option<i64> = .None
             let used_keys: Vec<str> = []
             let bad = var_bad
             for k in 2..parts.len() {
@@ -494,6 +500,27 @@ priv fn scan_line_clauses(
                         clause_issues.push(move iss)
                         bad = true
                     }
+                } else if tok.starts_with("empty=") {
+                    let parsed: Option<i64> = try { .Some(std.num.parse_i64(tok[6..tok.len()].clone())?) } catch { _ => .None }
+                    if parsed is .Some(v) {
+                        if empty_val.is_some() {
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                            issues.push(iss.clone())
+                            clause_issues.push(move iss)
+                        } else if !spec_has_arg(spec, "empty") {
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"empty=...\" only applies to graph" }
+                            issues.push(iss.clone())
+                            clause_issues.push(move iss)
+                        } else {
+                            used_keys.push("empty")
+                        }
+                        empty_val = .Some(v)
+                    } else {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "expected integer in \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    }
                 } else {
                     let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "unknown option \"${tok}\"" }
                     issues.push(iss.clone())
@@ -505,12 +532,12 @@ priv fn scan_line_clauses(
                 let replaced = false
                 for i in 0..hints.len() {
                     if hints[i].var == var {
-                        hints[i] = Hint { var: var.clone(), field: field.clone(), lens, directed, n, base }
+                        hints[i] = Hint { var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val }
                         replaced = true
                     }
                 }
                 if !replaced {
-                    hints.push(Hint { var: var.clone(), field: field.clone(), lens, directed, n, base })
+                    hints.push(Hint { var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val })
                 }
             }
             clauses.push(ParsedClause {
@@ -645,6 +672,88 @@ priv fn pick_clause_for_col(clauses: Vec<ParsedClause>, cursor_col: u64) -> Opti
     .Some(clauses.len() - 1)
 }
 
+priv fn prefix_ident_matches(lines: Vec<str>, comment: str, prefix: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if prefix.is_empty() {
+        return out
+    }
+    let has_block = comment == "//"
+    let in_block = false
+    for line in lines {
+        let end = find_comment(line, comment) ?? line.len()
+        let quote: u8 = 0u8
+        let i: u64 = 0
+        while i < end {
+            let c = line.byte(i)
+            if in_block {
+                if c == '*' && i + 1 < end && line.byte(i + 1) == '/' {
+                    in_block = false
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            if quote != 0u8 {
+                if c == '\\' {
+                    i += 2
+                    continue
+                }
+                if c == quote {
+                    quote = 0u8
+                }
+                i += 1
+                continue
+            }
+            if has_block && c == '/' && i + 1 < end && line.byte(i + 1) == '*' {
+                in_block = true
+                i += 2
+                continue
+            }
+            if c == '"' {
+                quote = '"'
+                i += 1
+                continue
+            }
+            if c == '\'' && !(i > 0 && is_digit(line.byte(i - 1))) {
+                quote = '\''
+                i += 1
+                continue
+            }
+            if is_ident_start(c) {
+                let start = i
+                i += 1
+                while i < end && is_ident_cont(line.byte(i)) {
+                    i += 1
+                }
+                let cand = line[start..i].clone()
+                if cand != prefix && !is_keyword(cand) && cand.starts_with(prefix) && !out.contains(cand) {
+                    out.push(move cand)
+                    if out.len() >= 5 {
+                        return out
+                    }
+                }
+                continue
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn prefix_lens_matches(prefix: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if prefix.is_empty() {
+        return out
+    }
+    for spec in lens_specs() {
+        if spec.implemented && spec.name.starts_with(prefix) {
+            out.push(spec.name.clone())
+        }
+    }
+    out
+}
+
 pub fn describe_help_at(
     lines: Vec<str>,
     cursor_line: u64,
@@ -679,7 +788,16 @@ pub fn describe_help_at(
         return general_help(comment, on_viz)
     }
     if cl.var_err is .Some(why) {
-        let out: Vec<str> = [why.clone(), "Use an exact variable name (or <var>.<field> for a struct) declared in this file."]
+        let out: Vec<str> = [why.clone()]
+        let probe = if cl.field is .Some(fld) && !idents.contains(fld) { fld.clone() } else { cl.var.clone() }
+        if is_valid_var(probe) && !is_keyword(probe) {
+            let sug = prefix_ident_matches(lines, comment, probe)
+            if !sug.is_empty() {
+                let s = join_str(sug, ", ")
+                out.push("Did you mean: ${s}?")
+            }
+        }
+        out.push("Use an exact variable name (or <var>.<field> for a struct) declared in this file.")
         if !cl.lens_word.is_empty() && cl.lens.is_none() {
             out.push("Also unknown view \"${cl.lens_word}\" (use ${implemented_lens_names(", ")}).")
         }
@@ -700,12 +818,17 @@ pub fn describe_help_at(
         }
     }
     let .Some(lens) = cl.lens else {
+        let out: Vec<str> = []
+        let sug = prefix_lens_matches(cl.lens_word)
+        if !sug.is_empty() {
+            let s = join_str(sug, ", ")
+            out.push("Did you mean: ${s}?")
+        }
+        out.push("Valid views: ${implemented_lens_names(" · ")}")
+        out.push("Example: ${comment} viz: ${cl.target} graph   or   ${comment} viz: ${cl.target} segtree n=8")
         return HintHelp {
             title: "Unknown view \"${cl.lens_word}\"",
-            lines: [
-                "Valid views: ${implemented_lens_names(" · ")}",
-                "Example: ${comment} viz: ${cl.target} graph   or   ${comment} viz: ${cl.target} segtree n=8",
-            ],
+            lines: move out,
             on_viz_line: on_viz,
         }
     }

@@ -785,3 +785,49 @@ test "LensSpec registry, HintFailReason notes, and cursor-aware describe_help_at
     let h_second = describe_help_at(doc, 1, 34, idents, lint, "//")
     assert h_second.title.contains("bit fenwick")
 }
+
+test "Phase 2: bulk-trimmed 2D matrices, weighted empty=0 matrices, and keyword/prefix help" {
+    let vals: Vec<judge.Value> = []
+    let empty_bulk = push_val(mut vals, judge.Value { hint: "cap=2005;mode=dense", ..judge.Value.empty(.Seq) })
+    let asym_grid = push_val(mut vals, judge.Value {
+        name: "g",
+        kind: .Grid,
+        size: 8,
+        elements: 8,
+        items: ["0", "0", "0", "0", "0", "0", "0", "5"],
+        keys: [],
+        rows: [4, 4],
+        kids: [],
+        key_kids: [],
+        iter_state: .None,
+        iter_target: "",
+        iter_path: [],
+        hint: "cap=2005;mode=dense;act=1",
+    })
+    let h_plain = hint_for("g", .Graph)
+    let c_need = choose(vals, [empty_bulk, asym_grid], "g", h_plain, .None, [])
+    assert c_need.pick == .HintFailed && c_need.note.contains("empty=0")
+
+    let h_empty0 = parse_hints(["// viz: g graph empty=0"], "//")
+    assert h_empty0.len() == 1 && h_empty0[0].empty_val == .Some(0i64)
+    let c_ok = choose(vals, [empty_bulk, asym_grid], "g", .Some(h_empty0[0].clone()), .None, [])
+    assert c_ok.lens == .Graph && c_ok.pick == .Hinted
+    let .Some(gl) = c_ok.graph else { assert false; return }
+    assert gl.source == .Matrix && gl.weighted && gl.empty_val == .Some(0i64)
+
+    let doc: Vec<str> = ["int segtree;", "// viz: segt gr"]
+    let idents = collect_code_idents(doc, "//")
+    let lint = lint_document(doc, "//")
+    let h_pre = describe_help_at(doc, 1, 10, idents, lint, "//")
+    assert h_pre.title.contains("Invalid target")
+    let found_sug = false
+    for l in h_pre.lines {
+        if l.contains("Did you mean:") && l.contains("segtree") {
+            found_sug = true
+        }
+    }
+    assert found_sug
+
+    let kw_issues = lint_document(["using namespace std;", "// viz: std graph"], "//")
+    assert kw_issues.len() == 1 && kw_issues[0].message.contains("keyword")
+}

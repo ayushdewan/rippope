@@ -110,6 +110,15 @@ fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Loo
 
 /// Handles a key that is not a command.
 fn State.type_key(mut s: State, key: ui.KeyIn, mods: ui.Mods, look: rippope.Look, mut out: rippope.Outbox) {
+    if key == ui.KeyIn.Escape && s.viz_help_pinned {
+        s.viz_help_pinned = false
+        s.viz_help_hover = false
+        return
+    }
+    if mods.opt && (key == ui.KeyIn.Char { ch: 47u32 }) && s.viz_help.is_some() {
+        s.viz_help_pinned = !s.viz_help_pinned
+        return
+    }
     match key {
         .Enter => s.after_edit(s.ed.insert_newline(), look, mut out),
         .Backspace => s.after_edit(s.ed.backspace(), look, mut out),

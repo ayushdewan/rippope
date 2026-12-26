@@ -598,7 +598,7 @@ pub fn draw_code_viewport(
             }
         }
 
-        if s.viz_help_hover {
+        if s.viz_help_hover || s.viz_help_pinned {
             if s.viz_help is .Some(help) {
                 let card = v.style(ui.Style {
                     bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.97)),
@@ -611,9 +611,14 @@ pub fn draw_code_viewport(
                 })
                 v.col("viz_help_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 14.0, top: 8.0, right: 14.0, bottom: 8.0 } }) { v =>
                     v.col("viz_help_card", ui.Box { w: .Hug, h: .Hug, max_w: 540.0, gap: 4.0, style: card }) { v =>
-                        v.text("vh_title", help.title, v.style(rippope.text_style(pal.warning, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
+                        v.row("vh_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { v =>
+                            v.text("vh_title", help.title, v.style(rippope.text_style(pal.warning, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD)))
+                            if s.viz_help_pinned {
+                                v.text("vh_pin", "pinned · Esc", v.style(rippope.text_style(pal.text_muted, 10.5, ui.FACE_REGULAR)))
+                            }
+                        }
                         for i in 0..help.lines.len() {
-                            let line_col = if help.lines[i].starts_with("Issue: ") { pal.warning } else { pal.text_primary }
+                            let line_col = if help.lines[i].starts_with("Issue: ") { pal.warning } else if help.lines[i].starts_with("Did you mean:") { pal.accent } else { pal.text_primary }
                             v.text("vh_${i}", help.lines[i], v.style(rippope.text_style(line_col, rippope.TYPE_SMALL, look.code_face)))
                         }
                     }

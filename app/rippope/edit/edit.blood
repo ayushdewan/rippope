@@ -28,8 +28,10 @@ pub struct State {
     pub lint: Vec<viz.HintIssue>,
     lint_key: Option<LintKey>,
     lint_lines: Vec<str>,
+    lint_idents: Set<str>,
     pub viz_help: Option<viz.HintHelp>,
     pub viz_help_hover: bool,
+    pub viz_help_pinned: bool,
     pub cursor_on_viz: bool,
 }
 
@@ -45,6 +47,8 @@ pub enum Msg {
     Focus { focused: bool },
     Format,
     VizHelpHover { hovered: bool },
+    VizHelpToggle,
+    VizHelpClose,
 }
 
 pub fn State.new(code: str, l: lang.Language) -> State {
@@ -55,7 +59,7 @@ pub fn State.new(code: str, l: lang.Language) -> State {
     let s = State {
         ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 696.0, viewport_h, char_w: 9.0, focused: true, dragging: false,
         blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(), lint: [], lint_key: .None,
-        lint_lines: [], viz_help: .None, viz_help_hover: false, cursor_on_viz: false,
+        lint_lines: [], lint_idents: Set.new(), viz_help: .None, viz_help_hover: false, viz_help_pinned: false, cursor_on_viz: false,
     }
     s.refresh_lint()
     s.snap = build_render_snapshot(mut s.ed, s.lint, 0.0, viewport_h)
@@ -73,12 +77,14 @@ priv fn State.refresh_lint(mut s: State) {
     if spec.tracer == .None || spec.comment.is_empty() {
         s.lint = []
         s.lint_lines = []
+        s.lint_idents = Set.new()
         return
     }
     let lines: Vec<str> = []
     for i in 0..s.ed.buf.line_count() {
         lines.push(s.ed.buf.line_text(i))
     }
+    s.lint_idents = viz.collect_code_idents(lines, spec.comment)
     s.lint = viz.lint_document(lines, spec.comment)
     s.lint_lines = move lines
 }
@@ -89,11 +95,13 @@ priv fn State.refresh_viz_help(mut s: State) {
         s.cursor_on_viz = false
         s.viz_help = .None
         s.viz_help_hover = false
+        s.viz_help_pinned = false
         return
     }
     let cur = s.snap.cursor_line
+    let col = s.snap.cursor_col
     s.cursor_on_viz = cur < s.lint_lines.len() && viz.line_has_viz_hint(s.lint_lines[cur], spec.comment)
-    s.viz_help = .Some(viz.describe_help(s.lint_lines, cur, spec.comment))
+    s.viz_help = .Some(viz.describe_help_at(s.lint_lines, cur, col, s.lint_idents, s.lint, spec.comment))
 }
 
 /// Returns what a key asks of the rest of the app, if it does.
@@ -173,6 +181,11 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
         },
         .Format => s.format(look, mut out),
         .VizHelpHover { hovered } => s.viz_help_hover = hovered,
+        .VizHelpToggle => s.viz_help_pinned = !s.viz_help_pinned,
+        .VizHelpClose => {
+            s.viz_help_pinned = false
+            s.viz_help_hover = false
+        },
     }
     .None
 }
@@ -193,6 +206,7 @@ pub fn State.open(mut s: State, code: str, l: lang.Language) {
     s.scroll_x = 0.0
     s.scroll_y = 0.0
     s.viz_help_hover = false
+    s.viz_help_pinned = false
     s.sync(false)
 }
 

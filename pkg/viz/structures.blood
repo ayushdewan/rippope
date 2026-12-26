@@ -53,7 +53,7 @@ priv fn try_choose_segtree(
             continue
         }
         let v = values[id]
-        if v.kind == .Unset {
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
             continue
         }
         if v.kind != .Seq {
@@ -160,7 +160,7 @@ priv fn try_choose_fenwick(
             continue
         }
         let v = values[id]
-        if v.kind == .Unset {
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
             continue
         }
         if v.kind != .Seq {
@@ -323,7 +323,7 @@ priv fn try_choose_forest(
             continue
         }
         let v = values[id]
-        if v.kind == .Unset {
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
             continue
         }
         if v.kind != .Seq {
@@ -407,7 +407,7 @@ priv fn try_choose_sorted_tree(
             continue
         }
         let v = values[id]
-        if v.kind == .Unset {
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
             continue
         }
         if v.kind != .Set {

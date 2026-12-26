@@ -154,20 +154,37 @@ priv fn parse_int_strict(text: str) -> Option<i64> {
     .None
 }
 
-priv fn matrix_shape_flags(v: judge.Value) -> Option<(u64, bool, bool)> {
+priv fn is_none_placeholder(v: judge.Value) -> bool {
+    v.kind == .Unset || (v.kind == .Str && v.text() == "None")
+}
+
+priv fn matrix_shape_flags(v: judge.Value) -> Option<(u64, u64, bool, bool)> {
     if v.kind != .Grid || v.hint_of("mode") == .Some("sparse") {
         return .None
     }
-    let n = v.rows.len()
-    if n < 2 || n > 40 {
+    let rows = v.rows.len()
+    if rows == 0 || rows > 40 {
+        return .None
+    }
+    let cols = v.rows[0]
+    let dense_bulk = v.hint_of("mode") == .Some("dense")
+    if !dense_bulk {
+        if rows < 2 || cols != rows {
+            return .None
+        }
+    } else if cols == 0 || cols > 40 {
         return .None
     }
     for r in v.rows {
-        if r != n {
+        if r != cols {
             return .None
         }
     }
-    if v.items.len() != n * n {
+    if v.items.len() != rows * cols {
+        return .None
+    }
+    let n = std.num.max(rows, cols)
+    if n < 2 || n > 40 {
         return .None
     }
     let only_01 = true
@@ -181,25 +198,35 @@ priv fn matrix_shape_flags(v: judge.Value) -> Option<(u64, bool, bool)> {
             has_inf = true
         }
     }
-    .Some((n, only_01, has_inf))
+    .Some((n, cols, only_01, has_inf))
 }
 
-/// Extracts edges from a square integer adjacency matrix Value (`0` or `>= 1e9` means no edge).
-pub fn edges_of_matrix(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
-    let .Some((n, only_01, _)) = matrix_shape_flags(v) else { return .None }
+/// Extracts edges from an integer adjacency matrix Value (`empty_val` or `0`/`>= 1e9` means no edge).
+pub fn edges_of_matrix_with_empty(values: Vec<judge.Value>, v: judge.Value, empty_val: Option<i64>) -> Option<(u64, Vec<GraphEdge>)> {
+    if v.kind == .Seq && v.items.is_empty() && v.hint_of("mode") == .Some("dense") {
+        return .Some((0, []))
+    }
+    let .Some((n, cols, only_01, _)) = matrix_shape_flags(v) else { return .None }
+    let rows = v.rows.len()
+    let sentinel = empty_val ?? 0i64
     let out: Vec<GraphEdge> = []
-    for i in 0..n {
-        for j in 0..n {
-            let raw = v.items[i * n + j]
+    for i in 0..rows {
+        for j in 0..cols {
+            let raw = v.items[i * cols + j]
             let .Some(x) = parse_int_strict(raw) else { return .None }
-            if x == 0 || x >= 1_000_000_000 {
+            if x == sentinel || x >= 1_000_000_000 {
                 continue
             }
-            let lbl = if only_01 { "" } else { raw.clone() }
+            let lbl = if only_01 && empty_val.is_none() { "" } else { raw.clone() }
             out.push(GraphEdge { from: i, to: j, label: move lbl })
         }
     }
     .Some((n, move out))
+}
+
+/// Extracts edges from a square integer adjacency matrix Value (`0` or `>= 1e9` means no edge).
+pub fn edges_of_matrix(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
+    edges_of_matrix_with_empty(values, v, .None)
 }
 
 fn dense_bulk_limit(v: judge.Value, n: u64) -> u64 {
@@ -641,10 +668,11 @@ pub fn choose(
         return Choice.plain()
     }
     let base_hint: Option<u64> = if hint is .Some(h) { h.base } else { .None }
+    let empty_hint: Option<i64> = if hint is .Some(h) { h.empty_val } else { .None }
 
     let mat_ok = true
     let mat_saw = false
-    let mat_signal = false
+    let mat_signal = empty_hint.is_some()
     let mat_any_edge = false
     let mat_weighted = false
     let mat_max_n: u64 = 0
@@ -655,7 +683,10 @@ pub fn choose(
             continue
         }
         let v = values[id]
-        if v.kind == .Unset {
+        if is_none_placeholder(v) {
+            continue
+        }
+        if v.kind == .Seq && v.items.is_empty() && v.hint_of("mode") == .Some("dense") {
             continue
         }
         if v.kind != .Grid {
@@ -665,7 +696,7 @@ pub fn choose(
         if v.rows.is_empty() && v.items.is_empty() {
             continue
         }
-        let .Some((n_m, only_01, has_inf)) = matrix_shape_flags(v) else {
+        let .Some((n_m, _, only_01, has_inf)) = matrix_shape_flags(v) else {
             mat_ok = false
             break
         }
@@ -673,7 +704,7 @@ pub fn choose(
         if only_01 || has_inf {
             mat_signal = true
         }
-        if edges_of_matrix(values, v) is .Some((_, es)) {
+        if edges_of_matrix_with_empty(values, v, empty_hint) is .Some((_, es)) {
             if n_m > mat_max_n {
                 mat_max_n = n_m
             }
@@ -736,9 +767,13 @@ pub fn choose(
             weighted: mat_weighted,
             circular,
             source: .Matrix,
+            empty_val: empty_hint,
         }
         let c = Choice { lens: .Graph, pick: .Hinted, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None }
         return attach_field(finish_choice(move c, chosen), resolved_field)
+    }
+    if mat_ok && mat_saw && !mat_signal && mat_max_n >= 2 {
+        return Choice.failed(.MatrixNeedsSentinel)
     }
 
     let has_map = false

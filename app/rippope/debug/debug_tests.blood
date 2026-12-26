@@ -1158,3 +1158,30 @@ test "Step Over, Step Into, Step Out, pure F-keys, sibling recursion frame_id, a
         assert t.steps[app.debug.pos].depth == 1
     }
 }
+
+test "Rust Fenwick struct keeps fenwick lens inside methods via receiver propagation" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "struct Fenwick { tree: Vec<i32> }\nimpl Fenwick {\n    fn new(n: usize) -> Self { Self { tree: vec![0; n + 1] } }\n    fn add(&mut self, mut i: usize, d: i32) {\n        i += 1;\n        while i < self.tree.len() {\n            self.tree[i] += d;\n            i += i & i.wrapping_neg();\n        }\n    }\n}\nfn main() {\n    // viz: bit fenwick\n    let mut bit = Fenwick::new(4);\n    bit.add(1, 5);\n    bit.add(2, 3);\n    println!(\"{}\", bit.tree[2]);\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 45, problem_idx: 0, lang: .Rust, source: src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Rust)
+        app.view = .Debug
+        app.debug.load(move tr, .Rust, 1_000_000_000u64)
+        app.debug.playing = false
+
+        let saw_main_fenwick = false
+        let saw_add_fenwick = false
+        for pl in app.debug.plans {
+            for pt in pl.plants {
+                if pl.call == "main" && pt.name == "bit" && pt.shape.lens == .Fenwick && pt.choice.field == .Some("tree") {
+                    saw_main_fenwick = true
+                }
+                if pl.call == "add" && pt.name == "self" && pt.shape.lens == .Fenwick && pt.choice.field == .Some("tree") {
+                    saw_add_fenwick = true
+                }
+            }
+        }
+        assert saw_main_fenwick && saw_add_fenwick
+    }
+}

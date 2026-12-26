@@ -41,6 +41,7 @@ pub enum HintFailReason {
     TooLarge { lens: Lens, limit: u64, got: u64, unit: str },
     TooDeep { lens: Lens, max_levels: u64, got: u64 },
     NoEdges,
+    MatrixNeedsSentinel,
     InvalidParent { value: i64 },
     ParentCycle,
     InvalidNeighbor,
@@ -79,6 +80,7 @@ pub fn fail_note(reason: HintFailReason) -> str {
         .TooLarge { lens, limit, got, unit } => "${lens_name(lens)} too large · ${got} ${unit} (limit ${limit})",
         .TooDeep { lens, max_levels, got } => "${lens_name(lens)} too deep · ${got} levels (limit ${max_levels})",
         .NoEdges => "graph has no edges across trace",
+        .MatrixNeedsSentinel => "weighted matrix needs INF (>= 1e9) or empty=0",
         .InvalidParent { value } => "forest found invalid parent ${value}",
         .ParentCycle => "forest contains a cycle",
         .InvalidNeighbor => "graph neighbor out of range or wrong shape",
@@ -97,6 +99,7 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             args: [
                 ArgSpec { key: "directed", syntax: "directed | undirected", summary: "override edge direction", kind: .Flag },
                 ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "force showing or hiding vertex 0", kind: .Base01 },
+                ArgSpec { key: "empty", syntax: "empty=<int>", summary: "matrix sentinel meaning no edge (e.g. empty=0)", kind: .Int },
             ],
         },
         .Segtree => LensSpec {

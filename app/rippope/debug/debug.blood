@@ -587,6 +587,52 @@ priv fn chosen_for(chosen: Vec<(str, viz.Lens)>, name: str) -> Option<viz.Lens> 
     .None
 }
 
+priv fn method_tail(call: str) -> str {
+    let last_sep: Option<u64> = .None
+    for i in 0..call.len() {
+        let b = call.byte(i)
+        if b == '.' || b == ':' {
+            last_sep = .Some(i)
+        }
+    }
+    if last_sep is .Some(s) && s + 1 < call.len() {
+        call[s + 1..call.len()].clone()
+    } else {
+        call.clone()
+    }
+}
+
+/// Propagates a hinted variable's viz hint to `self`/`this` when every call site into `call` invokes `<var>.<method>(`.
+priv fn receiver_hint_for(t: judge.Trace, call: str, hints: Vec<viz.Hint>, source_texts: Vec<str>) -> Option<viz.Hint> {
+    if hints.is_empty() {
+        return .None
+    }
+    let mname = method_tail(call)
+    let matched: Option<viz.Hint> = .None
+    for i in 1..t.steps.len() {
+        let cur = t.steps[i]
+        let prev = t.steps[i - 1]
+        if cur.depth != prev.depth + 1 || cur.calls.is_empty() || cur.calls[cur.calls.len() - 1] != call {
+            continue
+        }
+        if prev.line >= source_texts.len() {
+            continue
+        }
+        let line = source_texts[prev.line]
+        for h in hints {
+            let dot_call = "${h.var}.${mname}("
+            let arrow_call = "${h.var}->${mname}("
+            if line.contains(dot_call) || line.contains(arrow_call) {
+                if matched is .Some(existing) && existing.var != h.var {
+                    return .None
+                }
+                matched = .Some(h.clone())
+            }
+        }
+    }
+    matched
+}
+
 priv fn build_plans(t: judge.Trace, hints: Vec<viz.Hint>, chosen: Vec<(str, viz.Lens)>, source_texts: Vec<str>) -> Vec<Plan> {
     let shapes: Vec<Shape> = []
     for v in t.values {
@@ -626,13 +672,18 @@ priv fn build_plans(t: judge.Trace, hints: Vec<viz.Hint>, chosen: Vec<(str, viz.
         }
     }
     for p in 0..plans.len() {
+        let call = plans[p].call.clone()
         for idx in 0..plans[p].plants.len() {
             let name = plans[p].plants[idx].name.clone()
+            let eff_hint: Option<viz.Hint> = match viz.find_hint(hints, name) {
+                .Some(h) => .Some(h),
+                .None => if name == "self" || name == "this" { receiver_hint_for(t, call, hints, source_texts) } else { .None },
+            }
             let c = viz.choose(
                 t.values,
                 plan_ids[p][idx],
                 name,
-                viz.find_hint(hints, name),
+                eff_hint,
                 chosen_for(chosen, name),
                 source_texts,
             )

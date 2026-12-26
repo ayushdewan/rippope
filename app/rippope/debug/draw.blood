@@ -106,7 +106,15 @@ pub fn watch_tape_label(t: judge.Trace, w: Watch, now: Option<judge.Value>) -> s
     "value over time"
 }
 
-priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: Watch, now: Option<judge.Value>, wide: f32) {
+priv fn unwrap_watch_val(t: judge.Trace, x: judge.Value, field: Option<str>) -> judge.Value {
+    if field.is_some() {
+        viz.unwrap_field(t.values, x, field) ?? x
+    } else {
+        x
+    }
+}
+
+priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: Watch, now: Option<judge.Value>, field: Option<str>, wide: f32) {
     let d = s
     let .Some(t) = d.trace else { return }
     let so_far = d.hits_so_far(w)
@@ -117,23 +125,26 @@ priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
     let lo: f64 = 0.0
     let hi: f64 = 0.0
     for i in first..last {
-        let y = level(t.values[w.hits[i].1])
+        let ev = unwrap_watch_val(t, t.values[w.hits[i].1], field)
+        let y = level(ev)
         lo = if y < lo { y } else { lo }
         hi = if y > hi { y } else { hi }
     }
     let span = if hi - lo > 0.0 { hi - lo } else { 1.0 }
     let bar = wide / TAPE.to_f32()
     let label_style = v.style(rippope.text_style(pal.text_secondary, 10.5, ui.FACE_REGULAR))
+    let eff_now: Option<judge.Value> = if now is .Some(x) { .Some(unwrap_watch_val(t, x, field)) } else { .None }
     v.col("tape_box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 3.0 }) { v =>
-        v.text("tape_label", watch_tape_label(t, w, now), label_style)
+        v.text("tape_label", watch_tape_label(t, w, eff_now), label_style)
         v.col("tape", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 34.0 } }) { v =>
             boxed(mut v, ui.Rect { x: 0.0, y: 0.0, w: wide, h: 34.0 }, pal.bg_well, 3.0, pal.border_subtle)
             for i in first..last {
                 let id = w.hits[i].1
-                let share = ((level(t.values[id]) - lo) / span).to_f32()
+                let ev = unwrap_watch_val(t, t.values[id], field)
+                let share = ((level(ev) - lo) / span).to_f32()
                 let h = 3.0 + share * 25.0
                 let cur = i + 1 == so_far
-                let ink = kind_ink(t.values[id].kind)
+                let ink = kind_ink(ev.kind)
                 rippope.slab(mut v, (i - first).to_f32() * bar + 2.0, 31.0 - h, bar - 2.0, h, if cur { rippope.rgb(0xFFF1D0u32) } else if i < so_far { ink } else { ui.Color.with_alpha(ink, 0.25) }, 1.5)
             }
         }
@@ -297,7 +308,8 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
                 v.text("value", if now is .Some(x) { value_line(x) } else { "out of reach here" }, v.style(rippope.text_style(ink, 13.0, look.output_face)))
             }
             if !w.hits.is_empty() {
-                draw_tape(mut v, s, world, look, pal, w, now, inner_w)
+                let watch_field: Option<str> = if matched_plant is .Some(plant) { plant.choice.field.clone() } else { .None }
+                draw_tape(mut v, s, world, look, pal, w, now, watch_field, inner_w)
             }
         }
     }

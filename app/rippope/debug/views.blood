@@ -531,6 +531,14 @@ priv fn draw_pointer_flags_at(
     }
 }
 
+priv fn pointer_names(m: Machine) -> Vec<str> {
+    let out: Vec<str> = [m.name.clone()]
+    if m.choice.field is .Some(fname) && fname != m.name {
+        out.push(fname.clone())
+    }
+    out
+}
+
 priv fn graph_frame_edges(
     t: judge.Trace,
     m: Machine,
@@ -543,14 +551,14 @@ priv fn graph_frame_edges(
     let moving = a.changed && a.land < 1.0
     let u = ease(a.land)
     let now_edges: Vec<viz.GraphEdge> = match g.source {
-        .Matrix => if viz.edges_of_matrix(t.values, now) is .Some((_, es)) { es } else { [] },
+        .Matrix => if viz.edges_of_matrix_with_empty(t.values, now, g.empty_val) is .Some((_, es)) { es } else { [] },
         .Lists => if viz.edges_of(t.values, now) is .Some((_, es)) { es } else { [] },
     }
     let old_edges: Vec<viz.GraphEdge> = if moving {
         if a.before is .Some(raw_b) {
             if view_value(t, m, raw_b) is .Some(b) {
                 match g.source {
-                    .Matrix => if viz.edges_of_matrix(t.values, b) is .Some((_, es)) { es } else { [] },
+                    .Matrix => if viz.edges_of_matrix_with_empty(t.values, b, g.empty_val) is .Some((_, es)) { es } else { [] },
                     .Lists => if viz.edges_of(t.values, b) is .Some((_, es)) { es } else { [] },
                 }
             } else {
@@ -946,7 +954,7 @@ priv fn draw_graph(
     let edge_base = rippope.blend(hue, ink_bg, 0.40)
     let gold = rippope.rgb(rippope.GOLD)
 
-    let flags = pointer_flags(d, [m.name.clone()])
+    let flags = pointer_flags(d, pointer_names(m))
     let active_nodes = current_nodes(d, t, m, now_ns)
     let glow_nodes: Vec<u64> = []
     for idx in active_nodes {
@@ -1134,7 +1142,7 @@ priv fn draw_forest(
     }
     v.tris(mesh.tris)
 
-    let flags = pointer_flags(d, [m.name.clone()])
+    let flags = pointer_flags(d, pointer_names(m))
     let active_nodes = current_nodes(d, t, m, now_ns)
     for i in 0..par_now.len() {
         if !shown[i] {
@@ -1291,7 +1299,7 @@ priv fn draw_array_tree(
             }
         }
     }
-    let flags = pointer_flags(d, [m.name.clone()])
+    let flags = pointer_flags(d, pointer_names(m))
     draw_pointer_flags_at(mut v, face, flags, pts, ti.shown, box_h * 0.5 + (if ranges.is_empty() { 4.0 } else { 14.0 }))
 }
 
@@ -1395,7 +1403,7 @@ priv fn draw_bars(
         }
     }
 
-    let flags = pointer_flags(d, [m.name.clone()])
+    let flags = pointer_flags(d, pointer_names(m))
     draw_pointer_flags_at(mut v, face, flags, col_pts, col_shown, 0.0)
 }
 
