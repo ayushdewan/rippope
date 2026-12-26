@@ -4,6 +4,7 @@ import auth from "@convex-dev/auth/convex.config.js";
 import authPassword from "@convex-dev/auth/components/password/convex.config.js";
 import authUsername from "@convex-dev/auth/components/username/convex.config.js";
 import daytona from "@daytona/convex/convex.config.js";
+import presence from "@convex-dev/presence/convex.config.js";
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 
 const app = defineApp({
@@ -23,6 +24,7 @@ app.use(daytona, {
     DAYTONA_WEBHOOK_SECRET: app.env.DAYTONA_WEBHOOK_SECRET,
   },
 });
+app.use(presence);
 app.use(rateLimiter);
 
 export default app;

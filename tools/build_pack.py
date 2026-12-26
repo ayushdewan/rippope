@@ -138,6 +138,8 @@ def pack_meta(packs):
             tests = prob.get("tests", [])
             samples = prob.get("samples", 0)
             problems[f"{pid}/{prob['id']}"] = {
+                "chapter": prob["chapter"],
+                "title": prob["title"],
                 "hasTrials": len(tests) > 0,
                 "sampleCount": samples,
                 "hiddenCount": max(0, len(tests) - samples),

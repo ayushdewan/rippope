@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { LANG_CAPABILITIES, parseClientSessionId, parseProblemId, parseVaultKey } from "./protocol";
+import {
+  LANG_CAPABILITIES,
+  parseClientSessionId,
+  parseJoinCode,
+  parseProblemId,
+  parseVaultKey,
+} from "./protocol";
 
 describe("protocol boundary parsers", () => {
   it("accepts valid vault keys and rejects path traversal or unknown shapes", () => {
@@ -19,6 +25,17 @@ describe("protocol boundary parsers", () => {
       },
     });
     expect(parseVaultKey("solutions/cses/1068.blood").ok).toBe(true);
+    expect(parseVaultKey("matches/k17abc/cses/1068.cpp")).toEqual({
+      ok: true,
+      value: {
+        kind: "match_draft",
+        raw: "matches/k17abc/cses/1068.cpp",
+        matchId: "k17abc",
+        pack: "cses",
+        problem: "1068",
+        ext: "cpp",
+      },
+    });
     expect(parseVaultKey("cases/cses/1068.json").ok).toBe(true);
 
     expect(parseVaultKey("").ok).toBe(false);
@@ -26,6 +43,12 @@ describe("protocol boundary parsers", () => {
     expect(parseVaultKey("/progress").ok).toBe(false);
     expect(parseVaultKey("drafts/cses/1068.exe").ok).toBe(false);
     expect(parseVaultKey("secrets/token").ok).toBe(false);
+  });
+
+  it("normalizes and validates room join codes", () => {
+    expect(parseJoinCode(" k7m9pq ")).toEqual({ ok: true, value: "K7M9PQ" });
+    expect(parseJoinCode("short").ok).toBe(false);
+    expect(parseJoinCode("000000").ok).toBe(false);
   });
 
   it("validates problem ids against generated pack metadata", () => {
