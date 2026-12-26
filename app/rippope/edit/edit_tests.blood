@@ -100,21 +100,18 @@ test "inline viz lint updates live, validates vars, drives ? hover docs, and sur
 test "viz ? quick-docs tracks cursor column, supports click-to-pin and Opt+/ toggle, and Esc closes" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
     app.edit.open("int adj, bit;\n// viz: adj graph directed, bit fenwick\n", .Cpp)
-    // Put cursor on the first clause (`adj graph directed`).
     let pos1 = app.edit.ed.buf.line_col_to_byte(1, 12)
     app.edit.ed.buf.set_cursor(pos1, false)
     app.edit.sync(false)
     let .Some(h1) = app.edit.viz_help else { assert false; return }
     assert h1.title.contains("adj graph") && !h1.lines[0].contains("directed")
 
-    // Move cursor to the second clause (`bit fenwick`).
     let pos2 = app.edit.ed.buf.line_col_to_byte(1, 32)
     app.edit.ed.buf.set_cursor(pos2, false)
     app.edit.sync(false)
     let .Some(h2) = app.edit.viz_help else { assert false; return }
     assert h2.title.contains("bit fenwick")
 
-    // Click-to-pin and Opt+/ toggle + Esc close.
     let _ = update(mut app.edit, .VizHelpToggle, app.look, mut app.out)
     assert app.edit.viz_help_pinned
     let _ = update(mut app.edit, .Key { key: .Escape, mods: ui.Mods {}, vw: 600.0, vh: 600.0 }, app.look, mut app.out)

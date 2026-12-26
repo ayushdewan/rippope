@@ -830,7 +830,6 @@ test "Phase 2: bulk-trimmed 2D matrices, weighted empty=0 matrices, and keyword/
 }
 
 test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-depth across path compression" {
-    // S1: K_13 undirected (78 distinct edges <= 80) passes and places all labels within finite bounds.
     let vals: Vec<judge.Value> = []
     let rows13: Vec<u64> = []
     for u in 0..13 {
@@ -848,7 +847,6 @@ test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-
     let .Some(g13) = c13.graph else { assert false; return }
     assert g13.circular && g13.weighted
 
-    // Stress place_edge_labels on 78 weighted edges.
     let led: Vec<LabelEdge> = []
     let lnd: Vec<LabelNode> = []
     for i in 0..13 {
@@ -869,7 +867,6 @@ test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-
     let placed = place_edge_labels(led, lnd, LabelBounds { x: 10.0, y: 10.0, w: 480.0, h: 480.0 })
     assert placed.len() == 78
 
-    // K_14 (91 distinct edges > 80) cleanly rejects with actionable edge count.
     let rows14: Vec<u64> = []
     for u in 0..14 {
         let neigh: Vec<u64> = []
@@ -884,7 +881,6 @@ test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-
     let c14 = choose(vals, [k14], "adj", hint_for("adj", .Graph), .None, [])
     assert c14.pick == .HintFailed && c14.note.contains("edges")
 
-    // Forest computes max levels across all steps even after path compression flattens the final step.
     let deep_par = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "0", "1", "2", "3"]))
     let flat_par = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "0", "0", "0", "0"]))
     let cf = choose(vals, [deep_par, flat_par], "p", hint_for("p", .Forest), .None, [])
@@ -896,7 +892,6 @@ test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-
 test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree val/tag, iter segtree, negsize DSU, and nested field path" {
     let vals: Vec<judge.Value> = []
 
-    // Struct-edge graph: vector<vector<Edge>> with to=v w=cost + root=2 layout=circle dist=d parent=par color=vis
     let e01 = push_val(mut vals, judge.Value {
         name: "", kind: .Rec, size: 2, elements: 2, items: ["1", "7"], keys: ["v", "cost"], rows: [], kids: [], key_kids: [],
         iter_state: .None, iter_target: "", iter_path: [], hint: "",
@@ -916,7 +911,6 @@ test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree 
     let .Some(gl) = cg.graph else { assert false; return }
     assert gl.circular && gl.weighted && gl.dist_var == .Some("d") && gl.parent_var == .Some("par") && gl.color_var == .Some("vis")
 
-    // Lazy struct segtree (`val=sum tag=lazy layout=iter n=4`)
     let n0 = push_val(mut vals, judge.Value { name: "", kind: .Rec, size: 2, elements: 2, items: ["0", "0"], keys: ["sum", "lazy"], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
     let n1 = push_val(mut vals, judge.Value { name: "", kind: .Rec, size: 2, elements: 2, items: ["10", "2"], keys: ["sum", "lazy"], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
     let st_rec = push_val(mut vals, seq_of_kids(.Seq, [n0, n1, n1, n1]))
@@ -927,7 +921,6 @@ test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree 
     let .Some(sti) = cs.tree else { assert false; return }
     assert sti.iter_segtree && sti.val_field == .Some("sum") && sti.tag_field == .Some("lazy")
 
-    // Negative-size DSU (`mode=negsize size=sz`)
     let neg_dsu = push_val(mut vals, seq_ints(mut vals, .Seq, ["-3", "0", "0"]))
     let fh = parse_hints(["// viz: p forest mode=negsize size=sz"], "//")
     assert fh.len() == 1 && fh[0].mode == .Some("negsize") && fh[0].size_var == .Some("sz")
@@ -936,7 +929,6 @@ test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree 
     let .Some(fti) = cf_neg.tree else { assert false; return }
     assert fti.negsize && fti.size_var == .Some("sz")
 
-    // 0-indexed Fenwick (`base=0`)
     let fw0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "3", "2", "6"]))
     let fwh = parse_hints(["// viz: bit fenwick base=0"], "//")
     let cfw0 = choose(vals, [fw0], "bit", .Some(fwh[0].clone()), .None, [])
@@ -944,7 +936,6 @@ test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree 
     let .Some(bi0) = cfw0.bars else { assert false; return }
     assert bi0.base == 0 && bi0.count == 4
 
-    // Multi-level struct path (`a.inner.arr`)
     let inner_arr = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "5", "2", "3"]))
     let inner_rec = push_val(mut vals, judge.Value { name: "", kind: .Rec, size: 1, elements: 4, items: ["[0,5,2,3]"], keys: ["arr"], rows: [], kids: [inner_arr], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
     let outer_rec = push_val(mut vals, judge.Value { name: "a", kind: .Rec, size: 1, elements: 4, items: ["{arr}"], keys: ["inner"], rows: [], kids: [inner_rec], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
@@ -994,7 +985,6 @@ test "Phase 4b: bits, bars, intervals, and sparse lenses parse, validate, and ch
 test "Phase 5-6 experimental: linked list with Step.heap/@oid cycles, array-backed trie, and pointer trie" {
     let vals: Vec<judge.Value> = []
 
-    // Cyclic linked list in Step.heap: @1(10) -> @2(20) -> @1
     let p_to_2 = push_val(mut vals, judge.Value { name: "", kind: .Ptr, size: 1, elements: 1, items: ["@2"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "", oid: .None, ptr_oid: .Some(2) })
     let p_to_1 = push_val(mut vals, judge.Value { name: "", kind: .Ptr, size: 1, elements: 1, items: ["@1"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "", oid: .None, ptr_oid: .Some(1) })
     let v10 = push_val(mut vals, judge.Value { name: "", kind: .Int, size: 1, elements: 1, items: ["10"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
@@ -1008,10 +998,9 @@ test "Phase 5-6 experimental: linked list with Step.heap/@oid cycles, array-back
     let cl = choose(vals, [head_ptr], "head", .Some(lh[0].clone()), .None, [])
     assert cl.lens == .List && cl.pick == .Hinted
     let .Some(li) = cl.list_info else { assert false; return }
-    let .Some(lf) = extract_list(vals, [h1, h2], vals[head_ptr], li) else { assert false; return }
+    let .Some(lf) = extract_list(vals, .Some([h1, h2]), vals[head_ptr], li) else { assert false; return }
     assert lf.labels == ["10", "20"] && lf.oids == [1, 2] && lf.cycle_to == .Some(0)
 
-    // Array-backed trie `ch[3][3]`: 0 -a-> 1 -b-> 2
     let tr_grid = push_val(mut vals, judge.Value {
         name: "ch", kind: .Grid, size: 9, elements: 9,
         items: ["1", "0", "0", "0", "2", "0", "0", "0", "0"],
@@ -1023,6 +1012,6 @@ test "Phase 5-6 experimental: linked list with Step.heap/@oid cycles, array-back
     let ct = choose(vals, [tr_grid], "ch", .Some(th[0].clone()), .None, [])
     assert ct.lens == .Trie && ct.pick == .Hinted
     let .Some(ti) = ct.trie_info else { assert false; return }
-    let .Some(tnodes) = extract_trie(vals, [], vals[tr_grid], ti) else { assert false; return }
+    let .Some(tnodes) = extract_trie(vals, .Some([]), vals[tr_grid], ti) else { assert false; return }
     assert tnodes.len() == 3 && tnodes[1].edge_ch == "a" && tnodes[2].edge_ch == "b"
 }

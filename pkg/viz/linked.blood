@@ -17,13 +17,20 @@ pub struct TrieNode {
     pub edge_ch: str,
 }
 
-priv fn lookup_heap_oid(values: Vec<judge.Value>, heap: Vec<u64>, oid: u64) -> Option<u64> {
-    for hid in heap {
-        if hid < values.len() && values[hid].oid == .Some(oid) {
-            return .Some(hid)
+priv struct TrieRowEntry {
+    row_idx: u64,
+    node_idx: u64,
+}
+
+priv fn lookup_heap_oid(values: Vec<judge.Value>, heap: Option<Vec<u64>>, oid: u64) -> Option<u64> {
+    if heap is .Some(hids) {
+        for hid in hids {
+            if hid < values.len() && values[hid].oid == .Some(oid) {
+                return .Some(hid)
+            }
         }
+        return .None
     }
-    // Fallback for choose() when inspecting a trace without a step-scoped heap slice.
     let i = values.len()
     while i > 0 {
         i -= 1
@@ -104,7 +111,7 @@ priv fn node_label_for(values: Vec<judge.Value>, rv: judge.Value, val_field: Opt
     "•"
 }
 
-pub fn extract_list(values: Vec<judge.Value>, heap: Vec<u64>, v: judge.Value, info: ListInfo) -> Option<LinkedListFrame> {
+pub fn extract_list(values: Vec<judge.Value>, heap: Option<Vec<u64>>, v: judge.Value, info: ListInfo) -> Option<LinkedListFrame> {
     if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
         return .Some(LinkedListFrame { labels: [], oids: [], doubly: info.doubly, cycle_to: .None })
     }
@@ -192,74 +199,70 @@ priv fn ascii_char_str(code: u8) -> str {
     "?"
 }
 
-pub fn extract_trie(values: Vec<judge.Value>, heap: Vec<u64>, v: judge.Value, info: TrieInfo) -> Option<Vec<TrieNode>> {
-    if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+priv fn extract_array_trie(values: Vec<judge.Value>, v: judge.Value, info: TrieInfo) -> Option<Vec<TrieNode>> {
+    let rows: u64 = if v.kind == .Grid { v.rows.len() } else { v.kids.len() }
+    if rows == 0 {
         return .Some([])
     }
-    // Path 1: Array-backed trie (`int ch[MAXN][26]` or `Vec<[i32; 26]>`).
-    if v.kind is .Grid | .Seq {
-        let rows: u64 = if v.kind == .Grid { v.rows.len() } else { v.kids.len() }
-        if rows == 0 {
-            return .Some([])
-        }
-        let nodes: Vec<TrieNode> = [TrieNode { id: 0, label: "root", terminal: false, parent: -1, edge_ch: "" }]
-        let visited_row: Vec<u64> = [0]
-        let q: Vec<(u64, u64)> = [(0, 0)] // (row_idx, node_idx)
-        let qhead: u64 = 0
-        while qhead < q.len() && nodes.len() < 40 {
-            let (r, pidx) = q[qhead]
-            qhead += 1
-            if v.kind == .Grid {
-                if r >= v.rows.len() { continue }
-                let off: u64 = 0
-                for ri in 0..r { off += v.rows[ri] }
-                let w = v.rows[r]
-                for c in 0..w {
-                    let flat = off + c
-                    if flat >= v.items.len() { break }
-                    if parse_nonneg(v.items[flat]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+    let nodes: Vec<TrieNode> = [TrieNode { id: 0, label: "root", terminal: false, parent: -1, edge_ch: "" }]
+    let visited_row: Vec<u64> = [0]
+    let q: Vec<TrieRowEntry> = [TrieRowEntry { row_idx: 0, node_idx: 0 }]
+    let qhead: u64 = 0
+    while qhead < q.len() && nodes.len() < 40 {
+        let r = q[qhead].row_idx
+        let pidx = q[qhead].node_idx
+        qhead += 1
+        if v.kind == .Grid {
+            if r >= v.rows.len() { continue }
+            let off: u64 = 0
+            for ri in 0..r { off += v.rows[ri] }
+            let w = v.rows[r]
+            for c in 0..w {
+                let flat = off + c
+                if flat >= v.items.len() { break }
+                if parse_nonneg(v.items[flat]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+                    visited_row.push(child_r)
+                    let nidx = nodes.len()
+                    let ch = ascii_char_str(info.alpha_base + c.to_u8())
+                    nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: move ch })
+                    q.push(TrieRowEntry { row_idx: child_r, node_idx: nidx })
+                    if nodes.len() >= 40 { break }
+                }
+            }
+        } else {
+            if r >= v.kids.len() { continue }
+            let rkid = v.kids[r]
+            if rkid >= values.len() { continue }
+            let rv = values[rkid]
+            if rv.kind == .Seq {
+                for c in 0..rv.items.len() {
+                    if parse_nonneg(rv.items[c]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
                         visited_row.push(child_r)
                         let nidx = nodes.len()
                         let ch = ascii_char_str(info.alpha_base + c.to_u8())
                         nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: move ch })
-                        q.push((child_r, nidx))
+                        q.push(TrieRowEntry { row_idx: child_r, node_idx: nidx })
                         if nodes.len() >= 40 { break }
                     }
                 }
-            } else {
-                if r >= v.kids.len() { continue }
-                let rkid = v.kids[r]
-                if rkid >= values.len() { continue }
-                let rv = values[rkid]
-                if rv.kind == .Seq {
-                    for c in 0..rv.items.len() {
-                        if parse_nonneg(rv.items[c]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
-                            visited_row.push(child_r)
-                            let nidx = nodes.len()
-                            let ch = ascii_char_str(info.alpha_base + c.to_u8())
-                            nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: move ch })
-                            q.push((child_r, nidx))
-                            if nodes.len() >= 40 { break }
-                        }
-                    }
-                } else if rv.kind == .Map {
-                    let lim = std.num.min(rv.keys.len(), rv.items.len())
-                    for j in 0..lim {
-                        if parse_nonneg(rv.items[j]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
-                            visited_row.push(child_r)
-                            let nidx = nodes.len()
-                            nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: rv.keys[j].clone() })
-                            q.push((child_r, nidx))
-                            if nodes.len() >= 40 { break }
-                        }
+            } else if rv.kind == .Map {
+                let lim = std.num.min(rv.keys.len(), rv.items.len())
+                for j in 0..lim {
+                    if parse_nonneg(rv.items[j]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+                        visited_row.push(child_r)
+                        let nidx = nodes.len()
+                        nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: rv.keys[j].clone() })
+                        q.push(TrieRowEntry { row_idx: child_r, node_idx: nidx })
+                        if nodes.len() >= 40 { break }
                     }
                 }
             }
         }
-        return .Some(nodes)
     }
+    .Some(nodes)
+}
 
-    // Path 2: Pointer / Box / Record trie.
+priv fn extract_record_trie(values: Vec<judge.Value>, heap: Option<Vec<u64>>, v: judge.Value, info: TrieInfo) -> Option<Vec<TrieNode>> {
     let root_rec: Option<judge.Value> = if v.kind == .Ptr {
         if v.ptr_oid is .Some(oid) {
             if lookup_heap_oid(values, heap, oid) is .Some(hid) { .Some(values[hid].clone()) } else { .None }
@@ -353,6 +356,16 @@ pub fn extract_trie(values: Vec<judge.Value>, heap: Vec<u64>, v: judge.Value, in
     .Some(nodes)
 }
 
+pub fn extract_trie(values: Vec<judge.Value>, heap: Option<Vec<u64>>, v: judge.Value, info: TrieInfo) -> Option<Vec<TrieNode>> {
+    if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+        return .Some([])
+    }
+    if v.kind is .Grid | .Seq {
+        return extract_array_trie(values, v, info)
+    }
+    extract_record_trie(values, heap, v, info)
+}
+
 priv fn try_choose_list(
     values: Vec<judge.Value>,
     ids: Vec<u64>,
@@ -374,7 +387,7 @@ priv fn try_choose_list(
         if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
             continue
         }
-        if extract_list(values, [], v, info).is_some() {
+        if extract_list(values, .None, v, info).is_some() {
             saw_valid = true
         } else {
             return .Some(Choice.failed(.WrongKind { lens: .List, expected: "a linked node (pass next=<field> if struct has multiple links) or list container" }))
@@ -424,7 +437,7 @@ priv fn try_choose_trie(
         if v.kind is .Grid | .Seq {
             array_backed = true
         }
-        let .Some(nodes) = extract_trie(values, [], v, base_info) else {
+        let .Some(nodes) = extract_trie(values, .None, v, base_info) else {
             return .Some(Choice.failed(.WrongKind { lens: .Trie, expected: "a trie node (pass children=<field>) or 2D transition array" }))
         }
         saw_valid = true

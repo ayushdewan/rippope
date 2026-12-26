@@ -2027,7 +2027,7 @@ priv fn draw_list(
     let .Some(raw_now) = a.now else { return }
     let .Some(now) = view_value(t, m, raw_now) else { return }
     let heap: Vec<u64> = if d.pos < t.steps.len() { t.steps[d.pos].heap.clone() } else { [] }
-    let .Some(frame) = viz.extract_list(t.values, heap, now, li) else { return }
+    let .Some(frame) = viz.extract_list(t.values, .Some(heap), now, li) else { return }
     let n = frame.labels.len()
     let muted = rippope.rgb(0x8C7D92u32)
     if n == 0 {
@@ -2095,7 +2095,6 @@ priv fn draw_list(
         words_at(mut v, "→ ∅", ui.Rect { x: lx + box_w * 0.5 + 3.0, y: ly - 7.0, w: 28.0, h: 14.0 }, 9.5, face, muted, .Left)
     }
 
-    // Attach cursor pointer flags matching node `oid`s from in-scope Ptr variables.
     let flags: Vec<(str, u64)> = []
     if d.pos < t.steps.len() {
         for vid in t.steps[d.pos].values {
@@ -2127,7 +2126,7 @@ priv fn draw_trie(
     let .Some(raw_now) = a.now else { return }
     let .Some(now) = view_value(t, m, raw_now) else { return }
     let heap: Vec<u64> = if d.pos < t.steps.len() { t.steps[d.pos].heap.clone() } else { [] }
-    let .Some(nodes) = viz.extract_trie(t.values, heap, now, ti) else { return }
+    let .Some(nodes) = viz.extract_trie(t.values, .Some(heap), now, ti) else { return }
     if nodes.is_empty() {
         return
     }

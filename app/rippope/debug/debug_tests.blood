@@ -1093,13 +1093,11 @@ test "Step Over, Step Into, Step Out, pure F-keys, sibling recursion frame_id, a
         let .Some(t) = app.debug.trace.clone() else { assert false; return }
         assert t.steps[0].frame_id != 0
 
-        // Step Out at top-level main is disabled and does not advance.
         assert !app.debug.can_step_out()
         let before_pos = app.debug.pos
         let _ = update(mut app.debug, .StepOut, app.look, mut app.out)
         assert app.debug.pos == before_pos
 
-        // F10 steps over fib(3) in one move from the `int ans = fib(3);` call line (line 9, 0-based).
         let call_step: Option<u64> = .None
         for i in 0..t.steps.len() {
             if t.steps[i].depth == 1 && t.steps[i].line == 9 {
@@ -1113,13 +1111,11 @@ test "Step Over, Step Into, Step Out, pure F-keys, sibling recursion frame_id, a
         assert app.debug.pos > cs + 1 && t.steps[app.debug.pos].depth == 1
         assert app.debug.story().contains("Stepped over")
 
-        // F11 steps into fib(3).
         app.debug.seek(cs, app.look.now_ns, mut app.out)
         let _ = update(mut app.debug, .StepInto, app.look, mut app.out)
         assert app.debug.pos == cs + 1 && t.steps[app.debug.pos].depth == 2
         assert app.debug.can_step_out()
 
-        // Find two consecutive sibling frames at depth 3 (fib(k-1) -> fib(k-2)) and verify distinct frame_id + StepOut stops at sibling.
         let sib_step: Option<u64> = .None
         for i in 0..t.steps.len() - 1 {
             let a = t.steps[i]
@@ -1135,14 +1131,12 @@ test "Step Over, Step Into, Step Out, pure F-keys, sibling recursion frame_id, a
         assert app.debug.pos == ss + 1
         assert !app.debug.same_call()
 
-        // Watch break stops Step Over early inside callee.
         app.debug.watch("g")
         app.debug.stop_on_watch = true
         app.debug.seek(cs, app.look.now_ns, mut app.out)
         let _ = update(mut app.debug, .StepOver, app.look, mut app.out)
         assert t.steps[app.debug.pos].depth > 1 && app.debug.story().contains("watched change")
 
-        // Verify F10/F11/Shift+F11 key bindings through scene input and confirm no single-letter N/I/O stepping.
         app.debug.stop_on_watch = false
         let w = ui.Scene.open<rippope.Msg>(512, 1280.0, 800.0)
         let sh = ui.FakeShell {}

@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""4-language stress harness for rippope's debugger tracers and factory limits.
-
-Runs real C++, Python, Rust, and Blood fixtures covering:
-  S1: Dense weighted complete graph K_13 (78 undir edges)
-  S2: Deep recursion (depth 2000/4100 in C++/Rust/Blood, 500 in Python)
-  S3: Large 2e5 static/preallocated arrays (511 active passes vs 512 active overloads)
-  S6: Rapid mutation loop hitting MAX_STEPS = 3000 and verifying trace.txt <= 32 MiB
-"""
 import os
 import pathlib
 import shutil

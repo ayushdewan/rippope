@@ -602,7 +602,53 @@ priv fn method_tail(call: str) -> str {
     }
 }
 
-/// Propagates a hinted variable's viz hint to `self`/`this` when every call site into `call` invokes `<var>.<method>(`.
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn call_receiver_on_line(line: str, mname: str) -> Option<str> {
+    if mname.is_empty() || line.len() < mname.len() + 2 {
+        return .None
+    }
+    let found: Option<str> = .None
+    let pat = "${mname}("
+    let plen = pat.len()
+    let i: u64 = 0
+    while i + plen <= line.len() {
+        if line[i..i + plen] == pat {
+            let recv_end: Option<u64> = if i >= 1 && line.byte(i - 1) == '.' {
+                .Some(i - 1)
+            } else if i >= 2 && line.byte(i - 2) == '-' && line.byte(i - 1) == '>' {
+                .Some(i - 2)
+            } else {
+                .None
+            }
+            if recv_end is .Some(end) && end > 0 {
+                let start = end
+                while start > 0 && is_ident_byte(line.byte(start - 1)) {
+                    start -= 1
+                }
+                if start < end {
+                    let first = line.byte(start)
+                    let valid_start = !(first >= '0' && first <= '9')
+                    let clean_left = start == 0 || (line.byte(start - 1) != '.' && line.byte(start - 1) != '>')
+                    if valid_start && clean_left {
+                        let recv = line[start..end].clone()
+                        if found is .Some(prev) && prev != recv {
+                            return .None
+                        }
+                        found = .Some(move recv)
+                    }
+                }
+            }
+            i += plen
+        } else {
+            i += 1
+        }
+    }
+    found
+}
+
 priv fn receiver_hint_for(t: judge.Trace, call: str, hints: Vec<viz.Hint>, source_texts: Vec<str>) -> Option<viz.Hint> {
     if hints.is_empty() {
         return .None
@@ -616,19 +662,25 @@ priv fn receiver_hint_for(t: judge.Trace, call: str, hints: Vec<viz.Hint>, sourc
             continue
         }
         if prev.line >= source_texts.len() {
-            continue
+            return .None
         }
-        let line = source_texts[prev.line]
+        let .Some(recv) = call_receiver_on_line(source_texts[prev.line], mname) else {
+            return .None
+        }
+        let site_hint: Option<viz.Hint> = .None
         for h in hints {
-            let dot_call = "${h.var}.${mname}("
-            let arrow_call = "${h.var}->${mname}("
-            if line.contains(dot_call) || line.contains(arrow_call) {
-                if matched is .Some(existing) && existing.var != h.var {
-                    return .None
-                }
-                matched = .Some(h.clone())
+            if h.var == recv {
+                site_hint = .Some(h.clone())
+                break
             }
         }
+        let .Some(sh) = site_hint else {
+            return .None
+        }
+        if matched is .Some(existing) && existing.var != sh.var {
+            return .None
+        }
+        matched = .Some(move sh)
     }
     matched
 }
