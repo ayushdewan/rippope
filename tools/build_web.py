@@ -15,6 +15,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import urllib.request
 
 from fontTools import subset
@@ -115,16 +116,59 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     for part in ("art", "fonts"):
         (OUT / part).mkdir(parents=True)
-    path = os.pathsep.join(["/opt/homebrew/opt/lld/bin", "/usr/bin", os.environ["PATH"], str(pathlib.Path.home() / ".blood" / "bin")])
+    path = os.pathsep.join([
+        "/opt/homebrew/bin",
+        "/opt/homebrew/opt/lld/bin",
+        os.environ["PATH"],
+        "/usr/bin",
+        str(pathlib.Path.home() / ".blood" / "bin"),
+    ])
+    env = {**os.environ, "PATH": path}
+
     subprocess.run(
-        ["blood", "build", "web", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "-o", OUT / "rippope.wasm"],
-        cwd=ROOT, env={**os.environ, "PATH": path}, check=True,
+        [
+            sys.executable,
+            str(ROOT / "tools" / "build_pack.py"),
+            "--redact-hidden",
+            str(ROOT / "app" / "web" / "packs_web.blood"),
+            "--meta",
+            str(ROOT / "convex" / "lib" / "packs_meta.json"),
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
     )
+
+    subprocess.run(
+        [
+            "blood",
+            "build",
+            "grader",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--emit",
+            "cdylib",
+            "-o",
+            str(ROOT / "convex" / "grader.wasm"),
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+
+    web_wasm = OUT / "rippope.wasm"
+    subprocess.run(
+        ["blood", "build", "web", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "-o", str(web_wasm)],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+    if b"2999999997" in web_wasm.read_bytes():
+        raise SystemExit("Hidden test sentinel leaked into build/web/rippope.wasm")
+
     build_fonts()
     build_art()
-    for path in (ROOT / "web").iterdir():
-        shutil.copy(path, OUT)
-    shutil.copy(RESOURCES / "debug" / "trace_py.py", OUT)
+    subprocess.run(["npm", "run", "build:web"], cwd=ROOT, env=env, check=True)
     total = sum(p.stat().st_size for p in OUT.rglob("*") if p.is_file())
     print(f"build/web is ready, {total / 1e6:.1f} MB. Try it with: python3 -m http.server -d build/web 8000")
 

@@ -14,7 +14,16 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ENV = {**os.environ, "PATH": os.pathsep.join(["/usr/bin", os.environ["PATH"], str(pathlib.Path.home() / ".blood" / "bin")])}
+ENV = {
+    **os.environ,
+    "PATH": os.pathsep.join([
+        "/opt/homebrew/bin",
+        "/opt/homebrew/opt/lld/bin",
+        os.environ["PATH"],
+        "/usr/bin",
+        str(pathlib.Path.home() / ".blood" / "bin"),
+    ]),
+}
 
 # What each part may use. `blood check` does not refuse a package that is used without being declared, so this is
 # the only thing that keeps the layers apart. Think twice before adding to it.
@@ -39,7 +48,8 @@ ALLOWED = {
     "app/rippope/dev": ["app/rippope", "pkg/render", "ui"],
     "app/rippope": ["app/rippope/map", "app/rippope/prefs", "app/rippope/debug", "app/rippope/run", "app/rippope/edit", "app/rippope/dev", "pkg/vault", "pkg/campaign",
                     "pkg/content", "pkg/judge", "pkg/lang", "pkg/editor", "pkg/piece_table", "pkg/game", "pkg/sfx", "pkg/render", "syntax", "image", "ui", "bgpu"],
-    "app/web": ["app/rippope", "app/rippope/edit", "app/rippope/run", "app/rippope/prefs", "pkg/vault", "pkg/sfx", "pkg/render", "pkg/lang", "pkg/judge", "ui"],
+    "app/web": ["app/rippope", "app/rippope/edit", "app/rippope/run", "app/rippope/prefs", "pkg/content", "pkg/vault", "pkg/sfx", "pkg/render", "pkg/lang", "pkg/judge", "ui"],
+    "app/grader": ["pkg/content", "pkg/judge", "pkg/lang"],
 }
 
 
@@ -65,6 +75,52 @@ def desktop():
 
 def web():
     return subprocess.run([ROOT / "tools" / "build_web.py"], cwd=ROOT, env=ENV).returncode == 0
+
+
+def backend():
+    specs_text = (ROOT / "pkg" / "lang" / "specs.blood").read_text()
+    proto_text = (ROOT / "convex" / "lib" / "protocol.ts").read_text()
+
+    blood_caps = {}
+    for block in re.findall(r"const (?:CPP|PYTHON|BLOOD|RUST): Spec = Spec \{.*?\n\}", specs_text, re.S):
+        lang_id = re.search(r'id:\s*"([^"]+)"', block).group(1)
+        ext = re.search(r'ext:\s*"([^"]+)"', block).group(1)
+        judge = re.search(r"in_browser:\s*(true|false)", block).group(1) == "true"
+        trace = re.search(r"traces_in_browser:\s*(true|false)", block).group(1) == "true"
+        blood_caps[lang_id] = (ext, judge, trace)
+
+    ts_caps = {}
+    for m in re.finditer(
+        r'(\w+):\s*\{\s*ext:\s*"([^"]+)",\s*compileLimitMs:\s*[\d_]+,\s*judgeEnabled:\s*(true|false),\s*traceEnabled:\s*(true|false)\s*\}',
+        proto_text,
+    ):
+        ts_caps[m.group(1)] = (m.group(2), m.group(3) == "true", m.group(4) == "true")
+
+    if blood_caps != ts_caps:
+        print(f"Language capability mismatch:\n  specs.blood: {blood_caps}\n  protocol.ts: {ts_caps}")
+        return False
+
+    legacy_workers = [
+        "web/clang-worker.js",
+        "web/run-worker.js",
+        "web/python-worker.js",
+        "web/harness.py",
+        "web/judge.js",
+    ]
+    leftover = [p for p in legacy_workers if (ROOT / p).exists()]
+    if leftover:
+        print(f"Legacy browser worker files must stay removed: {leftover}")
+        return False
+
+    for cmd in (
+        ["npm", "run", "typecheck:convex"],
+        ["npm", "run", "test:backend"],
+        ["npx", "tsc", "-p", "web/tsconfig.json", "--noEmit"],
+        [sys.executable, "-m", "py_compile", str(ROOT / "sandbox" / "runner.py")],
+    ):
+        if subprocess.run(cmd, cwd=ROOT, env=ENV).returncode != 0:
+            return False
+    return True
 
 
 def deps():
@@ -116,7 +172,7 @@ def deps():
     return good
 
 
-STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web}
+STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web, "backend": backend}
 
 
 def main():

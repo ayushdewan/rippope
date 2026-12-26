@@ -101,7 +101,12 @@ struct ProblemData {
 /// Reads every pack that comes with the app.
 pub fn load() -> Library {
     // The data is part of the program, and a test reads it all.
-    read(PACKS_DATA) ?? Library { packs: [], chapters: [], problems: [] }
+    load_json(PACKS_DATA)
+}
+
+/// Reads packs from a caller-supplied JSON string (such as redacted web packs).
+pub fn load_json(json: str) -> Library {
+    read(json) ?? Library { packs: [], chapters: [], problems: [] }
 }
 
 /// Reads packs from JSON. Nothing if any of it makes no sense.

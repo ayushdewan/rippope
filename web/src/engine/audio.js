@@ -5,14 +5,16 @@ export class Mixer {
     constructor() {
         this.clips = new Map();
         this.muted = false;
+        this.abort = new AbortController();
         const wake = () => {
             this.context ??= new AudioContext({ sampleRate: RATE });
             this.context.resume();
         };
-        for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, wake, { capture: true });
+        for (const kind of ['pointerdown', 'keydown']) {
+            addEventListener(kind, wake, { capture: true, signal: this.abort.signal });
+        }
     }
 
-    // `samples` alternates left and right.
     upload(slot, samples) {
         const clip = new AudioBuffer({ length: Math.max(1, samples.length >> 1), numberOfChannels: 2, sampleRate: RATE });
         for (const side of [0, 1]) {
@@ -27,5 +29,11 @@ export class Mixer {
         const source = new AudioBufferSourceNode(this.context, { buffer: this.clips.get(slot), playbackRate: pitch });
         source.connect(new GainNode(this.context, { gain })).connect(new StereoPannerNode(this.context, { pan })).connect(this.context.destination);
         source.start();
+    }
+
+    destroy() {
+        this.abort.abort();
+        this.context?.close().catch(() => {});
+        this.context = undefined;
     }
 }

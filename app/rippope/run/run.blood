@@ -293,7 +293,7 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
     out.say("Compiling & running ${l.label()} against ${total} ${what}${if total == 1 { "test" } else { "tests" }}…")
     out.play(.JudgeStart, 0.65, 1.0)
     out.ask(.Judge { req: judge.Request {
-        run: s.run, problem_idx: room, lang: l, source: source.clone(), time_limit_ms: p.time_limit_ms, memory_limit_mb: p.memory_limit_mb,
+        run: s.run, problem_idx: room, problem_id: p.id.clone(), is_official: kind == .Official, lang: l, source: source.clone(), time_limit_ms: p.time_limit_ms, memory_limit_mb: p.memory_limit_mb,
         checker: p.checker, cases: move cases,
     } })
 }

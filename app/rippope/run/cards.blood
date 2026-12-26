@@ -153,6 +153,13 @@ pub fn mark_tokens(text: str, other: str) -> Vec<Mark> {
 /// Marks for a sample's expected answer. A failing answer to a problem with many right ones cannot
 /// be compared number by number, so nothing is marked.
 pub fn expected_marks(checker: judge.Checker, expected: str, r: judge.TestCaseResult) -> Vec<Mark> {
+    if !r.marks.is_empty() {
+        let out: Vec<Mark> = []
+        for m in r.marks {
+            out.push(if m == 1u8 { .Hit } else if m == 2u8 { .Miss } else { .Plain })
+        }
+        return out
+    }
     if r.verdict == .Accepted {
         mark_tokens(expected, expected)
     } else if checker != .Exact {
@@ -887,20 +894,24 @@ priv fn draw_hidden_detail(mut v: ui.View<rippope.Msg>, s: State, world: rippope
     if r.verdict == .Accepted {
         wells.push(make_well(look, "Result", "Matched in ${r.runtime_ms} ms", [], false, false))
     } else if r.verdict == .WrongAnswer {
-        let want = ""
-        let got = ""
-        for line in r.diff_lines {
-            if line.kind == .Expected {
-                want.push(line.text)
-                want.push("\n")
-            } else if line.kind == .Actual {
-                got.push(line.text)
-                got.push("\n")
+        if r.diff_lines.is_empty() {
+            wells.push(make_well(look, "Result", "Output differed on hidden test (${r.runtime_ms} ms)", [], false, true))
+        } else {
+            let want = ""
+            let got = ""
+            for line in r.diff_lines {
+                if line.kind == .Expected {
+                    want.push(line.text)
+                    want.push("\n")
+                } else if line.kind == .Actual {
+                    got.push(line.text)
+                    got.push("\n")
+                }
             }
+            let many = world.problem().checker != .Exact
+            wells.push(make_well(look, if many { "One valid answer" } else { "Wanted" }, want, if many { [] } else { mark_tokens(want, got) }, false, false))
+            wells.push(make_well(look, "Yours", got, if many { [] } else { mark_tokens(got, want) }, false, many))
         }
-        let many = world.problem().checker != .Exact
-        wells.push(make_well(look, if many { "One valid answer" } else { "Wanted" }, want, if many { [] } else { mark_tokens(want, got) }, false, false))
-        wells.push(make_well(look, "Yours", got, if many { [] } else { mark_tokens(got, want) }, false, many))
     } else {
         wells.push(make_well(look, "What happened", r.stderr, [], false, true))
     }
