@@ -709,6 +709,18 @@ pub fn choose(
     if try_choose_forest(values, eff_ids, hint, chosen) is .Some(dc) {
         return attach_field(move dc, resolved_field)
     }
+    if try_choose_bits(values, eff_ids, hint, chosen) is .Some(bc) {
+        return attach_field(move bc, resolved_field)
+    }
+    if try_choose_bars(values, eff_ids, hint, chosen) is .Some(chc) {
+        return attach_field(move chc, resolved_field)
+    }
+    if try_choose_intervals(values, eff_ids, hint, chosen) is .Some(ic) {
+        return attach_field(move ic, resolved_field)
+    }
+    if try_choose_sparse(values, eff_ids, hint, chosen) is .Some(spc) {
+        return attach_field(move spc, resolved_field)
+    }
 
     let hinted_graph = if hint is .Some(h) { h.lens == .Graph } else { false }
     if !hinted_graph {

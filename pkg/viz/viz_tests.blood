@@ -956,3 +956,40 @@ test "Phase 4a: graph struct edges, root/layout/companion options, lazy segtree 
     let cm = choose(vals, [outer_rec], "a", .Some(mh[0].clone()), .None, [])
     assert cm.lens == .Segtree && cm.field == .Some("inner.arr")
 }
+
+test "Phase 4b: bits, bars, intervals, and sparse lenses parse, validate, and choose cleanly" {
+    let vals: Vec<judge.Value> = []
+
+    let mask_v = push_val(mut vals, judge.Value { name: "mask", kind: .Int, size: 1, elements: 1, items: ["42"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
+    let bh = parse_hints(["// viz: mask bits width=8"], "//")
+    assert bh.len() == 1 && bh[0].width == .Some(8)
+    let cb = choose(vals, [mask_v], "mask", .Some(bh[0].clone()), .None, [])
+    assert cb.lens == .Bits
+    let .Some(bi) = cb.bits else { assert false; return }
+    assert bi.width == 8
+
+    let arr_v = push_val(mut vals, seq_ints(mut vals, .Seq, ["3", "1", "4", "1", "5"]))
+    let ch = parse_hints(["// viz: a bars"], "//")
+    let cbars = choose(vals, [arr_v], "a", .Some(ch[0].clone()), .None, [])
+    assert cbars.lens == .Bars
+    let .Some(bar_info) = cbars.bars else { assert false; return }
+    assert bar_info.count == 5
+
+    let p0 = push_val(mut vals, pair_val(mut vals, "1", "4"))
+    let p1 = push_val(mut vals, pair_val(mut vals, "2", "7"))
+    let iv_v = push_val(mut vals, seq_of_kids(.Seq, [p0, p1]))
+    let ih = parse_hints(["// viz: segs intervals"], "//")
+    let civ = choose(vals, [iv_v], "segs", .Some(ih[0].clone()), .None, [])
+    assert civ.lens == .Intervals
+    let .Some(ivi) = civ.intervals else { assert false; return }
+    assert ivi.min_x == 1 && ivi.max_x == 7 && ivi.count == 2
+
+    let sr0 = push_val(mut vals, seq_ints(mut vals, .Seq, ["1", "2", "3", "4"]))
+    let sr1 = push_val(mut vals, seq_ints(mut vals, .Seq, ["2", "3", "4", "4"]))
+    let sp_v = push_val(mut vals, seq_of_kids(.Seq, [sr0, sr1]))
+    let sph = parse_hints(["// viz: up sparse orient=k_first"], "//")
+    let csp = choose(vals, [sp_v], "up", .Some(sph[0].clone()), .None, [])
+    assert csp.lens == .Sparse
+    let .Some(spi) = csp.sparse else { assert false; return }
+    assert spi.levels == 2 && spi.cols == 4 && !spi.i_first
+}

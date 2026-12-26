@@ -12,6 +12,10 @@ pub enum Lens {
     Forest,
     List,
     Grid,
+    Bits,
+    Bars,
+    Intervals,
+    Sparse,
 }
 
 @derive(Copy, Eq, Show)
@@ -84,6 +88,24 @@ pub struct GraphLayout {
     pub color_var: Option<str> = .None,
 }
 
+pub struct BitsInfo {
+    pub width: u64,
+}
+
+pub struct IntervalInfo {
+    pub lo_field: Option<str> = .None,
+    pub hi_field: Option<str> = .None,
+    pub min_x: i64,
+    pub max_x: i64,
+    pub count: u64,
+}
+
+pub struct SparseInfo {
+    pub levels: u64,
+    pub cols: u64,
+    pub i_first: bool,
+}
+
 pub struct Choice {
     pub lens: Lens,
     pub pick: Pick,
@@ -92,6 +114,9 @@ pub struct Choice {
     pub graph: Option<GraphLayout>,
     pub tree: Option<TreeInfo>,
     pub bars: Option<BarsInfo>,
+    pub bits: Option<BitsInfo> = .None,
+    pub intervals: Option<IntervalInfo> = .None,
+    pub sparse: Option<SparseInfo> = .None,
     pub field: Option<str> = .None,
     pub fail: Option<HintFailReason> = .None,
 }
@@ -116,6 +141,10 @@ pub fn lens_name(lens: Lens) -> str {
         .Forest => "forest",
         .List => "list",
         .Grid => "grid",
+        .Bits => "bits",
+        .Bars => "bars",
+        .Intervals => "intervals",
+        .Sparse => "sparse",
     }
 }
 
@@ -136,5 +165,9 @@ pub fn picker_label(lens: Lens, kind: judge.ValueKind, as_graph: bool = false, s
         .Forest => "forest",
         .List => "list",
         .Grid => "grid",
+        .Bits => "bits",
+        .Bars => "bars",
+        .Intervals => "intervals",
+        .Sparse => "sparse",
     }
 }

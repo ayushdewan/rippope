@@ -519,3 +519,308 @@ priv fn try_choose_sorted_tree(
     }
     .Some(finish_choice(move c, chosen))
 }
+
+priv fn try_choose_bits(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Bits } else { false }
+    if !hinted {
+        return .None
+    }
+    let width_hint: Option<u64> = if hint is .Some(h) { h.width } else { .None }
+    let saw_any = false
+    let max_val: u64 = 0
+    let max_seq_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if v.kind == .Int {
+            let .Some(x) = parse_int_strict(v.text()) else {
+                return .Some(Choice.failed(.WrongKind { lens: .Bits, expected: "an integer or bool array" }))
+            }
+            let mag: u64 = if x < 0 { 32 } else { x.to_u64() }
+            if mag > max_val {
+                max_val = mag
+            }
+            saw_any = true
+        } else if v.kind == .Seq {
+            if v.items.len() > 32 {
+                return .Some(Choice.failed(.TooLarge { lens: .Bits, limit: 32, got: v.items.len(), unit: "bits" }))
+            }
+            if v.items.len() > max_seq_len {
+                max_seq_len = v.items.len()
+            }
+            saw_any = true
+        } else {
+            return .Some(Choice.failed(.WrongKind { lens: .Bits, expected: "an integer or bool array" }))
+        }
+    }
+    if !saw_any {
+        return .Some(Choice.failed(.WrongKind { lens: .Bits, expected: "an integer or bool array" }))
+    }
+    let auto_w: u64 = if max_seq_len > 0 {
+        max_seq_len
+    } else if max_val == 0 {
+        8
+    } else {
+        let b = floor_log2(max_val) + 1
+        let rounded = if b <= 8 { 8 } else if b <= 16 { 16 } else if b <= 24 { 24 } else { 32 }
+        rounded
+    }
+    let w = width_hint ?? auto_w
+    let c = Choice {
+        lens: .Bits,
+        pick: .Hinted,
+        options: [.Plain, .Bits],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .None,
+        bits: .Some(BitsInfo { width: w }),
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_bars(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Bars } else { false }
+    if !hinted {
+        return .None
+    }
+    let saw_seq = false
+    let max_len: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if v.kind != .Seq {
+            return .Some(Choice.failed(.WrongKind { lens: .Bars, expected: "a numeric array" }))
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            return .Some(Choice.failed(.SparseUnsupported { lens: .Bars }))
+        }
+        if v.items.len() > 40 {
+            return .Some(Choice.failed(.TooLarge { lens: .Bars, limit: 40, got: v.items.len(), unit: "bars" }))
+        }
+        for item in v.items {
+            let parsed_ok = try { let _ = std.num.parse_f64(item)?; true } catch { _ => false }
+            if !parsed_ok {
+                return .Some(Choice.failed(.WrongKind { lens: .Bars, expected: "a numeric array" }))
+            }
+        }
+        saw_seq = true
+        if v.items.len() > max_len {
+            max_len = v.items.len()
+        }
+    }
+    if !saw_seq || max_len == 0 {
+        return .Some(Choice.failed(.TooSmall { lens: .Bars, min: 1, got: 0 }))
+    }
+    let c = Choice {
+        lens: .Bars,
+        pick: .Hinted,
+        options: [.Plain, .Bars],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .Some(BarsInfo { count: max_len, levels: 1, base: 0 }),
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+pub fn intervals_of(
+    values: Vec<judge.Value>,
+    v: judge.Value,
+    lo_field: Option<str>,
+    hi_field: Option<str>,
+) -> Option<Vec<(i64, i64)>> {
+    if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
+        return .None
+    }
+    let out: Vec<(i64, i64)> = []
+    for i in 0..v.kids.len() {
+        let kid = v.kids[i]
+        if kid >= values.len() {
+            return .None
+        }
+        let kv = values[kid]
+        if kv.kind == .Tuple {
+            if kv.items.len() != 2 {
+                return .None
+            }
+            let .Some(a) = parse_int_strict(kv.items[0]) else { return .None }
+            let .Some(b) = parse_int_strict(kv.items[1]) else { return .None }
+            out.push((a, b))
+        } else if kv.kind == .Rec {
+            let .Some(lf) = lo_field else { return .None }
+            let .Some(rf) = hi_field else { return .None }
+            let .Some(ls) = rec_field_text(values, kv, lf) else { return .None }
+            let .Some(rs) = rec_field_text(values, kv, rf) else { return .None }
+            let .Some(a) = parse_int_strict(ls) else { return .None }
+            let .Some(b) = parse_int_strict(rs) else { return .None }
+            out.push((a, b))
+        } else {
+            return .None
+        }
+    }
+    .Some(out)
+}
+
+priv fn try_choose_intervals(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Intervals } else { false }
+    if !hinted {
+        return .None
+    }
+    let lo_f: Option<str> = if hint is .Some(h) { h.lo_field.clone() } else { .None }
+    let hi_f: Option<str> = if hint is .Some(h) { h.hi_field.clone() } else { .None }
+    let saw_any = false
+    let max_cnt: u64 = 0
+    let min_x: i64 = 0
+    let max_x: i64 = 0
+    let have_bounds = false
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if v.kind != .Seq {
+            return .Some(Choice.failed(.WrongKind { lens: .Intervals, expected: "an array of (l, r) pairs or structs" }))
+        }
+        if v.items.is_empty() {
+            saw_any = true
+            continue
+        }
+        if v.items.len() > 24 {
+            return .Some(Choice.failed(.TooLarge { lens: .Intervals, limit: 24, got: v.items.len(), unit: "intervals" }))
+        }
+        let .Some(segs) = intervals_of(values, v, lo_f, hi_f) else {
+            return .Some(Choice.failed(.WrongKind { lens: .Intervals, expected: "an array of (l, r) pairs or structs with l=<f> r=<f>" }))
+        }
+        saw_any = true
+        if segs.len() > max_cnt {
+            max_cnt = segs.len()
+        }
+        for (a, b) in segs {
+            let lo = if a < b { a } else { b }
+            let hi = if a < b { b } else { a }
+            if !have_bounds {
+                min_x = lo
+                max_x = hi
+                have_bounds = true
+            } else {
+                if lo < min_x { min_x = lo }
+                if hi > max_x { max_x = hi }
+            }
+        }
+    }
+    if !saw_any || max_cnt == 0 {
+        return .Some(Choice.failed(.TooSmall { lens: .Intervals, min: 1, got: 0 }))
+    }
+    let c = Choice {
+        lens: .Intervals,
+        pick: .Hinted,
+        options: [.Plain, .Intervals],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .None,
+        intervals: .Some(IntervalInfo { lo_field: move lo_f, hi_field: move hi_f, min_x, max_x, count: max_cnt }),
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_sparse(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Sparse } else { false }
+    if !hinted {
+        return .None
+    }
+    let i_first = if hint is .Some(h) { h.orient == .Some("i_first") } else { false }
+    let saw_any = false
+    let max_lvls: u64 = 0
+    let max_cols: u64 = 0
+    for id in ids {
+        if id >= values.len() {
+            continue
+        }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            return .Some(Choice.failed(.SparseUnsupported { lens: .Sparse }))
+        }
+        let r: u64 = 0
+        let c_len: u64 = 0
+        if v.kind == .Grid {
+            r = v.rows.len()
+            for rw in v.rows {
+                if rw > c_len { c_len = rw }
+            }
+        } else if v.kind == .Seq {
+            r = v.kids.len()
+            for kid in v.kids {
+                if kid < values.len() && values[kid].kind == .Seq {
+                    if values[kid].items.len() > c_len { c_len = values[kid].items.len() }
+                } else {
+                    return .Some(Choice.failed(.WrongKind { lens: .Sparse, expected: "a 2D sparse table" }))
+                }
+            }
+        } else {
+            return .Some(Choice.failed(.WrongKind { lens: .Sparse, expected: "a 2D sparse table" }))
+        }
+        let lvls = if i_first { c_len } else { r }
+        let cols = if i_first { r } else { c_len }
+        if lvls > 8 {
+            return .Some(Choice.failed(.TooLarge { lens: .Sparse, limit: 8, got: lvls, unit: "levels" }))
+        }
+        if cols > 32 {
+            return .Some(Choice.failed(.TooLarge { lens: .Sparse, limit: 32, got: cols, unit: "columns" }))
+        }
+        saw_any = true
+        if lvls > max_lvls { max_lvls = lvls }
+        if cols > max_cols { max_cols = cols }
+    }
+    if !saw_any || max_lvls == 0 || max_cols == 0 {
+        return .Some(Choice.failed(.TooSmall { lens: .Sparse, min: 1, got: 0 }))
+    }
+    let c = Choice {
+        lens: .Sparse,
+        pick: .Hinted,
+        options: [.Plain, .Sparse],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .None,
+        sparse: .Some(SparseInfo { levels: max_lvls, cols: max_cols, i_first }),
+    }
+    .Some(finish_choice(move c, chosen))
+}

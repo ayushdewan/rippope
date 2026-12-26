@@ -185,6 +185,45 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             implemented: false,
             args: [],
         },
+        .Bits => LensSpec {
+            lens: .Bits,
+            name: "bits",
+            summary: "bitmask integer or bool array as a bit rail",
+            example_args: "width=8",
+            implemented: true,
+            args: [
+                ArgSpec { key: "width", syntax: "width=<k>", summary: "fixed bit width (1..32)", kind: .PosInt },
+            ],
+        },
+        .Bars => LensSpec {
+            lens: .Bars,
+            name: "bars",
+            summary: "1D numeric array as scaled vertical bars",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .Intervals => LensSpec {
+            lens: .Intervals,
+            name: "intervals",
+            summary: "list of [l, r] pairs or structs on a number line",
+            example_args: "",
+            implemented: true,
+            args: [
+                ArgSpec { key: "l", syntax: "l=<field>", summary: "start field on struct intervals", kind: .Ident },
+                ArgSpec { key: "r", syntax: "r=<field>", summary: "end field on struct intervals", kind: .Ident },
+            ],
+        },
+        .Sparse => LensSpec {
+            lens: .Sparse,
+            name: "sparse",
+            summary: "sparse table / binary lifting 2^k jump table",
+            example_args: "orient=k_first",
+            implemented: true,
+            args: [
+                ArgSpec { key: "orient", syntax: "orient=k_first|i_first", summary: "table layout up[k][i] vs up[i][k]", kind: .Choice { values: ["k_first", "i_first"] } },
+            ],
+        },
     }
 }
 
@@ -197,6 +236,10 @@ pub fn lens_specs() -> Vec<LensSpec> {
         lens_spec_of(.Heap),
         lens_spec_of(.Tree),
         lens_spec_of(.Grid),
+        lens_spec_of(.Bits),
+        lens_spec_of(.Bars),
+        lens_spec_of(.Intervals),
+        lens_spec_of(.Sparse),
         lens_spec_of(.Plain),
         lens_spec_of(.List),
     ]

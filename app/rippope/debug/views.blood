@@ -9,7 +9,7 @@ priv enum NodeState {
 }
 
 fn is_custom(lens: viz.Lens) -> bool {
-    lens is .Graph | .Forest | .Segtree | .Tree | .Fenwick
+    lens is .Graph | .Forest | .Segtree | .Tree | .Fenwick | .Bits | .Bars | .Intervals | .Sparse
 }
 
 priv fn count_shown_nodes(g: viz.GraphLayout) -> u64 {
@@ -64,6 +64,31 @@ fn custom_size(s: Shape, choice: viz.Choice, full: f32) -> Option<(f32, f32)> {
         } else {
             .None
         },
+        .Bits => if choice.bits is .Some(b) {
+            let w = capped(b.width.to_f32() * 24.0 + 36.0, 220.0, full)
+            .Some((w, HEAD_H + 74.0))
+        } else {
+            .None
+        },
+        .Bars => if choice.bars is .Some(bi) {
+            let w = capped(bi.count.to_f32() * 30.0 + 40.0, 240.0, full)
+            .Some((w, HEAD_H + 150.0))
+        } else {
+            .None
+        },
+        .Intervals => if choice.intervals is .Some(iv) {
+            let h = capped(HEAD_H + 46.0 + iv.count.to_f32() * 22.0, 130.0, 420.0)
+            .Some((capped(360.0, 260.0, full), h))
+        } else {
+            .None
+        },
+        .Sparse => if choice.sparse is .Some(sp) {
+            let w = capped(sp.cols.to_f32() * 34.0 + 64.0, 260.0, full)
+            let h = capped(HEAD_H + 34.0 + sp.levels.to_f32() * 26.0, 120.0, 360.0)
+            .Some((w, h))
+        } else {
+            .None
+        },
         _ => .None,
     }
 }
@@ -85,6 +110,10 @@ fn custom_tag(m: Machine, value_size: u64) -> str {
         .Segtree => "segtree",
         .Fenwick => "fenwick",
         .Tree => "set ${value_size} · tree (sorted order)",
+        .Bits => if m.choice.bits is .Some(b) { "bits · ${b.width}-bit" } else { "bits" },
+        .Bars => "bars · ${value_size}",
+        .Intervals => "intervals · ${value_size}",
+        .Sparse => if m.choice.sparse is .Some(sp) { "sparse · ${sp.levels}×${sp.cols}" } else { "sparse" },
         _ => "",
     }
     if m.choice.field is .Some(fname) && !base.is_empty() {
@@ -125,6 +154,10 @@ fn draw_custom_with_geom(
         .Segtree => draw_array_tree(mut v, face, t, m, a, at, d, now_ns),
         .Fenwick => draw_bars(mut v, face, t, m, a, at, d, now_ns),
         .Tree => draw_sorted_tree(mut v, face, t, m, a, at, d, now_ns),
+        .Bits => draw_bits(mut v, face, t, m, a, at),
+        .Bars => draw_chart_bars(mut v, face, t, m, a, at, d, now_ns),
+        .Intervals => draw_intervals(mut v, face, t, m, a, at),
+        .Sparse => draw_sparse(mut v, face, t, m, a, at),
         _ => {},
     }
 }
@@ -1727,4 +1760,240 @@ priv fn draw_sorted_tree(
         draw_circle_node(mut v, face, x, y, node_r, now.items[i], hue, st)
     }
     draw_pointer_flags_at(mut v, face, iter_flags, pts, shown, node_r + 4.0)
+}
+
+priv fn draw_bits(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+) {
+    let .Some(bi) = m.choice.bits else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let w = std.num.max(bi.width, 1)
+    let bits: Vec<bool> = []
+    if now.kind == .Int {
+        let val: i64 = try { std.num.parse_i64(now.text())? } catch { _ => 0i64 }
+        for b in 0..w {
+            let bit_idx = w - 1 - b
+            let on = ((val >> bit_idx.to_i64()) & 1i64) != 0i64
+            bits.push(on)
+        }
+    } else if now.kind == .Seq {
+        for b in 0..w {
+            let on = if b < now.items.len() { now.items[b] == "true" || now.items[b] == "1" } else { false }
+            bits.push(on)
+        }
+    } else {
+        return
+    }
+    let pad_x: f32 = 14.0
+    let inner_w = std.num.max(at.w - pad_x * 2.0, 40.0)
+    let cell_w = std.num.min(26.0, inner_w / w.to_f32())
+    let total_w = cell_w * w.to_f32()
+    let left = at.x + (at.w - total_w) * 0.5
+    let cy = at.y + HEAD_H + (at.h - HEAD_H) * 0.44
+    let cell_h: f32 = 24.0
+    let gold = rippope.rgb(rippope.GOLD)
+    let steel = rippope.rgb(0x1A1521u32)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let on_fill = rippope.blend(gold, ink_bg, 0.20)
+    for b in 0..w {
+        let x = left + b.to_f32() * cell_w
+        let on = bits[b]
+        let rect = ui.Rect { x: x + 1.0, y: cy - cell_h * 0.5, w: std.num.max(cell_w - 2.0, 6.0), h: cell_h }
+        boxed(mut v, rect, if on { on_fill } else { steel }, 3.0, if on { gold } else { rippope.rgb(0x403549u32) }, 1.0)
+        words_at(mut v, if on { "1" } else { "0" }, rect, 10.5, face, if on { ink_bg } else { muted })
+        let bit_lbl = if now.kind == .Int { "${w - 1 - b}" } else { "${b}" }
+        words_at(mut v, bit_lbl, ui.Rect { x: rect.x, y: cy + cell_h * 0.5 + 2.0, w: rect.w, h: 11.0 }, 8.0, face, muted)
+    }
+    if now.kind == .Int {
+        words_at(mut v, "= ${now.text()}", ui.Rect { x: at.x + 8.0, y: at.y + HEAD_H + 4.0, w: at.w - 16.0, h: 12.0 }, 9.0, face, muted, .Right)
+    }
+}
+
+priv fn draw_chart_bars(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+) {
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let n = now.items.len()
+    if n == 0 {
+        return
+    }
+    let vals: Vec<f64> = []
+    let lo: f64 = 0.0
+    let hi: f64 = 0.0
+    for item in now.items {
+        let x = std.num.parse_f64(item) ?? 0.0
+        vals.push(x)
+        if x < lo { lo = x }
+        if x > hi { hi = x }
+    }
+    let span = if hi - lo > 0.0 { hi - lo } else { 1.0 }
+    let pad_x: f32 = 16.0
+    let left = at.x + pad_x
+    let inner_w = std.num.max(at.w - pad_x * 2.0, 40.0)
+    let col_w = inner_w / n.to_f32()
+    let top_y = at.y + HEAD_H + 14.0
+    let bot_y = at.y + at.h - 26.0
+    let chart_h = std.num.max(bot_y - top_y, 24.0)
+    let zero_y = bot_y - ((0.0 - lo) / span).to_f32() * chart_h
+
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let gold = rippope.rgb(rippope.GOLD)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let bar_fill = rippope.blend(hue, ink_bg, 0.45)
+    let active_nodes = current_nodes(d, t, m, now_ns)
+
+    rippope.slab(mut v, left, zero_y, inner_w, 1.2, muted, 0.5)
+    let pts: Vec<(f32, f32)> = []
+    let shown: Vec<bool> = []
+    for i in 0..n {
+        let x = left + i.to_f32() * col_w
+        let val_y = bot_y - ((vals[i] - lo) / span).to_f32() * chart_h
+        let by = if val_y < zero_y { val_y } else { zero_y }
+        let bh = std.num.max(std.f32.abs(zero_y - val_y), 3.0)
+        let is_cur = active_nodes.contains(i)
+        rippope.slab(mut v, x + 2.0, by, std.num.max(col_w - 4.0, 4.0), bh, if is_cur { gold } else { bar_fill }, 2.5)
+        if col_w >= 18.0 {
+            words_at(mut v, now.items[i], ui.Rect { x, y: by - 12.0, w: col_w, h: 11.0 }, 8.5, face, if is_cur { gold } else { white })
+        }
+        words_at(mut v, "${i}", ui.Rect { x, y: bot_y + 3.0, w: col_w, h: 11.0 }, 8.5, face, muted)
+        pts.push((x + col_w * 0.5, bot_y + 14.0))
+        shown.push(true)
+    }
+    let flags = pointer_flags(d, pointer_names(m))
+    draw_pointer_flags_at(mut v, face, flags, pts, shown, 0.0)
+}
+
+priv fn draw_intervals(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+) {
+    let .Some(iv) = m.choice.intervals else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let .Some(segs) = viz.intervals_of(t.values, now, iv.lo_field, iv.hi_field) else { return }
+    if segs.is_empty() {
+        return
+    }
+    let pad_x: f32 = 18.0
+    let left = at.x + pad_x
+    let inner_w = std.num.max(at.w - pad_x * 2.0, 40.0)
+    let span: f64 = if iv.max_x > iv.min_x { (iv.max_x - iv.min_x).to_f64() } else { 1.0 }
+    let axis_y = at.y + at.h - 22.0
+    let top_y = at.y + HEAD_H + 10.0
+    let avail_h = std.num.max(axis_y - top_y - 6.0, 18.0)
+    let row_h = std.num.min(22.0, avail_h / segs.len().to_f32())
+    let bar_h = std.num.max(row_h - 5.0, 8.0)
+
+    let hue = kind_ink(.Seq)
+    let ink_bg = rippope.rgb(rippope.INK)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let fill = rippope.blend(hue, ink_bg, 0.45)
+    let rim = rippope.blend(hue, white, 0.20)
+
+    rippope.slab(mut v, left, axis_y, inner_w, 1.2, muted, 0.5)
+    words_at(mut v, "${iv.min_x}", ui.Rect { x: left - 4.0, y: axis_y + 3.0, w: 48.0, h: 11.0 }, 8.5, face, muted, .Left)
+    words_at(mut v, "${iv.max_x}", ui.Rect { x: left + inner_w - 44.0, y: axis_y + 3.0, w: 48.0, h: 11.0 }, 8.5, face, muted, .Right)
+
+    for i in 0..segs.len() {
+        let (a0, b0) = segs[i]
+        let lo = if a0 < b0 { a0 } else { b0 }
+        let hi = if a0 < b0 { b0 } else { a0 }
+        let x0 = left + ((lo - iv.min_x).to_f64() / span).to_f32() * inner_w
+        let x1 = left + ((hi - iv.min_x).to_f64() / span).to_f32() * inner_w
+        let bw = std.num.max(x1 - x0, 8.0)
+        let by = top_y + i.to_f32() * row_h
+        boxed(mut v, ui.Rect { x: x0, y: by, w: bw, h: bar_h }, fill, 3.0, rim, 1.0)
+        if bw >= 30.0 {
+            words_at(mut v, "[${a0},${b0}]", ui.Rect { x: x0, y: by, w: bw, h: bar_h }, 8.5, face, white)
+        }
+    }
+}
+
+priv fn sparse_cell_text(t: judge.Trace, now: judge.Value, k: u64, c: u64, i_first: bool) -> str {
+    let r = if i_first { c } else { k }
+    let j = if i_first { k } else { c }
+    if now.kind == .Grid {
+        if r < now.rows.len() && j < now.rows[r] {
+            let off: u64 = 0
+            for ri in 0..r {
+                off += now.rows[ri]
+            }
+            let flat = off + j
+            if flat < now.items.len() {
+                return now.items[flat].clone()
+            }
+        }
+    } else if now.kind == .Seq && r < now.kids.len() {
+        let kid = now.kids[r]
+        if kid < t.values.len() && j < t.values[kid].items.len() {
+            return t.values[kid].items[j].clone()
+        }
+    }
+    ""
+}
+
+priv fn draw_sparse(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+) {
+    let .Some(sp) = m.choice.sparse else { return }
+    let .Some(raw_now) = a.now else { return }
+    let .Some(now) = view_value(t, m, raw_now) else { return }
+    let lvls = std.num.max(sp.levels, 1)
+    let cols = std.num.max(sp.cols, 1)
+    let hdr_w: f32 = 36.0
+    let left = at.x + 10.0 + hdr_w
+    let inner_w = std.num.max(at.w - 20.0 - hdr_w, 40.0)
+    let cell_w = std.num.min(34.0, inner_w / cols.to_f32())
+    let top_y = at.y + HEAD_H + 20.0
+    let cell_h = std.num.min(24.0, std.num.max((at.h - HEAD_H - 28.0) / lvls.to_f32(), 14.0))
+
+    let steel = rippope.rgb(0x1A1521u32)
+    let border = rippope.rgb(0x3D3248u32)
+    let white = rippope.rgb(0xFFF6E2u32)
+    let muted = rippope.rgb(0x8C7D92u32)
+    let gold = rippope.rgb(rippope.GOLD)
+
+    for c in 0..cols {
+        words_at(mut v, "${c}", ui.Rect { x: left + c.to_f32() * cell_w, y: at.y + HEAD_H + 5.0, w: cell_w, h: 12.0 }, 8.5, face, muted)
+    }
+    for k in 0..lvls {
+        let y = top_y + k.to_f32() * cell_h
+        let jump = 1u64 << k
+        words_at(mut v, "2^${k}=${jump}", ui.Rect { x: at.x + 4.0, y, w: hdr_w + 2.0, h: cell_h }, 8.0, face, gold, .Right)
+        for c in 0..cols {
+            let x = left + c.to_f32() * cell_w
+            let txt = sparse_cell_text(t, now, k, c, sp.i_first)
+            boxed(mut v, ui.Rect { x: x + 1.0, y: y + 1.0, w: std.num.max(cell_w - 2.0, 6.0), h: std.num.max(cell_h - 2.0, 8.0) }, steel, 2.5, border, 1.0)
+            if !txt.is_empty() {
+                words_at(mut v, txt, ui.Rect { x: x + 1.0, y: y + 1.0, w: cell_w - 2.0, h: cell_h - 2.0 }, 9.0, face, white)
+            }
+        }
+    }
 }
