@@ -1220,7 +1220,7 @@ priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Va
 }
 
 /// The contents of a machine. `flying` picks the items on the move, which are painted above all others.
-priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, m: Machine, raw_a: Act, at: ui.Rect, flying: bool) {
+priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, m: Machine, raw_a: Act, at: ui.Rect, flying: bool, cached_geom: Option<GraphGeometry> = .None) {
     let a = if m.shape.lens == .Heap { unwrapped_act(s, m, raw_a) } else { raw_a }
     let .Some(now) = a.now else { return }
     let face = look.output_face
@@ -1233,7 +1233,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     if is_custom(m.shape.lens) {
         if !flying {
             if s.trace is .Some(t) {
-                draw_custom(mut v, face, t, m, a, at, s, look.now_ns)
+                draw_custom_with_geom(mut v, face, t, m, a, at, s, look.now_ns, cached_geom)
             }
         }
         return
@@ -1366,10 +1366,10 @@ priv fn change_of(a: Act) -> Option<i64> {
     if x > big || x < -big || y > big || y < -big { .None } else { .Some(x - y) }
 }
 
-priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, m: Machine, a: Act, at: ui.Rect) {
+priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, m: Machine, a: Act, at: ui.Rect, cached_geom: Option<GraphGeometry> = .None) {
     if is_custom(m.shape.lens) {
         if s.trace is .Some(t) {
-            draw_custom_marks(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+            draw_custom_marks_with_geom(mut v, look.output_face, t, m, a, at, s, look.now_ns, cached_geom)
         }
         return
     }
@@ -1854,14 +1854,26 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                 }
                 v.tris(mesh.tris)
             }
+            let g_geoms: Vec<Option<GraphGeometry>> = []
+            for i in 0..f.machines.len() {
+                if i >= 2 && f.machines[i].shape.lens == .Graph {
+                    if s.trace is .Some(tr) {
+                        g_geoms.push(resolve_machine_graph_geometry(s, tr, f.machines[i], acts[i], spots[i]))
+                    } else {
+                        g_geoms.push(.None)
+                    }
+                } else {
+                    g_geoms.push(.None)
+                }
+            }
             v.col("goods", full) { v =>
                 for i in 2..f.machines.len() {
-                    draw_goods(mut v, s, world, look, f.machines[i], acts[i], spots[i], false)
+                    draw_goods(mut v, s, world, look, f.machines[i], acts[i], spots[i], false, g_geoms[i])
                 }
             }
             v.col("marks", full) { v =>
                 for i in 2..f.machines.len() {
-                    draw_marks(mut v, s, world, look, f.machines[i], acts[i], spots[i])
+                    draw_marks(mut v, s, world, look, f.machines[i], acts[i], spots[i], g_geoms[i])
                 }
             }
             v.col("flying", full) { v =>

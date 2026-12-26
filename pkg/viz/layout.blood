@@ -526,11 +526,28 @@ pub fn place_edge_labels(
     let n = edges.len()
     let out: Vec<(f32, f32)> = []
     let segs: Vec<Vec<(f32, f32, f32, f32)>> = []
+    let seg_boxes: Vec<(f32, f32, f32, f32)> = []
     let placed: Vec<(f32, f32, f32, f32)> = []
     for i in 0..n {
         let e = edges[i]
         out.push((e.init_mx, e.init_my))
-        segs.push(sample_edge_segs(e))
+        let es = sample_edge_segs(e)
+        let bx0: f32 = 1.0e30
+        let by0: f32 = 1.0e30
+        let bx1: f32 = -1.0e30
+        let by1: f32 = -1.0e30
+        for s in es {
+            if s.0 < bx0 { bx0 = s.0 }
+            if s.2 < bx0 { bx0 = s.2 }
+            if s.0 > bx1 { bx1 = s.0 }
+            if s.2 > bx1 { bx1 = s.2 }
+            if s.1 < by0 { by0 = s.1 }
+            if s.3 < by0 { by0 = s.3 }
+            if s.1 > by1 { by1 = s.1 }
+            if s.3 > by1 { by1 = s.3 }
+        }
+        seg_boxes.push((bx0, by0, bx1, by1))
+        segs.push(move es)
         if e.has_label && e.w > 0.0 && e.h > 0.0 && (e.pinned || e.is_self_loop) {
             placed.push((e.init_mx, e.init_my, e.w * 0.5, e.h * 0.5))
         }
@@ -565,13 +582,22 @@ pub fn place_edge_labels(
                 let px = bx + nx * perp
                 let py = by + ny * perp
                 let score = std.f32.abs(t - 0.5) * 20.0 + std.f32.abs(perp) * 1.5
+                if score >= best_score {
+                    continue
+                }
 
                 for pb in placed {
                     let ox = (hw + pb.2 + box_pad) - std.f32.abs(px - pb.0)
                     let oy = (hh + pb.3 + box_pad) - std.f32.abs(py - pb.1)
                     if ox > 0.0 && oy > 0.0 {
                         score += 10000.0 + ox * oy * 10.0
+                        if score >= best_score {
+                            break
+                        }
                     }
+                }
+                if score >= best_score {
+                    continue
                 }
 
                 for nd in nodes {
@@ -580,7 +606,13 @@ pub fn place_edge_labels(
                     if dist < need {
                         let pen = need - dist
                         score += 8000.0 + pen * pen * 20.0
+                        if score >= best_score {
+                            break
+                        }
                     }
+                }
+                if score >= best_score {
+                    continue
                 }
 
                 let min_x = px - hw - edge_pad
@@ -588,7 +620,11 @@ pub fn place_edge_labels(
                 let min_y = py - hh - edge_pad
                 let max_y = py + hh + edge_pad
                 for j in 0..n {
-                    if j == i {
+                    if j == i || segs[j].is_empty() {
+                        continue
+                    }
+                    let sb = seg_boxes[j]
+                    if sb.2 < min_x || sb.0 > max_x || sb.3 < min_y || sb.1 > max_y {
                         continue
                     }
                     for seg in segs[j] {
@@ -597,6 +633,12 @@ pub fn place_edge_labels(
                             break
                         }
                     }
+                    if score >= best_score {
+                        break
+                    }
+                }
+                if score >= best_score {
+                    continue
                 }
 
                 if bounds.w > 0.0 && bounds.h > 0.0 {

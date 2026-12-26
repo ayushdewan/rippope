@@ -67,6 +67,10 @@ def web():
     return subprocess.run([ROOT / "tools" / "build_web.py"], cwd=ROOT, env=ENV).returncode == 0
 
 
+def stress():
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "stress_debug.py")], cwd=ROOT, env=ENV).returncode == 0
+
+
 def deps():
     """Compares what the code really uses, and what the manifests say, with ALLOWED."""
     names = {}
@@ -116,7 +120,8 @@ def deps():
     return good
 
 
-STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web}
+DEFAULT_STEPS = ["types", "deps", "tests", "desktop", "web"]
+STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web, "stress": stress}
 
 
 def main():
@@ -129,7 +134,7 @@ def main():
         hook.write_text("#!/bin/sh\nexec python3 tools/check.py types deps\n")
         hook.chmod(0o755)
         return
-    wanted = sys.argv[1:] or list(STEPS)
+    wanted = sys.argv[1:] or DEFAULT_STEPS
     if unknown := set(wanted) - set(STEPS):
         sys.exit(f"no such check: {', '.join(sorted(unknown))}\n\n{__doc__}")
     failed = []

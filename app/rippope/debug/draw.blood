@@ -211,11 +211,12 @@ priv fn draw_watch_viz(
                 words_at(mut v, "empty", ui.Rect { x: 0.0, y: 0.0, w: inner_w, h: viz_h }, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
             }
         } else if is_custom(m.shape.lens) {
+            let g_geom = resolve_machine_graph_geometry(s, t, m, a, at)
             v.col("goods", full) { v =>
-                draw_custom(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+                draw_custom_with_geom(mut v, look.output_face, t, m, a, at, s, look.now_ns, g_geom)
             }
             v.col("marks", full) { v =>
-                draw_custom_marks(mut v, look.output_face, t, m, a, at, s, look.now_ns)
+                draw_custom_marks_with_geom(mut v, look.output_face, t, m, a, at, s, look.now_ns, g_geom)
             }
         } else if m.shape.lens == .Heap {
             v.col("struts", full) { v =>
@@ -414,8 +415,15 @@ priv fn draw_scrubber(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Worl
         }
         for watch in d.watches {
             let notch_ink = if !watch.hits.is_empty() && watch.hits[0].1 < t.values.len() { kind_ink(t.values[watch.hits[0].1].kind) } else { rippope.rgb(rippope.GOLD) }
+            let last_bucket: i64 = -1
             for (at, _) in watch.hits {
-                rippope.slab(mut v, 2.0 + at.to_f32() / span * (w - 5.0), 4.0, 2.0, 7.0, notch_ink, 0.0)
+                let nx = 2.0 + at.to_f32() / span * (w - 5.0)
+                let bucket = (nx * 0.5).to_i64()
+                if bucket == last_bucket {
+                    continue
+                }
+                last_bucket = bucket
+                rippope.slab(mut v, nx, 4.0, 2.0, 7.0, notch_ink, 0.0)
             }
         }
         if t.ending == .Crashed {

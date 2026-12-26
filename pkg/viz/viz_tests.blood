@@ -831,3 +831,67 @@ test "Phase 2: bulk-trimmed 2D matrices, weighted empty=0 matrices, and keyword/
     let kw_issues = lint_document(["using namespace std;", "// viz: std graph"], "//")
     assert kw_issues.len() == 1 && kw_issues[0].message.contains("keyword")
 }
+
+test "Phase 3 stress: dense weighted K_13 graph, K_14 rejection, and forest max-depth across path compression" {
+    // S1: K_13 undirected (78 distinct edges <= 80) passes and places all labels within finite bounds.
+    let vals: Vec<judge.Value> = []
+    let rows13: Vec<u64> = []
+    for u in 0..13 {
+        let neigh: Vec<u64> = []
+        for v in 0..13 {
+            if u != v {
+                neigh.push(push_val(mut vals, pair_val(mut vals, "${v}", "${u + v}")))
+            }
+        }
+        rows13.push(push_val(mut vals, seq_of_kids(.Seq, neigh)))
+    }
+    let k13 = push_val(mut vals, seq_of_kids(.Seq, rows13))
+    let c13 = choose(vals, [k13], "adj", hint_for("adj", .Graph), .None, [])
+    assert c13.lens == .Graph && c13.pick == .Hinted
+    let .Some(g13) = c13.graph else { assert false; return }
+    assert g13.circular && g13.weighted
+
+    // Stress place_edge_labels on 78 weighted edges.
+    let led: Vec<LabelEdge> = []
+    let lnd: Vec<LabelNode> = []
+    for i in 0..13 {
+        let ang = i.to_f32() * 6.2831853 / 13.0
+        lnd.push(LabelNode { x: 250.0 + std.f32.cos(ang) * 180.0, y: 250.0 + std.f32.sin(ang) * 180.0, r: 16.0 })
+    }
+    for u in 0..13 {
+        for v in u + 1..13 {
+            let x0 = lnd[u].x
+            let y0 = lnd[u].y
+            let x1 = lnd[v].x
+            let y1 = lnd[v].y
+            let mx = (x0 + x1) * 0.5
+            let my = (y0 + y1) * 0.5
+            led.push(LabelEdge { x0, y0, cx: mx, cy: my, x1, y1, init_mx: mx, init_my: my, w: 22.0, h: 15.0, pinned: false, has_label: true, is_self_loop: false })
+        }
+    }
+    let placed = place_edge_labels(led, lnd, LabelBounds { x: 10.0, y: 10.0, w: 480.0, h: 480.0 })
+    assert placed.len() == 78
+
+    // K_14 (91 distinct edges > 80) cleanly rejects with actionable edge count.
+    let rows14: Vec<u64> = []
+    for u in 0..14 {
+        let neigh: Vec<u64> = []
+        for v in 0..14 {
+            if u != v {
+                neigh.push(push_val(mut vals, pair_val(mut vals, "${v}", "1")))
+            }
+        }
+        rows14.push(push_val(mut vals, seq_of_kids(.Seq, neigh)))
+    }
+    let k14 = push_val(mut vals, seq_of_kids(.Seq, rows14))
+    let c14 = choose(vals, [k14], "adj", hint_for("adj", .Graph), .None, [])
+    assert c14.pick == .HintFailed && c14.note.contains("edges")
+
+    // Forest computes max levels across all steps even after path compression flattens the final step.
+    let deep_par = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "0", "1", "2", "3"]))
+    let flat_par = push_val(mut vals, seq_ints(mut vals, .Seq, ["0", "0", "0", "0", "0"]))
+    let cf = choose(vals, [deep_par, flat_par], "p", hint_for("p", .Forest), .None, [])
+    assert cf.lens == .Forest
+    let .Some(ti) = cf.tree else { assert false; return }
+    assert ti.levels == 5
+}

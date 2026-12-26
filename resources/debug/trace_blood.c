@@ -444,9 +444,14 @@ void rp_overload(const uint8_t *name, size_t name_len, const uint8_t *kind, size
     _exit(0);
 }
 
+static size_t frame_overflow = 0;
+
 void rp_frame_enter(const uint8_t *name, size_t name_len) {
     ensure_open();
-    if (frame_depth >= RP_MAX_FRAMES) return;
+    if (frame_depth >= RP_MAX_FRAMES) {
+        frame_overflow++;
+        return;
+    }
     Frame *f = &frames[frame_depth++];
     size_t n = name_len < sizeof(f->name) - 1 ? name_len : sizeof(f->name) - 1;
     memcpy(f->name, name, n);
@@ -455,17 +460,32 @@ void rp_frame_enter(const uint8_t *name, size_t name_len) {
 }
 
 void rp_frame_leave(void) {
+    if (frame_overflow > 0) {
+        frame_overflow--;
+        return;
+    }
     if (frame_depth == 0) return;
     uint64_t fid = frames[frame_depth - 1].id;
     frame_depth--;
 
-    uint64_t freed_keys[64];
+    size_t freed_cap = 64;
+    uint64_t *freed_keys = (uint64_t *)malloc(freed_cap * sizeof(uint64_t));
     size_t freed_len = 0;
     size_t write_i = 0;
     for (size_t i = 0; i < slots_len; i++) {
         if (slots[i].frame_id == fid) {
-            if (slots[i].prev_ptr != 0 && freed_len < 64) {
-                freed_keys[freed_len++] = slots[i].prev_ptr;
+            if (slots[i].prev_ptr != 0 && freed_keys) {
+                if (freed_len == freed_cap) {
+                    size_t ncap = freed_cap * 2;
+                    uint64_t *p = (uint64_t *)realloc(freed_keys, ncap * sizeof(uint64_t));
+                    if (p) {
+                        freed_keys = p;
+                        freed_cap = ncap;
+                    }
+                }
+                if (freed_len < freed_cap) {
+                    freed_keys[freed_len++] = slots[i].prev_ptr;
+                }
             }
             free(slots[i].name);
             free(slots[i].last);
@@ -481,6 +501,7 @@ void rp_frame_leave(void) {
             erase_region_key(freed_keys[i]);
         }
     }
+    free(freed_keys);
     for (size_t i = 0; i < regions_len;) {
         if ((regions[i].key >> 32) == fid && (regions[i].key & 0xFFFFFFFFULL) < 0x100000ULL) {
             regions[i] = regions[regions_len - 1];

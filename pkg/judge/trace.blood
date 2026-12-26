@@ -12,6 +12,7 @@
 namespace judge
 
 pub const TRACE_TIMEOUT_NS: u64 = 10_000_000_000u64
+pub const TRACE_MEMORY_KB: u64 = 524_288u64
 pub const MAX_ELEMENTS: u64 = 512
 pub const MAX_DEPTH: u64 = 6
 priv const NESTED_PREFIX: u8 = 1u8
@@ -653,7 +654,7 @@ pub fn run_trace(req: TraceRequest, env: Env, stop: Stop) -> Option<Trace> needs
     }
     // Output goes to a file rather than a pipe, so the program can tell how much it has printed.
     let exit_code: i32 = 0
-    match watch(command("/bin/sh", ["-c", "${plan.run_cmd} < input.txt > output.txt 2> errors.txt"], work_dir, TRACE_TIMEOUT_NS), "", req.run, stop, 0).end {
+    match watch(command("/bin/sh", ["-c", "${plan.run_cmd} < input.txt > output.txt 2> errors.txt"], work_dir, TRACE_TIMEOUT_NS), "", req.run, stop, TRACE_MEMORY_KB).end {
         .Stopped => return .None,
         .Lost => return .Some(failed_trace(req, "Failed to start the program")),
         .Exited { code } => { exit_code = code },

@@ -94,6 +94,41 @@ fn custom_tag(m: Machine, value_size: u64) -> str {
     }
 }
 
+fn resolve_machine_graph_geometry(
+    d: State,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+) -> Option<GraphGeometry> {
+    if m.shape.lens != .Graph {
+        return .None
+    }
+    let .Some(g) = m.choice.graph else { return .None }
+    resolve_graph_geometry(d, t, m, a, at, g)
+}
+
+fn draw_custom_with_geom(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+    cached_geom: Option<GraphGeometry>,
+) {
+    match m.shape.lens {
+        .Graph => draw_graph_with_geom(mut v, face, t, m, a, at, d, now_ns, cached_geom),
+        .Forest => draw_forest(mut v, face, t, m, a, at, d, now_ns),
+        .Segtree => draw_array_tree(mut v, face, t, m, a, at, d, now_ns),
+        .Fenwick => draw_bars(mut v, face, t, m, a, at, d, now_ns),
+        .Tree => draw_sorted_tree(mut v, face, t, m, a, at, d, now_ns),
+        _ => {},
+    }
+}
+
 fn draw_custom(
     mut v: ui.View<rippope.Msg>,
     face: u8,
@@ -104,12 +139,22 @@ fn draw_custom(
     d: State,
     now_ns: u64,
 ) {
+    draw_custom_with_geom(mut v, face, t, m, a, at, d, now_ns, .None)
+}
+
+fn draw_custom_marks_with_geom(
+    mut v: ui.View<rippope.Msg>,
+    face: u8,
+    t: judge.Trace,
+    m: Machine,
+    a: Act,
+    at: ui.Rect,
+    d: State,
+    now_ns: u64,
+    cached_geom: Option<GraphGeometry>,
+) {
     match m.shape.lens {
-        .Graph => draw_graph(mut v, face, t, m, a, at, d, now_ns),
-        .Forest => draw_forest(mut v, face, t, m, a, at, d, now_ns),
-        .Segtree => draw_array_tree(mut v, face, t, m, a, at, d, now_ns),
-        .Fenwick => draw_bars(mut v, face, t, m, a, at, d, now_ns),
-        .Tree => draw_sorted_tree(mut v, face, t, m, a, at, d, now_ns),
+        .Graph => draw_graph_weights_with_geom(mut v, face, t, m, a, at, d, cached_geom),
         _ => {},
     }
 }
@@ -124,10 +169,7 @@ fn draw_custom_marks(
     d: State,
     now_ns: u64,
 ) {
-    match m.shape.lens {
-        .Graph => draw_graph_weights(mut v, face, t, m, a, at, d),
-        _ => {},
-    }
+    draw_custom_marks_with_geom(mut v, face, t, m, a, at, d, now_ns, .None)
 }
 
 priv fn current_nodes(d: State, t: judge.Trace, m: Machine, now_ns: u64) -> Vec<u64> {
@@ -899,7 +941,7 @@ fn hit_graph_target(d: State, f: Factory, x: f32, y: f32) -> Option<DragTarget> 
     .None
 }
 
-priv fn draw_graph_weights(
+priv fn draw_graph_weights_with_geom(
     mut v: ui.View<rippope.Msg>,
     face: u8,
     t: judge.Trace,
@@ -907,9 +949,11 @@ priv fn draw_graph_weights(
     a: Act,
     at: ui.Rect,
     d: State,
+    cached_geom: Option<GraphGeometry>,
 ) {
     let .Some(g) = m.choice.graph else { return }
-    let .Some(geom) = resolve_graph_geometry(d, t, m, a, at, g) else { return }
+    let resolved: Option<GraphGeometry> = if cached_geom is .Some(cg) { .Some(cg.clone()) } else { resolve_graph_geometry(d, t, m, a, at, g) }
+    let .Some(geom) = resolved else { return }
     let steel = rippope.rgb(0x1A1521u32)
     let gold = rippope.rgb(rippope.GOLD)
     let weight_ink = rippope.rgb(0xFFFFFFu32)
@@ -935,7 +979,7 @@ priv fn draw_graph_weights(
     }
 }
 
-priv fn draw_graph(
+priv fn draw_graph_with_geom(
     mut v: ui.View<rippope.Msg>,
     face: u8,
     t: judge.Trace,
@@ -944,9 +988,11 @@ priv fn draw_graph(
     at: ui.Rect,
     d: State,
     now_ns: u64,
+    cached_geom: Option<GraphGeometry>,
 ) {
     let .Some(g) = m.choice.graph else { return }
-    let .Some(geom) = resolve_graph_geometry(d, t, m, a, at, g) else { return }
+    let resolved: Option<GraphGeometry> = if cached_geom is .Some(cg) { .Some(cg.clone()) } else { resolve_graph_geometry(d, t, m, a, at, g) }
+    let .Some(geom) = resolved else { return }
     let pts = geom.pts
     let node_r = geom.node_r
     let hue = kind_ink(.Seq)
@@ -1246,9 +1292,12 @@ priv fn draw_array_tree(
     for _ in 0..n {
         pts.push((at.x + at.w * 0.5, at.y + at.h * 0.5))
     }
-    for i in 1..n {
+    let base = ti.base
+    let start_i: u64 = if base == 0 { 0 } else { 1 }
+    for i in start_i..n {
         if ti.shown[i] {
-            let (lvl, slot) = viz.heap_level_slot(i - 1)
+            let heap_i: u64 = if base == 0 { i } else { i - 1 }
+            let (lvl, slot) = viz.heap_level_slot(heap_i)
             let across = 1u64 << lvl
             let step = inner_w / across.to_f32()
             let x = at.x + pad_x + (slot.to_f32() + 0.5) * step
@@ -1267,11 +1316,13 @@ priv fn draw_array_tree(
     let muted = rippope.rgb(0x8C7D92u32)
     let ranges: Vec<(u64, u64, bool)> = if show_ranges && ti.n is .Some(nv) { array_tree_ranges(nv, n) } else { [] }
     let mesh = rippope.Mesh.new(1.0)
-    for i in 2..n {
-        if ti.shown[i] && ti.shown[i / 2] {
-            let (x0, y0) = pts[i / 2]
+    let first_child: u64 = if base == 0 { 1 } else { 2 }
+    for i in first_child..n {
+        let par_i: u64 = if base == 0 { (i - 1) / 2 } else { i / 2 }
+        if ti.shown[i] && ti.shown[par_i] {
+            let (x0, y0) = pts[par_i]
             let (x1, y1) = pts[i]
-            let top_pad: f32 = if !ranges.is_empty() && i / 2 < ranges.len() && ranges[i / 2].2 { box_h * 0.5 + 13.0 } else { box_h * 0.5 + 1.2 }
+            let top_pad: f32 = if !ranges.is_empty() && par_i < ranges.len() && ranges[par_i].2 { box_h * 0.5 + 13.0 } else { box_h * 0.5 + 1.2 }
             add_seg(mut mesh, x0, y0 + top_pad, x1, y1 - box_h * 0.5 - 1.2, 1.8, edge_col)
         }
     }
@@ -1279,7 +1330,7 @@ priv fn draw_array_tree(
 
     let active_nodes = current_nodes(d, t, m, now_ns)
     let steel = rippope.rgb(0x1A1521u32)
-    for i in 1..n {
+    for i in start_i..n {
         if !ti.shown[i] {
             continue
         }

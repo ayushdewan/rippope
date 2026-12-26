@@ -15,10 +15,13 @@ MAX_STEPS = 3000
 MAX_ELEMENTS = 512
 MAX_DEPTH = 6
 MAX_TEXT = 32
+MAX_TRACE = 32 << 20
 RESCAN_ITEMS = 2048
 NAME = "solution.py"
 
 trace = open("trace.txt", "w", encoding="utf-8", errors="replace")
+written = 0
+prev_step = ""
 versions = 0
 steps = 0
 last_line = 0
@@ -410,7 +413,7 @@ def emit_body(body):
         return hit
     nid = versions
     versions += 1
-    trace.write("N\t%d\t\t%s\n" % (nid, body))
+    emit_raw("N\t%d\t\t%s\n" % (nid, body))
     node_cache[body] = nid
     return nid
 
@@ -442,6 +445,12 @@ def make_bulk_hint(g, dense, m):
     return h
 
 
+def emit_raw(line):
+    global written
+    trace.write(line)
+    written += len(line.encode("utf-8", errors="replace"))
+
+
 def format_bulk(x, g, depth, seen):
     m = (max(g.active) + 1) if g.active else 0
     dense = m < MAX_ELEMENTS
@@ -453,6 +462,12 @@ def format_bulk(x, g, depth, seen):
         return "map\t%d\t%s\t%s" % (len(idxs), body, hint)
     kind = "heap" if is_heap_list(x) else "seq"
     items = [x[i] for i in range(m)]
+    if kind == "seq" and m > 0 and isinstance(x, list) and is_true_grid(items):
+        cols = len(items[0])
+        if m * cols < MAX_ELEMENTS:
+            is_char_grid = isinstance(items[0], str)
+            rows = "\x1e".join(",".join(str(emit_char(c) if is_char_grid else emit_child(c, depth + 1, seen)) for c in r) for r in items)
+            return "grid\t%d\t\x01%s\t%s" % (m, rows, hint)
     return "%s\t%d\t%s\t%s" % (kind, m, format_seq(items, depth, seen), hint)
 
 
@@ -582,7 +597,7 @@ def record(frame, line):
     for name, (owner, text) in seen.items():
         old = known.get((owner, name))
         if old is None or old[1] != text:
-            trace.write("N\t%d\t%s\t%s\n" % (versions, name, text))
+            emit_raw("N\t%d\t%s\t%s\n" % (versions, name, text))
             old = (versions, text)
             known[(owner, name)] = old
             versions += 1
@@ -594,9 +609,13 @@ def record(frame, line):
         next_frame_id += 1
         frame_ids[id(frame)] = fid
     path = ">".join("main" if c.f_code.co_name == "<module>" else c.f_code.co_name.strip("<>") for c in reversed(calls[:6]))
-    trace.write("S\t%d\t%d\t%d\t%s\t%s\t%d\n" % (line, len(calls), printed(), path, ",".join(ids), fid))
+    step_line = "S\t%d\t%d\t%d\t%s\t%s\t%d\n" % (line, len(calls), printed(), path, ",".join(ids), fid)
+    global prev_step
+    if step_line != prev_step:
+        emit_raw(step_line)
+        prev_step = step_line
     steps += 1
-    if steps >= MAX_STEPS:
+    if steps >= MAX_STEPS or written > MAX_TRACE:
         finish("limit", line)
 
 
