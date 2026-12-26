@@ -444,3 +444,13 @@ test "Blood is recorded with containers, 4-ary heap, big buffers, traps, and lim
         assert broken.ending == .Failed && !broken.diagnostics.is_empty() && broken.diagnostics[0].line == 2
     }
 }
+
+test "read_trace accepts 6, 7, and 8 column S records for frame_id and heap" {
+    let req = TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: "", input: "" }
+    let raw = "N\t0\tx\tint\t1\t7\nN\t1\t\trec\t1\tval\u{1d}9\toid=1\nS\t1\t1\t0\tmain\t0\nS\t2\t2\t0\tmain>f\t0\t42\nS\t3\t2\t0\tmain>f\t0\t43\t1\nE\tok\t3\t0\t\n"
+    let t = read_trace(req, raw, "")
+    assert t.ending == .Finished && t.steps.len() == 3
+    assert t.steps[0].frame_id == 0 && t.steps[0].heap.is_empty()
+    assert t.steps[1].frame_id == 42 && t.steps[1].heap.is_empty()
+    assert t.steps[2].frame_id == 43 && t.steps[2].heap == [1]
+}

@@ -1,0 +1,205 @@
+/// Declarative lens schema registry and structured runtime failure diagnostics.
+namespace viz
+
+@derive(Eq)
+pub enum ArgKind {
+    Flag,
+    PosInt,
+    Base01,
+    Int,
+    Ident,
+    FieldPath,
+    Choice { values: Vec<str> },
+}
+
+pub struct ArgSpec {
+    pub key: str,
+    pub syntax: str,
+    pub summary: str,
+    pub kind: ArgKind,
+}
+
+pub struct LensSpec {
+    pub lens: Lens,
+    pub name: str,
+    pub summary: str,
+    pub example_args: str,
+    pub implemented: bool,
+    pub args: Vec<ArgSpec>,
+}
+
+pub enum HintFailReason {
+    NotImplemented { lens: Lens },
+    NotRecord,
+    FieldNotFound { field: str },
+    MultiFieldStruct { var: str, fields: Vec<str> },
+    NoContainerField,
+    WrongKind { lens: Lens, expected: str },
+    SparseUnsupported { lens: Lens },
+    NonScalarElements { lens: Lens },
+    TooSmall { lens: Lens, min: u64, got: u64 },
+    TooLarge { lens: Lens, limit: u64, got: u64, unit: str },
+    TooDeep { lens: Lens, max_levels: u64, got: u64 },
+    NoEdges,
+    InvalidParent { value: i64 },
+    ParentCycle,
+    InvalidNeighbor,
+    DidNotFit,
+}
+
+priv fn join_str(items: Vec<str>, sep: str) -> str {
+    let out = ""
+    for i in 0..items.len() {
+        if i > 0 {
+            out = "${out}${sep}"
+        }
+        out = "${out}${items[i]}"
+    }
+    out
+}
+
+pub fn fail_note(reason: HintFailReason) -> str {
+    match reason {
+        .NotImplemented { lens } => "viz ${lens_name(lens)} arrives in a later update",
+        .NotRecord => "target is not a struct",
+        .FieldNotFound { field } => "field \"${field}\" not found",
+        .MultiFieldStruct { var, fields } => {
+            if fields.is_empty() {
+                "use ${var}.<field> for multi-field struct"
+            } else {
+                let joined = join_str(fields, ", ")
+                "use ${var}.<field> for multi-field struct (${joined})"
+            }
+        },
+        .NoContainerField => "struct has no container field to visualize",
+        .WrongKind { lens, expected } => "${lens_name(lens)} requires ${expected}",
+        .SparseUnsupported { lens } => "${lens_name(lens)} cannot render sparse bulk arrays",
+        .NonScalarElements { lens } => "${lens_name(lens)} elements must be scalar",
+        .TooSmall { lens, min, got } => "${lens_name(lens)} needs at least ${min} elements (got ${got})",
+        .TooLarge { lens, limit, got, unit } => "${lens_name(lens)} too large · ${got} ${unit} (limit ${limit})",
+        .TooDeep { lens, max_levels, got } => "${lens_name(lens)} too deep · ${got} levels (limit ${max_levels})",
+        .NoEdges => "graph has no edges across trace",
+        .InvalidParent { value } => "forest found invalid parent ${value}",
+        .ParentCycle => "forest contains a cycle",
+        .InvalidNeighbor => "graph neighbor out of range or wrong shape",
+        .DidNotFit => "viz hint did not fit",
+    }
+}
+
+pub fn lens_spec_of(lens: Lens) -> LensSpec {
+    match lens {
+        .Graph => LensSpec {
+            lens: .Graph,
+            name: "graph",
+            summary: "adjacency list or matrix as nodes & edges",
+            example_args: "directed base=1",
+            implemented: true,
+            args: [
+                ArgSpec { key: "directed", syntax: "directed | undirected", summary: "override edge direction", kind: .Flag },
+                ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "force showing or hiding vertex 0", kind: .Base01 },
+            ],
+        },
+        .Segtree => LensSpec {
+            lens: .Segtree,
+            name: "segtree",
+            summary: "1-indexed array as a segment tree",
+            example_args: "n=8",
+            implemented: true,
+            args: [
+                ArgSpec { key: "n", syntax: "n=<size>", summary: "input size so nodes display [l, r] ranges", kind: .PosInt },
+                ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "index base (default 1)", kind: .Base01 },
+            ],
+        },
+        .Fenwick => LensSpec {
+            lens: .Fenwick,
+            name: "fenwick",
+            summary: "Fenwick (BIT) array as range bars",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .Forest => LensSpec {
+            lens: .Forest,
+            name: "forest",
+            summary: "parent array (DSU) as trees",
+            example_args: "base=1",
+            implemented: true,
+            args: [
+                ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "force showing or hiding root 0", kind: .Base01 },
+            ],
+        },
+        .Heap => LensSpec {
+            lens: .Heap,
+            name: "heap",
+            summary: "array as a binary/4-ary heap tree",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .Tree => LensSpec {
+            lens: .Tree,
+            name: "tree",
+            summary: "std::set / BTreeSet as a balanced tree",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .Grid => LensSpec {
+            lens: .Grid,
+            name: "grid",
+            summary: "keep a 2D container as a grid",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .Plain => LensSpec {
+            lens: .Plain,
+            name: "plain",
+            summary: "disable automatic view",
+            example_args: "",
+            implemented: true,
+            args: [],
+        },
+        .List => LensSpec {
+            lens: .List,
+            name: "list",
+            summary: "linked list nodes and pointers",
+            example_args: "",
+            implemented: false,
+            args: [],
+        },
+    }
+}
+
+pub fn lens_specs() -> Vec<LensSpec> {
+    [
+        lens_spec_of(.Graph),
+        lens_spec_of(.Segtree),
+        lens_spec_of(.Fenwick),
+        lens_spec_of(.Forest),
+        lens_spec_of(.Heap),
+        lens_spec_of(.Tree),
+        lens_spec_of(.Grid),
+        lens_spec_of(.Plain),
+        lens_spec_of(.List),
+    ]
+}
+
+pub fn lens_by_name(word: str) -> Option<Lens> {
+    for spec in lens_specs() {
+        if spec.name == word {
+            return .Some(spec.lens)
+        }
+    }
+    .None
+}
+
+pub fn implemented_lens_names(sep: str) -> str {
+    let names: Vec<str> = []
+    for spec in lens_specs() {
+        if spec.implemented {
+            names.push(spec.name.clone())
+        }
+    }
+    join_str(names, sep)
+}

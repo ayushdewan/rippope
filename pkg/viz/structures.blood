@@ -45,7 +45,7 @@ priv fn try_choose_segtree(
     if !hinted {
         return .None
     }
-    let ok = true
+    let fail_reason: Option<HintFailReason> = .None
     let saw_seq = false
     let max_len: u64 = 0
     for id in ids {
@@ -56,17 +56,21 @@ priv fn try_choose_segtree(
         if v.kind == .Unset {
             continue
         }
-        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
-            ok = false
+        if v.kind != .Seq {
+            fail_reason = .Some(.WrongKind { lens: .Segtree, expected: "an array" })
+            break
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            fail_reason = .Some(.SparseUnsupported { lens: .Segtree })
             break
         }
         for kid in v.kids {
             if kid < values.len() && !values[kid].is_scalar() {
-                ok = false
+                fail_reason = .Some(.NonScalarElements { lens: .Segtree })
                 break
             }
         }
-        if !ok {
+        if fail_reason.is_some() {
             break
         }
         saw_seq = true
@@ -74,8 +78,14 @@ priv fn try_choose_segtree(
             max_len = v.items.len()
         }
     }
-    if !ok || !saw_seq || max_len < 2 {
-        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    if fail_reason is .Some(r) {
+        return .Some(Choice.failed(r))
+    }
+    if !saw_seq {
+        return .Some(Choice.failed(.WrongKind { lens: .Segtree, expected: "an array" }))
+    }
+    if max_len < 2 {
+        return .Some(Choice.failed(.TooSmall { lens: .Segtree, min: 2, got: max_len }))
     }
     let shown: Vec<bool> = []
     for _ in 0..max_len {
@@ -114,7 +124,7 @@ priv fn try_choose_segtree(
     }
     let levels = floor_log2(max_shown) + 1
     if levels > 5 {
-        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "segtree too deep", graph: .None, tree: .None, bars: .None })
+        return .Some(Choice.failed(.TooDeep { lens: .Segtree, max_levels: 5, got: levels }))
     }
     let n_hint: Option<u64> = if hint is .Some(h) { h.n } else { .None }
     let base_idx: u64 = if hint is .Some(h) { h.base ?? 1 } else { 1 }
@@ -142,7 +152,7 @@ priv fn try_choose_fenwick(
     if !hinted {
         return .None
     }
-    let ok = true
+    let fail_reason: Option<HintFailReason> = .None
     let saw_seq = false
     let max_len: u64 = 0
     for id in ids {
@@ -153,17 +163,25 @@ priv fn try_choose_fenwick(
         if v.kind == .Unset {
             continue
         }
-        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") || v.items.len() > 33 {
-            ok = false
+        if v.kind != .Seq {
+            fail_reason = .Some(.WrongKind { lens: .Fenwick, expected: "an array" })
+            break
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            fail_reason = .Some(.SparseUnsupported { lens: .Fenwick })
+            break
+        }
+        if v.items.len() > 33 {
+            fail_reason = .Some(.TooLarge { lens: .Fenwick, limit: 32, got: v.items.len() - 1, unit: "bars" })
             break
         }
         for kid in v.kids {
             if kid < values.len() && !values[kid].is_scalar() {
-                ok = false
+                fail_reason = .Some(.NonScalarElements { lens: .Fenwick })
                 break
             }
         }
-        if !ok {
+        if fail_reason.is_some() {
             break
         }
         saw_seq = true
@@ -171,8 +189,14 @@ priv fn try_choose_fenwick(
             max_len = v.items.len()
         }
     }
-    if !ok || !saw_seq || max_len < 2 {
-        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    if fail_reason is .Some(r) {
+        return .Some(Choice.failed(r))
+    }
+    if !saw_seq {
+        return .Some(Choice.failed(.WrongKind { lens: .Fenwick, expected: "an array" }))
+    }
+    if max_len < 2 {
+        return .Some(Choice.failed(.TooSmall { lens: .Fenwick, min: 2, got: max_len }))
     }
     let count = max_len - 1
     let levels = floor_log2(count) + 1
@@ -237,6 +261,49 @@ pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> 
     .Some(out)
 }
 
+priv fn diagnose_parents_failure(values: Vec<judge.Value>, v: judge.Value) -> HintFailReason {
+    let n = v.items.len()
+    let limit = dense_bulk_limit(v, n)
+    let out: Vec<i64> = []
+    let out_n = n
+    for i in 0..n {
+        if i < v.kids.len() && v.kids[i] < values.len() {
+            if !values[v.kids[i]].is_scalar() {
+                return .NonScalarElements { lens: .Forest }
+            }
+        }
+        let .Some(p) = parse_int_strict(v.items[i]) else {
+            return .WrongKind { lens: .Forest, expected: "an integer parent array" }
+        }
+        if p < -1 || p >= limit.to_i64() {
+            return .InvalidParent { value: p }
+        }
+        if p >= 0 && p.to_u64() + 1 > out_n {
+            out_n = p.to_u64() + 1
+        }
+        out.push(p)
+    }
+    while out.len() < out_n {
+        out.push(-1)
+    }
+    for i in 0..out_n {
+        let cur = i.to_i64()
+        let steps: u64 = 0
+        while cur >= 0 {
+            let nxt = out[cur.to_u64()]
+            if nxt == cur || nxt < 0 {
+                break
+            }
+            steps += 1
+            if steps >= out_n {
+                return .ParentCycle
+            }
+            cur = nxt
+        }
+    }
+    .DidNotFit
+}
+
 priv fn try_choose_forest(
     values: Vec<judge.Value>,
     ids: Vec<u64>,
@@ -248,7 +315,7 @@ priv fn try_choose_forest(
         return .None
     }
     let base_hint: Option<u64> = if hint is .Some(h) { h.base } else { .None }
-    let ok = true
+    let fail_reason: Option<HintFailReason> = .None
     let saw_non_empty = false
     let last_par: Vec<i64> = []
     for id in ids {
@@ -259,30 +326,38 @@ priv fn try_choose_forest(
         if v.kind == .Unset {
             continue
         }
-        if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
-            ok = false
+        if v.kind != .Seq {
+            fail_reason = .Some(.WrongKind { lens: .Forest, expected: "an integer parent array" })
+            break
+        }
+        if v.hint_of("mode") == .Some("sparse") {
+            fail_reason = .Some(.SparseUnsupported { lens: .Forest })
             break
         }
         if v.items.is_empty() {
             continue
         }
         if v.items.len() > 40 {
-            ok = false
+            fail_reason = .Some(.TooLarge { lens: .Forest, limit: 40, got: v.items.len(), unit: "nodes" })
             break
         }
         let .Some(par) = parents_of(values, v) else {
-            ok = false
+            let reason = diagnose_parents_failure(values, v)
+            fail_reason = .Some(move reason)
             break
         }
         if par.len() > 40 {
-            ok = false
+            fail_reason = .Some(.TooLarge { lens: .Forest, limit: 40, got: par.len(), unit: "nodes" })
             break
         }
         saw_non_empty = true
         last_par = move par
     }
-    if !ok || !saw_non_empty {
-        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    if fail_reason is .Some(r) {
+        return .Some(Choice.failed(r))
+    }
+    if !saw_non_empty {
+        return .Some(Choice.failed(.TooSmall { lens: .Forest, min: 1, got: 0 }))
     }
     let n = last_par.len()
     let shown: Vec<bool> = []
@@ -324,7 +399,7 @@ priv fn try_choose_sorted_tree(
     if !hinted {
         return .None
     }
-    let ok = true
+    let fail_reason: Option<HintFailReason> = .None
     let saw_set = false
     let max_items: u64 = 0
     for id in ids {
@@ -335,8 +410,12 @@ priv fn try_choose_sorted_tree(
         if v.kind == .Unset {
             continue
         }
-        if v.kind != .Set || v.items.len() > 31 {
-            ok = false
+        if v.kind != .Set {
+            fail_reason = .Some(.WrongKind { lens: .Tree, expected: "a set" })
+            break
+        }
+        if v.items.len() > 31 {
+            fail_reason = .Some(.TooLarge { lens: .Tree, limit: 31, got: v.items.len(), unit: "items" })
             break
         }
         saw_set = true
@@ -344,8 +423,11 @@ priv fn try_choose_sorted_tree(
             max_items = v.items.len()
         }
     }
-    if !ok || !saw_set {
-        return .Some(Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None })
+    if fail_reason is .Some(r) {
+        return .Some(Choice.failed(r))
+    }
+    if !saw_set {
+        return .Some(Choice.failed(.WrongKind { lens: .Tree, expected: "a set" }))
     }
     let shown: Vec<bool> = []
     for _ in 0..max_items {

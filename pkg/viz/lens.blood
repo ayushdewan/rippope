@@ -429,7 +429,7 @@ priv fn resolve_record_ids(
     ids: Vec<u64>,
     name: str,
     hint_field: Option<str>,
-) -> (Vec<u64>, Option<str>, str) {
+) -> (Vec<u64>, Option<str>, Option<HintFailReason>) {
     if hint_field is .Some(fname) {
         let sub: Vec<u64> = []
         let saw_rec = false
@@ -442,18 +442,18 @@ priv fn resolve_record_ids(
                 continue
             }
             if v.kind != .Rec {
-                return ([], .None, "viz hint did not fit")
+                return ([], .None, .Some(.NotRecord))
             }
             saw_rec = true
             let .Some(kid) = field_kid_of(values, v, fname) else {
-                return ([], .None, "field \"${fname}\" not found")
+                return ([], .None, .Some(.FieldNotFound { field: fname.clone() }))
             }
             sub.push(kid)
         }
         if !saw_rec {
-            return ([], .None, "viz hint did not fit")
+            return ([], .None, .Some(.NotRecord))
         }
-        return (move sub, .Some(fname.clone()), "")
+        return (move sub, .Some(fname.clone()), .None)
     }
 
     let saw_any = false
@@ -473,7 +473,7 @@ priv fn resolve_record_ids(
         }
     }
     if !saw_any || !all_rec {
-        return (ids.clone(), .None, "")
+        return (ids.clone(), .None, .None)
     }
 
     let container_fields: Vec<str> = []
@@ -497,10 +497,10 @@ priv fn resolve_record_ids(
         }
     }
     if container_fields.is_empty() {
-        return ([], .None, "viz hint did not fit")
+        return ([], .None, .Some(.NoContainerField))
     }
     if container_fields.len() > 1 {
-        return ([], .None, "use ${name}.<field> for multi-field struct")
+        return ([], .None, .Some(.MultiFieldStruct { var: name.clone(), fields: move container_fields }))
     }
     let only_field = container_fields[0].clone()
     let sub: Vec<u64> = []
@@ -513,11 +513,11 @@ priv fn resolve_record_ids(
             continue
         }
         let .Some(kid) = field_kid_of(values, v, only_field) else {
-            return ([], .None, "viz hint did not fit")
+            return ([], .None, .Some(.FieldNotFound { field: only_field.clone() }))
         }
         sub.push(kid)
     }
-    (move sub, .Some(only_field), "")
+    (move sub, .Some(only_field), .None)
 }
 
 priv fn attach_field(move c: Choice, field: Option<str>) -> Choice {
@@ -553,11 +553,11 @@ pub fn choose(
             return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, field: .None }
         }
         if h.lens == .List {
-            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz ${lens_name(h.lens)} arrives in a later update", graph: .None, tree: .None, bars: .None, field: .None }
+            return Choice.failed(.NotImplemented { lens: h.lens })
         }
         let (rids, rfield, rerr) = resolve_record_ids(values, ids, name, h.field)
-        if !rerr.is_empty() {
-            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: rerr, graph: .None, tree: .None, bars: .None, field: .None }
+        if rerr is .Some(reason) {
+            return Choice.failed(reason)
         }
         eff_ids = move rids
         resolved_field = move rfield
@@ -569,9 +569,9 @@ pub fn choose(
                 }
             }
             if !any_grid {
-                return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, field: .None }
+                return Choice.failed(.WrongKind { lens: .Grid, expected: "a 2D grid" })
             }
-            return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, field: .None }
+            return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, field: resolved_field.clone(), fail: .None }
         }
     }
 
@@ -602,11 +602,13 @@ pub fn choose(
     let heap_cap: u64 = if heap_arity >= 4 { 21 } else { 31 }
     if heap_qual || hinted_heap {
         if !heap_qual && hinted_heap {
-            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None, field: .None }
+            return Choice.failed(.WrongKind { lens: .Heap, expected: "a heap or array" })
         }
         if max_items > heap_cap {
-            let p = if hinted_heap { Pick.HintFailed } else { Pick.TooLarge }
-            return Choice { lens: .Plain, pick: p, options: [], note: "heap too large for a tree", graph: .None, tree: .None, bars: .None, field: .None }
+            if hinted_heap {
+                return Choice.failed(.TooLarge { lens: .Heap, limit: heap_cap, got: max_items, unit: "items" })
+            }
+            return Choice { lens: .Plain, pick: .TooLarge, options: [], note: "heap too large for a tree", graph: .None, tree: .None, bars: .None, field: .None, fail: .None }
         }
         let c = Choice {
             lens: .Heap,
@@ -693,7 +695,7 @@ pub fn choose(
     }
     if mat_ok && mat_saw && mat_signal && mat_max_n >= 2 {
         if !mat_any_edge {
-            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None }
+            return Choice.failed(.NoEdges)
         }
         let labels: Vec<str> = []
         let shown: Vec<bool> = []
@@ -718,7 +720,7 @@ pub fn choose(
         }
         let distinct_edges = count_distinct_undir(mat_union)
         if distinct_edges > 80 {
-            return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "graph too large · ${mat_max_n} nodes", graph: .None, tree: .None, bars: .None }
+            return Choice.failed(.TooLarge { lens: .Graph, limit: 80, got: distinct_edges, unit: "edges" })
         }
         let auto_directed = !is_symmetric(mat_last)
         let directed = if hint is .Some(h) { h.directed ?? auto_directed } else { auto_directed }
@@ -756,7 +758,7 @@ pub fn choose(
         }
     }
 
-    let valid = true
+    let fail_reason: Option<HintFailReason> = .None
     let any_edge = false
     let weighted = false
     let max_nodes: u64 = map_labels.len()
@@ -775,11 +777,11 @@ pub fn choose(
         if v.kind is .Seq | .Grid | .Map {
             saw_container = true
         } else {
-            valid = false
+            fail_reason = .Some(.WrongKind { lens: .Graph, expected: "an adjacency list, map, or matrix" })
             break
         }
         if v.hint_of("mode") == .Some("sparse") {
-            valid = false
+            fail_reason = .Some(.SparseUnsupported { lens: .Graph })
             break
         }
         if v.size == 0 && v.items.is_empty() && v.keys.is_empty() && v.rows.is_empty() {
@@ -795,7 +797,7 @@ pub fn choose(
             edges_of(values, v)
         }
         let .Some((n_nodes, es)) = parsed else {
-            valid = false
+            fail_reason = .Some(.InvalidNeighbor)
             break
         }
         if n_nodes > max_nodes {
@@ -814,8 +816,14 @@ pub fn choose(
         }
     }
 
-    if !valid || !saw_container || !any_edge || max_nodes == 0 {
-        return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "viz hint did not fit", graph: .None, tree: .None, bars: .None }
+    if fail_reason is .Some(r) {
+        return Choice.failed(r)
+    }
+    if !saw_container {
+        return Choice.failed(.WrongKind { lens: .Graph, expected: "an adjacency list, map, or matrix" })
+    }
+    if !any_edge || max_nodes == 0 {
+        return Choice.failed(.NoEdges)
     }
 
     let labels: Vec<str> = []
@@ -849,8 +857,11 @@ pub fn choose(
     }
     let distinct_edges = count_distinct_undir(union_edges)
 
-    if shown_count > 40 || distinct_edges > 80 {
-        return Choice { lens: .Plain, pick: .HintFailed, options: [], note: "graph too large · ${shown_count} nodes", graph: .None, tree: .None, bars: .None }
+    if shown_count > 40 {
+        return Choice.failed(.TooLarge { lens: .Graph, limit: 40, got: shown_count, unit: "nodes" })
+    }
+    if distinct_edges > 80 {
+        return Choice.failed(.TooLarge { lens: .Graph, limit: 80, got: distinct_edges, unit: "edges" })
     }
 
     let auto_directed = !is_symmetric(last_edges)

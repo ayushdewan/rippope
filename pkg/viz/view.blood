@@ -81,10 +81,16 @@ pub struct Choice {
     pub tree: Option<TreeInfo>,
     pub bars: Option<BarsInfo>,
     pub field: Option<str> = .None,
+    pub fail: Option<HintFailReason> = .None,
 }
 
 pub fn Choice.plain() -> Choice {
-    Choice { lens: .Plain, pick: .None, options: [], note: "", graph: .None, tree: .None, bars: .None, field: .None }
+    Choice { lens: .Plain, pick: .None, options: [], note: "", graph: .None, tree: .None, bars: .None, field: .None, fail: .None }
+}
+
+pub fn Choice.failed(reason: HintFailReason) -> Choice {
+    let note = fail_note(reason)
+    Choice { lens: .Plain, pick: .HintFailed, options: [], note, graph: .None, tree: .None, bars: .None, field: .None, fail: .Some(reason.clone()) }
 }
 
 pub fn lens_name(lens: Lens) -> str {
