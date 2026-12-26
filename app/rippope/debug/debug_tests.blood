@@ -1225,3 +1225,40 @@ test "Phase 4 and 5-6 new lenses render cleanly across real traces" {
         assert saw_g && saw_seg && saw_bits && saw_bars && saw_iv && saw_sp
     }
 }
+
+test "Hide removes noisy variables from the factory floor, clears watches, persists across reloads, and restores individually or all at once" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    int noisy = 1;\n    int keep = 2;\n    noisy += 3;\n    keep += noisy;\n    cout << keep << '\\n';\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 61, problem_idx: 0, lang: .Cpp, source: src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Cpp)
+        app.view = .Debug
+        app.debug.load(tr.clone(), .Cpp, 1_000_000_000u64)
+        app.debug.playing = false
+        app.debug.watch("noisy")
+        assert app.debug.is_watched("noisy")
+
+        let f_before = lay_factory(app.debug.visible_plan(), 662.0)
+        let .Some(mi) = f_before.find("noisy") else { assert false; return }
+        let m_rect = f_before.machines[mi].at
+        assert f_before.hit_hide(m_rect.x + m_rect.w - 14.0, m_rect.y + 12.0) == .Some("noisy")
+
+        let _ = update(mut app.debug, .Hide { name: "noisy" }, app.look, mut app.out)
+        assert app.debug.is_hidden("noisy") && !app.debug.is_watched("noisy")
+        let f_after = lay_factory(app.debug.visible_plan(), 662.0)
+        assert f_after.find("noisy").is_none() && f_after.find("keep").is_some()
+
+        app.debug.load(move tr, .Cpp, 2_000_000_000u64)
+        assert app.debug.is_hidden("noisy")
+
+        let _ = update(mut app.debug, .Hide { name: "noisy" }, app.look, mut app.out)
+        assert !app.debug.is_hidden("noisy") && lay_factory(app.debug.visible_plan(), 662.0).find("noisy").is_some()
+
+        let _ = update(mut app.debug, .Hide { name: "noisy" }, app.look, mut app.out)
+        let _ = update(mut app.debug, .Hide { name: "keep" }, app.look, mut app.out)
+        assert app.debug.hidden.len() == 2
+        let _ = update(mut app.debug, .UnhideAll, app.look, mut app.out)
+        assert app.debug.hidden.is_empty() && lay_factory(app.debug.visible_plan(), 662.0).find("keep").is_some()
+    }
+}

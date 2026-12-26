@@ -262,6 +262,30 @@ pub fn Factory.hit(f: Factory, x: f32, y: f32) -> Option<str> {
     .None
 }
 
+priv fn hide_chip_rect(at: ui.Rect) -> ui.Rect {
+    ui.Rect { x: at.x + at.w - 22.0, y: at.y + 5.0, w: 16.0, h: 16.0 }
+}
+
+priv fn draw_hide_chip(mut v: ui.View<rippope.Msg>, at: ui.Rect) {
+    let r = hide_chip_rect(at)
+    let ink = rippope.rgb(0xC2B4C8u32)
+    boxed(mut v, r, ui.Color.with_alpha(rippope.rgb(rippope.INK), 0.72), 4.0, ui.Color.with_alpha(ink, 0.55), 1.0)
+    words_at(mut v, "×", ui.Rect { x: r.x, y: r.y - 1.0, w: r.w, h: r.h }, 12.0, ui.FACE_SEMIBOLD, ink)
+}
+
+pub fn Factory.hit_hide(f: Factory, x: f32, y: f32) -> Option<str> {
+    for m in f.machines {
+        if m.role != .Variable {
+            continue
+        }
+        let r = hide_chip_rect(m.at)
+        if x >= r.x - 2.0 && x <= r.x + r.w + 2.0 && y >= r.y - 2.0 && y <= r.y + r.h + 2.0 {
+            return .Some(m.name.clone())
+        }
+    }
+    .None
+}
+
 priv fn lens_chips_at(at: ui.Rect, choice: viz.Choice) -> Vec<(ui.Rect, viz.Lens)> {
     let out: Vec<(ui.Rect, viz.Lens)> = []
     let n = choice.options.len()
@@ -270,7 +294,7 @@ priv fn lens_chips_at(at: ui.Rect, choice: viz.Choice) -> Vec<(ui.Rect, viz.Lens
     }
     let chip_w: f32 = 44.0
     let chip_h: f32 = 15.0
-    let right = at.x + at.w - 40.0
+    let right = at.x + at.w - 50.0
     let total = n.to_f32() * chip_w
     let sx = right - total
     if sx < at.x + 28.0 {
@@ -798,8 +822,11 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palette,
     if a.now.is_none() && !jammed {
         boxed(mut v, at, ui.Color.with_alpha(rippope.rgb(0x231C2Au32), 0.52), 6.0, ui.Color.with_alpha(pal.trim, 0.36))
         words_at(mut v, m.name, ui.Rect { x: at.x + 12.0, y: at.y + 3.0, w: at.w - 24.0, h: HEAD_H - 3.0 }, 15.0, rippope.FACE_DISPLAY, ui.Color.with_alpha(pal.text_muted, 0.62), .Left)
-        if a.watched || a.hovered {
-            draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, a.watched)
+        if a.hovered {
+            draw_hide_chip(mut v, at)
+            draw_eye(mut v, at.x + at.w - 34.0, at.y + 14.0, a.watched)
+        } else if a.watched {
+            draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, true)
         }
         return
     }
@@ -824,9 +851,12 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palette,
     let busy = jammed || detached || a.read || (a.changed && a.land < 1.0)
     let lamp_ink = if jammed || detached { pal.danger } else if busy { rippope.rgb(0xFFF1D0u32) } else { rippope.blend(hue, rippope.rgb(rippope.INK), 0.35) }
     rippope.slab(mut v, at.x + 10.0, at.y + 10.0, 7.0, 7.0, lamp_ink, 3.5)
-    let eye: f32 = if a.watched || a.hovered { 30.0 } else { 8.0 }
-    if eye > 10.0 {
-        draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, a.watched)
+    let eye: f32 = if a.hovered { 48.0 } else if a.watched { 30.0 } else { 8.0 }
+    if a.hovered {
+        draw_hide_chip(mut v, at)
+        draw_eye(mut v, at.x + at.w - 34.0, at.y + 14.0, a.watched)
+    } else if a.watched {
+        draw_eye(mut v, at.x + at.w - 16.0, at.y + 14.0, true)
     }
     let tag = if jammed {
         "JAMMED"
@@ -1713,6 +1743,16 @@ pub fn State.plan(d: State) -> Vec<Plant> {
     []
 }
 
+pub fn State.visible_plan(d: State) -> Vec<Plant> {
+    let out: Vec<Plant> = []
+    for p in d.plan() {
+        if !d.is_hidden(p.name) {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
 priv fn State.foreman_mood(s: State) -> rippope.HeroMood {
     let .Some(t) = s.trace else { return .Idle }
     if s.pos + 1 == t.steps.len() && t.ending != .Limit {
@@ -1756,7 +1796,7 @@ priv fn draw_overload_jam(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, inf
 /// Draws the whole floor, `w` by `h` points, scrolling when there are more machines than fit.
 pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, h: f32) {
     let d = s
-    let f = lay_factory(d.plan(), w)
+    let f = lay_factory(d.visible_plan(), w)
     let most = std.num.max(f.height - h, 0.0)
     let want = capped(follow(d, f, h) + d.floor_nudge, 0.0, most)
     let t = d.progress(look.now_ns)
@@ -1927,7 +1967,9 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                     }
                 },
                 .Leave => if d.graph_drag.is_none() { .Send(.Debug { msg: .Hover { name: .None } }) } else { .Pass },
-                .Down { .. } => if f.hit_lens(ev.x, ev.y) is .Some((name, lens)) {
+                .Down { .. } => if f.hit_hide(ev.x, ev.y) is .Some(name) {
+                    .Send(.Debug { msg: .Hide { name } })
+                } else if f.hit_lens(ev.x, ev.y) is .Some((name, lens)) {
                     .Send(.Debug { msg: .Lens { name, lens } })
                 } else if hit_graph_target(d, f, ev.x, ev.y) is .Some(target) {
                     .Send(.Debug { msg: .GraphPress { target, x: ev.x, y: ev.y } })
