@@ -99,7 +99,6 @@ test "lint_hints validates unknown variables, keywords, malformed clauses, bad o
         "// viz: n=8 segtree",
         "// viz: adj",
         "// viz: x bogus nope=2",
-        "// viz: xs list",
         "// viz: t segtree n=abc n=0 n=",
         "// viz: t segtree base=2 base=",
         "// viz: y graph nope=2",
@@ -117,7 +116,6 @@ test "lint_hints validates unknown variables, keywords, malformed clauses, bad o
         "n=8",
         "adj",
         "bogus",
-        "list",
         "n=abc",
         "n=0",
         "n=",
@@ -136,18 +134,17 @@ test "lint_hints validates unknown variables, keywords, malformed clauses, bad o
     assert issues[0].message.contains("not a valid variable or field name")
     assert issues[2].message.contains("missing view")
     assert issues[3].message.contains("unknown view")
-    assert issues[4].message.contains("not implemented")
-    assert issues[5].message.contains("positive integer")
-    assert issues[8].message.contains("base must be 0 or 1")
-    assert issues[10].message.contains("unknown option")
-    assert issues[11].message.contains("only applies to graph")
-    assert issues[12].message.contains("only applies to segtree")
-    assert issues[13].message.contains("does not apply")
+    assert issues[4].message.contains("positive integer")
+    assert issues[7].message.contains("base must be 0 or 1")
+    assert issues[9].message.contains("unknown option")
+    assert issues[10].message.contains("only applies to graph")
+    assert issues[11].message.contains("only applies to segtree")
+    assert issues[12].message.contains("does not apply")
+    assert issues[13].message.contains("duplicate option")
     assert issues[14].message.contains("duplicate option")
     assert issues[15].message.contains("duplicate option")
-    assert issues[16].message.contains("duplicate option")
-    assert issues[17].message.contains("unknown variable")
-    assert issues[18].message.contains("keyword")
+    assert issues[16].message.contains("unknown variable")
+    assert issues[17].message.contains("keyword")
 
     let utf8_line = "const char* s = \"é→\"; int x; // viz: x bogus"
     let e_utf8 = lint_hints([utf8_line.clone()], "//")
@@ -992,4 +989,40 @@ test "Phase 4b: bits, bars, intervals, and sparse lenses parse, validate, and ch
     assert csp.lens == .Sparse
     let .Some(spi) = csp.sparse else { assert false; return }
     assert spi.levels == 2 && spi.cols == 4 && !spi.i_first
+}
+
+test "Phase 5-6 experimental: linked list with Step.heap/@oid cycles, array-backed trie, and pointer trie" {
+    let vals: Vec<judge.Value> = []
+
+    // Cyclic linked list in Step.heap: @1(10) -> @2(20) -> @1
+    let p_to_2 = push_val(mut vals, judge.Value { name: "", kind: .Ptr, size: 1, elements: 1, items: ["@2"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "", oid: .None, ptr_oid: .Some(2) })
+    let p_to_1 = push_val(mut vals, judge.Value { name: "", kind: .Ptr, size: 1, elements: 1, items: ["@1"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "", oid: .None, ptr_oid: .Some(1) })
+    let v10 = push_val(mut vals, judge.Value { name: "", kind: .Int, size: 1, elements: 1, items: ["10"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
+    let v20 = push_val(mut vals, judge.Value { name: "", kind: .Int, size: 1, elements: 1, items: ["20"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "" })
+    let h1 = push_val(mut vals, judge.Value { name: "", kind: .Rec, size: 2, elements: 2, items: ["10", "@2"], keys: ["val", "next"], rows: [], kids: [v10, p_to_2], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "oid=1", oid: .Some(1), ptr_oid: .None })
+    let h2 = push_val(mut vals, judge.Value { name: "", kind: .Rec, size: 2, elements: 2, items: ["20", "@1"], keys: ["val", "next"], rows: [], kids: [v20, p_to_1], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "oid=2", oid: .Some(2), ptr_oid: .None })
+    let head_ptr = push_val(mut vals, judge.Value { name: "head", kind: .Ptr, size: 1, elements: 1, items: ["@1"], keys: [], rows: [], kids: [], key_kids: [], iter_state: .None, iter_target: "", iter_path: [], hint: "", oid: .None, ptr_oid: .Some(1) })
+
+    let lh = parse_hints(["// viz: head list next=next val=val"], "//")
+    assert lh.len() == 1 && lh[0].lens == .List
+    let cl = choose(vals, [head_ptr], "head", .Some(lh[0].clone()), .None, [])
+    assert cl.lens == .List && cl.pick == .Hinted
+    let .Some(li) = cl.list_info else { assert false; return }
+    let .Some(lf) = extract_list(vals, [h1, h2], vals[head_ptr], li) else { assert false; return }
+    assert lf.labels == ["10", "20"] && lf.oids == [1, 2] && lf.cycle_to == .Some(0)
+
+    // Array-backed trie `ch[3][3]`: 0 -a-> 1 -b-> 2
+    let tr_grid = push_val(mut vals, judge.Value {
+        name: "ch", kind: .Grid, size: 9, elements: 9,
+        items: ["1", "0", "0", "0", "2", "0", "0", "0", "0"],
+        keys: [], rows: [3, 3, 3], kids: [], key_kids: [],
+        iter_state: .None, iter_target: "", iter_path: [], hint: "",
+    })
+    let th = parse_hints(["// viz: ch trie alpha=a"], "//")
+    assert th.len() == 1 && th[0].lens == .Trie
+    let ct = choose(vals, [tr_grid], "ch", .Some(th[0].clone()), .None, [])
+    assert ct.lens == .Trie && ct.pick == .Hinted
+    let .Some(ti) = ct.trie_info else { assert false; return }
+    let .Some(tnodes) = extract_trie(vals, [], vals[tr_grid], ti) else { assert false; return }
+    assert tnodes.len() == 3 && tnodes[1].edge_ch == "a" && tnodes[2].edge_ch == "b"
 }

@@ -11,6 +11,7 @@ pub enum Lens {
     Fenwick,
     Forest,
     List,
+    Trie,
     Grid,
     Bits,
     Bars,
@@ -106,6 +107,23 @@ pub struct SparseInfo {
     pub i_first: bool,
 }
 
+pub struct ListInfo {
+    pub doubly: bool,
+    pub next_field: Option<str> = .None,
+    pub prev_field: Option<str> = .None,
+    pub val_field: Option<str> = .None,
+}
+
+pub struct TrieInfo {
+    pub children_field: Option<str> = .None,
+    pub end_field: Option<str> = .None,
+    pub val_field: Option<str> = .None,
+    pub alpha_base: u8 = 'a',
+    pub array_backed: bool = false,
+    pub slots: u64 = 1,
+    pub levels: u64 = 1,
+}
+
 pub struct Choice {
     pub lens: Lens,
     pub pick: Pick,
@@ -117,6 +135,8 @@ pub struct Choice {
     pub bits: Option<BitsInfo> = .None,
     pub intervals: Option<IntervalInfo> = .None,
     pub sparse: Option<SparseInfo> = .None,
+    pub list_info: Option<ListInfo> = .None,
+    pub trie_info: Option<TrieInfo> = .None,
     pub field: Option<str> = .None,
     pub fail: Option<HintFailReason> = .None,
 }
@@ -140,6 +160,7 @@ pub fn lens_name(lens: Lens) -> str {
         .Fenwick => "fenwick",
         .Forest => "forest",
         .List => "list",
+        .Trie => "trie",
         .Grid => "grid",
         .Bits => "bits",
         .Bars => "bars",
@@ -164,6 +185,7 @@ pub fn picker_label(lens: Lens, kind: judge.ValueKind, as_graph: bool = false, s
         .Fenwick => if suggested { "bars?" } else { "bars" },
         .Forest => "forest",
         .List => "list",
+        .Trie => "trie",
         .Grid => "grid",
         .Bits => "bits",
         .Bars => "bars",

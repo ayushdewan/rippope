@@ -803,6 +803,86 @@ impl<T: RpTrace + ?Sized> RpTrace for Box<T> {
     fn rp_eq_key(&self, depth: usize, out: &mut String) { (**self).rp_eq_key(depth, out); }
 }
 
+impl<T: RpTrace + ?Sized> RpTrace for ::std::rc::Rc<T> {
+    fn rp_count(&self, depth: usize, st: &mut State) -> usize { (**self).rp_count(depth, st) }
+    fn rp_format(&self, out: &mut String, depth: usize, st: &mut State) { (**self).rp_format(out, depth, st); }
+    fn rp_kind_name(&self) -> &'static str { (**self).rp_kind_name() }
+    fn rp_region_key(&self) -> Option<(usize, usize)> { (**self).rp_region_key() }
+    fn rp_base_hint_text(&self) -> String { (**self).rp_base_hint_text() }
+    fn rp_eq_key(&self, depth: usize, out: &mut String) { (**self).rp_eq_key(depth, out); }
+}
+
+impl<T: RpTrace + ?Sized> RpTrace for ::std::sync::Arc<T> {
+    fn rp_count(&self, depth: usize, st: &mut State) -> usize { (**self).rp_count(depth, st) }
+    fn rp_format(&self, out: &mut String, depth: usize, st: &mut State) { (**self).rp_format(out, depth, st); }
+    fn rp_kind_name(&self) -> &'static str { (**self).rp_kind_name() }
+    fn rp_region_key(&self) -> Option<(usize, usize)> { (**self).rp_region_key() }
+    fn rp_base_hint_text(&self) -> String { (**self).rp_base_hint_text() }
+    fn rp_eq_key(&self, depth: usize, out: &mut String) { (**self).rp_eq_key(depth, out); }
+}
+
+impl<T: RpTrace + ?Sized> RpTrace for ::std::cell::RefCell<T> {
+    fn rp_count(&self, depth: usize, st: &mut State) -> usize {
+        match self.try_borrow() {
+            Ok(v) => (*v).rp_count(depth, st),
+            Err(_) => 1,
+        }
+    }
+    fn rp_format(&self, out: &mut String, depth: usize, st: &mut State) {
+        match self.try_borrow() {
+            Ok(v) => (*v).rp_format(out, depth, st),
+            Err(_) => {
+                head(out, "str", 10);
+                out.push_str("<borrowed>");
+            }
+        }
+    }
+    fn rp_kind_name(&self) -> &'static str { "rec" }
+    fn rp_eq_key(&self, depth: usize, out: &mut String) {
+        match self.try_borrow() {
+            Ok(v) => (*v).rp_eq_key(depth, out),
+            Err(_) => out.push_str("<borrowed>"),
+        }
+    }
+}
+
+impl<T: RpTrace> RpTrace for ::std::collections::LinkedList<T> {
+    fn rp_count(&self, depth: usize, st: &mut State) -> usize {
+        if depth > MAX_DEPTH { return 1; }
+        let mut tot = 0usize;
+        for e in self.iter() {
+            tot += e.rp_count(depth + 1, st).max(1);
+            if tot >= MAX_ELEMENTS { return tot; }
+        }
+        tot
+    }
+    fn rp_format(&self, out: &mut String, depth: usize, st: &mut State) {
+        if depth > MAX_DEPTH {
+            head(out, "str", 1);
+            out.push('…');
+            return;
+        }
+        head(out, "seq", self.len());
+        if !self.is_empty() {
+            out.push('\x01');
+            for (i, e) in self.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                let id = st.emit_child(e, depth + 1);
+                out.push_str(&id.to_string());
+            }
+        }
+        out.push_str("\tlist=1");
+    }
+    fn rp_kind_name(&self) -> &'static str { "seq" }
+    fn rp_eq_key(&self, depth: usize, out: &mut String) {
+        out.push('L');
+        for e in self.iter().take(16) {
+            e.rp_eq_key(depth + 1, out);
+            out.push(',');
+        }
+    }
+}
+
 impl<T: RpTrace> RpTrace for ::std::cmp::Reverse<T> {
     fn rp_count(&self, depth: usize, st: &mut State) -> usize { self.0.rp_count(depth, st) }
     fn rp_format(&self, out: &mut String, depth: usize, st: &mut State) { self.0.rp_format(out, depth, st); }

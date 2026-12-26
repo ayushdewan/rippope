@@ -626,15 +626,15 @@ pub fn choose(
         if h.lens == .Plain {
             return Choice { lens: .Plain, pick: .Hinted, options: [], note: "", graph: .None, tree: .None, bars: .None, field: .None }
         }
-        if h.lens == .List {
-            return Choice.failed(.NotImplemented { lens: h.lens })
+        let skip_auto_unwrap = h.field.is_none() && (h.lens is .List | .Trie)
+        if !skip_auto_unwrap {
+            let (rids, rfield, rerr) = resolve_record_ids(values, ids, name, h.field)
+            if rerr is .Some(reason) {
+                return Choice.failed(reason)
+            }
+            eff_ids = move rids
+            resolved_field = move rfield
         }
-        let (rids, rfield, rerr) = resolve_record_ids(values, ids, name, h.field)
-        if rerr is .Some(reason) {
-            return Choice.failed(reason)
-        }
-        eff_ids = move rids
-        resolved_field = move rfield
         if h.lens == .Grid {
             let any_grid = false
             for id in eff_ids {
@@ -720,6 +720,12 @@ pub fn choose(
     }
     if try_choose_sparse(values, eff_ids, hint, chosen) is .Some(spc) {
         return attach_field(move spc, resolved_field)
+    }
+    if try_choose_list(values, eff_ids, hint, chosen) is .Some(lc) {
+        return attach_field(move lc, resolved_field)
+    }
+    if try_choose_trie(values, eff_ids, hint, chosen) is .Some(trc) {
+        return attach_field(move trc, resolved_field)
     }
 
     let hinted_graph = if hint is .Some(h) { h.lens == .Graph } else { false }

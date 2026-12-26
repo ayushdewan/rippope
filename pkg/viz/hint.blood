@@ -23,6 +23,11 @@ pub struct Hint {
     pub lo_field: Option<str> = .None,
     pub hi_field: Option<str> = .None,
     pub orient: Option<str> = .None,
+    pub next_field: Option<str> = .None,
+    pub prev_field: Option<str> = .None,
+    pub children_field: Option<str> = .None,
+    pub end_field: Option<str> = .None,
+    pub alpha_base: Option<u8> = .None,
 }
 
 @derive(Eq)
@@ -482,6 +487,11 @@ priv fn scan_line_clauses(
             let lo_field: Option<str> = .None
             let hi_field: Option<str> = .None
             let orient_opt: Option<str> = .None
+            let next_field: Option<str> = .None
+            let prev_field: Option<str> = .None
+            let children_field: Option<str> = .None
+            let end_field: Option<str> = .None
+            let alpha_base: Option<u8> = .None
             let used_keys: Vec<str> = []
             let bad = var_bad
             for k in 2..parts.len() {
@@ -663,7 +673,26 @@ priv fn scan_line_clauses(
                         used_keys.push("orient")
                         orient_opt = .Some(move ov)
                     }
-                } else if tok.starts_with("to=") || tok.starts_with("w=") || tok.starts_with("val=") || tok.starts_with("tag=") || tok.starts_with("dist=") || tok.starts_with("parent=") || tok.starts_with("color=") || tok.starts_with("size=") || tok.starts_with("l=") || tok.starts_with("r=") {
+                } else if tok.starts_with("alpha=") {
+                    let av = tok[6..tok.len()].clone()
+                    if !spec_has_arg(spec, "alpha") {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"alpha=...\" only applies to trie" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else if av != "a" && av != "A" && av != "0" {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "alpha must be a, A, or 0" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    } else if alpha_base.is_some() {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else {
+                        used_keys.push("alpha")
+                        alpha_base = .Some(av.byte(0))
+                    }
+                } else if tok.starts_with("to=") || tok.starts_with("w=") || tok.starts_with("val=") || tok.starts_with("tag=") || tok.starts_with("dist=") || tok.starts_with("parent=") || tok.starts_with("color=") || tok.starts_with("size=") || tok.starts_with("l=") || tok.starts_with("r=") || tok.starts_with("next=") || tok.starts_with("prev=") || tok.starts_with("children=") || tok.starts_with("end=") {
                     let eq_pos: u64 = 0
                     for ci in 0..tok.len() {
                         if tok.byte(ci) == '=' {
@@ -703,6 +732,10 @@ priv fn scan_line_clauses(
                         else if key_name == "size" { size_var = .Some(move val_name) }
                         else if key_name == "l" { lo_field = .Some(move val_name) }
                         else if key_name == "r" { hi_field = .Some(move val_name) }
+                        else if key_name == "next" { next_field = .Some(move val_name) }
+                        else if key_name == "prev" { prev_field = .Some(move val_name) }
+                        else if key_name == "children" { children_field = .Some(move val_name) }
+                        else if key_name == "end" { end_field = .Some(move val_name) }
                     }
                 } else {
                     let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "unknown option \"${tok}\"" }
@@ -723,6 +756,8 @@ priv fn scan_line_clauses(
                             dist_var: dist_var.clone(), parent_var: parent_var.clone(),
                             color_var: color_var.clone(), size_var: size_var.clone(),
                             width: width_opt, lo_field: lo_field.clone(), hi_field: hi_field.clone(), orient: orient_opt.clone(),
+                            next_field: next_field.clone(), prev_field: prev_field.clone(),
+                            children_field: children_field.clone(), end_field: end_field.clone(), alpha_base,
                         }
                         replaced = true
                     }
@@ -736,6 +771,8 @@ priv fn scan_line_clauses(
                         dist_var: move dist_var, parent_var: move parent_var,
                         color_var: move color_var, size_var: move size_var,
                         width: width_opt, lo_field: move lo_field, hi_field: move hi_field, orient: move orient_opt,
+                        next_field: move next_field, prev_field: move prev_field,
+                        children_field: move children_field, end_field: move end_field, alpha_base,
                     })
                 }
             }

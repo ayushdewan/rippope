@@ -1,0 +1,466 @@
+/// Experimental linked data structure extraction for `list` and `trie` lenses
+/// across Step.heap `@oid` graphs, inline nested records, flat lists, and array-backed tries.
+namespace viz
+
+pub struct LinkedListFrame {
+    pub labels: Vec<str>,
+    pub oids: Vec<u64>,
+    pub doubly: bool,
+    pub cycle_to: Option<u64>,
+}
+
+pub struct TrieNode {
+    pub id: u64,
+    pub label: str,
+    pub terminal: bool,
+    pub parent: i64,
+    pub edge_ch: str,
+}
+
+priv fn lookup_heap_oid(values: Vec<judge.Value>, heap: Vec<u64>, oid: u64) -> Option<u64> {
+    for hid in heap {
+        if hid < values.len() && values[hid].oid == .Some(oid) {
+            return .Some(hid)
+        }
+    }
+    // Fallback for choose() when inspecting a trace without a step-scoped heap slice.
+    let i = values.len()
+    while i > 0 {
+        i -= 1
+        if values[i].oid == .Some(oid) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn is_link_val(v: judge.Value) -> bool {
+    v.kind == .Ptr || v.kind == .Rec || (v.kind == .Str && (v.text() == "None" || v.text() == "…"))
+}
+
+priv fn opt_str_eq(opt: Option<str>, s: str) -> bool {
+    if opt is .Some(v) {
+        return v == s
+    }
+    false
+}
+
+priv fn resolve_list_fields(values: Vec<judge.Value>, rv: judge.Value, info: ListInfo) -> Option<(str, Option<str>, Option<str>)> {
+    if rv.kind != .Rec {
+        return .None
+    }
+    let lim = std.num.min(rv.keys.len(), rv.kids.len())
+    let next_f: Option<str> = info.next_field.clone()
+    let val_f: Option<str> = info.val_field.clone()
+    if next_f.is_none() {
+        let link_fields: Vec<str> = []
+        for i in 0..lim {
+            let kid = rv.kids[i]
+            if kid < values.len() && is_link_val(values[kid]) {
+                if !opt_str_eq(info.prev_field, rv.keys[i]) {
+                    link_fields.push(rv.keys[i].clone())
+                }
+            }
+        }
+        if link_fields.len() == 1 {
+            next_f = .Some(link_fields[0].clone())
+        } else {
+            return .None
+        }
+    }
+    let .Some(nf) = next_f else { return .None }
+    if val_f.is_none() {
+        let scalar_fields: Vec<str> = []
+        for i in 0..lim {
+            let k = rv.keys[i]
+            if k == nf || opt_str_eq(info.prev_field, k) {
+                continue
+            }
+            let kid = rv.kids[i]
+            if kid < values.len() && values[kid].is_scalar() && values[kid].kind != .Ptr {
+                scalar_fields.push(k.clone())
+            }
+        }
+        if scalar_fields.len() >= 1 {
+            val_f = .Some(scalar_fields[0].clone())
+        }
+    }
+    .Some((nf, info.prev_field.clone(), val_f))
+}
+
+priv fn node_label_for(values: Vec<judge.Value>, rv: judge.Value, val_field: Option<str>, next_f: str, prev_f: Option<str>) -> str {
+    if val_field is .Some(vf) {
+        if rec_field_text(values, rv, vf) is .Some(txt) {
+            return txt
+        }
+    }
+    let lim = std.num.min(rv.keys.len(), rv.items.len())
+    for i in 0..lim {
+        let k = rv.keys[i]
+        if k != next_f && !opt_str_eq(prev_f, k) {
+            return rv.items[i].clone()
+        }
+    }
+    "•"
+}
+
+pub fn extract_list(values: Vec<judge.Value>, heap: Vec<u64>, v: judge.Value, info: ListInfo) -> Option<LinkedListFrame> {
+    if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+        return .Some(LinkedListFrame { labels: [], oids: [], doubly: info.doubly, cycle_to: .None })
+    }
+    if v.kind is .Seq | .Queue {
+        if v.items.len() > 32 {
+            return .None
+        }
+        let labels: Vec<str> = []
+        let oids: Vec<u64> = []
+        for i in 0..v.items.len() {
+            labels.push(v.items[i].clone())
+            oids.push(0)
+        }
+        return .Some(LinkedListFrame { labels: move labels, oids: move oids, doubly: info.doubly, cycle_to: .None })
+    }
+
+    let cur_opt: Option<judge.Value> = if v.kind == .Ptr {
+        if v.ptr_oid is .Some(oid) {
+            if lookup_heap_oid(values, heap, oid) is .Some(hid) {
+                .Some(values[hid].clone())
+            } else {
+                .None
+            }
+        } else {
+            .None
+        }
+    } else if v.kind == .Rec {
+        .Some(v.clone())
+    } else {
+        .None
+    }
+    let .Some(first_rec) = cur_opt else { return .None }
+    let .Some((next_f, prev_f, val_f)) = resolve_list_fields(values, first_rec, info) else { return .None }
+
+    let labels: Vec<str> = []
+    let oids: Vec<u64> = []
+    let cycle_to: Option<u64> = .None
+    let cur: Option<judge.Value> = .Some(first_rec)
+    let limit: u64 = 32
+    while cur is .Some(rv) && labels.len() < limit {
+        if rv.kind != .Rec {
+            break
+        }
+        let oid_val = rv.oid ?? 0
+        if oid_val != 0 {
+            let dup: Option<u64> = .None
+            for i in 0..oids.len() {
+                if oids[i] == oid_val {
+                    dup = .Some(i)
+                    break
+                }
+            }
+            if dup is .Some(ci) {
+                cycle_to = .Some(ci)
+                break
+            }
+        }
+        labels.push(node_label_for(values, rv, val_f, next_f, prev_f))
+        oids.push(oid_val)
+
+        let next_val: Option<judge.Value> = .None
+        if field_kid_single(values, rv, next_f) is .Some(nkid) {
+            let nv = values[nkid]
+            if nv.kind == .Rec {
+                next_val = .Some(nv.clone())
+            } else if nv.kind == .Ptr {
+                if nv.ptr_oid is .Some(noid) {
+                    if lookup_heap_oid(values, heap, noid) is .Some(nhid) {
+                        next_val = .Some(values[nhid].clone())
+                    }
+                }
+            }
+        }
+        cur = move next_val
+    }
+    .Some(LinkedListFrame { labels: move labels, oids: move oids, doubly: info.doubly || prev_f.is_some(), cycle_to })
+}
+
+priv fn ascii_char_str(code: u8) -> str {
+    let table = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    if code >= 32u8 && code <= 126u8 {
+        let idx = (code - 32u8).to_u64()
+        return table[idx..idx + 1].clone()
+    }
+    "?"
+}
+
+pub fn extract_trie(values: Vec<judge.Value>, heap: Vec<u64>, v: judge.Value, info: TrieInfo) -> Option<Vec<TrieNode>> {
+    if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+        return .Some([])
+    }
+    // Path 1: Array-backed trie (`int ch[MAXN][26]` or `Vec<[i32; 26]>`).
+    if v.kind is .Grid | .Seq {
+        let rows: u64 = if v.kind == .Grid { v.rows.len() } else { v.kids.len() }
+        if rows == 0 {
+            return .Some([])
+        }
+        let nodes: Vec<TrieNode> = [TrieNode { id: 0, label: "root", terminal: false, parent: -1, edge_ch: "" }]
+        let visited_row: Vec<u64> = [0]
+        let q: Vec<(u64, u64)> = [(0, 0)] // (row_idx, node_idx)
+        let qhead: u64 = 0
+        while qhead < q.len() && nodes.len() < 40 {
+            let (r, pidx) = q[qhead]
+            qhead += 1
+            if v.kind == .Grid {
+                if r >= v.rows.len() { continue }
+                let off: u64 = 0
+                for ri in 0..r { off += v.rows[ri] }
+                let w = v.rows[r]
+                for c in 0..w {
+                    let flat = off + c
+                    if flat >= v.items.len() { break }
+                    if parse_nonneg(v.items[flat]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+                        visited_row.push(child_r)
+                        let nidx = nodes.len()
+                        let ch = ascii_char_str(info.alpha_base + c.to_u8())
+                        nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: move ch })
+                        q.push((child_r, nidx))
+                        if nodes.len() >= 40 { break }
+                    }
+                }
+            } else {
+                if r >= v.kids.len() { continue }
+                let rkid = v.kids[r]
+                if rkid >= values.len() { continue }
+                let rv = values[rkid]
+                if rv.kind == .Seq {
+                    for c in 0..rv.items.len() {
+                        if parse_nonneg(rv.items[c]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+                            visited_row.push(child_r)
+                            let nidx = nodes.len()
+                            let ch = ascii_char_str(info.alpha_base + c.to_u8())
+                            nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: move ch })
+                            q.push((child_r, nidx))
+                            if nodes.len() >= 40 { break }
+                        }
+                    }
+                } else if rv.kind == .Map {
+                    let lim = std.num.min(rv.keys.len(), rv.items.len())
+                    for j in 0..lim {
+                        if parse_nonneg(rv.items[j]) is .Some(child_r) && child_r > 0 && child_r < rows && !visited_row.contains(child_r) {
+                            visited_row.push(child_r)
+                            let nidx = nodes.len()
+                            nodes.push(TrieNode { id: child_r, label: "${child_r}", terminal: false, parent: pidx.to_i64(), edge_ch: rv.keys[j].clone() })
+                            q.push((child_r, nidx))
+                            if nodes.len() >= 40 { break }
+                        }
+                    }
+                }
+            }
+        }
+        return .Some(nodes)
+    }
+
+    // Path 2: Pointer / Box / Record trie.
+    let root_rec: Option<judge.Value> = if v.kind == .Ptr {
+        if v.ptr_oid is .Some(oid) {
+            if lookup_heap_oid(values, heap, oid) is .Some(hid) { .Some(values[hid].clone()) } else { .None }
+        } else {
+            .None
+        }
+    } else if v.kind == .Rec {
+        .Some(v.clone())
+    } else {
+        .None
+    }
+    let .Some(r0) = root_rec else { return .None }
+    let ch_field: Option<str> = info.children_field.clone()
+    if ch_field.is_none() {
+        let lim = std.num.min(r0.keys.len(), r0.kids.len())
+        let cands: Vec<str> = []
+        for i in 0..lim {
+            let kid = r0.kids[i]
+            if kid < values.len() && (values[kid].kind is .Map | .Seq) {
+                cands.push(r0.keys[i].clone())
+            }
+        }
+        if cands.len() == 1 {
+            ch_field = .Some(cands[0].clone())
+        } else {
+            return .None
+        }
+    }
+    let .Some(cf) = ch_field else { return .None }
+
+    let nodes: Vec<TrieNode> = []
+    let q_rec: Vec<(judge.Value, i64, str)> = [(r0, -1, "")]
+    let seen_oids: Vec<u64> = []
+    let qhead: u64 = 0
+    while qhead < q_rec.len() && nodes.len() < 40 {
+        let (rv, par_i, ech) = (q_rec[qhead].0.clone(), q_rec[qhead].1, q_rec[qhead].2.clone())
+        qhead += 1
+        if rv.oid is .Some(oid) {
+            if seen_oids.contains(oid) {
+                continue
+            }
+            seen_oids.push(oid)
+        }
+        let term = if info.end_field is .Some(ef) {
+            if rec_field_text(values, rv, ef) is .Some(et) { et == "true" || (et != "false" && et != "0" && !et.is_empty()) } else { false }
+        } else {
+            false
+        }
+        let lbl = if info.val_field is .Some(vf) {
+            rec_field_text(values, rv, vf) ?? (if par_i < 0 { "root" } else { ech.clone() })
+        } else if par_i < 0 {
+            "root"
+        } else {
+            ech.clone()
+        }
+        let my_idx = nodes.len()
+        nodes.push(TrieNode { id: rv.oid ?? my_idx, label: move lbl, terminal: term, parent: par_i, edge_ch: move ech })
+        if field_kid_single(values, rv, cf) is .Some(ckid) {
+            let cv = values[ckid]
+            if cv.kind == .Map {
+                let lim = std.num.min(cv.keys.len(), cv.kids.len())
+                for j in 0..lim {
+                    let vkid = cv.kids[j]
+                    if vkid >= values.len() { continue }
+                    let child_v = values[vkid]
+                    if child_v.kind == .Rec {
+                        q_rec.push((child_v.clone(), my_idx.to_i64(), cv.keys[j].clone()))
+                    } else if child_v.kind == .Ptr && child_v.ptr_oid is .Some(coid) {
+                        if lookup_heap_oid(values, heap, coid) is .Some(chid) {
+                            q_rec.push((values[chid].clone(), my_idx.to_i64(), cv.keys[j].clone()))
+                        }
+                    }
+                }
+            } else if cv.kind == .Seq {
+                for j in 0..cv.kids.len() {
+                    let vkid = cv.kids[j]
+                    if vkid >= values.len() { continue }
+                    let child_v = values[vkid]
+                    let edge_lbl = ascii_char_str(info.alpha_base + j.to_u8())
+                    if child_v.kind == .Rec {
+                        q_rec.push((child_v.clone(), my_idx.to_i64(), move edge_lbl))
+                    } else if child_v.kind == .Ptr && child_v.ptr_oid is .Some(coid) {
+                        if lookup_heap_oid(values, heap, coid) is .Some(chid) {
+                            q_rec.push((values[chid].clone(), my_idx.to_i64(), move edge_lbl))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    .Some(nodes)
+}
+
+priv fn try_choose_list(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .List } else { false }
+    if !hinted {
+        return .None
+    }
+    let nf: Option<str> = if hint is .Some(h) { h.next_field.clone() } else { .None }
+    let pf: Option<str> = if hint is .Some(h) { h.prev_field.clone() } else { .None }
+    let vf: Option<str> = if hint is .Some(h) { h.val_field.clone() } else { .None }
+    let info = ListInfo { doubly: pf.is_some(), next_field: move nf, prev_field: move pf, val_field: move vf }
+    let saw_valid = false
+    for id in ids {
+        if id >= values.len() { continue }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if extract_list(values, [], v, info).is_some() {
+            saw_valid = true
+        } else {
+            return .Some(Choice.failed(.WrongKind { lens: .List, expected: "a linked node (pass next=<field> if struct has multiple links) or list container" }))
+        }
+    }
+    if !saw_valid {
+        return .Some(Choice.failed(.TooSmall { lens: .List, min: 1, got: 0 }))
+    }
+    let c = Choice {
+        lens: .List,
+        pick: .Hinted,
+        options: [.Plain, .List],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .None,
+        list_info: .Some(move info),
+    }
+    .Some(finish_choice(move c, chosen))
+}
+
+priv fn try_choose_trie(
+    values: Vec<judge.Value>,
+    ids: Vec<u64>,
+    hint: Option<Hint>,
+    chosen: Option<Lens>,
+) -> Option<Choice> {
+    let hinted = if hint is .Some(h) { h.lens == .Trie } else { false }
+    if !hinted {
+        return .None
+    }
+    let cf: Option<str> = if hint is .Some(h) { h.children_field.clone() } else { .None }
+    let ef: Option<str> = if hint is .Some(h) { h.end_field.clone() } else { .None }
+    let vf: Option<str> = if hint is .Some(h) { h.val_field.clone() } else { .None }
+    let ab: u8 = if hint is .Some(h) { h.alpha_base ?? 97u8 } else { 97u8 }
+    let base_info = TrieInfo { children_field: move cf, end_field: move ef, val_field: move vf, alpha_base: ab, array_backed: false, slots: 1, levels: 1 }
+    let saw_valid = false
+    let array_backed = false
+    let max_slots: u64 = 1
+    let max_levels: u64 = 1
+    for id in ids {
+        if id >= values.len() { continue }
+        let v = values[id]
+        if v.kind == .Unset || (v.kind == .Ptr && v.ptr_oid.is_none()) || (v.kind == .Str && v.text() == "None") {
+            continue
+        }
+        if v.kind is .Grid | .Seq {
+            array_backed = true
+        }
+        let .Some(nodes) = extract_trie(values, [], v, base_info) else {
+            return .Some(Choice.failed(.WrongKind { lens: .Trie, expected: "a trie node (pass children=<field>) or 2D transition array" }))
+        }
+        saw_valid = true
+        if !nodes.is_empty() {
+            let par: Vec<i64> = []
+            let sh: Vec<bool> = []
+            for nd in nodes {
+                par.push(nd.parent)
+                sh.push(true)
+            }
+            let (_, _, sl, lv) = forest_layout(par, sh)
+            if sl > max_slots { max_slots = sl }
+            if lv > max_levels { max_levels = lv }
+        }
+    }
+    if !saw_valid {
+        return .Some(Choice.failed(.TooSmall { lens: .Trie, min: 1, got: 0 }))
+    }
+    let final_info = TrieInfo {
+        children_field: base_info.children_field.clone(),
+        end_field: base_info.end_field.clone(),
+        val_field: base_info.val_field.clone(),
+        alpha_base: base_info.alpha_base,
+        array_backed,
+        slots: max_slots,
+        levels: max_levels,
+    }
+    let c = Choice {
+        lens: .Trie,
+        pick: .Hinted,
+        options: [.Plain, .Trie],
+        note: "",
+        graph: .None,
+        tree: .None,
+        bars: .None,
+        trie_info: .Some(move final_info),
+    }
+    .Some(finish_choice(move c, chosen))
+}

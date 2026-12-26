@@ -180,10 +180,27 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
         .List => LensSpec {
             lens: .List,
             name: "list",
-            summary: "linked list nodes and pointers",
-            example_args: "",
-            implemented: false,
-            args: [],
+            summary: "linked list nodes, pointers, and cycle arcs",
+            example_args: "next=next val=val",
+            implemented: true,
+            args: [
+                ArgSpec { key: "next", syntax: "next=<field>", summary: "forward link field on node structs", kind: .Ident },
+                ArgSpec { key: "prev", syntax: "prev=<field>", summary: "backward link field for doubly linked lists", kind: .Ident },
+                ArgSpec { key: "val", syntax: "val=<field>", summary: "value field displayed inside each node", kind: .Ident },
+            ],
+        },
+        .Trie => LensSpec {
+            lens: .Trie,
+            name: "trie",
+            summary: "prefix tree (array ch[N][26] or pointer/Box trie)",
+            example_args: "alpha=a",
+            implemented: true,
+            args: [
+                ArgSpec { key: "children", syntax: "children=<field>", summary: "children map/array field on pointer trie nodes", kind: .Ident },
+                ArgSpec { key: "end", syntax: "end=<field>", summary: "terminal boolean/count field on trie nodes", kind: .Ident },
+                ArgSpec { key: "val", syntax: "val=<field>", summary: "label field on trie nodes", kind: .Ident },
+                ArgSpec { key: "alpha", syntax: "alpha=a|A|0", summary: "alphabet base character for array-backed tries (default a)", kind: .Choice { values: ["a", "A", "0"] } },
+            ],
         },
         .Bits => LensSpec {
             lens: .Bits,
@@ -240,8 +257,9 @@ pub fn lens_specs() -> Vec<LensSpec> {
         lens_spec_of(.Bars),
         lens_spec_of(.Intervals),
         lens_spec_of(.Sparse),
-        lens_spec_of(.Plain),
         lens_spec_of(.List),
+        lens_spec_of(.Trie),
+        lens_spec_of(.Plain),
     ]
 }
 

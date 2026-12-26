@@ -1185,3 +1185,39 @@ test "Rust Fenwick struct keeps fenwick lens inside methods via receiver propaga
         assert saw_main_fenwick && saw_add_fenwick
     }
 }
+
+test "Phase 4 and 5-6 new lenses render cleanly across real traces" {
+    provide { std.sys.Host, judge.Meter } {
+        let py_linked = "# viz: head list, ch trie\nclass Node:\n    def __init__(self, v, nxt=None):\n        self.v = v\n        self.next = nxt\n\nhead = Node(10)\nhead.next = Node(20)\nhead.next.next = head\ncur = head.next\nch = [[0]*4 for _ in range(4)]\nch[0][0] = 1\nch[1][1] = 2\nch[0][2] = 3\nprint(cur.v)\n"
+        let app_py = draw_all_steps_lang(.Python, py_linked, 51)
+        let saw_list = false
+        let saw_trie = false
+        for pl in app_py.debug.plans {
+            for pt in pl.plants {
+                if pt.name == "head" && pt.shape.lens == .List { saw_list = true }
+                if pt.name == "ch" && pt.shape.lens == .Trie { saw_trie = true }
+            }
+        }
+        assert saw_list && saw_trie
+
+        let cpp_new = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Edge { int to, w; };\nstruct Seg { int val, tag; };\nint main() {\n    // viz: adj graph directed to=to w=w dist=dist parent=par\n    vector<vector<Edge>> adj(3);\n    adj[0].push_back({1, 5});\n    adj[1].push_back({2, 3});\n    vector<int> dist = {0, 5, 8};\n    vector<int> par = {-1, 0, 1};\n    // viz: seg segtree n=2 val=val tag=tag\n    vector<Seg> seg(8, {0, 0});\n    seg[1] = {7, 2};\n    // viz: mask bits width=8\n    int mask = 42;\n    // viz: hist bars\n    vector<int> hist = {3, 7, 2, 5};\n    // viz: ivs intervals\n    vector<pair<int,int>> ivs = {{1, 4}, {3, 6}, {5, 8}};\n    // viz: st sparse\n    vector<vector<int>> st = {{1, 4, 2, 5}, {1, 2, 2, 0}};\n    cout << mask + dist[2] + par[2] + seg[1].val + hist[0] + ivs[0].first + st[0][0] << '\\n';\n}\n"
+        let app_cpp = draw_all_steps_lang(.Cpp, cpp_new, 52)
+        let saw_g = false
+        let saw_seg = false
+        let saw_bits = false
+        let saw_bars = false
+        let saw_iv = false
+        let saw_sp = false
+        for pl in app_cpp.debug.plans {
+            for pt in pl.plants {
+                if pt.name == "adj" && pt.shape.lens == .Graph { saw_g = true }
+                if pt.name == "seg" && pt.shape.lens == .Segtree { saw_seg = true }
+                if pt.name == "mask" && pt.shape.lens == .Bits { saw_bits = true }
+                if pt.name == "hist" && pt.shape.lens == .Bars { saw_bars = true }
+                if pt.name == "ivs" && pt.shape.lens == .Intervals { saw_iv = true }
+                if pt.name == "st" && pt.shape.lens == .Sparse { saw_sp = true }
+            }
+        }
+        assert saw_g && saw_seg && saw_bits && saw_bars && saw_iv && saw_sp
+    }
+}

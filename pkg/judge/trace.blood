@@ -94,6 +94,10 @@ pub struct Value {
     pub iter_path: Vec<u64>,
     /// Optional metadata hint from the tracer (`k=v;k=v`).
     pub hint: str,
+    /// Object identity assigned to a heap record (`oid=<u64>` in `hint`).
+    pub oid: Option<u64> = .None,
+    /// Target object identity when `kind == .Ptr` and body is `@<u64>`.
+    pub ptr_oid: Option<u64> = .None,
 }
 
 pub fn Value.hint_of(v: Value, key: str) -> Option<str> {
@@ -312,10 +316,28 @@ priv fn format_iter_label(state: IterState, target: str, path: Vec<u64>, elem: s
 }
 
 priv fn read_value(name: str, kind: ValueKind, size: u64, body: str, hint: str, values: Vec<Value>) -> Value {
+    let oid: Option<u64> = if !hint.is_empty() {
+        let tmp = Value {
+            name: "", kind, size, elements: 0, items: [], keys: [], rows: [], kids: [], key_kids: [],
+            iter_state: .None, iter_target: "", iter_path: [], hint: hint.clone(), oid: .None, ptr_oid: .None,
+        }
+        if tmp.hint_of("oid") is .Some(os) {
+            try { .Some(std.num.parse_u64(os)?) } catch { _ => .None }
+        } else {
+            .None
+        }
+    } else {
+        .None
+    }
+    let ptr_oid: Option<u64> = if kind == .Ptr && body.starts_with("@") && body.len() > 1 {
+        try { .Some(std.num.parse_u64(body[1..body.len()].clone())?) } catch { _ => .None }
+    } else {
+        .None
+    }
     let v = Value {
         name: name.clone(), kind, size, elements: if size == 0 { 1 } else { size },
         items: [], keys: [], rows: [], kids: [], key_kids: [],
-        iter_state: .None, iter_target: "", iter_path: [], hint: hint.clone(),
+        iter_state: .None, iter_target: "", iter_path: [], hint: hint.clone(), oid, ptr_oid,
     }
     if kind == .Iter {
         let parts = body.split("\u{1f}")

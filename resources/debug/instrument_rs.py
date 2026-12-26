@@ -1781,7 +1781,8 @@ def classify_error(
 
     if code in BORROW_SECONDARY_CODES:
         if check_spans(spans, allow_probe=True, allow_impl=True, allow_sub=True):
-            cascade_probes |= hit_probes
+            if code == "E0382":
+                cascade_probes |= hit_probes
             return True, hit_probes, cascade_probes, hit_impls, hit_subs
 
     return False, hit_probes, cascade_probes, hit_impls, hit_subs

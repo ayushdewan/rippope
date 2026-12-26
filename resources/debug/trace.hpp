@@ -224,6 +224,12 @@ template <class E>
 concept ByteWise = ScalarAtom<E> || std::has_unique_object_representations_v<E>;
 
 template <class R> struct is_contiguous_linear : std::false_type {};
+template <class T> struct is_unique_ptr : std::false_type {};
+template <class T, class D> struct is_unique_ptr<std::unique_ptr<T, D>> : std::true_type {};
+template <class T> struct is_shared_ptr : std::false_type {};
+template <class T> struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {};
+template <class T> struct is_optional : std::false_type {};
+template <class T> struct is_optional<std::optional<T>> : std::true_type {};
 template <class T, size_t N> struct is_contiguous_linear<T[N]> : std::bool_constant<!Char<std::remove_cvref_t<T>>> {};
 template <class T, size_t N> struct is_contiguous_linear<std::array<T, N>> : std::true_type {};
 template <class T, class A> struct is_contiguous_linear<std::vector<T, A>> : std::bool_constant<!std::is_same_v<T, bool>> {};
@@ -900,6 +906,10 @@ template <class T> size_t count_elements(const T& x, int depth) {
         return std::max<size_t>(tot, 1);
     } else if constexpr (is_stack<T>::value || is_queue<T>::value || is_heap<T>::value) {
         return count_elements(inside(x), depth);
+    } else if constexpr (is_unique_ptr<T>::value || is_shared_ptr<T>::value) {
+        return x ? count_elements(*x, depth + 1) : 1;
+    } else if constexpr (is_optional<T>::value) {
+        return x.has_value() ? count_elements(*x, depth + 1) : 1;
     } else if constexpr (Record<T>) {
         return x.rp_count_(depth);
     } else if constexpr (Mapped<T>) {
@@ -1165,6 +1175,20 @@ template <class T> void format_value(const T& x, std::string& out, int depth) {
         const auto& c = inside(x);
         head(out, "heap", c.size());
         format_seq_kids(out, c, depth);
+    } else if constexpr (is_unique_ptr<T>::value || is_shared_ptr<T>::value) {
+        if (!x) {
+            head(out, "ptr", 1);
+            out += "null";
+        } else {
+            format_value(*x, out, depth);
+        }
+    } else if constexpr (is_optional<T>::value) {
+        if (!x.has_value()) {
+            head(out, "ptr", 1);
+            out += "null";
+        } else {
+            format_value(*x, out, depth);
+        }
     } else if constexpr (Record<T>) {
         std::string body;
         size_t n = 0;

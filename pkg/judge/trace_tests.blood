@@ -454,3 +454,35 @@ test "read_trace accepts 6, 7, and 8 column S records for frame_id and heap" {
     assert t.steps[1].frame_id == 42 && t.steps[1].heap.is_empty()
     assert t.steps[2].frame_id == 43 && t.steps[2].heap == [1]
 }
+
+test "Python cyclic linked list emits Step.heap and @oid, and C++ unique_ptr/Rust LinkedList trace cleanly" {
+    provide { std.sys.Host, Meter } {
+        let py_src = "class Node:\n    def __init__(self, val, nxt=None):\n        self.val = val\n        self.next = nxt\n\nhead = Node(0)\ncur = head\nfor i in range(1, 9):\n    cur.next = Node(i)\n    cur = cur.next\ncur.next = head\nprint(head.val)\n"
+        let tp = trace(.Python, py_src, "")
+        assert tp.ending == .Finished && tp.output == "0\n"
+        let saw_heap = false
+        let saw_ptr_oid = false
+        for st in tp.steps {
+            if st.heap.len() >= 9 {
+                saw_heap = true
+            }
+            for id in st.values {
+                if tp.values[id].name == "head" && tp.values[id].ptr_oid.is_some() {
+                    saw_ptr_oid = true
+                }
+            }
+        }
+        assert saw_heap && saw_ptr_oid
+
+        let cpp_src = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Node { int v; unique_ptr<Node> next; };\nint main() {\n    auto head = make_unique<Node>(Node{1, make_unique<Node>(Node{2, nullptr})});\n    cout << head->v << '\\n';\n}\n"
+        let tc = trace(.Cpp, cpp_src, "")
+        assert tc.ending == .Finished && tc.output == "1\n"
+        assert kind(tc, "head") == .Rec
+
+        let rs_src = "use std::collections::LinkedList;\nfn main() {\n    let mut ll: LinkedList<i32> = LinkedList::new();\n    ll.push_back(10);\n    ll.push_back(20);\n    println!(\"{}\", ll.len());\n}\n"
+        let tr = trace(.Rust, rs_src, "")
+        assert tr.ending == .Finished && tr.output == "2\n"
+        let .Some(llv) = latest(tr, "ll") else { assert false; return }
+        assert llv.kind == .Seq && llv.items == ["10", "20"] && llv.hint_of("list") == .Some("1")
+    }
+}

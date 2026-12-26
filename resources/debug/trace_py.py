@@ -29,6 +29,10 @@ raising = None
 known = {}
 frame_ids = {}
 next_frame_id = 1
+obj_oids = {}
+next_oid = 1
+step_heap_ids = []
+step_heap_oids = set()
 node_cache = {}
 regions = {}
 heap_refs = {}
@@ -276,11 +280,75 @@ def sorted_if_possible(x):
 
 
 def object_fields(x):
-    if isinstance(x, HIDDEN) or callable(x) or type(x).__module__ != "__main__":
+    if isinstance(x, HIDDEN) or callable(x):
+        return None
+    mod = type(x).__module__
+    if mod != "__main__" and not isinstance(x, types.SimpleNamespace) and not hasattr(type(x), "__dataclass_fields__"):
         return None
     fields = [(k, v) for k, v in list(getattr(x, "__dict__", {}).items())[:16]]
     fields += [(k, getattr(x, k)) for k in getattr(type(x), "__slots__", ()) if isinstance(k, str) and hasattr(x, k)]
     return fields or None
+
+
+def oid_of(x):
+    global next_oid
+    key = id(x)
+    oid = obj_oids.get(key)
+    if oid is None:
+        oid = next_oid
+        next_oid += 1
+        obj_oids[key] = oid
+    return oid
+
+
+def has_object_ref(fields):
+    for _, v in fields:
+        if object_fields(v) is not None:
+            return True
+        if isinstance(v, dict) and any(object_fields(cv) is not None for cv in v.values()):
+            return True
+        if isinstance(v, list) and any(object_fields(cv) is not None for cv in v):
+            return True
+    return False
+
+
+def crawl_heap_object(root):
+    queue = collections.deque([root])
+    while queue and len(step_heap_ids) < 64:
+        obj = queue.popleft()
+        oid = oid_of(obj)
+        if oid in step_heap_oids:
+            continue
+        fields = object_fields(obj)
+        if fields is None:
+            continue
+        step_heap_oids.add(oid)
+        pair_parts = []
+        for k, v in fields:
+            if object_fields(v) is not None:
+                coid = oid_of(v)
+                cid = emit_body("ptr\t1\t@%d" % coid)
+                if coid not in step_heap_oids:
+                    queue.append(v)
+            elif isinstance(v, dict) and any(object_fields(cv) is not None for cv in v.values()):
+                mp = []
+                for dk, dv in list(v.items())[:32]:
+                    kid = emit_child(dk, 1, set())
+                    if object_fields(dv) is not None:
+                        coid = oid_of(dv)
+                        vid = emit_body("ptr\t1\t@%d" % coid)
+                        if coid not in step_heap_oids:
+                            queue.append(dv)
+                    else:
+                        vid = emit_child(dv, 1, set())
+                    mp.append("%d\x1d%d" % (kid, vid))
+                cid = emit_body("map\t%d\t\x01%s" % (len(mp), "\x1f".join(mp)))
+            else:
+                cid = emit_child(v, 1, set())
+            pair_parts.append("%s\x1d%d" % (k, cid))
+        body = "rec\t%d\t\x01%s\toid=%d" % (len(pair_parts), "\x1f".join(pair_parts), oid)
+        hid = emit_body(body)
+        step_heap_ids.append(str(hid))
 
 
 def is_true_grid(x):
@@ -535,6 +603,12 @@ def format_value(x, depth=0, seen=None):
             return "map\t%d\t\x01%s" % (len(x), "\x1f".join(out_pairs))
         fields = object_fields(x)
         if fields is not None:
+            if depth == 0 and has_object_ref(fields):
+                coid = oid_of(x)
+                crawl_heap_object(x)
+                return "ptr\t1\t@%d" % coid
+            if depth > 0 and oid_of(x) in step_heap_oids:
+                return "ptr\t1\t@%d" % oid_of(x)
             pairs = "\x1f".join("%s\x1d%d" % (k, emit_child(v, depth + 1, seen)) for k, v in fields)
             return "rec\t%d\t\x01%s" % (len(fields), pairs)
         return None
@@ -558,6 +632,8 @@ def finish(how, line, why=""):
 
 def record(frame, line):
     global versions, steps, last_line
+    step_heap_ids.clear()
+    step_heap_oids.clear()
     fault_line = last_line if last_line > 0 else line
     calls = []
     f = frame
@@ -609,7 +685,10 @@ def record(frame, line):
         next_frame_id += 1
         frame_ids[id(frame)] = fid
     path = ">".join("main" if c.f_code.co_name == "<module>" else c.f_code.co_name.strip("<>") for c in reversed(calls[:6]))
-    step_line = "S\t%d\t%d\t%d\t%s\t%s\t%d\n" % (line, len(calls), printed(), path, ",".join(ids), fid)
+    if step_heap_ids:
+        step_line = "S\t%d\t%d\t%d\t%s\t%s\t%d\t%s\n" % (line, len(calls), printed(), path, ",".join(ids), fid, ",".join(step_heap_ids))
+    else:
+        step_line = "S\t%d\t%d\t%d\t%s\t%s\t%d\n" % (line, len(calls), printed(), path, ",".join(ids), fid)
     global prev_step
     if step_line != prev_step:
         emit_raw(step_line)
