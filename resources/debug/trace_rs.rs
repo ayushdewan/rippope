@@ -402,7 +402,8 @@ pub fn end_step(ctx: StepCtx) {
             list.push_str(&id.to_string());
         }
         let out = st.printed();
-        let step_line = format!("S\t{}\t{}\t{}\t{}\t{}\n", ctx.line, depth, out, path, list);
+        let fid = st.current_frame_id();
+        let step_line = format!("S\t{}\t{}\t{}\t{}\t{}\t{}\n", ctx.line, depth, out, path, list, fid);
         if step_line != st.prev_step {
             st.pending.push_str(&step_line);
             st.prev_step = step_line;

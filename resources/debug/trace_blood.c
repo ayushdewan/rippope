@@ -528,6 +528,9 @@ void rp_step_end(void) {
         if (i) sb_char(&line, ',');
         sb_u64(&line, step_ids[i]);
     }
+    uint64_t fid = frame_depth > 0 ? frames[frame_depth - 1].id : 0;
+    sb_char(&line, '\t');
+    sb_u64(&line, fid);
     sb_char(&line, '\n');
 
     if (prev_step.len != line.len || memcmp(prev_step.data, line.data, line.len) != 0) {

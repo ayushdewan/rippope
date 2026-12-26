@@ -24,6 +24,8 @@ steps = 0
 last_line = 0
 raising = None
 known = {}
+frame_ids = {}
+next_frame_id = 1
 node_cache = {}
 regions = {}
 heap_refs = {}
@@ -585,8 +587,14 @@ def record(frame, line):
             known[(owner, name)] = old
             versions += 1
         ids.append(str(old[0]))
+    fid = frame_ids.get(id(frame))
+    if fid is None:
+        global next_frame_id
+        fid = next_frame_id
+        next_frame_id += 1
+        frame_ids[id(frame)] = fid
     path = ">".join("main" if c.f_code.co_name == "<module>" else c.f_code.co_name.strip("<>") for c in reversed(calls[:6]))
-    trace.write("S\t%d\t%d\t%d\t%s\t%s\n" % (line, len(calls), printed(), path, ",".join(ids)))
+    trace.write("S\t%d\t%d\t%d\t%s\t%s\t%d\n" % (line, len(calls), printed(), path, ",".join(ids), fid))
     steps += 1
     if steps >= MAX_STEPS:
         finish("limit", line)
@@ -604,6 +612,7 @@ def watch(frame, event, arg):
     elif event == "return" and raising is not frame and (frame.f_code.co_name == "<module>" or arg is None):
         record(frame, frame.f_lineno)
     if event == "return":
+        frame_ids.pop(id(frame), None)
         for key in [k for k in known if k[0] == id(frame)]:
             del known[key]
     return watch

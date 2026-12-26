@@ -343,7 +343,7 @@ class Instrumenter:
                 self.body(inner[-1], owner, "", off)
         elif len(semis) == 2:
             # The counter moves in front of the loop so it can be watched from the first check on.
-            self.put(off, "{ ", opened + 1 - off)
+            self.put(off, "{ rp_::at(%d); " % line, opened + 1 - off)
             self.put(semis[0] + 1, self.var_decls(fresh_decls) + " for (; rp_::at(%d)" % line)
             if self.src[semis[0] + 1:semis[1]].strip():
                 self.put(semis[0] + 1, " && (")

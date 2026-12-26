@@ -91,6 +91,15 @@ pub struct GraphDrag {
     pub moved: bool,
 }
 
+@derive(Eq)
+pub enum StepKind {
+    Single,
+    StepOver { skipped: u64 },
+    StepOut { from_fn: str, skipped: u64 },
+    WatchBreak { action: str },
+    Seek,
+}
+
 /// What stdin the debugger feeds the program.
 @derive(Eq, Show)
 pub enum InputSource {
@@ -140,6 +149,7 @@ pub struct State {
     pub lang: lang.Language,
     pub graph_overrides: Vec<GraphOverride>,
     pub graph_drag: Option<GraphDrag>,
+    pub last_move: StepKind = .Single,
 }
 
 pub fn State.new() -> State {
@@ -147,7 +157,7 @@ pub fn State.new() -> State {
         trace: .None, lines: [], plans: [], pointers: [], run: 0, recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
         watches: [], stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
         hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
-        hints: [], chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None,
+        hints: [], chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None, last_move: .Single,
     }
 }
 
@@ -784,10 +794,82 @@ pub fn State.line_done(d: State) -> str {
 /// Whether both ends of the last move are in the same call, so values can travel between them.
 pub fn State.same_call(d: State) -> bool {
     if d.trace is .Some(t) {
-        d.from < t.steps.len() && d.pos < t.steps.len() && t.steps[d.from].depth == t.steps[d.pos].depth && t.steps[d.from].calls == t.steps[d.pos].calls
+        if d.from < t.steps.len() && d.pos < t.steps.len() {
+            let a = t.steps[d.from]
+            let b = t.steps[d.pos]
+            if a.frame_id != 0 && b.frame_id != 0 {
+                return a.frame_id == b.frame_id
+            }
+            return a.depth == b.depth && a.calls == b.calls
+        }
+    }
+    false
+}
+
+pub fn State.can_step_forward(d: State) -> bool {
+    d.pos + 1 < d.step_count()
+}
+
+pub fn State.can_step_out(d: State) -> bool {
+    if d.trace is .Some(t) {
+        d.pos + 1 < t.steps.len() && t.steps[d.pos].depth > 1
     } else {
         false
     }
+}
+
+priv fn State.first_watch_hit_between(d: State, start: u64, end_incl: u64) -> Option<u64> {
+    if !d.stop_on_watch || start > end_incl {
+        return .None
+    }
+    for m in start..end_incl + 1 {
+        if d.watch_changed(m) {
+            return .Some(m)
+        }
+    }
+    .None
+}
+
+pub fn State.step_over_target(d: State) -> Option<(u64, bool)> {
+    let .Some(t) = d.trace else { return .None }
+    let n = t.steps.len()
+    if d.pos + 1 >= n {
+        return .None
+    }
+    let d0 = t.steps[d.pos].depth
+    let raw_target = n - 1
+    for k in d.pos + 1..n {
+        if t.steps[k].depth <= d0 {
+            raw_target = k
+            break
+        }
+    }
+    if d.first_watch_hit_between(d.pos + 1, raw_target) is .Some(wm) && wm < raw_target {
+        return .Some((wm, true))
+    }
+    .Some((raw_target, false))
+}
+
+pub fn State.step_out_target(d: State) -> Option<(u64, bool)> {
+    let .Some(t) = d.trace else { return .None }
+    let n = t.steps.len()
+    if d.pos + 1 >= n || t.steps[d.pos].depth <= 1 {
+        return .None
+    }
+    let d0 = t.steps[d.pos].depth
+    let f0 = t.steps[d.pos].frame_id
+    let raw_target = n - 1
+    for k in d.pos + 1..n {
+        let s = t.steps[k]
+        if s.depth < d0 || (f0 != 0 && s.depth == d0 && s.frame_id != f0) {
+            raw_target = k
+            break
+        }
+    }
+    if d.first_watch_hit_between(d.pos + 1, raw_target) is .Some(wm) && wm < raw_target {
+        return .Some((wm, true))
+    }
+    .Some((raw_target, false))
 }
 
 /// Duration of the current step's animation.
@@ -817,6 +899,7 @@ pub fn State.go(mut d: State, to: u64, now_ns: u64) {
     d.moved_ns = now_ns
     d.code_nudge = 0.0
     d.floor_nudge = 0.0
+    d.last_move = if next == d.from + 1 { .Single } else { .Seek }
 }
 
 /// The next step that is about to run `line`, starting over from the beginning if there is none left.
@@ -939,7 +1022,15 @@ pub fn State.story(d: State) -> str {
         return "The recording stops here. The program was still running."
     }
     if d.pos != d.from + 1 {
-        return if d.pos == 0 { "About to start. Press play, or step with the arrow keys." } else { "Jumped to step ${d.pos + 1}" }
+        if d.pos == 0 {
+            return "About to start. Press Space to play, or F10 / F11 to step."
+        }
+        return match d.last_move {
+            .StepOver { skipped } => "Stepped over (${skipped} steps)",
+            .StepOut { from_fn, skipped } => "Stepped out of ${from_fn} (${skipped} steps)",
+            .WatchBreak { action } => "Stopped on watched change while ${action}",
+            .Single | .Seek => "Jumped to step ${d.pos + 1}",
+        }
     }
     let before = t.steps[d.from]
     if step.depth > before.depth {
@@ -979,6 +1070,9 @@ pub fn State.story(d: State) -> str {
 pub enum Msg {
     Play,
     Step { forward: bool },
+    StepOver,
+    StepInto,
+    StepOut,
     Seek { step: u64 },
     /// Runs on to the next time a line is reached.
     Line { line: u64 },
@@ -1114,6 +1208,46 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
                 s.seek(s.pos + 1, now_ns, mut out)
             } else if s.pos > 0 {
                 s.seek(s.pos - 1, now_ns, mut out)
+            }
+        },
+        .StepInto => {
+            if s.can_step_forward() {
+                s.seek(s.pos + 1, now_ns, mut out)
+            } else {
+                out.play(.Backspace, 0.4, 1.0)
+            }
+        },
+        .StepOver => {
+            if s.step_over_target() is .Some((to, watch_hit)) {
+                let skipped = if to > s.pos { to - s.pos } else { 0 }
+                s.seek(to, now_ns, mut out)
+                s.last_move = if watch_hit {
+                    .WatchBreak { action: "stepping over" }
+                } else if skipped > 1 {
+                    .StepOver { skipped }
+                } else {
+                    .Single
+                }
+            } else {
+                out.play(.Backspace, 0.4, 1.0)
+            }
+        },
+        .StepOut => {
+            if s.step_out_target() is .Some((to, watch_hit)) {
+                let from_fn = if s.trace is .Some(t) && s.pos < t.steps.len() && !t.steps[s.pos].calls.is_empty() {
+                    t.steps[s.pos].calls[t.steps[s.pos].calls.len() - 1].clone()
+                } else {
+                    "call"
+                }
+                let skipped = if to > s.pos { to - s.pos } else { 0 }
+                s.seek(to, now_ns, mut out)
+                s.last_move = if watch_hit {
+                    .WatchBreak { action: "stepping out" }
+                } else {
+                    .StepOut { from_fn: move from_fn, skipped }
+                }
+            } else {
+                out.play(.Backspace, 0.4, 1.0)
             }
         },
         .Seek { step } => s.seek(step, now_ns, mut out),

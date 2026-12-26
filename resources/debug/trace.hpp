@@ -1597,9 +1597,10 @@ inline bool at(int line) {
     }
     std::string path;
     for (size_t i = cs.size() > 6 ? cs.size() - 6 : 0; i < cs.size(); i++) { if (!path.empty()) path += '>'; path += cs[i].name; }
+    uint64_t fid = cs.empty() ? 0 : cs.back().id;
     // Two checks of the same line with nothing in between look like one step.
     static std::string& before = *new std::string;
-    std::string step = "S\t" + std::to_string(line) + "\t" + std::to_string(cs.size()) + "\t" + std::to_string(printed()) + "\t" + path + "\t" + list + "\n";
+    std::string step = "S\t" + std::to_string(line) + "\t" + std::to_string(cs.size()) + "\t" + std::to_string(printed()) + "\t" + path + "\t" + list + "\t" + std::to_string(fid) + "\n";
     if (step != before) pending() += step;
     before = std::move(step);
     if (pending().size() > 1u << 16) flush();

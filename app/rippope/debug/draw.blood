@@ -419,11 +419,40 @@ priv fn draw_scrubber(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Worl
     }
 }
 
-priv fn play_button(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, key: str, symbol: str, name: str, primary: bool, move msg: rippope.Msg) {
-    let shell = v.style(ui.Style { pad: ui.Insets.xy(if primary { 16.0 } else { 9.0 }, 6.0), ..(if primary { rippope.button_primary_style(pal) } else { rippope.button_style(pal) }) })
+priv fn play_button(
+    mut v: ui.View<rippope.Msg>,
+    pal: rippope.Palette,
+    key: str,
+    symbol: str,
+    name: str,
+    primary: bool,
+    enabled: bool,
+    move msg: rippope.Msg,
+) {
+    let base = if primary {
+        rippope.button_primary_style(pal)
+    } else if enabled {
+        rippope.button_style(pal)
+    } else {
+        ui.Style {
+            bg: .Some(ui.Color.with_alpha(pal.bg_well, 0.65)),
+            border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.55)),
+            radius: 6.0,
+        }
+    }
+    let shell = v.style(ui.Style { pad: ui.Insets.xy(if primary { 16.0 } else { 9.0 }, 6.0), ..base })
+    let icon_col = if !enabled {
+        ui.Color.with_alpha(pal.text_muted, 0.42)
+    } else if primary {
+        pal.ink
+    } else {
+        pal.trim_lit
+    }
     v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: shell }) { v =>
-        v.on_click(move msg)
-        v.system_symbol("sym", symbol, 18.0, 13.0, 2u8, ui.IconTint.Color { color: if primary { pal.ink } else { pal.trim_lit } })
+        if enabled {
+            v.on_click(move msg)
+        }
+        v.system_symbol("sym", symbol, 18.0, 13.0, 2u8, ui.IconTint.Color { color: icon_col })
     }
     v.describe(0u8, name)
 }
@@ -437,21 +466,41 @@ priv fn draw_debug_bar(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wor
     let crashed = (t.ending == .Crashed || t.ending == .Overload) && d.pos + 1 == n
     let small = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_ghost_style(pal) })
     let small_on = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), ..rippope.button_ghost_on_style(pal) })
+    let can_fwd = d.can_step_forward()
+    let can_out = d.can_step_out()
+    let play_tip = if d.playing { "Pause (Space)" } else if d.pos + 1 >= n { "Replay (Space)" } else { "Play (Space)" }
+    let out_tip = if can_out { "Step Out (⇧F11)" } else { "Step Out (at top level)" }
     v.col("debug_bar", ui.Box { w: .Fill, h: .Fixed { pt: DEBUG_BAR_H }, gap: 6.0, style: bar }) { v =>
         rippope.rail(mut v, pal, 0.0, 0.0, 4000.0, false)
+        let ctrl_id = v.scope_id().child("controls")
+        let tip: str = if v.hover_within(ctrl_id.child("play")) {
+            play_tip
+        } else if v.hover_within(ctrl_id.child("step_over")) {
+            "Step Over (F10)"
+        } else if v.hover_within(ctrl_id.child("step_into")) {
+            "Step Into (F11)"
+        } else if v.hover_within(ctrl_id.child("step_out")) {
+            out_tip
+        } else {
+            ""
+        }
         v.row("words", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { v =>
             let story_ink = if t.ending == .Overload && d.pos + 1 == n { pal.warning } else if crashed { pal.danger } else { pal.text_primary }
             v.text("story", d.story(), v.style(rippope.text_style(story_ink, 13.0, ui.FACE_MEDIUM)))
-            let end = if t.ending == .Limit { "Step ${d.pos + 1} of the first ${n}" } else if t.ending == .Overload { "Step ${d.pos + 1} of ${n} · Jammed" } else { "Step ${d.pos + 1} of ${n}" }
-            v.text("count", end, v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+            v.row("meta", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 12.0 }) { v =>
+                if !tip.is_empty() {
+                    v.text("tip", tip, v.style(rippope.text_style(pal.accent, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+                }
+                let end = if t.ending == .Limit { "Step ${d.pos + 1} of the first ${n}" } else if t.ending == .Overload { "Step ${d.pos + 1} of ${n} · Jammed" } else { "Step ${d.pos + 1} of ${n}" }
+                v.text("count", end, v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_MEDIUM)))
+            }
         }
         v.row("controls", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 7.0 }) { v =>
-            play_button(mut v, pal, "start", "backward.end.fill", "First step", false, .Debug { msg: .Seek { step: 0 } })
-            play_button(mut v, pal, "back", "backward.frame.fill", "Step back", false, .Debug { msg: .Step { forward: false } })
-            play_button(mut v, pal, "play", if d.playing { "pause.fill" } else { "play.fill" }, if d.playing { "Pause" } else { "Play" }, true, .Debug { msg: .Play })
-            play_button(mut v, pal, "forward", "forward.frame.fill", "Step forward", false, .Debug { msg: .Step { forward: true } })
-            play_button(mut v, pal, "end", "forward.end.fill", "Last step", false, .Debug { msg: .Seek { step: n - 1 } })
-            draw_scrubber(mut v, s, world, look, pal, std.num.max(w - 505.0, 120.0))
+            play_button(mut v, pal, "play", if d.playing { "pause.fill" } else { "play.fill" }, play_tip, true, n > 0, .Debug { msg: .Play })
+            play_button(mut v, pal, "step_over", "arrow.uturn.forward", "Step Over (F10)", false, can_fwd, .Debug { msg: .StepOver })
+            play_button(mut v, pal, "step_into", "arrow.down.to.line", "Step Into (F11)", false, can_fwd, .Debug { msg: .StepInto })
+            play_button(mut v, pal, "step_out", "arrow.up.to.line", out_tip, false, can_out, .Debug { msg: .StepOut })
+            draw_scrubber(mut v, s, world, look, pal, std.num.max(w - 468.0, 120.0))
             for i in 0..SPEED_NAMES.len() {
                 v.button_styled("speed_${i}", SPEED_NAMES[i], if d.speed == i { small_on } else { small }, .Debug { msg: .Speed { speed: i } })
             }
@@ -509,6 +558,9 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<r
     if !look.covered {
         v.key(ui.KeyIn.Escape, ui.Mods {}, .ToggleDebug)
         v.key(ui.KeyIn.Space, ui.Mods {}, .Debug { msg: .Play })
+        v.key(ui.KeyIn.F { n: 10u8 }, ui.Mods {}, .Debug { msg: .StepOver })
+        v.key(ui.KeyIn.F { n: 11u8 }, ui.Mods {}, .Debug { msg: .StepInto })
+        v.key(ui.KeyIn.F { n: 11u8 }, ui.Mods { shift: true }, .Debug { msg: .StepOut })
         v.key(ui.KeyIn.Right, ui.Mods {}, .Debug { msg: .Step { forward: true } })
         v.key(ui.KeyIn.Left, ui.Mods {}, .Debug { msg: .Step { forward: false } })
         v.key(ui.KeyIn.Home, ui.Mods {}, .Debug { msg: .Seek { step: 0 } })
