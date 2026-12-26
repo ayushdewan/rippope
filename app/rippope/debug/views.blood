@@ -594,14 +594,14 @@ priv fn graph_frame_edges(
     let u = ease(a.land)
     let now_edges: Vec<viz.GraphEdge> = match g.source {
         .Matrix => if viz.edges_of_matrix_with_empty(t.values, now, g.empty_val) is .Some((_, es)) { es } else { [] },
-        .Lists => if viz.edges_of(t.values, now) is .Some((_, es)) { es } else { [] },
+        .Lists => if viz.edges_of_with_fields(t.values, now, g.to_field, g.w_field) is .Some((_, es)) { es } else { [] },
     }
     let old_edges: Vec<viz.GraphEdge> = if moving {
         if a.before is .Some(raw_b) {
             if view_value(t, m, raw_b) is .Some(b) {
                 match g.source {
                     .Matrix => if viz.edges_of_matrix_with_empty(t.values, b, g.empty_val) is .Some((_, es)) { es } else { [] },
-                    .Lists => if viz.edges_of(t.values, b) is .Some((_, es)) { es } else { [] },
+                    .Lists => if viz.edges_of_with_fields(t.values, b, g.to_field, g.w_field) is .Some((_, es)) { es } else { [] },
                 }
             } else {
                 []
@@ -979,6 +979,34 @@ priv fn draw_graph_weights_with_geom(
     }
 }
 
+priv fn companion_seq_item(d: State, var_opt: Option<str>, idx: u64) -> Option<str> {
+    let .Some(vname) = var_opt else { return .None }
+    let .Some(v) = d.value_at(d.pos, vname) else { return .None }
+    if v.kind == .Seq && idx < v.items.len() {
+        return .Some(v.items[idx].clone())
+    }
+    if v.kind == .Map {
+        let key = "${idx}"
+        let lim = std.num.min(v.keys.len(), v.items.len())
+        for i in 0..lim {
+            if v.keys[i] == key {
+                return .Some(v.items[i].clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn format_dist_badge(raw: str) -> str {
+    let parsed: Option<i64> = try { .Some(std.num.parse_i64(raw)?) } catch { _ => .None }
+    if parsed is .Some(x) {
+        if x >= 1_000_000_000 || x <= -1_000_000_000 {
+            return "∞"
+        }
+    }
+    raw.clone()
+}
+
 priv fn draw_graph_with_geom(
     mut v: ui.View<rippope.Msg>,
     face: u8,
@@ -999,6 +1027,9 @@ priv fn draw_graph_with_geom(
     let ink_bg = rippope.rgb(rippope.INK)
     let edge_base = rippope.blend(hue, ink_bg, 0.40)
     let gold = rippope.rgb(rippope.GOLD)
+    let cyan = rippope.rgb(0x5CE1E6u32)
+    let emerald = rippope.rgb(0x52D69Bu32)
+    let steel = rippope.rgb(0x1A1521u32)
 
     let flags = pointer_flags(d, pointer_names(m))
     let active_nodes = current_nodes(d, t, m, now_ns)
@@ -1026,9 +1057,22 @@ priv fn draw_graph_with_geom(
         } else {
             false
         }
+        let is_parent_edge = if g.parent_var.is_some() && re.from != re.to {
+            let p_to = companion_seq_item(d, g.parent_var, re.to)
+            let p_from = companion_seq_item(d, g.parent_var, re.from)
+            p_to == .Some("${re.from}") || (!g.directed && p_from == .Some("${re.to}"))
+        } else {
+            false
+        }
         let is_glow = is_dragged_edge || (d.progress(now_ns) >= 0.9 && glow_nodes.len() >= 2 && glow_nodes.contains(re.from) && glow_nodes.contains(re.to) && re.from != re.to)
-        let ew: f32 = if is_glow { 2.5 } else { 1.8 }
-        let col = if is_glow { ui.Color.with_alpha(gold, re.alpha) } else { ui.Color.with_alpha(edge_base, re.alpha) }
+        let ew: f32 = if is_glow || is_parent_edge { 2.5 } else { 1.8 }
+        let col = if is_glow {
+            ui.Color.with_alpha(gold, re.alpha)
+        } else if is_parent_edge {
+            ui.Color.with_alpha(cyan, re.alpha)
+        } else {
+            ui.Color.with_alpha(edge_base, re.alpha)
+        }
         if re.from == re.to {
             let hw = 9.0 + re.self_rank.to_f32() * 5.0
             let lx = re.x0
@@ -1061,8 +1105,20 @@ priv fn draw_graph_with_geom(
             let hr = node_r + 5.5
             rippope.slab(mut v, x - hr, y - hr, hr * 2.0, hr * 2.0, ui.Color.with_alpha(gold, 0.28), hr)
         }
+        let node_hue = if companion_seq_item(d, g.color_var, i) is .Some(cv) {
+            if cv == "true" || cv == "2" { emerald } else if cv == "1" { gold } else { hue }
+        } else {
+            hue
+        }
         let st: NodeState = if is_dragged || active_nodes.contains(i) { .Current } else { .Normal }
-        draw_circle_node(mut v, face, x, y, node_r, g.labels[i], hue, st)
+        draw_circle_node(mut v, face, x, y, node_r, g.labels[i], node_hue, st)
+        if companion_seq_item(d, g.dist_var, i) is .Some(dv) {
+            let txt = format_dist_badge(dv)
+            let bw = capped(text_width(txt).to_f32() * 6.0 + 8.0, 16.0, 48.0)
+            let br = ui.Rect { x: x - bw * 0.5, y: y - node_r - 15.0, w: bw, h: 13.0 }
+            boxed(mut v, br, steel, 3.0, ui.Color.with_alpha(cyan, 0.75), 1.0)
+            words_at(mut v, txt, br, 9.0, face, cyan)
+        }
     }
     draw_pointer_flags_at(mut v, face, flags, pts, g.shown, node_r + 4.0)
 }
@@ -1133,7 +1189,7 @@ priv fn draw_forest(
     let .Some(ti) = m.choice.tree else { return }
     let .Some(raw_now) = a.now else { return }
     let .Some(now) = view_value(t, m, raw_now) else { return }
-    let .Some(par_now) = viz.parents_of(t.values, now) else { return }
+    let .Some(par_now) = viz.parents_of_mode(t.values, now, ti.negsize) else { return }
     if par_now.is_empty() {
         return
     }
@@ -1149,7 +1205,7 @@ priv fn draw_forest(
     if moving {
         if a.before is .Some(raw_b) {
             if view_value(t, m, raw_b) is .Some(b) {
-                if viz.parents_of(t.values, b) is .Some(par_old) && par_old.len() == par_now.len() {
+                if viz.parents_of_mode(t.values, b, ti.negsize) is .Some(par_old) && par_old.len() == par_now.len() {
                     let (xo, dpo, so, lo) = viz.forest_layout(par_old, shown)
                     let (pts_old, _) = forest_screen_pts(xo, dpo, shown, so, lo, at)
                     for i in 0..pts_now.len() {
@@ -1190,6 +1246,8 @@ priv fn draw_forest(
 
     let flags = pointer_flags(d, pointer_names(m))
     let active_nodes = current_nodes(d, t, m, now_ns)
+    let steel = rippope.rgb(0x1A1521u32)
+    let gold = rippope.rgb(rippope.GOLD)
     for i in 0..par_now.len() {
         if !shown[i] {
             continue
@@ -1197,6 +1255,23 @@ priv fn draw_forest(
         let (x, y) = pts[i]
         let st: NodeState = if active_nodes.contains(i) { .Current } else { .Normal }
         draw_circle_node(mut v, face, x, y, node_r, "${i}", hue, st)
+        let p = par_now[i]
+        let is_root = p < 0 || p.to_u64() == i
+        if is_root {
+            let sz_txt: Option<str> = if ti.negsize && p < 0 {
+                .Some("sz ${-p}")
+            } else if companion_seq_item(d, ti.size_var, i) is .Some(sv) {
+                .Some("sz ${sv}")
+            } else {
+                .None
+            }
+            if sz_txt is .Some(txt) {
+                let bw = capped(text_width(txt).to_f32() * 5.6 + 8.0, 22.0, 52.0)
+                let br = ui.Rect { x: x - bw * 0.5, y: y - node_r - 15.0, w: bw, h: 13.0 }
+                boxed(mut v, br, steel, 3.0, ui.Color.with_alpha(gold, 0.65), 1.0)
+                words_at(mut v, txt, br, 8.5, face, gold)
+            }
+        }
     }
     let has_child: Vec<bool> = []
     for _ in 0..par_now.len() {
@@ -1253,6 +1328,74 @@ priv fn array_tree_ranges(max_n: u64, total_nodes: u64) -> Vec<(u64, u64, bool)>
         out.push((lo[i], hi[i], has[i]))
     }
     out
+}
+
+priv fn array_tree_iter_ranges(max_n: u64, total_nodes: u64) -> Vec<(u64, u64, bool)> {
+    let lo: Vec<u64> = []
+    let hi: Vec<u64> = []
+    let has: Vec<bool> = []
+    for _ in 0..total_nodes {
+        lo.push(0)
+        hi.push(0)
+        has.push(false)
+    }
+    if max_n > 0 {
+        for k in 0..max_n {
+            let idx = max_n + k
+            if idx < total_nodes {
+                lo[idx] = k
+                hi[idx] = k
+                has[idx] = true
+            }
+        }
+        let i = max_n
+        while i > 1 {
+            i -= 1
+            if i < total_nodes && i * 2 < total_nodes {
+                let l_has = has[i * 2]
+                let r_has = i * 2 + 1 < total_nodes && has[i * 2 + 1]
+                if l_has && r_has {
+                    lo[i] = std.num.min(lo[i * 2], lo[i * 2 + 1])
+                    hi[i] = std.num.max(hi[i * 2], hi[i * 2 + 1])
+                    has[i] = true
+                } else if l_has {
+                    lo[i] = lo[i * 2]
+                    hi[i] = hi[i * 2]
+                    has[i] = true
+                } else if r_has {
+                    lo[i] = lo[i * 2 + 1]
+                    hi[i] = hi[i * 2 + 1]
+                    has[i] = true
+                }
+            }
+        }
+    }
+    let out: Vec<(u64, u64, bool)> = []
+    for i in 0..total_nodes {
+        out.push((lo[i], hi[i], has[i]))
+    }
+    out
+}
+
+priv fn segtree_node_label_tag(t: judge.Trace, now: judge.Value, idx: u64, val_field: Option<str>, tag_field: Option<str>) -> (str, str) {
+    if val_field is .Some(vf) && idx < now.kids.len() && now.kids[idx] < t.values.len() {
+        let kv = t.values[now.kids[idx]]
+        if kv.kind == .Rec {
+            let lbl = "0"
+            let tag = ""
+            let lim = std.num.min(kv.keys.len(), kv.items.len())
+            for k in 0..lim {
+                if kv.keys[k] == vf {
+                    lbl = kv.items[k].clone()
+                }
+                if tag_field is .Some(tf) && kv.keys[k] == tf {
+                    tag = kv.items[k].clone()
+                }
+            }
+            return (move lbl, move tag)
+        }
+    }
+    (if idx < now.items.len() { now.items[idx].clone() } else { "0" }, "")
 }
 
 priv fn draw_array_tree(
@@ -1314,7 +1457,11 @@ priv fn draw_array_tree(
     let ink_bg = rippope.rgb(rippope.INK)
     let edge_col = rippope.blend(hue, ink_bg, 0.40)
     let muted = rippope.rgb(0x8C7D92u32)
-    let ranges: Vec<(u64, u64, bool)> = if show_ranges && ti.n is .Some(nv) { array_tree_ranges(nv, n) } else { [] }
+    let ranges: Vec<(u64, u64, bool)> = if show_ranges && ti.n is .Some(nv) {
+        if ti.iter_segtree { array_tree_iter_ranges(nv, n) } else { array_tree_ranges(nv, n) }
+    } else {
+        []
+    }
     let mesh = rippope.Mesh.new(1.0)
     let first_child: u64 = if base == 0 { 1 } else { 2 }
     for i in first_child..n {
@@ -1330,15 +1477,22 @@ priv fn draw_array_tree(
 
     let active_nodes = current_nodes(d, t, m, now_ns)
     let steel = rippope.rgb(0x1A1521u32)
+    let gold = rippope.rgb(rippope.GOLD)
     for i in start_i..n {
         if !ti.shown[i] {
             continue
         }
         let (x, y) = pts[i]
-        let lbl = if i < now.items.len() { now.items[i].clone() } else { "0" }
+        let (lbl, tag) = segtree_node_label_tag(t, now, i, ti.val_field, ti.tag_field)
         let is_cur = active_nodes.contains(i)
         draw_box_node(mut v, face, x - box_w * 0.5, y - box_h * 0.5, box_w, box_h, lbl, hue, is_cur)
         words_at(mut v, "${i}", ui.Rect { x: x - box_w * 0.5 + 1.0, y: y - box_h * 0.5 - 11.0, w: 22.0, h: 11.0 }, 8.5, face, muted, .Left)
+        if !tag.is_empty() && tag != "0" {
+            let tw = capped(text_width(tag).to_f32() * 5.6 + 6.0, 14.0, 34.0)
+            let tr = ui.Rect { x: x + box_w * 0.5 - tw + 4.0, y: y - box_h * 0.5 - 9.0, w: tw, h: 11.0 }
+            boxed(mut v, tr, steel, 2.5, gold, 1.0)
+            words_at(mut v, tag, tr, 8.0, face, gold)
+        }
         if !ranges.is_empty() && i < ranges.len() {
             let (lo, hi, has_r) = ranges[i]
             if has_r {
@@ -1429,7 +1583,8 @@ priv fn draw_bars(
     }
 
     for i in 1..count + 1 {
-        if i >= now.items.len() {
+        let arr_idx = if bi.base == 0 { i - 1 } else { i }
+        if arr_idx >= now.items.len() {
             continue
         }
         let lb = lowbit_u64(i)
@@ -1438,14 +1593,14 @@ priv fn draw_bars(
         let bx = left + start_col.to_f32() * col_w + 2.0
         let bw = std.num.max(lb.to_f32() * col_w - 4.0, 12.0)
         let by = axis_y - 8.0 - lvl.to_f32() * row_h - bar_h
-        let is_cur = active_nodes.contains(i)
+        let is_cur = active_nodes.contains(arr_idx)
         let fill = if is_cur { cur_fill } else { bar_fill }
         let rim = if is_cur { gold } else { bar_rim }
         let val_col = if is_cur { ink_bg } else { white }
         let idx_col = if is_cur { rippope.blend(ink_bg, gold, 0.25) } else { muted }
         rippope.slab(mut v, bx - 1.2, by - 1.2, bw + 2.4, bar_h + 2.4, rim, 4.5)
         rippope.slab(mut v, bx, by, bw, bar_h, fill, 3.5)
-        let val_txt = now.items[i].clone()
+        let val_txt = now.items[arr_idx].clone()
         if bw >= 34.0 {
             words_at(mut v, "${i}", ui.Rect { x: bx + 5.0, y: by, w: 18.0, h: bar_h }, 8.5, face, idx_col, .Left)
             words_at(mut v, val_txt, ui.Rect { x: bx + 16.0, y: by, w: bw - 21.0, h: bar_h }, 10.5, face, val_col, .Right)

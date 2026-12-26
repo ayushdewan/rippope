@@ -72,6 +72,18 @@ priv fn sort_layer_by_key(mut nodes: Vec<u64>, keys: Vec<f32>) {
 /// Computes a deterministic layered layout (or circular fallback for dense graphs).
 /// Returns `(cols, rows, col[], row[], circular)`.
 pub fn layered(n: u64, edges: Vec<GraphEdge>, shown: Vec<bool>, hide_zero: bool = true) -> (u64, f32, Vec<u64>, Vec<f32>, bool) {
+    layered_with_opts(n, edges, shown, hide_zero, .None, .None)
+}
+
+/// Computes a deterministic layered layout (or circular fallback) with optional BFS root and layout override.
+pub fn layered_with_opts(
+    n: u64,
+    edges: Vec<GraphEdge>,
+    shown: Vec<bool>,
+    hide_zero: bool,
+    root: Option<u64>,
+    layout_mode: Option<str>,
+) -> (u64, f32, Vec<u64>, Vec<f32>, bool) {
     let col: Vec<u64> = []
     let row: Vec<f32> = []
     let use_shown: Vec<bool> = []
@@ -138,7 +150,9 @@ pub fn layered(n: u64, edges: Vec<GraphEdge>, shown: Vec<bool>, hide_zero: bool 
             distinct_edges += 1
         }
     }
-    if distinct_edges * 2 > n_shown * 5 {
+    let force_circle = layout_mode == .Some("circle")
+    let force_layered = layout_mode == .Some("layered")
+    if force_circle || (!force_layered && distinct_edges * 2 > n_shown * 5) {
         let k: u64 = 0
         for i in 0..n {
             if use_shown[i] {
@@ -159,7 +173,17 @@ pub fn layered(n: u64, edges: Vec<GraphEdge>, shown: Vec<bool>, hide_zero: bool 
     let has_non_iso = false
     let band_y: f32 = 0.0
 
-    for start in 0..n {
+    let start_order: Vec<u64> = []
+    if root is .Some(r) && r < n {
+        start_order.push(r)
+    }
+    for i in 0..n {
+        if root != .Some(i) {
+            start_order.push(i)
+        }
+    }
+
+    for start in start_order {
         if !use_shown[start] || visited[start] {
             continue
         }

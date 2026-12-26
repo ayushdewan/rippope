@@ -60,9 +60,43 @@ priv fn source_uses_heap(name: str, source: Vec<str>) -> bool {
     false
 }
 
-priv fn parse_neighbor_item(values: Vec<judge.Value>, n: u64, u: u64, text: str, kid_opt: Option<u64>) -> Option<GraphEdge> {
+priv fn rec_field_text(values: Vec<judge.Value>, rv: judge.Value, fname: str) -> Option<str> {
+    if rv.kind != .Rec {
+        return .None
+    }
+    let lim = std.num.min(rv.keys.len(), rv.items.len())
+    for i in 0..lim {
+        if rv.keys[i] == fname {
+            if i < rv.kids.len() && rv.kids[i] < values.len() && values[rv.kids[i]].is_scalar() {
+                return .Some(values[rv.kids[i]].text())
+            }
+            return .Some(rv.items[i].clone())
+        }
+    }
+    .None
+}
+
+priv fn parse_neighbor_item_fields(
+    values: Vec<judge.Value>,
+    n: u64,
+    u: u64,
+    text: str,
+    kid_opt: Option<u64>,
+    to_field: Option<str>,
+    w_field: Option<str>,
+) -> Option<GraphEdge> {
     if kid_opt is .Some(kid) && kid < values.len() {
         let kv = values[kid]
+        if kv.kind == .Rec {
+            let .Some(tf) = to_field else { return .None }
+            let .Some(t_str) = rec_field_text(values, kv, tf) else { return .None }
+            let .Some(t) = parse_nonneg(t_str) else { return .None }
+            if t >= n {
+                return .None
+            }
+            let lbl = if w_field is .Some(wf) { rec_field_text(values, kv, wf) ?? "" } else { "" }
+            return .Some(GraphEdge { from: u, to: t, label: move lbl })
+        }
         if kv.kind == .Tuple {
             if kv.items.len() != 2 {
                 return .None
@@ -240,8 +274,13 @@ fn dense_bulk_limit(v: judge.Value, n: u64) -> u64 {
     n
 }
 
-/// Extracts edges from a single adjacency-list Value.
-pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
+/// Extracts edges from a single adjacency-list Value, supporting optional struct-edge field projection.
+pub fn edges_of_with_fields(
+    values: Vec<judge.Value>,
+    v: judge.Value,
+    to_field: Option<str>,
+    w_field: Option<str>,
+) -> Option<(u64, Vec<GraphEdge>)> {
     if v.hint_of("mode") == .Some("sparse") {
         return .None
     }
@@ -267,7 +306,7 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                     .Seq | .Set | .Queue | .Stack | .Heap => {
                         for j in 0..child.items.len() {
                             let kid_opt: Option<u64> = if j < child.kids.len() { .Some(child.kids[j]) } else { .None }
-                            let .Some(edge) = parse_neighbor_item(values, limit, u, child.items[j], kid_opt) else { return .None }
+                            let .Some(edge) = parse_neighbor_item_fields(values, limit, u, child.items[j], kid_opt, to_field, w_field) else { return .None }
                             if edge.to + 1 > out_n {
                                 out_n = edge.to + 1
                             }
@@ -308,7 +347,7 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
                         return .None
                     }
                     let kid_opt: Option<u64> = if flat < v.kids.len() { .Some(v.kids[flat]) } else { .None }
-                    let .Some(edge) = parse_neighbor_item(values, limit, u, v.items[flat], kid_opt) else { return .None }
+                    let .Some(edge) = parse_neighbor_item_fields(values, limit, u, v.items[flat], kid_opt, to_field, w_field) else { return .None }
                     if edge.to + 1 > out_n {
                         out_n = edge.to + 1
                     }
@@ -329,6 +368,11 @@ pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<Gr
         },
         _ => .None,
     }
+}
+
+/// Extracts edges from a single adjacency-list Value.
+pub fn edges_of(values: Vec<judge.Value>, v: judge.Value) -> Option<(u64, Vec<GraphEdge>)> {
+    edges_of_with_fields(values, v, .None, .None)
 }
 
 priv fn edges_of_map_with_labels(values: Vec<judge.Value>, v: judge.Value, labels: Vec<str>) -> Option<(u64, Vec<GraphEdge>)> {
@@ -413,26 +457,18 @@ priv fn is_symmetric(edges: Vec<GraphEdge>) -> bool {
     true
 }
 
-/// Unwraps a named field from a `.Rec` value, or returns `v` itself when `field` is `.None`.
+/// Unwraps a dotted field path (`a` or `a.b.c`) from nested `.Rec` values, or returns `v` itself when `.None`.
 pub fn unwrap_field(values: Vec<judge.Value>, v: judge.Value, field: Option<str>) -> Option<judge.Value> {
-    let .Some(fname) = field else { return .Some(v.clone()) }
-    if v.kind != .Rec {
-        return .None
+    let .Some(fpath) = field else { return .Some(v.clone()) }
+    let cur = v.clone()
+    for seg in fpath.split(".") {
+        let .Some(kid) = field_kid_single(values, cur, seg) else { return .None }
+        cur = values[kid].clone()
     }
-    let lim = std.num.min(v.keys.len(), v.kids.len())
-    for i in 0..lim {
-        if v.keys[i] == fname {
-            let kid = v.kids[i]
-            if kid < values.len() {
-                return .Some(values[kid].clone())
-            }
-            return .None
-        }
-    }
-    .None
+    .Some(cur)
 }
 
-priv fn field_kid_of(values: Vec<judge.Value>, v: judge.Value, fname: str) -> Option<u64> {
+priv fn field_kid_single(values: Vec<judge.Value>, v: judge.Value, fname: str) -> Option<u64> {
     if v.kind != .Rec {
         return .None
     }
@@ -447,6 +483,17 @@ priv fn field_kid_of(values: Vec<judge.Value>, v: judge.Value, fname: str) -> Op
         }
     }
     .None
+}
+
+priv fn field_kid_of(values: Vec<judge.Value>, v: judge.Value, fpath: str) -> Option<u64> {
+    let cur_v = v.clone()
+    let last_kid: Option<u64> = .None
+    for seg in fpath.split(".") {
+        let .Some(kid) = field_kid_single(values, cur_v, seg) else { return .None }
+        last_kid = .Some(kid)
+        cur_v = values[kid].clone()
+    }
+    last_kid
 }
 
 /// Resolves a hinted `.Rec` variable into its target field's child IDs without field-name heuristics.
@@ -669,6 +716,13 @@ pub fn choose(
     }
     let base_hint: Option<u64> = if hint is .Some(h) { h.base } else { .None }
     let empty_hint: Option<i64> = if hint is .Some(h) { h.empty_val } else { .None }
+    let root_hint: Option<u64> = if hint is .Some(h) { h.root } else { .None }
+    let layout_hint: Option<str> = if hint is .Some(h) { h.layout.clone() } else { .None }
+    let to_hint: Option<str> = if hint is .Some(h) { h.to_field.clone() } else { .None }
+    let w_hint: Option<str> = if hint is .Some(h) { h.w_field.clone() } else { .None }
+    let dist_hint: Option<str> = if hint is .Some(h) { h.dist_var.clone() } else { .None }
+    let parent_hint: Option<str> = if hint is .Some(h) { h.parent_var.clone() } else { .None }
+    let color_hint: Option<str> = if hint is .Some(h) { h.color_var.clone() } else { .None }
 
     let mat_ok = true
     let mat_saw = false
@@ -755,7 +809,7 @@ pub fn choose(
         }
         let auto_directed = !is_symmetric(mat_last)
         let directed = if hint is .Some(h) { h.directed ?? auto_directed } else { auto_directed }
-        let (cols, rows, col, row, circular) = layered(mat_max_n, mat_union, shown, true)
+        let (cols, rows, col, row, circular) = layered_with_opts(mat_max_n, mat_union, shown, true, root_hint, layout_hint)
         let gl = GraphLayout {
             labels: move labels,
             shown: move shown,
@@ -768,6 +822,11 @@ pub fn choose(
             circular,
             source: .Matrix,
             empty_val: empty_hint,
+            to_field: to_hint.clone(),
+            w_field: w_hint.clone(),
+            dist_var: dist_hint.clone(),
+            parent_var: parent_hint.clone(),
+            color_var: color_hint.clone(),
         }
         let c = Choice { lens: .Graph, pick: .Hinted, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None }
         return attach_field(finish_choice(move c, chosen), resolved_field)
@@ -829,7 +888,7 @@ pub fn choose(
                 .None
             }
         } else {
-            edges_of(values, v)
+            edges_of_with_fields(values, v, to_hint, w_hint)
         }
         let .Some((n_nodes, es)) = parsed else {
             fail_reason = .Some(.InvalidNeighbor)
@@ -906,7 +965,7 @@ pub fn choose(
         auto_directed
     }
 
-    let (cols, rows, col, row, circular) = layered(max_nodes, union_edges, shown, !has_map)
+    let (cols, rows, col, row, circular) = layered_with_opts(max_nodes, union_edges, shown, !has_map, root_hint, layout_hint)
     let gl = GraphLayout {
         labels: move labels,
         shown: move shown,
@@ -918,6 +977,12 @@ pub fn choose(
         weighted,
         circular,
         source: .Lists,
+        empty_val: .None,
+        to_field: to_hint,
+        w_field: w_hint,
+        dist_var: dist_hint,
+        parent_var: parent_hint,
+        color_var: color_hint,
     }
 
     let c = Choice { lens: .Graph, pick: .Hinted, options: [.Plain, .Graph], note: "", graph: .Some(move gl), tree: .None, bars: .None }

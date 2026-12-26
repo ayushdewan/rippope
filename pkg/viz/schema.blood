@@ -100,6 +100,13 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
                 ArgSpec { key: "directed", syntax: "directed | undirected", summary: "override edge direction", kind: .Flag },
                 ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "force showing or hiding vertex 0", kind: .Base01 },
                 ArgSpec { key: "empty", syntax: "empty=<int>", summary: "matrix sentinel meaning no edge (e.g. empty=0)", kind: .Int },
+                ArgSpec { key: "root", syntax: "root=<node>", summary: "BFS starting vertex for layered layout", kind: .Int },
+                ArgSpec { key: "layout", syntax: "layout=circle|layered", summary: "override circular vs layered layout", kind: .Choice { values: ["circle", "layered"] } },
+                ArgSpec { key: "to", syntax: "to=<field>", summary: "target vertex field on struct edges", kind: .Ident },
+                ArgSpec { key: "w", syntax: "w=<field>", summary: "weight field on struct edges", kind: .Ident },
+                ArgSpec { key: "dist", syntax: "dist=<var>", summary: "show dist[u] badge above each node", kind: .Ident },
+                ArgSpec { key: "parent", syntax: "parent=<var>", summary: "highlight parent[u] -> u tree edges", kind: .Ident },
+                ArgSpec { key: "color", syntax: "color=<var>", summary: "tint nodes from color/visited array", kind: .Ident },
             ],
         },
         .Segtree => LensSpec {
@@ -111,6 +118,9 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             args: [
                 ArgSpec { key: "n", syntax: "n=<size>", summary: "input size so nodes display [l, r] ranges", kind: .PosInt },
                 ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "index base (default 1)", kind: .Base01 },
+                ArgSpec { key: "layout", syntax: "layout=rec|iter", summary: "recursive 4n or iterative 2n segtree", kind: .Choice { values: ["rec", "iter"] } },
+                ArgSpec { key: "val", syntax: "val=<field>", summary: "value field on struct nodes", kind: .Ident },
+                ArgSpec { key: "tag", syntax: "tag=<field>", summary: "lazy tag field on struct nodes", kind: .Ident },
             ],
         },
         .Fenwick => LensSpec {
@@ -119,7 +129,9 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             summary: "Fenwick (BIT) array as range bars",
             example_args: "",
             implemented: true,
-            args: [],
+            args: [
+                ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "0-indexed or 1-indexed BIT array (default 1)", kind: .Base01 },
+            ],
         },
         .Forest => LensSpec {
             lens: .Forest,
@@ -129,6 +141,8 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             implemented: true,
             args: [
                 ArgSpec { key: "base", syntax: "base=0 | base=1", summary: "force showing or hiding root 0", kind: .Base01 },
+                ArgSpec { key: "mode", syntax: "mode=negsize", summary: "negative parent entries encode component size", kind: .Choice { values: ["negsize"] } },
+                ArgSpec { key: "size", syntax: "size=<var>", summary: "show component size badge on roots from <var>", kind: .Ident },
             ],
         },
         .Heap => LensSpec {

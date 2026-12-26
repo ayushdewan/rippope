@@ -39,11 +39,17 @@ pub struct TreeInfo {
     pub slots: u64,
     pub levels: u64,
     pub n: Option<u64>,
+    pub negsize: bool = false,
+    pub size_var: Option<str> = .None,
+    pub val_field: Option<str> = .None,
+    pub tag_field: Option<str> = .None,
+    pub iter_segtree: bool = false,
 }
 
 pub struct BarsInfo {
     pub count: u64,
     pub levels: u64,
+    pub base: u64 = 1,
 }
 
 @derive(Copy, Eq, Show)
@@ -71,6 +77,11 @@ pub struct GraphLayout {
     pub circular: bool,
     pub source: GraphSource = .Lists,
     pub empty_val: Option<i64> = .None,
+    pub to_field: Option<str> = .None,
+    pub w_field: Option<str> = .None,
+    pub dist_var: Option<str> = .None,
+    pub parent_var: Option<str> = .None,
+    pub color_var: Option<str> = .None,
 }
 
 pub struct Choice {

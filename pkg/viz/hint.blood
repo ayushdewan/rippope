@@ -8,6 +8,17 @@ pub struct Hint {
     pub n: Option<u64>,
     pub base: Option<u64>,
     pub empty_val: Option<i64> = .None,
+    pub root: Option<u64> = .None,
+    pub layout: Option<str> = .None,
+    pub mode: Option<str> = .None,
+    pub to_field: Option<str> = .None,
+    pub w_field: Option<str> = .None,
+    pub val_field: Option<str> = .None,
+    pub tag_field: Option<str> = .None,
+    pub dist_var: Option<str> = .None,
+    pub parent_var: Option<str> = .None,
+    pub color_var: Option<str> = .None,
+    pub size_var: Option<str> = .None,
 }
 
 @derive(Eq)
@@ -49,21 +60,27 @@ priv fn is_valid_var(s: str) -> bool {
     true
 }
 
-/// Splits `<var>` or `<var>.<field>`. Returns `(var, field, ok)` where `ok` is false if there are multiple dots or empty halves.
+/// Splits `<var>` or `<var>.<f1>[.<f2>...]` into `(var, dotted_field_path, ok)`.
 priv fn split_target(token: str) -> (str, Option<str>, bool) {
-    let dot: Option<u64> = .None
+    let first_dot: Option<u64> = .None
+    let seg_len: u64 = 0
     for i in 0..token.len() {
         if token.byte(i) == '.' {
-            if dot.is_some() {
+            if seg_len == 0 {
                 return (token.clone(), .None, false)
             }
-            dot = .Some(i)
+            if first_dot.is_none() {
+                first_dot = .Some(i)
+            }
+            seg_len = 0
+        } else {
+            seg_len += 1
         }
     }
-    if dot is .Some(d) {
-        if d == 0 || d + 1 >= token.len() {
-            return (token.clone(), .None, false)
-        }
+    if seg_len == 0 {
+        return (token.clone(), .None, false)
+    }
+    if first_dot is .Some(d) {
         return (token[0..d].clone(), .Some(token[d + 1..token.len()].clone()), true)
     }
     (token.clone(), .None, true)
@@ -346,29 +363,34 @@ priv fn scan_line_clauses(
                 issues.push(iss.clone())
                 clause_issues.push(move iss)
                 var_err = .Some("\"${var}\" was not found in your code.")
-            } else if field is .Some(fld) {
-                if !is_valid_var(fld) {
-                    let msg = "\"${target}\" is not a valid variable or field name"
-                    let iss = HintIssue { line: line_idx, start: v0, end: v1, message: msg.clone() }
-                    issues.push(iss.clone())
-                    clause_issues.push(move iss)
-                    var_err = .Some("${msg}.")
-                } else if is_keyword(fld) {
-                    let msg = "\"${fld}\" is a keyword, not a field name"
-                    let iss = HintIssue { line: line_idx, start: v0, end: v1, message: msg.clone() }
-                    issues.push(iss.clone())
-                    clause_issues.push(move iss)
-                    var_err = .Some("\"${fld}\" is a language keyword, not a field name.")
-                } else if check_idents && !code_idents.contains(fld) {
-                    let iss = HintIssue {
-                        line: line_idx,
-                        start: v0,
-                        end: v1,
-                        message: "unknown field \"${fld}\" (not found in code)",
+            } else if field is .Some(fld_path) {
+                for fld in fld_path.split(".") {
+                    if !is_valid_var(fld) {
+                        let msg = "\"${target}\" is not a valid variable or field name"
+                        let iss = HintIssue { line: line_idx, start: v0, end: v1, message: msg.clone() }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        var_err = .Some("${msg}.")
+                        break
+                    } else if is_keyword(fld) {
+                        let msg = "\"${fld}\" is a keyword, not a field name"
+                        let iss = HintIssue { line: line_idx, start: v0, end: v1, message: msg.clone() }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        var_err = .Some("\"${fld}\" is a language keyword, not a field name.")
+                        break
+                    } else if check_idents && !code_idents.contains(fld) {
+                        let iss = HintIssue {
+                            line: line_idx,
+                            start: v0,
+                            end: v1,
+                            message: "unknown field \"${fld}\" (not found in code)",
+                        }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        var_err = .Some("Field \"${fld}\" was not found in your code.")
+                        break
                     }
-                    issues.push(iss.clone())
-                    clause_issues.push(move iss)
-                    var_err = .Some("Field \"${fld}\" was not found in your code.")
                 }
             }
             let var_bad = var_err.is_some()
@@ -441,6 +463,17 @@ priv fn scan_line_clauses(
             let n: Option<u64> = .None
             let base: Option<u64> = .None
             let empty_val: Option<i64> = .None
+            let root: Option<u64> = .None
+            let layout_opt: Option<str> = .None
+            let mode_opt: Option<str> = .None
+            let to_field: Option<str> = .None
+            let w_field: Option<str> = .None
+            let val_field: Option<str> = .None
+            let tag_field: Option<str> = .None
+            let dist_var: Option<str> = .None
+            let parent_var: Option<str> = .None
+            let color_var: Option<str> = .None
+            let size_var: Option<str> = .None
             let used_keys: Vec<str> = []
             let bad = var_bad
             for k in 2..parts.len() {
@@ -487,7 +520,7 @@ priv fn scan_line_clauses(
                             issues.push(iss.clone())
                             clause_issues.push(move iss)
                         } else if !spec_has_arg(spec, "base") {
-                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"base=...\" only applies to graph, forest, or segtree" }
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"base=...\" does not apply to ${spec.name}" }
                             issues.push(iss.clone())
                             clause_issues.push(move iss)
                         } else {
@@ -521,6 +554,106 @@ priv fn scan_line_clauses(
                         clause_issues.push(move iss)
                         bad = true
                     }
+                } else if tok.starts_with("root=") {
+                    let parsed: Option<u64> = try { .Some(std.num.parse_u64(tok[5..tok.len()].clone())?) } catch { _ => .None }
+                    if parsed is .Some(v) {
+                        if root.is_some() {
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                            issues.push(iss.clone())
+                            clause_issues.push(move iss)
+                        } else if !spec_has_arg(spec, "root") {
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"root=...\" only applies to graph" }
+                            issues.push(iss.clone())
+                            clause_issues.push(move iss)
+                        } else {
+                            used_keys.push("root")
+                        }
+                        root = .Some(v)
+                    } else {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "expected non-negative integer in \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    }
+                } else if tok.starts_with("layout=") {
+                    let lv = tok[7..tok.len()].clone()
+                    let ok_val = if lens == .Graph { lv == "circle" || lv == "layered" } else if lens == .Segtree { lv == "rec" || lv == "iter" } else { false }
+                    if !spec_has_arg(spec, "layout") {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"layout=...\" does not apply to ${spec.name}" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else if !ok_val {
+                        let expected = if lens == .Graph { "circle or layered" } else { "rec or iter" }
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "layout must be ${expected}" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    } else if layout_opt.is_some() {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else {
+                        used_keys.push("layout")
+                        layout_opt = .Some(move lv)
+                    }
+                } else if tok.starts_with("mode=") {
+                    let mv = tok[5..tok.len()].clone()
+                    if !spec_has_arg(spec, "mode") {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"mode=...\" only applies to forest" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else if mv != "negsize" {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "mode must be negsize" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    } else if mode_opt.is_some() {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else {
+                        used_keys.push("mode")
+                        mode_opt = .Some(move mv)
+                    }
+                } else if tok.starts_with("to=") || tok.starts_with("w=") || tok.starts_with("val=") || tok.starts_with("tag=") || tok.starts_with("dist=") || tok.starts_with("parent=") || tok.starts_with("color=") || tok.starts_with("size=") {
+                    let eq_pos: u64 = 0
+                    for ci in 0..tok.len() {
+                        if tok.byte(ci) == '=' {
+                            eq_pos = ci
+                            break
+                        }
+                    }
+                    let key_name = tok[0..eq_pos].clone()
+                    let val_name = tok[eq_pos + 1..tok.len()].clone()
+                    if !spec_has_arg(spec, key_name) {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"${key_name}=...\" does not apply to ${spec.name}" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else if !is_valid_var(val_name) || is_keyword(val_name) {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "\"${val_name}\" is not a valid identifier in \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    } else if check_idents && !code_idents.contains(val_name) {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "unknown identifier \"${val_name}\" in \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                        bad = true
+                    } else if used_keys.contains(key_name) {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else {
+                        used_keys.push(key_name.clone())
+                        if key_name == "to" { to_field = .Some(move val_name) }
+                        else if key_name == "w" { w_field = .Some(move val_name) }
+                        else if key_name == "val" { val_field = .Some(move val_name) }
+                        else if key_name == "tag" { tag_field = .Some(move val_name) }
+                        else if key_name == "dist" { dist_var = .Some(move val_name) }
+                        else if key_name == "parent" { parent_var = .Some(move val_name) }
+                        else if key_name == "color" { color_var = .Some(move val_name) }
+                        else if key_name == "size" { size_var = .Some(move val_name) }
+                    }
                 } else {
                     let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "unknown option \"${tok}\"" }
                     issues.push(iss.clone())
@@ -531,13 +664,27 @@ priv fn scan_line_clauses(
             if !bad {
                 let replaced = false
                 for i in 0..hints.len() {
-                    if hints[i].var == var {
-                        hints[i] = Hint { var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val }
+                    if hints[i].var == var && hints[i].field == field {
+                        hints[i] = Hint {
+                            var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val,
+                            root, layout: layout_opt.clone(), mode: mode_opt.clone(),
+                            to_field: to_field.clone(), w_field: w_field.clone(),
+                            val_field: val_field.clone(), tag_field: tag_field.clone(),
+                            dist_var: dist_var.clone(), parent_var: parent_var.clone(),
+                            color_var: color_var.clone(), size_var: size_var.clone(),
+                        }
                         replaced = true
                     }
                 }
                 if !replaced {
-                    hints.push(Hint { var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val })
+                    hints.push(Hint {
+                        var: var.clone(), field: field.clone(), lens, directed, n, base, empty_val,
+                        root, layout: move layout_opt, mode: move mode_opt,
+                        to_field: move to_field, w_field: move w_field,
+                        val_field: move val_field, tag_field: move tag_field,
+                        dist_var: move dist_var, parent_var: move parent_var,
+                        color_var: move color_var, size_var: move size_var,
+                    })
                 }
             }
             clauses.push(ParsedClause {

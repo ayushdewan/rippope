@@ -45,6 +45,9 @@ priv fn try_choose_segtree(
     if !hinted {
         return .None
     }
+    let val_field: Option<str> = if hint is .Some(h) { h.val_field.clone() } else { .None }
+    let tag_field: Option<str> = if hint is .Some(h) { h.tag_field.clone() } else { .None }
+    let iter_seg = if hint is .Some(h) { h.layout == .Some("iter") } else { false }
     let fail_reason: Option<HintFailReason> = .None
     let saw_seq = false
     let max_len: u64 = 0
@@ -66,8 +69,15 @@ priv fn try_choose_segtree(
         }
         for kid in v.kids {
             if kid < values.len() && !values[kid].is_scalar() {
-                fail_reason = .Some(.NonScalarElements { lens: .Segtree })
-                break
+                if val_field is .Some(vf) {
+                    if values[kid].kind != .Rec || rec_field_text(values, values[kid], vf).is_none() {
+                        fail_reason = .Some(.FieldNotFound { field: vf.clone() })
+                        break
+                    }
+                } else {
+                    fail_reason = .Some(.NonScalarElements { lens: .Segtree })
+                    break
+                }
             }
         }
         if fail_reason.is_some() {
@@ -129,7 +139,17 @@ priv fn try_choose_segtree(
     let n_hint: Option<u64> = if hint is .Some(h) { h.n } else { .None }
     let base_idx: u64 = if hint is .Some(h) { h.base ?? 1 } else { 1 }
     let slots = 1u64 << (levels - 1)
-    let ti = TreeInfo { kind: .ArrayTree, base: base_idx, shown: move shown, slots, levels, n: n_hint }
+    let ti = TreeInfo {
+        kind: .ArrayTree,
+        base: base_idx,
+        shown: move shown,
+        slots,
+        levels,
+        n: n_hint,
+        val_field: move val_field,
+        tag_field: move tag_field,
+        iter_segtree: iter_seg,
+    }
     let c = Choice {
         lens: .Segtree,
         pick: .Hinted,
@@ -152,6 +172,9 @@ priv fn try_choose_fenwick(
     if !hinted {
         return .None
     }
+    let base_idx: u64 = if hint is .Some(h) { h.base ?? 1 } else { 1 }
+    let max_cap: u64 = if base_idx == 0 { 32 } else { 33 }
+    let min_req: u64 = if base_idx == 0 { 1 } else { 2 }
     let fail_reason: Option<HintFailReason> = .None
     let saw_seq = false
     let max_len: u64 = 0
@@ -171,8 +194,9 @@ priv fn try_choose_fenwick(
             fail_reason = .Some(.SparseUnsupported { lens: .Fenwick })
             break
         }
-        if v.items.len() > 33 {
-            fail_reason = .Some(.TooLarge { lens: .Fenwick, limit: 32, got: v.items.len() - 1, unit: "bars" })
+        if v.items.len() > max_cap {
+            let got = if base_idx == 0 { v.items.len() } else { v.items.len() - 1 }
+            fail_reason = .Some(.TooLarge { lens: .Fenwick, limit: 32, got, unit: "bars" })
             break
         }
         for kid in v.kids {
@@ -195,12 +219,12 @@ priv fn try_choose_fenwick(
     if !saw_seq {
         return .Some(Choice.failed(.WrongKind { lens: .Fenwick, expected: "an array" }))
     }
-    if max_len < 2 {
-        return .Some(Choice.failed(.TooSmall { lens: .Fenwick, min: 2, got: max_len }))
+    if max_len < min_req {
+        return .Some(Choice.failed(.TooSmall { lens: .Fenwick, min: min_req, got: max_len }))
     }
-    let count = max_len - 1
+    let count = if base_idx == 0 { max_len } else { max_len - 1 }
     let levels = floor_log2(count) + 1
-    let bi = BarsInfo { count, levels }
+    let bi = BarsInfo { count, levels, base: base_idx }
     let c = Choice {
         lens: .Fenwick,
         pick: .Hinted,
@@ -213,8 +237,8 @@ priv fn try_choose_fenwick(
     .Some(finish_choice(move c, chosen))
 }
 
-/// Parses a `.Seq` of integers as a valid acyclic parent array (`-1` or `p[i] == i` is a root).
-pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> {
+/// Parses a `.Seq` of integers as a valid acyclic parent array (`-1` or `p[i] == i` is a root; when `negsize` is true, any `p[i] < 0` is a root with component size `-p[i]`).
+pub fn parents_of_mode(values: Vec<judge.Value>, v: judge.Value, negsize: bool) -> Option<Vec<i64>> {
     if v.kind != .Seq || v.hint_of("mode") == .Some("sparse") {
         return .None
     }
@@ -232,7 +256,7 @@ pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> 
             }
         }
         let .Some(p) = parse_int_strict(v.items[i]) else { return .None }
-        if p < -1 || p >= limit.to_i64() {
+        if (!negsize && p < -1) || p >= limit.to_i64() {
             return .None
         }
         if p >= 0 && p.to_u64() + 1 > out_n {
@@ -261,7 +285,12 @@ pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> 
     .Some(out)
 }
 
-priv fn diagnose_parents_failure(values: Vec<judge.Value>, v: judge.Value) -> HintFailReason {
+/// Parses a `.Seq` of integers as a valid acyclic parent array (`-1` or `p[i] == i` is a root).
+pub fn parents_of(values: Vec<judge.Value>, v: judge.Value) -> Option<Vec<i64>> {
+    parents_of_mode(values, v, false)
+}
+
+priv fn diagnose_parents_failure(values: Vec<judge.Value>, v: judge.Value, negsize: bool) -> HintFailReason {
     let n = v.items.len()
     let limit = dense_bulk_limit(v, n)
     let out: Vec<i64> = []
@@ -275,7 +304,7 @@ priv fn diagnose_parents_failure(values: Vec<judge.Value>, v: judge.Value) -> Hi
         let .Some(p) = parse_int_strict(v.items[i]) else {
             return .WrongKind { lens: .Forest, expected: "an integer parent array" }
         }
-        if p < -1 || p >= limit.to_i64() {
+        if (!negsize && p < -1) || p >= limit.to_i64() {
             return .InvalidParent { value: p }
         }
         if p >= 0 && p.to_u64() + 1 > out_n {
@@ -315,6 +344,8 @@ priv fn try_choose_forest(
         return .None
     }
     let base_hint: Option<u64> = if hint is .Some(h) { h.base } else { .None }
+    let negsize = if hint is .Some(h) { h.mode == .Some("negsize") } else { false }
+    let size_var: Option<str> = if hint is .Some(h) { h.size_var.clone() } else { .None }
     let fail_reason: Option<HintFailReason> = .None
     let saw_non_empty = false
     let last_par: Vec<i64> = []
@@ -343,8 +374,8 @@ priv fn try_choose_forest(
             fail_reason = .Some(.TooLarge { lens: .Forest, limit: 40, got: v.items.len(), unit: "nodes" })
             break
         }
-        let .Some(par) = parents_of(values, v) else {
-            let reason = diagnose_parents_failure(values, v)
+        let .Some(par) = parents_of_mode(values, v, negsize) else {
+            let reason = diagnose_parents_failure(values, v, negsize)
             fail_reason = .Some(move reason)
             break
         }
@@ -381,7 +412,7 @@ priv fn try_choose_forest(
     if n > 1 {
         if base_hint == .Some(1) {
             shown[0] = false
-        } else if base_hint == .None && (last_par[0] == 0 || last_par[0] == -1) && !has_child_zero {
+        } else if base_hint == .None && (last_par[0] <= 0) && !has_child_zero {
             shown[0] = false
         }
     }
@@ -396,7 +427,16 @@ priv fn try_choose_forest(
         if sl > max_slots { max_slots = sl }
         if lv > max_levels { max_levels = lv }
     }
-    let ti = TreeInfo { kind: .Forest, base: base_hint ?? 0, shown: move shown, slots: max_slots, levels: max_levels, n: .None }
+    let ti = TreeInfo {
+        kind: .Forest,
+        base: base_hint ?? 0,
+        shown: move shown,
+        slots: max_slots,
+        levels: max_levels,
+        n: .None,
+        negsize,
+        size_var: move size_var,
+    }
     let c = Choice {
         lens: .Forest,
         pick: .Hinted,
