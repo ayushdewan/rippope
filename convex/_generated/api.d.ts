@@ -14,9 +14,13 @@ import type * as execution from "../execution.js";
 import type * as http from "../http.js";
 import type * as lib_grader from "../lib/grader.js";
 import type * as lib_graderRuntime from "../lib/graderRuntime.js";
+import type * as lib_matchEngine from "../lib/matchEngine.js";
+import type * as lib_matchSettlement from "../lib/matchSettlement.js";
 import type * as lib_protocol from "../lib/protocol.js";
 import type * as lib_sandbox from "../lib/sandbox.js";
 import type * as lib_vaultCodec from "../lib/vaultCodec.js";
+import type * as matches from "../matches.js";
+import type * as presence from "../presence.js";
 import type * as users from "../users.js";
 import type * as vault from "../vault.js";
 
@@ -33,9 +37,13 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/grader": typeof lib_grader;
   "lib/graderRuntime": typeof lib_graderRuntime;
+  "lib/matchEngine": typeof lib_matchEngine;
+  "lib/matchSettlement": typeof lib_matchSettlement;
   "lib/protocol": typeof lib_protocol;
   "lib/sandbox": typeof lib_sandbox;
   "lib/vaultCodec": typeof lib_vaultCodec;
+  matches: typeof matches;
+  presence: typeof presence;
   users: typeof users;
   vault: typeof vault;
 }>;
@@ -71,5 +79,6 @@ export declare const components: {
   authPassword: import("@convex-dev/auth/components/password/_generated/component.js").ComponentApi<"authPassword">;
   authUsername: import("@convex-dev/auth/components/username/_generated/component.js").ComponentApi<"authUsername">;
   daytona: import("@daytona/convex/_generated/component.js").ComponentApi<"daytona">;
+  presence: import("@convex-dev/presence/_generated/component.js").ComponentApi<"presence">;
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

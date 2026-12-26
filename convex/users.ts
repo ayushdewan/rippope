@@ -3,6 +3,8 @@ import { components } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 
+import { LIMITS } from "./lib/protocol";
+
 const vUsernamePasswordMethod = v.object({
   name: v.literal("usernamePassword"),
   profile: v.object({}),
@@ -58,6 +60,10 @@ export const current = query({
       username: username ?? null,
       displayName: user.displayName ?? username ?? "Artificer",
       isAnonymous: user.isAnonymous,
+      rating: user.rating ?? LIMITS.defaultEloRating,
+      wins: user.wins ?? 0,
+      losses: user.losses ?? 0,
+      draws: user.draws ?? 0,
     };
   },
 });

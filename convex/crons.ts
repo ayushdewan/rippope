@@ -9,6 +9,12 @@ crons.hourly(
   internal.execution.pruneExpiredArtifacts,
 );
 
+crons.hourly(
+  "prune stale matchmaking queue tickets and waiting rooms",
+  { minuteUTC: 42 },
+  internal.matches.pruneStaleMultiplayer,
+);
+
 crons.daily(
   "gc stale unlinked guest accounts",
   { hourUTC: 4, minuteUTC: 15 },

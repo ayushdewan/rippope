@@ -4,6 +4,17 @@ import packsMeta from "./packs_meta.json";
 export const LIMITS = {
   anonRunsPerMin: 10,
   linkedRunsPerMin: 40,
+  matchRunsPerMin: 12,
+  matchSubmitCooldownMs: 3_000,
+  matchDefaultDuelMs: 15 * 60 * 1000,
+  matchDefaultLockoutMs: 30 * 60 * 1000,
+  matchMinDurationMs: 3 * 60 * 1000,
+  matchMaxDurationMs: 60 * 60 * 1000,
+  matchCountdownMs: 3_000,
+  matchSettlingGraceMs: 20_000,
+  matchQueueTtlMs: 5 * 60 * 1000,
+  matchWaitingTtlMs: 60 * 60 * 1000,
+  defaultEloRating: 1500,
   anonTraceTtlMs: 24 * 60 * 60 * 1000,
   linkedTraceTtlMs: 7 * 24 * 60 * 60 * 1000,
   jobRowTtlMs: 24 * 60 * 60 * 1000,
@@ -152,15 +163,105 @@ export const vStepEvent = v.union(
 );
 export type StepEvent = Infer<typeof vStepEvent>;
 
+export const vMatchFormat = v.union(v.literal("duel"), v.literal("lockout"));
+export type MatchFormat = Infer<typeof vMatchFormat>;
+
+export const vMatchVisibility = v.union(v.literal("private"), v.literal("ranked"));
+export type MatchVisibility = Infer<typeof vMatchVisibility>;
+
+export const vMatchStatus = v.union(
+  v.literal("waiting"),
+  v.literal("countdown"),
+  v.literal("active"),
+  v.literal("settling"),
+  v.literal("finished"),
+  v.literal("aborted"),
+);
+export type MatchStatus = Infer<typeof vMatchStatus>;
+
+export const vMatchFinishReason = v.union(
+  v.literal("solved"),
+  v.literal("majority"),
+  v.literal("timeout"),
+  v.literal("forfeit"),
+  v.literal("aborted"),
+);
+export type MatchFinishReason = Infer<typeof vMatchFinishReason>;
+
+export const vMatchProblem = v.object({
+  problemId: v.string(),
+  points: v.number(),
+  claimedBy: v.optional(v.id("users")),
+  claimedAt: v.optional(v.number()),
+  claimedSubmissionId: v.optional(v.id("submissions")),
+  claimedCpuMs: v.optional(v.number()),
+});
+export type MatchProblem = Infer<typeof vMatchProblem>;
+
+export const vMatchLiveProgress = v.object({
+  problemId: v.string(),
+  lang: vLangId,
+  jobId: v.id("executionJobs"),
+  phase: v.union(
+    v.literal("queued"),
+    v.literal("compiling"),
+    v.literal("running"),
+    v.literal("done"),
+  ),
+  passed: v.number(),
+  total: v.number(),
+  verdict: v.optional(vVerdict),
+  updatedAt: v.number(),
+});
+export type MatchLiveProgress = Infer<typeof vMatchLiveProgress>;
+
+export const vMatchEvent = v.union(
+  v.object({ kind: v.literal("match_created"), format: vMatchFormat, visibility: vMatchVisibility }),
+  v.object({ kind: v.literal("player_joined"), userId: v.id("users") }),
+  v.object({ kind: v.literal("countdown_started"), startsAt: v.number() }),
+  v.object({ kind: v.literal("match_started"), problemCount: v.number(), endsAt: v.number() }),
+  v.object({
+    kind: v.literal("submission_started"),
+    userId: v.id("users"),
+    problemId: v.string(),
+    lang: vLangId,
+  }),
+  v.object({
+    kind: v.literal("problem_claimed"),
+    userId: v.id("users"),
+    problemId: v.string(),
+    points: v.number(),
+    cpuMs: v.number(),
+  }),
+  v.object({
+    kind: v.literal("match_finished"),
+    winnerId: v.optional(v.id("users")),
+    reason: vMatchFinishReason,
+  }),
+  v.object({ kind: v.literal("player_forfeited"), userId: v.id("users") }),
+  v.object({ kind: v.literal("match_aborted"), reason: v.string() }),
+);
+export type MatchEvent = Infer<typeof vMatchEvent>;
+
+export const vQueueStatus = v.union(
+  v.literal("searching"),
+  v.literal("matched"),
+  v.literal("cancelled"),
+  v.literal("expired"),
+);
+export type QueueStatus = Infer<typeof vQueueStatus>;
+
 export type ProblemId = string & { readonly __brand: "ProblemId" };
 export type VaultKey = string & { readonly __brand: "VaultKey" };
 export type ClientSessionId = string & { readonly __brand: "ClientSessionId" };
+export type JoinCode = string & { readonly __brand: "JoinCode" };
 
 export type ParsedVaultKey =
   | { readonly kind: "progress"; readonly raw: VaultKey }
   | { readonly kind: "backup"; readonly raw: VaultKey }
   | { readonly kind: "draft"; readonly raw: VaultKey; readonly pack: string; readonly problem: string; readonly ext: string }
   | { readonly kind: "solution"; readonly raw: VaultKey; readonly pack: string; readonly problem: string; readonly ext: string }
+  | { readonly kind: "match_draft"; readonly raw: VaultKey; readonly matchId: string; readonly pack: string; readonly problem: string; readonly ext: string }
   | { readonly kind: "cases"; readonly raw: VaultKey; readonly pack: string; readonly problem: string };
 
 export type ParseResult<T> =
@@ -168,6 +269,8 @@ export type ParseResult<T> =
   | { readonly ok: false; readonly reason: string };
 
 export interface ProblemMeta {
+  readonly chapter: number;
+  readonly title: string;
   readonly hasTrials: boolean;
   readonly sampleCount: number;
   readonly hiddenCount: number;
@@ -183,6 +286,16 @@ export function getProblemMeta(problemId: string): ProblemMeta | null {
     : null;
 }
 
+export function listTrialProblems(): ReadonlyArray<{ readonly problemId: string; readonly meta: ProblemMeta }> {
+  const out: Array<{ readonly problemId: string; readonly meta: ProblemMeta }> = [];
+  for (const [problemId, meta] of Object.entries(PROBLEMS_META)) {
+    if (meta.hasTrials) {
+      out.push({ problemId, meta });
+    }
+  }
+  return out;
+}
+
 export function parseProblemId(raw: string): ParseResult<ProblemId> {
   if (!getProblemMeta(raw)) {
     return { ok: false, reason: `unknown problem id: ${raw}` };
@@ -192,7 +305,17 @@ export function parseProblemId(raw: string): ParseResult<ProblemId> {
 
 const BACKUP_RE = /^backup\/progress(?:-v\d+)?$/;
 const CODE_RE = /^(drafts|solutions)\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
+const MATCH_DRAFT_RE = /^matches\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
 const CASES_RE = /^cases\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.json$/;
+const JOIN_CODE_RE = /^[A-Z2-9]{6}$/;
+
+export function parseJoinCode(raw: string): ParseResult<JoinCode> {
+  const normalized = raw.trim().toUpperCase();
+  if (!JOIN_CODE_RE.test(normalized)) {
+    return { ok: false, reason: "Room code must be 6 letters or digits." };
+  }
+  return { ok: true, value: normalized as JoinCode };
+}
 
 export function parseVaultKey(raw: string): ParseResult<ParsedVaultKey> {
   if (raw.length === 0 || raw.length > 160 || raw.includes("..") || raw.startsWith("/")) {
@@ -214,6 +337,20 @@ export function parseVaultKey(raw: string): ParseResult<ParsedVaultKey> {
         pack: codeMatch[2],
         problem: codeMatch[3],
         ext: codeMatch[4],
+      },
+    };
+  }
+  const matchDraft = MATCH_DRAFT_RE.exec(raw);
+  if (matchDraft) {
+    return {
+      ok: true,
+      value: {
+        kind: "match_draft",
+        raw: raw as VaultKey,
+        matchId: matchDraft[1],
+        pack: matchDraft[2],
+        problem: matchDraft[3],
+        ext: matchDraft[4],
       },
     };
   }

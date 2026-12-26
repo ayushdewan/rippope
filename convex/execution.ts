@@ -23,6 +23,7 @@ import {
   type Verdict,
 } from "./lib/protocol";
 import { getGrader } from "./lib/grader";
+import { settleMatchSubmissionTx, updateMatchLiveProgressTx } from "./lib/matchSettlement";
 import {
   createAndLaunchSandbox,
   daytona,
@@ -35,12 +36,14 @@ import {
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   anonRun: { kind: "token bucket", rate: LIMITS.anonRunsPerMin, period: MINUTE, capacity: LIMITS.anonRunsPerMin },
   linkedRun: { kind: "token bucket", rate: LIMITS.linkedRunsPerMin, period: MINUTE, capacity: LIMITS.linkedRunsPerMin },
+  matchRun: { kind: "token bucket", rate: LIMITS.matchRunsPerMin, period: MINUTE, capacity: LIMITS.matchRunsPerMin },
 });
 
 export const startJob = mutation({
   args: {
     kind: vJobKind,
     clientRun: v.number(),
+    matchId: v.optional(v.id("matches")),
     problemId: v.string(),
     lang: vLangId,
     source: v.string(),
@@ -83,10 +86,58 @@ export const startJob = mutation({
       }
     }
 
-    await rateLimiter.limit(ctx, isAnonymous ? "anonRun" : "linkedRun", {
-      key: ownerId,
-      throws: true,
-    });
+    const now = Date.now();
+    let matchParticipantId: Id<"matchParticipants"> | null = null;
+    if (args.matchId) {
+      const match = await ctx.db.get(args.matchId);
+      if (!match) throw new ConvexError("MATCH_NOT_FOUND");
+      if (match.status !== "active") {
+        throw new ConvexError("Match is not active.");
+      }
+      if (match.endsAt !== undefined && now > match.endsAt) {
+        throw new ConvexError("Match time has expired.");
+      }
+      const participant = await ctx.db
+        .query("matchParticipants")
+        .withIndex("by_match_user", (q) => q.eq("matchId", args.matchId!).eq("userId", ownerId))
+        .unique();
+      if (!participant) throw new ConvexError("NOT_IN_MATCH");
+      matchParticipantId = participant._id;
+
+      if (!match.allowedLangs.includes(args.lang)) {
+        throw new ConvexError(`Language ${args.lang} is not allowed in this match.`);
+      }
+      if (args.kind === "judge_custom" && !match.allowCustomRuns) {
+        throw new ConvexError("Custom runs are disabled in this match.");
+      }
+      if (args.kind === "trace" && !match.allowDebugger) {
+        throw new ConvexError("Cloud debugger is disabled in this match.");
+      }
+      const matchProb = match.problems.find((p) => p.problemId === parsedPid.value);
+      if (!matchProb) {
+        throw new ConvexError("That problem is not part of this match.");
+      }
+      if (args.kind === "judge_official") {
+        if (matchProb.claimedBy !== undefined) {
+          throw new ConvexError("That problem has already been locked out.");
+        }
+        if (
+          participant.lastSubmittedAt !== undefined &&
+          now - participant.lastSubmittedAt < LIMITS.matchSubmitCooldownMs
+        ) {
+          throw new ConvexError("Wait a few seconds between official match submissions.");
+        }
+      }
+    }
+
+    await rateLimiter.limit(
+      ctx,
+      args.matchId ? "matchRun" : isAnonymous ? "anonRun" : "linkedRun",
+      {
+        key: ownerId,
+        throws: true,
+      },
+    );
 
     const sameKinds: Array<"judge_official" | "judge_custom" | "trace"> =
       args.kind === "trace" ? ["trace"] : ["judge_official", "judge_custom"];
@@ -110,7 +161,6 @@ export const startJob = mutation({
       }
     }
 
-    const now = Date.now();
     const limitMs =
       args.kind === "judge_official"
         ? meta.timeLimitMs
@@ -128,6 +178,7 @@ export const startJob = mutation({
       clientOrigin: args.clientOrigin ?? "web",
       kind: args.kind,
       clientRun: args.clientRun,
+      matchId: args.matchId,
       problemId: parsedPid.value,
       lang: args.lang,
       source: args.source,
@@ -142,6 +193,33 @@ export const startJob = mutation({
       createdAt: now,
       expiresAt: now + LIMITS.jobRowTtlMs,
     });
+
+    if (args.matchId && matchParticipantId && args.kind === "judge_official") {
+      await ctx.db.patch(matchParticipantId, {
+        lastSubmittedAt: now,
+        activeProblemId: parsedPid.value,
+        liveProgress: {
+          problemId: parsedPid.value,
+          lang: args.lang,
+          jobId,
+          phase: "queued",
+          passed: 0,
+          total: meta.sampleCount + meta.hiddenCount,
+          updatedAt: now,
+        },
+      });
+      await ctx.db.insert("matchEvents", {
+        matchId: args.matchId,
+        actorId: ownerId,
+        event: {
+          kind: "submission_started",
+          userId: ownerId,
+          problemId: parsedPid.value,
+          lang: args.lang,
+        },
+        createdAt: now,
+      });
+    }
 
     await ctx.scheduler.runAfter(0, internal.execution.provisionAndLaunch, { jobId });
     await ctx.scheduler.runAfter(LIMITS.watchdogTimeoutMs, internal.execution.expireStaleJob, { jobId });
@@ -314,6 +392,9 @@ export const appendStep = internalMutation({
       patch.status = "running";
     }
     await ctx.db.patch(args.jobId, patch);
+    if (job.matchId) {
+      await updateMatchLiveProgressTx(ctx, { job, event: args.event, now });
+    }
     return { cancelled: false };
   },
 });
@@ -357,6 +438,7 @@ export const recordOfficialResult = internalMutation({
           isAnonymous: job.isAnonymous,
           clientOrigin: job.clientOrigin,
           jobId: args.jobId,
+          matchId: job.matchId,
           problemId: job.problemId,
           lang: job.lang,
           verdict: args.verdict,
@@ -369,6 +451,7 @@ export const recordOfficialResult = internalMutation({
           maxPeakKb: args.maxPeakKb,
           sourceSha256,
           source: keepSource,
+          submittedAt: job.createdAt,
           createdAt: now,
         });
 
@@ -440,6 +523,18 @@ export const recordOfficialResult = internalMutation({
       status: "completed",
       lastSeq: Math.max(job.lastSeq, args.doneSeq),
     });
+
+    if (job.matchId && submissionId) {
+      await settleMatchSubmissionTx(ctx, {
+        job,
+        verdict: args.verdict,
+        passed: args.passed,
+        total: args.total,
+        maxCpuMs: args.maxCpuMs,
+        submissionId,
+        now: Date.now(),
+      });
+    }
     return submissionId ?? null;
   },
 });
