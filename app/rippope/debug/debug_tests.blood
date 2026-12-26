@@ -1150,6 +1150,16 @@ test "Step Over, Step Into, Step Out, pure F-keys, sibling recursion frame_id, a
         assert app.debug.pos == cs + 1 && t.steps[app.debug.pos].depth == 2
         w.input(mut app, ui.Input.Key { key: .F { n: 11u8 }, mods: ui.Mods { shift: true } })
         assert t.steps[app.debug.pos].depth == 1
+
+        let bar_id = ui.key("root").child("page").child("debug").child("debug_bar")
+        let over_id = bar_id.child("inner").child("controls").child("step_over")
+        let .Some(over_r) = w.rect_of(over_id) else { assert false; return }
+        w.input(mut app, ui.Input.Move { x: over_r.x + over_r.w * 0.5, y: over_r.y + over_r.h * 0.5 })
+        w.invalidate()
+        let _ = w.step(app, mut sh, text)
+        let .Some(tip_r) = w.rect_of(bar_id.child("tip_slot").child("tip_pill")) else { assert false; return }
+        assert std.f32.abs(tip_r.x - over_r.x) < 24.0
+        assert tip_r.y + tip_r.h <= over_r.y + 4.0 && over_r.y - (tip_r.y + tip_r.h) < 24.0
     }
 }
 
