@@ -329,7 +329,13 @@ priv fn natural_height_at_width(s: Shape, choice: viz.Choice, lw: f32, nat_h: f3
 }
 
 priv fn resolved_machine_dims(p: Plant, ov: MachineSize, full: f32) -> (f32, f32, f32) {
-    let (nat_w, nat_h) = machine_size_for(p.shape, p.choice, full)
+    let (raw_w, nat_h) = machine_size_for(p.shape, p.choice, full)
+    let header_min: f32 = if p.choice.options.len() >= 2 {
+        22.0 + text_width(p.name).to_f32() * 9.5 + 12.0 + p.choice.options.len().to_f32() * 44.0 + 52.0
+    } else {
+        0.0
+    }
+    let nat_w = std.num.min(std.num.max(raw_w, header_min), full)
     let min_w: f32 = if is_plain(p.shape.kind) && !is_custom(p.shape.lens) { 80.0 } else { 104.0 }
     let min_h: f32 = if is_plain(p.shape.kind) && !is_custom(p.shape.lens) { 56.0 } else { 72.0 }
     let k = capped(ov.scale, MIN_MACHINE_SCALE, MAX_MACHINE_SCALE)
@@ -592,20 +598,22 @@ pub fn Factory.hit_resize(f: Factory, x: f32, y: f32) -> Option<(u64, ResizeHand
     .None
 }
 
-priv fn lens_chips_at(at: ui.Rect, choice: viz.Choice) -> Vec<(ui.Rect, viz.Lens)> {
+priv fn lens_chips_at(at: ui.Rect, name: str, choice: viz.Choice) -> Vec<(ui.Rect, viz.Lens)> {
     let out: Vec<(ui.Rect, viz.Lens)> = []
     let n = choice.options.len()
     if n < 2 {
         return out
     }
-    let chip_w: f32 = 44.0
     let chip_h: f32 = 15.0
+    let name_end = at.x + 22.0 + text_width(name).to_f32() * 9.5 + 10.0
     let right = at.x + at.w - 50.0
-    let total = n.to_f32() * chip_w
-    let sx = right - total
-    if sx < at.x + 28.0 {
+    let avail = right - name_end
+    let chip_w = capped(avail / n.to_f32(), 0.0, 44.0)
+    if chip_w < 34.0 {
         return out
     }
+    let total = n.to_f32() * chip_w
+    let sx = right - total
     for i in 0..n {
         out.push((ui.Rect { x: sx + i.to_f32() * chip_w, y: at.y + 5.0, w: chip_w, h: chip_h }, choice.options[i]))
     }
@@ -614,7 +622,7 @@ priv fn lens_chips_at(at: ui.Rect, choice: viz.Choice) -> Vec<(ui.Rect, viz.Lens
 
 priv fn lens_chips(m: Machine) -> Vec<(ui.Rect, viz.Lens)> {
     let lr = logical_rect(m.at, m.scale)
-    let raw = lens_chips_at(lr, m.choice)
+    let raw = lens_chips_at(lr, m.name, m.choice)
     let out: Vec<(ui.Rect, viz.Lens)> = []
     for (r, lens) in raw {
         out.push((scale_rect_about(r, m.at.x, m.at.y, m.scale), lens))
@@ -1233,7 +1241,7 @@ priv fn draw_casing(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palette,
     } else {
         "${kind_name(shown_kind(m.shape, value))} ${value.size}"
     }
-    let chips = lens_chips_at(at, m.choice)
+    let chips = lens_chips_at(at, m.name, m.choice)
     let right_lim: f32 = if chips.is_empty() {
         at.w - eye
     } else {

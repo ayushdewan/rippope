@@ -1415,6 +1415,18 @@ test "Shelf-column packing stacks short machines vertically beside tall machines
         // Clean node 1 (no edge going north) keeps its badge on top.
         let br1 = place_graph_node_badge(at, pts, shown, routed, [], [br], 1, 15.0, 18.0, 13.0)
         assert br1.y + br1.h <= 80.0 - 15.0
+
+        // 4) Lens switcher chips never overlap machine variable names, even on narrow heaps like `pq`.
+        let pq_choice = viz.Choice { lens: .Heap, pick: .Auto, options: [.Plain, .Heap], note: "", graph: .None, tree: .None, bars: .None }
+        let pq_plant = Plant { name: "pq", shape: Shape { kind: .Heap, items: 2, chars: 6, key_chars: 0, rows: 0, cols: 0, layout: .Flat, sub_items: 0, lens: .Heap }, choice: pq_choice }
+        let fpq = lay_factory([pq_plant], 662.0)
+        let .Some(pqi) = fpq.find("pq") else { assert false; return }
+        let pqm = fpq.machines[pqi]
+        let pq_chips = lens_chips(pqm)
+        assert pq_chips.len() == 2
+        assert pq_chips[0].0.x >= pqm.at.x + 22.0 + text_width("pq").to_f32() * 9.5 + 8.0
+        // Shrinking a machine very narrow hides chips cleanly instead of colliding with the name.
+        assert lens_chips_at(ui.Rect { x: 0.0, y: 0.0, w: 120.0, h: 90.0 }, "priority_q", pqm.choice).is_empty()
     }
 }
 
