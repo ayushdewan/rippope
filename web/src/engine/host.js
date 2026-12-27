@@ -32,6 +32,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
     let mustDraw = true;
     let stopped = false;
     let unmounted = false;
+    let inWasm = false;
     let rafId = 0;
     let size = { w: 0, h: 0, scale: 1, zoom: 1 };
     const text = new Text();
@@ -49,13 +50,26 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
     const read = (at, n) => utf8.decode(bytes(at, n));
     const words = (at, n) => new Uint32Array(app.memory.buffer, at >>> 0, n >>> 0);
 
+    function withWasm(fn) {
+        inWasm = true;
+        try {
+            return fn();
+        } finally {
+            inWasm = false;
+        }
+    }
+
     function send(name, string) {
         if (stopped || unmounted || !app || !session) return;
+        if (inWasm) {
+            queueMicrotask(() => send(name, string));
+            return;
+        }
         const from = bytesOf(string);
         const at = app.blood_alloc(from.length || 1, 16) >>> 0;
         if (!at) throw new Error('out of memory');
         bytes(at, from.length).set(from);
-        app[name](session, at, from.length);
+        withWasm(() => app[name](session, at, from.length));
         app.blood_free(at, from.length || 1);
         due = 0;
     }
@@ -169,8 +183,10 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         if (stopped || !app || !session) return;
         bridge.beginLeaveFlush();
         try {
-            app.rippope_web_frame(session, size.w, now(), 0);
-            app.rippope_web_leave(session);
+            withWasm(() => {
+                app.rippope_web_frame(session, size.w, now(), 0);
+                app.rippope_web_leave(session);
+            });
         } finally {
             bridge.endLeaveFlush();
         }
@@ -253,7 +269,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         if (unmounted || stopped) return;
         try {
             if (mustDraw || events.length || performance.now() >= due) {
-                const wait = app.rippope_web_frame(session, size.w, now(), mustDraw ? 1 : 0);
+                const wait = withWasm(() => app.rippope_web_frame(session, size.w, now(), mustDraw ? 1 : 0));
                 mustDraw = false;
                 due = performance.now() + wait - 4;
             }
@@ -270,15 +286,20 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         await Promise.all(names.map(async (name) => {
             const picture = await (await fetch(`art/${name}.webp`)).blob();
             if (unmounted) return;
-            renderer.addArt(name, await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+            const bitmap = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+            if (unmounted || !renderer) {
+                bitmap.close();
+                return;
+            }
+            renderer.addArt(name, bitmap);
         }));
     }
 
     const boot = (async () => {
         say('Lighting the torches…');
-        renderer = await Renderer.open(canvas);
-        if (unmounted) {
-            renderer.device?.destroy?.();
+        renderer = await Renderer.open(canvas, () => unmounted);
+        if (!renderer || unmounted) {
+            renderer?.device?.destroy?.();
             return;
         }
         renderer.device.lost.then(() => {
@@ -299,7 +320,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         app = (await WebAssembly.instantiate(module, { env })).exports;
         app.__wasm_call_ctors?.();
         measure();
-        session = app.rippope_web_open(size.w, size.h, now());
+        session = withWasm(() => app.rippope_web_open(size.w, size.h, now()));
         bridge.attach({
             onKept: (ack) => send('rippope_web_kept', JSON.stringify(ack)),
             onJudged: (answer) => send('rippope_web_judged', JSON.stringify(answer)),

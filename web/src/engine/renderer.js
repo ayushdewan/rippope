@@ -10,10 +10,16 @@ const KINDS = ['quad', 'tri', 'picture', 'stroke', 'glyph'];
 const PICTURE = 2;
 
 export class Renderer {
-    static async open(canvas) {
+    static async open(canvas, isCancelled) {
         const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+        if (isCancelled?.()) return null;
         if (!adapter) throw new Error('This browser has no WebGPU, which rippope draws with. A current Chrome, Edge or Safari has it.');
-        return new Renderer(canvas, await adapter.requestDevice());
+        const device = await adapter.requestDevice();
+        if (isCancelled?.()) {
+            device.destroy();
+            return null;
+        }
+        return new Renderer(canvas, device);
     }
 
     constructor(canvas, device) {

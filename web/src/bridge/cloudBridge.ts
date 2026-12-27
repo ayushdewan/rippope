@@ -381,7 +381,9 @@ export class CloudBridge {
     }
 
     this.teardownWatch(isTrace ? "trace" : "judge");
-    this.callbacks?.onNote(isTrace ? "Starting cloud debugger…" : "Launching cloud sandbox…");
+    queueMicrotask(() => {
+      this.callbacks?.onNote(isTrace ? "Starting cloud debugger…" : "Launching cloud sandbox…");
+    });
 
     void this.convex
       .mutation(api.execution.startJob, {
