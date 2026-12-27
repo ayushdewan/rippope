@@ -1806,6 +1806,7 @@ def compile_with_pruning(
 
     cmd = [
         rustc_path,
+        "--edition=2021",
         "--error-format=json",
         "-C", "opt-level=0",
         "-C", "debug-assertions=on",

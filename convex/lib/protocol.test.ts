@@ -70,5 +70,6 @@ describe("protocol boundary parsers", () => {
     expect(LANG_CAPABILITIES.cpp.traceEnabled).toBe(true);
     expect(LANG_CAPABILITIES.python.traceEnabled).toBe(true);
     expect(LANG_CAPABILITIES.rust.traceEnabled).toBe(true);
+    expect(LANG_CAPABILITIES.blood.traceEnabled).toBe(true);
   });
 });

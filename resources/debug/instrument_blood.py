@@ -1914,6 +1914,10 @@ def write_scratch_pkg(pkg_dir: str, work_dir: str, instrumented_src: str):
         "        macos: Link {\n"
         '            c_sources: ["trace_blood.c"]\n'
         "        }\n"
+        "        linux: Link {\n"
+        '            c_sources: ["trace_blood.c"]\n'
+        '            libs: ["m"]\n'
+        "        }\n"
         "    }\n"
         "}\n"
     )

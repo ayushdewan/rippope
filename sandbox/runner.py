@@ -170,7 +170,7 @@ def compile_solution(lang: str, work_dir: str, src_path: str, bin_path: str) -> 
             if not rc:
                 return False, "rustc not installed in sandbox image"
             p = subprocess.run(
-                [rc, "-O", "--color=never", src_path, "-o", bin_path],
+                [rc, "--edition=2021", "-O", "--color=never", src_path, "-o", bin_path],
                 cwd=work_dir,
                 capture_output=True,
                 text=True,
@@ -181,11 +181,14 @@ def compile_solution(lang: str, work_dir: str, src_path: str, bin_path: str) -> 
             bl = shutil.which("blood")
             if not bl:
                 return False, "blood Linux compiler not installed in sandbox image"
+            env = os.environ.copy()
+            env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
             with open(os.path.join(work_dir, "package.blood"), "w", encoding="utf-8") as pf:
                 pf.write(BLOOD_PACKAGE)
             p = subprocess.run(
                 [bl, "build", "solution.main", "-o", bin_path],
                 cwd=work_dir,
+                env=env,
                 capture_output=True,
                 text=True,
                 timeout=35,
@@ -410,11 +413,14 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                     }
                 )
                 return
+            env = os.environ.copy()
+            env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
             with open(os.path.join(work_dir, "package.blood"), "w", encoding="utf-8") as pf:
                 pf.write(BLOOD_PACKAGE)
             p_bl = subprocess.run(
                 [sys.executable, "instrument_blood.py", "solution.blood", bl, work_dir, "traced"],
                 cwd=work_dir,
+                env=env,
                 capture_output=True,
                 text=True,
                 timeout=35,

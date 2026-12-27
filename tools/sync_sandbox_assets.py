@@ -15,7 +15,7 @@ HELPER_MAP = {
     "python": ["trace_py.py"],
     "cpp": ["trace.hpp", "instrument.py"],
     "rust": ["trace_rs.rs", "instrument_rs.py"],
-    "blood": [],
+    "blood": ["trace_blood.c", "trace_blood.tmpl", "instrument_blood.py"],
 }
 
 
