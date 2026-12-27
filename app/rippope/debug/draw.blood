@@ -248,19 +248,20 @@ priv fn draw_watch_viz(
 }
 
 /// The value itself on one line.
-fn value_line(x: judge.Value) -> str {
+fn value_line(x: judge.Value, inf_thr: Option<i64> = .None) -> str {
     if x.kind == .Unset {
         return "not set yet"
     }
     if x.is_scalar() {
-        return x.text()
+        return viz.format_inf(x.text(), inf_thr)
     }
     if x.kind == .Str {
         return "\"${std.text.join(x.items, "")}\""
     }
     let parts: Vec<str> = []
     for i in 0..std.num.min(x.items.len(), 12) {
-        parts.push(if i < x.keys.len() { "${x.keys[i]}: ${x.items[i]}" } else { x.items[i].clone() })
+        let item_txt = viz.format_inf(x.items[i], inf_thr)
+        parts.push(if i < x.keys.len() { "${x.keys[i]}: ${item_txt}" } else { move item_txt })
     }
     if x.size > parts.len() {
         parts.push("…")
@@ -306,7 +307,8 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
                 }
             }
             if !rendered_viz {
-                v.text("value", if now is .Some(x) { value_line(x) } else { "out of reach here" }, v.style(rippope.text_style(ink, 13.0, look.output_face)))
+                let watch_inf: Option<i64> = if matched_plant is .Some(plant) { plant.shape.inf } else { d.inf_for(w.name) }
+                v.text("value", if now is .Some(x) { value_line(x, watch_inf) } else { "out of reach here" }, v.style(rippope.text_style(ink, 13.0, look.output_face)))
             }
             if !w.hits.is_empty() {
                 let watch_field: Option<str> = if matched_plant is .Some(plant) { plant.choice.field.clone() } else { .None }

@@ -210,7 +210,7 @@ priv fn grid_cell_size(s: Shape, v: judge.Value) -> (f32, f32) {
     }
     let chars: u64 = 1
     for item in v.items {
-        chars = std.num.max(chars, text_width(item))
+        chars = std.num.max(chars, text_width(viz.format_inf(item, s.inf)))
     }
     (capped(chars.to_f32() * CELL_CHAR + 8.0, 21.0, 96.0), 23.0)
 }
@@ -352,8 +352,32 @@ priv fn resolved_machine_dims(p: Plant, ov: MachineSize, full: f32) -> (f32, f32
     (lw * k, lh * k, k)
 }
 
+const COL_GAP: f32 = 20.0
+const STACK_GAP: f32 = 14.0
+
+priv struct ShelfCol {
+    x: f32,
+    w: f32,
+    y_used: f32,
+}
+
+priv struct Shelf {
+    row: u64,
+    y: f32,
+    h: f32,
+    next_x: f32,
+    cols: Vec<ShelfCol>,
+}
+
+priv struct SizedPlant {
+    plant: Plant,
+    w: f32,
+    h: f32,
+    k: f32,
+}
+
 /// Places a function's machines in rows on a floor `width` points wide: input and output first, then
-/// single values, then containers.
+/// variable machines packed into shelves with vertical subcolumns to avoid tall-next-to-short waste.
 pub fn lay_factory(plants: Vec<Plant>, width: f32) -> Factory {
     lay_factory_sized(plants, [], width)
 }
@@ -367,29 +391,108 @@ pub fn lay_factory_sized(plants: Vec<Plant>, sizes: Vec<(str, MachineSize)>, wid
         Machine { role: .Output, name: "Output", shape: none, choice: viz.Choice.plain(), at: ui.Rect { x: FLOOR_LEFT + dock + 22.0, y: 16.0, w: dock, h: DOCK_H }, row: 0 },
     ]
     let bottoms: Vec<f32> = [16.0 + DOCK_H]
-    let x = FLOOR_LEFT
-    let y = bottoms[0] + GUTTER
-    let tall: f32 = 0.0
-    for pass in 0..2u64 {
-        for p in plants {
-            if is_plain(p.shape.kind) != (pass == 0) {
-                continue
-            }
-            let ov = size_in(sizes, p.name)
-            let (w, h, k) = resolved_machine_dims(p, ov, full)
-            if x > FLOOR_LEFT && x + w > FLOOR_LEFT + full {
-                bottoms.push(y + tall)
-                y += tall + GUTTER
-                x = FLOOR_LEFT
-                tall = 0.0
-            }
-            machines.push(Machine { role: .Variable, name: p.name.clone(), shape: p.shape, choice: p.choice.clone(), at: ui.Rect { x, y, w, h }, row: bottoms.len(), scale: k })
-            x += w + 20.0
-            tall = std.num.max(tall, h)
-        }
+    let items: Vec<SizedPlant> = []
+    for p in plants {
+        let ov = size_in(sizes, p.name)
+        let (w, h, k) = resolved_machine_dims(p, ov, full)
+        items.push(SizedPlant { plant: p.clone(), w, h, k })
     }
-    if tall > 0.0 {
-        bottoms.push(y + tall)
+    // Stable sort by height descending so the tallest machine sets each shelf's height and shorter
+    // machines pack neatly into subcolumns beside it without expanding the shelf.
+    for i in 1..items.len() {
+        let cur = items[i].clone()
+        let j = i
+        while j > 0 && items[j - 1].h < cur.h {
+            items[j] = items[j - 1].clone()
+            j -= 1
+        }
+        items[j] = move cur
+    }
+    let shelves: Vec<Shelf> = []
+    let max_x = FLOOR_LEFT + full
+    for it in items {
+        let placed = false
+        for si in 0..shelves.len() {
+            let best_col: Option<u64> = .None
+            let best_slack: f32 = 1_000_000.0
+            let ncols = shelves[si].cols.len()
+            for ci in 0..ncols {
+                let col = shelves[si].cols[ci]
+                if col.y_used + STACK_GAP + it.h > shelves[si].h + 0.01 {
+                    continue
+                }
+                let fits_w = it.w <= col.w + 0.01 || (ci + 1 == ncols && col.x + it.w <= max_x + 0.01)
+                if fits_w {
+                    let slack = std.f32.abs(col.w - it.w)
+                    if slack < best_slack {
+                        best_slack = slack
+                        best_col = .Some(ci)
+                    }
+                }
+            }
+            if best_col is .Some(ci) {
+                let col = shelves[si].cols[ci]
+                let my = shelves[si].y + col.y_used + STACK_GAP
+                shelves[si].cols[ci].y_used = col.y_used + STACK_GAP + it.h
+                if it.w > col.w {
+                    shelves[si].cols[ci].w = it.w
+                    shelves[si].next_x = col.x + it.w + COL_GAP
+                }
+                machines.push(Machine {
+                    role: .Variable,
+                    name: it.plant.name.clone(),
+                    shape: it.plant.shape,
+                    choice: it.plant.choice.clone(),
+                    at: ui.Rect { x: col.x, y: my, w: it.w, h: it.h },
+                    row: shelves[si].row,
+                    scale: it.k,
+                })
+                placed = true
+                break
+            }
+        }
+        if !placed {
+            for si in 0..shelves.len() {
+                if shelves[si].next_x + it.w <= max_x + 0.01 && it.h <= shelves[si].h + 0.01 {
+                    let mx = shelves[si].next_x
+                    let my = shelves[si].y
+                    shelves[si].cols.push(ShelfCol { x: mx, w: it.w, y_used: it.h })
+                    shelves[si].next_x = mx + it.w + COL_GAP
+                    machines.push(Machine {
+                        role: .Variable,
+                        name: it.plant.name.clone(),
+                        shape: it.plant.shape,
+                        choice: it.plant.choice.clone(),
+                        at: ui.Rect { x: mx, y: my, w: it.w, h: it.h },
+                        row: shelves[si].row,
+                        scale: it.k,
+                    })
+                    placed = true
+                    break
+                }
+            }
+        }
+        if !placed {
+            let new_y = bottoms[bottoms.len() - 1] + GUTTER
+            let new_row = bottoms.len()
+            bottoms.push(new_y + it.h)
+            shelves.push(Shelf {
+                row: new_row,
+                y: new_y,
+                h: it.h,
+                next_x: FLOOR_LEFT + it.w + COL_GAP,
+                cols: [ShelfCol { x: FLOOR_LEFT, w: it.w, y_used: it.h }],
+            })
+            machines.push(Machine {
+                role: .Variable,
+                name: it.plant.name.clone(),
+                shape: it.plant.shape,
+                choice: it.plant.choice.clone(),
+                at: ui.Rect { x: FLOOR_LEFT, y: new_y, w: it.w, h: it.h },
+                row: new_row,
+                scale: it.k,
+            })
+        }
     }
     let height = bottoms[bottoms.len() - 1] + GUTTER + 6.0
     Factory { machines: move machines, bottoms: move bottoms, height }
@@ -1253,7 +1356,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palett
     }
 }
 
-priv fn draw_tuple_crate(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, tid: u64, r: ui.Rect, parent_kind: judge.ValueKind, heat: f32, alpha: f32) {
+priv fn draw_tuple_crate(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, tid: u64, r: ui.Rect, parent_kind: judge.ValueKind, heat: f32, alpha: f32, inf_thr: Option<i64> = .None) {
     if r.h < 2.0 || alpha <= 0.02 || tid >= values.len() {
         return
     }
@@ -1271,7 +1374,7 @@ priv fn draw_tuple_crate(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judg
         if i > 0 {
             rippope.slab(mut v, cell_x, r.y + 3.0, 1.2, r.h - 6.0, ui.Color.with_alpha(rim, alpha * 0.75), 0.0)
         }
-        let text = tup.items[i]
+        let text = viz.format_inf(tup.items[i], inf_thr)
         let fit = (step - 4.0) / (std.num.max(text_width(text), 1).to_f32() * 0.6)
         words_at(mut v, text, ui.Rect { x: cell_x, y: r.y, w: step, h: r.h }, capped(fit, 6.5, 11.5), face, ui.Color.with_alpha(white, alpha))
     }
@@ -1318,9 +1421,9 @@ priv fn draw_ledger_table(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace,
             rippope.slab(mut v, cx, row_y + 3.0, 1.0, LEDGER_ROW_H - 8.0, rippope.rgb(0x342B3Eu32), 0.0)
             let cell_r = ui.Rect { x: cx + 2.0, y: row_y + 1.0, w: col_w - 4.0, h: LEDGER_ROW_H - 4.0 }
             if c < rec.kids.len() && rec.kids[c] < t.values.len() && t.values[rec.kids[c]].kind == .Tuple {
-                draw_tuple_crate(mut v, face, t.values, rec.kids[c], cell_r, .Rec, if row_changed { heat } else { 0.0 }, 1.0)
+                draw_tuple_crate(mut v, face, t.values, rec.kids[c], cell_r, .Rec, if row_changed { heat } else { 0.0 }, 1.0, m.shape.inf)
             } else {
-                let txt = rec.items[c]
+                let txt = viz.format_inf(rec.items[c], m.shape.inf)
                 let fit = (col_w - 8.0) / (std.num.max(text_width(txt), 1).to_f32() * 0.6)
                 words_at(mut v, txt, cell_r, capped(fit, 7.0, 11.5), face, white)
             }
@@ -1398,10 +1501,10 @@ priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, 
         let inner_x = bay.x + tab_w + 6.0
         let inner_w = bay.w - tab_w - 10.0
         if child.is_scalar() {
-            let txt = reading_label(child)
+            let txt = reading_label(child, m.shape.inf)
             words_at(mut v, txt, ui.Rect { x: inner_x, y: bay.y + 2.0, w: inner_w, h: bay.h - 4.0 }, 13.5, face, reading_ink(child), .Left)
         } else if child.kind == .Tuple {
-            draw_tuple_crate(mut v, face, t.values, kid, ui.Rect { x: inner_x, y: bay.y + 4.0, w: capped(inner_w, 60.0, 140.0), h: bay.h - 8.0 }, now.kind, if bay_changed { heat } else { 0.0 }, 1.0)
+            draw_tuple_crate(mut v, face, t.values, kid, ui.Rect { x: inner_x, y: bay.y + 4.0, w: capped(inner_w, 60.0, 140.0), h: bay.h - 8.0 }, now.kind, if bay_changed { heat } else { 0.0 }, 1.0, m.shape.inf)
         } else if child.items.is_empty() {
             words_at(mut v, "empty", ui.Rect { x: inner_x, y: bay.y + 2.0, w: inner_w, h: bay.h - 4.0 }, 10.5, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32), .Left)
         } else {
@@ -1417,16 +1520,16 @@ priv fn draw_nested_bays(mut v: ui.View<rippope.Msg>, face: u8, t: judge.Trace, 
                     let gkid = child.kids[j]
                     let grand = t.values[gkid]
                     if grand.kind == .Tuple {
-                        draw_tuple_crate(mut v, face, t.values, gkid, pr, child.kind, item_heat, 1.0)
+                        draw_tuple_crate(mut v, face, t.values, gkid, pr, child.kind, item_heat, 1.0, m.shape.inf)
                     } else if is_container_kind(grand.kind) {
                         let ghue = kind_ink(grand.kind)
                         boxed(mut v, pr, rippope.blend(ghue, rippope.rgb(rippope.INK), 0.52), 5.0, rippope.rgb(0xC99A4Au32), 1.4)
                         words_at(mut v, "${kind_name(grand.kind)}·${grand.size}", pr, 9.5, ui.FACE_SEMIBOLD, white)
                     } else {
-                        draw_item(mut v, face, child.kind, pr, child.items[j], key_of(child, j), item_heat, 1.0, j == 0 && child.kind == .Heap)
+                        draw_item(mut v, face, child.kind, pr, viz.format_inf(child.items[j], m.shape.inf), key_of(child, j), item_heat, 1.0, j == 0 && child.kind == .Heap)
                     }
                 } else {
-                    draw_item(mut v, face, child.kind, pr, child.items[j], key_of(child, j), item_heat, 1.0, j == 0 && child.kind == .Heap)
+                    draw_item(mut v, face, child.kind, pr, viz.format_inf(child.items[j], m.shape.inf), key_of(child, j), item_heat, 1.0, j == 0 && child.kind == .Heap)
                 }
             }
             if extra > 0 {
@@ -1460,7 +1563,7 @@ priv fn draw_item(mut v: ui.View<rippope.Msg>, face: u8, kind: judge.ValueKind, 
             words_at(mut v, if text == " " { "␣" } else { text }, r, 13.5, face, ui.Color.with_alpha(rippope.rgb(rippope.CARD_INK), alpha))
         },
         .Grid => {
-            let hollow = text == "0" || text == "." || text == "?" || text.is_empty()
+            let hollow = text == "0" || text == "." || text == "?" || text == "∞" || text == "-∞" || text.is_empty()
             let fill = if hollow { rippope.rgb(0x2A2333u32) } else if text == "#" { rippope.rgb(0x6E6078u32) } else { rippope.blend(hue, rippope.rgb(rippope.INK), 0.52) }
             rippope.slab(mut v, r.x, r.y, r.w, r.h, ui.Color.with_alpha(rippope.blend(fill, white, heat * 0.75), alpha), 2.0)
             words_at(mut v, text, r, size, face, ui.Color.with_alpha(if hollow { rippope.rgb(0x8E8094u32) } else { white }, alpha))
@@ -1477,10 +1580,11 @@ priv fn draw_item(mut v: ui.View<rippope.Msg>, face: u8, kind: judge.ValueKind, 
             words_at(mut v, text, ui.Rect { x: r.x + tab, y: r.y, w: r.w - tab, h: r.h }, capped((r.w - tab - 6.0) / (std.num.max(text_width(text), 1).to_f32() * 0.6), 6.0, CELL_TEXT), face, ui.Color.with_alpha(white, alpha))
         },
         _ => {
-            let wood = if text == "?" { rippope.rgb(0x4A4152u32) } else if first { rippope.blend(rippope.rgb(rippope.GOLD), rippope.rgb(rippope.INK), 0.30) } else { rippope.blend(hue, rippope.rgb(rippope.INK), 0.45) }
+            let is_inf = text == "∞" || text == "-∞"
+            let wood = if text == "?" || is_inf { rippope.rgb(0x3E3548u32) } else if first { rippope.blend(rippope.rgb(rippope.GOLD), rippope.rgb(rippope.INK), 0.30) } else { rippope.blend(hue, rippope.rgb(rippope.INK), 0.45) }
             boxed(mut v, r, ui.Color.with_alpha(rippope.blend(wood, white, heat * 0.65), alpha), 3.5, ui.Color.with_alpha(rippope.rgb(rippope.INK), alpha), 1.5)
             rippope.slab(mut v, r.x + 2.0, r.y + 2.0, r.w - 4.0, 2.0, ui.Color.with_alpha(ui.Color.with_alpha(rippope.blend(wood, white, 0.45), alpha), alpha), 1.0)
-            words_at(mut v, text, r, size, face, ui.Color.with_alpha(white, alpha))
+            words_at(mut v, text, r, if is_inf { capped(size + 1.5, 8.0, 14.5) } else { size }, face, ui.Color.with_alpha(if is_inf { rippope.rgb(0xB4A6BDu32) } else { white }, alpha))
         },
     }
 }
@@ -1504,7 +1608,7 @@ priv fn key_of(x: judge.Value, i: u64) -> str {
     if i < x.keys.len() { x.keys[i].clone() } else { "" }
 }
 
-priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, owner: judge.Value, owner_kind: judge.ValueKind, idx: u64, r: ui.Rect, heat: f32, alpha: f32, first: bool) {
+priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Value>, owner: judge.Value, owner_kind: judge.ValueKind, idx: u64, r: ui.Rect, heat: f32, alpha: f32, first: bool, inf_thr: Option<i64> = .None) {
     if idx < owner.kids.len() && owner.kids[idx] < values.len() && values[owner.kids[idx]].kind == .Tuple {
         if owner_kind is .Map | .Rec {
             if r.h < 2.0 || alpha <= 0.02 {
@@ -1518,13 +1622,13 @@ priv fn draw_element(mut v: ui.View<rippope.Msg>, face: u8, values: Vec<judge.Va
             rippope.slab(mut v, r.x + 1.0, r.y + 1.0, tab - 1.0, r.h - 2.0, ui.Color.with_alpha(rippope.blend(hue, rippope.rgb(rippope.INK), 0.55), alpha), 2.0)
             words_at(mut v, key, ui.Rect { x: r.x, y: r.y, w: tab, h: r.h }, capped((tab - 6.0) / (std.num.max(text_width(key), 1).to_f32() * 0.6), 6.0, 12.0), face, ui.Color.with_alpha(rippope.blend(hue, white, 0.55), alpha))
             let val_r = ui.Rect { x: r.x + tab + 3.0, y: r.y + 2.0, w: std.num.max(r.w - tab - 6.0, 14.0), h: r.h - 4.0 }
-            draw_tuple_crate(mut v, face, values, owner.kids[idx], val_r, owner_kind, heat, alpha)
+            draw_tuple_crate(mut v, face, values, owner.kids[idx], val_r, owner_kind, heat, alpha, inf_thr)
             return
         }
-        draw_tuple_crate(mut v, face, values, owner.kids[idx], r, owner_kind, heat, alpha)
+        draw_tuple_crate(mut v, face, values, owner.kids[idx], r, owner_kind, heat, alpha, inf_thr)
         return
     }
-    draw_item(mut v, face, owner_kind, r, owner.items[idx], key_of(owner, idx), heat, alpha, first)
+    draw_item(mut v, face, owner_kind, r, viz.format_inf(owner.items[idx], inf_thr), key_of(owner, idx), heat, alpha, first)
 }
 
 /// The contents of a machine. `flying` picks the items on the move, which are painted above all others.
@@ -1534,7 +1638,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let face = look.output_face
     if now.is_scalar() {
         if !flying {
-            draw_reading(mut v, face, now, a, at)
+            draw_reading(mut v, face, now, a, at, m.shape.inf)
         }
         return
     }
@@ -1577,7 +1681,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     if !moving || a.land <= 0.0 {
         if !flying {
             for i in 0..rests.len() {
-                draw_element(mut v, face, vals, shown, sk, i, shifted_by(at, rests[i]), 0.0, 1.0, i == 0 && sk == .Heap)
+                draw_element(mut v, face, vals, shown, sk, i, shifted_by(at, rests[i]), 0.0, 1.0, i == 0 && sk == .Heap, m.shape.inf)
             }
         }
         return
@@ -1604,12 +1708,12 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             // Crates trading places hop over each other in opposite directions.
             let hop = if far > 2.0 && nk is .Seq | .Str { rippope.swell(u) * (if to.x > from.x { -20.0 } else { 14.0 }) } else { 0.0 }
             let r = ui.Rect { x: from.x + (to.x - from.x) * u, y: from.y + (to.y - from.y) * u + hop, w: to.w, h: if to.h > 0.0 { to.h } else { from.h } }
-            draw_element(mut v, face, vals, now, nk, i, scaled(shifted_by(at, r), if same { 1.0 } else { 1.0 + rippope.swell(a.land) * 0.28 }), if same { 0.0 } else { 1.0 - u }, if to.h > 0.0 { 1.0 } else { 1.0 - u }, i == 0 && nk == .Heap)
+            draw_element(mut v, face, vals, now, nk, i, scaled(shifted_by(at, r), if same { 1.0 } else { 1.0 + rippope.swell(a.land) * 0.28 }), if same { 0.0 } else { 1.0 - u }, if to.h > 0.0 { 1.0 } else { 1.0 - u }, i == 0 && nk == .Heap, m.shape.inf)
         } else if flying {
             let from = doorway(nk, to, false)
             let q = spring_in(a.land)
             let r = ui.Rect { x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q, w: to.w, h: to.h }
-            draw_element(mut v, face, vals, now, nk, i, shifted_by(at, r), 1.0 - u, capped(a.land * 3.0, 0.0, 1.0), i == 0 && nk == .Heap)
+            draw_element(mut v, face, vals, now, nk, i, shifted_by(at, r), 1.0 - u, capped(a.land * 3.0, 0.0, 1.0), i == 0 && nk == .Heap, m.shape.inf)
         }
     }
     if flying {
@@ -1617,7 +1721,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             if gone[j] {
                 let to = doorway(ok, was[j], j == 0)
                 let r = ui.Rect { x: was[j].x + (to.x - was[j].x) * u, y: was[j].y + (to.y - was[j].y) * u, w: was[j].w, h: was[j].h }
-                draw_element(mut v, face, vals, old, ok, j, shifted_by(at, r), 0.0, 1.0 - u, false)
+                draw_element(mut v, face, vals, old, ok, j, shifted_by(at, r), 0.0, 1.0 - u, false, m.shape.inf)
             }
         }
     }
@@ -1637,22 +1741,22 @@ priv fn reading_ink(x: judge.Value) -> ui.Color {
     }
 }
 
-priv fn reading_label(x: judge.Value) -> str {
-    if x.kind == .Unset { "—" } else if x.kind == .Char { "'${x.text()}'" } else { x.text() }
+priv fn reading_label(x: judge.Value, inf_thr: Option<i64> = .None) -> str {
+    if x.kind == .Unset { "—" } else if x.kind == .Char { "'${x.text()}'" } else { viz.format_inf(x.text(), inf_thr) }
 }
 
 /// A single value on a dial: the old reading rolls up and away as the new one comes in.
-priv fn draw_reading(mut v: ui.View<rippope.Msg>, face: u8, now: judge.Value, a: Act, at: ui.Rect) {
+priv fn draw_reading(mut v: ui.View<rippope.Msg>, face: u8, now: judge.Value, a: Act, at: ui.Rect, inf_thr: Option<i64> = .None) {
     let room = ui.Rect { x: at.x + 8.0, y: at.y + HEAD_H + 3.0, w: at.w - 16.0, h: at.h - HEAD_H - 9.0 }
     let u = ease(a.land)
-    let new_text = reading_label(now)
+    let new_text = reading_label(now, inf_thr)
     if !a.changed || a.land >= 1.0 {
         words_at(mut v, new_text, room, reading_size(new_text, room.w), face, reading_ink(now))
         return
     }
     if a.before is .Some(old) {
         if u < 1.0 {
-            let text = reading_label(old)
+            let text = reading_label(old, inf_thr)
             words_at(mut v, text, shifted(room, 0.0, 0.0 - u * 19.0), reading_size(text, room.w) * (1.0 - u * 0.35), face, ui.Color.with_alpha(reading_ink(old), (1.0 - u) * (1.0 - u)))
         }
     }
@@ -2198,7 +2302,7 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
             for i in 0..f.machines.len() {
                 let m = f.machines[i]
                 acts.push(act_of(d, m, i, moves, t))
-                let sr = ui.Rect { x: v.spring("mx_${i}_${m.name}", m.at.x, glide), y: v.spring("my_${i}_${m.name}", m.at.y, glide), w: m.at.w, h: m.at.h }
+                let sr = ui.Rect { x: v.spring("mx_${m.name}", m.at.x, glide), y: v.spring("my_${m.name}", m.at.y, glide), w: m.at.w, h: m.at.h }
                 spots.push(sr)
             }
             let gone = v.spring("floor_y", want, glide)

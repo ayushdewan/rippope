@@ -1,5 +1,7 @@
 namespace viz
 
+pub const DEFAULT_INF_THRESHOLD: i64 = 1_000_000_000i64
+
 pub struct Hint {
     pub var: str,
     pub field: Option<str> = .None,
@@ -28,6 +30,121 @@ pub struct Hint {
     pub children_field: Option<str> = .None,
     pub end_field: Option<str> = .None,
     pub alpha_base: Option<u8> = .None,
+    pub inf_val: Option<i64> = .None,
+    pub inf_var: Option<str> = .None,
+    pub inf_only: bool = false,
+}
+
+/// Parses a positive integer or scientific literal like `4e18` or `1e9` into `i64`.
+pub fn parse_inf_number(raw: str) -> Option<i64> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .None
+    }
+    let e_pos: Option<u64> = .None
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 'e' || c == 'E' {
+            if e_pos.is_some() {
+                return .None
+            }
+            e_pos = .Some(i)
+        }
+    }
+    if e_pos is .Some(ep) {
+        if ep == 0 || ep + 1 >= s.len() {
+            return .None
+        }
+        let mant_s = s[0..ep].clone()
+        let exp_s = s[ep + 1..s.len()].clone()
+        let exp: u64 = try { std.num.parse_u64(exp_s)? } catch { _ => return .None }
+        if exp > 18 {
+            return .None
+        }
+        let dot_pos: Option<u64> = .None
+        for i in 0..mant_s.len() {
+            let c = mant_s.byte(i)
+            if c == '.' {
+                if dot_pos.is_some() {
+                    return .None
+                }
+                dot_pos = .Some(i)
+            } else if !is_digit(c) {
+                return .None
+            }
+        }
+        let digits = ""
+        let frac: u64 = 0
+        if dot_pos is .Some(dp) {
+            digits = "${mant_s[0..dp]}${mant_s[dp + 1..mant_s.len()]}"
+            frac = mant_s.len() - dp - 1
+        } else {
+            digits = mant_s
+        }
+        if digits.is_empty() || frac > exp {
+            return .None
+        }
+        let base_v: u64 = try { std.num.parse_u64(digits)? } catch { _ => return .None }
+        if base_v == 0 {
+            return .None
+        }
+        let scale_exp = exp - frac
+        let out: u64 = base_v
+        for _ in 0..scale_exp {
+            if out > 922_337_203_685_477_580u64 {
+                return .None
+            }
+            out *= 10u64
+        }
+        if out > 9_223_372_036_854_775_807u64 {
+            return .None
+        }
+        return .Some(out.to_i64())
+    }
+    let v: i64 = try { std.num.parse_i64(s)? } catch { _ => return .None }
+    if v <= 0 { .None } else { .Some(v) }
+}
+
+/// Formats values at or beyond `thr` as `∞` / `-∞`.
+pub fn format_inf(text: str, thr: Option<i64>) -> str {
+    let .Some(lim) = thr else { return text.clone() }
+    let parsed: Option<i64> = try { .Some(std.num.parse_i64(text)?) } catch { _ => .None }
+    if parsed is .Some(x) {
+        if x >= lim {
+            return "∞"
+        }
+        if x <= -lim {
+            return "-∞"
+        }
+    }
+    text.clone()
+}
+
+priv fn parse_inf_token(
+    tok: str,
+    check_idents: bool,
+    code_idents: Set<str>,
+) -> (Option<i64>, Option<str>, Option<str>) {
+    if tok == "inf" {
+        return (.Some(DEFAULT_INF_THRESHOLD), .None, .None)
+    }
+    if !tok.starts_with("inf=") {
+        return (.None, .None, .Some("invalid inf option"))
+    }
+    let val = tok[4..tok.len()].clone()
+    if val.is_empty() {
+        return (.None, .None, .Some("expected value after \"inf=\" (e.g. inf=4e18 or inf=INF)"))
+    }
+    if parse_inf_number(val) is .Some(num) {
+        return (.Some(num), .None, .None)
+    }
+    if is_valid_var(val) && !is_keyword(val) {
+        if check_idents && !code_idents.contains(val) {
+            return (.None, .None, .Some("unknown identifier \"${val}\" in \"${tok}\""))
+        }
+        return (.None, .Some(move val), .None)
+    }
+    (.None, .None, .Some("expected positive number (e.g. 1e9, 4e18) or variable name in \"${tok}\""))
 }
 
 @derive(Eq)
@@ -347,6 +464,46 @@ priv fn scan_line_clauses(
             }
             let (v0, v1) = parts[0]
             let target = line[v0..v1].clone()
+            if parts.len() == 1 && (target == "inf" || target.starts_with("inf=")) {
+                let (iv, ivar, ierr) = parse_inf_token(target, check_idents, code_idents)
+                if ierr is .Some(msg) {
+                    let iss = HintIssue { line: line_idx, start: v0, end: v1, message: msg.clone() }
+                    issues.push(iss.clone())
+                    clause_issues.push(move iss)
+                } else {
+                    let replaced = false
+                    for i in 0..hints.len() {
+                        if hints[i].var == "*" && hints[i].inf_only {
+                            hints[i] = Hint {
+                                var: "*", field: .None, lens: .Plain, directed: .None, n: .None, base: .None,
+                                inf_val: iv, inf_var: ivar.clone(), inf_only: true,
+                            }
+                            replaced = true
+                        }
+                    }
+                    if !replaced {
+                        hints.push(Hint {
+                            var: "*", field: .None, lens: .Plain, directed: .None, n: .None, base: .None,
+                            inf_val: iv, inf_var: move ivar, inf_only: true,
+                        })
+                    }
+                }
+                clauses.push(ParsedClause {
+                    start: clause_start,
+                    end: pos,
+                    target: move target,
+                    var: "*",
+                    field: .None,
+                    var_err: .None,
+                    lens_word: "inf",
+                    lens: .None,
+                    used_keys: ["inf"],
+                    issues: move clause_issues,
+                })
+                clause_start = pos + 1
+                pos += 1
+                continue
+            }
             let (var, field, target_ok) = split_target(target)
             let var_err: Option<str> = .None
             if !target_ok || !is_valid_var(var) {
@@ -431,6 +588,55 @@ priv fn scan_line_clauses(
             }
             let (l0, l1) = parts[1]
             let lens_word = line[l0..l1].clone()
+            if lens_word == "inf" || lens_word.starts_with("inf=") {
+                let (iv, ivar, ierr) = parse_inf_token(lens_word, check_idents, code_idents)
+                let bad_inf = var_bad
+                if ierr is .Some(msg) {
+                    let iss = HintIssue { line: line_idx, start: l0, end: l1, message: msg.clone() }
+                    issues.push(iss.clone())
+                    clause_issues.push(move iss)
+                    bad_inf = true
+                }
+                for k in 2..parts.len() {
+                    let (t0, t1) = parts[k]
+                    let tok = line[t0..t1].clone()
+                    let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "unexpected option \"${tok}\" after inf" }
+                    issues.push(iss.clone())
+                    clause_issues.push(move iss)
+                    bad_inf = true
+                }
+                if !bad_inf {
+                    let merged = false
+                    for i in 0..hints.len() {
+                        if hints[i].var == var && hints[i].field == field {
+                            hints[i].inf_val = iv
+                            hints[i].inf_var = ivar.clone()
+                            merged = true
+                        }
+                    }
+                    if !merged {
+                        hints.push(Hint {
+                            var: var.clone(), field: field.clone(), lens: .Plain, directed: .None, n: .None, base: .None,
+                            inf_val: iv, inf_var: move ivar, inf_only: true,
+                        })
+                    }
+                }
+                clauses.push(ParsedClause {
+                    start: clause_start,
+                    end: pos,
+                    target: move target,
+                    var: move var,
+                    field: move field,
+                    var_err: move var_err,
+                    lens_word: move lens_word,
+                    lens: .None,
+                    used_keys: ["inf"],
+                    issues: move clause_issues,
+                })
+                clause_start = pos + 1
+                pos += 1
+                continue
+            }
             let .Some(lens) = parse_lens_word(lens_word) else {
                 let iss = HintIssue {
                     line: line_idx,
@@ -491,12 +697,32 @@ priv fn scan_line_clauses(
             let children_field: Option<str> = .None
             let end_field: Option<str> = .None
             let alpha_base: Option<u8> = .None
+            let inf_val: Option<i64> = .None
+            let inf_var: Option<str> = .None
             let used_keys: Vec<str> = []
             let bad = var_bad
             for k in 2..parts.len() {
                 let (t0, t1) = parts[k]
                 let tok = line[t0..t1].clone()
-                if tok == "directed" || tok == "undirected" {
+                if tok == "inf" || tok.starts_with("inf=") {
+                    if inf_val.is_some() || inf_var.is_some() {
+                        let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
+                        issues.push(iss.clone())
+                        clause_issues.push(move iss)
+                    } else {
+                        let (iv, ivar, ierr) = parse_inf_token(tok, check_idents, code_idents)
+                        if ierr is .Some(msg) {
+                            let iss = HintIssue { line: line_idx, start: t0, end: t1, message: msg.clone() }
+                            issues.push(iss.clone())
+                            clause_issues.push(move iss)
+                            bad = true
+                        } else {
+                            used_keys.push("inf")
+                            inf_val = iv
+                            inf_var = move ivar
+                        }
+                    }
+                } else if tok == "directed" || tok == "undirected" {
                     if directed.is_some() {
                         let iss = HintIssue { line: line_idx, start: t0, end: t1, message: "duplicate option \"${tok}\"" }
                         issues.push(iss.clone())
@@ -757,6 +983,9 @@ priv fn scan_line_clauses(
                             width: width_opt, lo_field: lo_field.clone(), hi_field: hi_field.clone(), orient: orient_opt.clone(),
                             next_field: next_field.clone(), prev_field: prev_field.clone(),
                             children_field: children_field.clone(), end_field: end_field.clone(), alpha_base,
+                            inf_val: if inf_val.is_some() || inf_var.is_some() { inf_val } else { hints[i].inf_val },
+                            inf_var: if inf_val.is_some() || inf_var.is_some() { inf_var.clone() } else { hints[i].inf_var.clone() },
+                            inf_only: false,
                         }
                         replaced = true
                     }
@@ -772,6 +1001,7 @@ priv fn scan_line_clauses(
                         width: width_opt, lo_field: move lo_field, hi_field: move hi_field, orient: move orient_opt,
                         next_field: move next_field, prev_field: move prev_field,
                         children_field: move children_field, end_field: move end_field, alpha_base,
+                        inf_val, inf_var: move inf_var, inf_only: false,
                     })
                 }
             }
@@ -846,6 +1076,7 @@ priv fn general_help(comment: str, on_viz_line: bool) -> HintHelp {
         lines: [
             "Visualize a variable (or struct field <var>.<field>) in the debugger factory:",
             "Views: ${implemented_lens_names(" · ")}",
+            "Infinity formatting: ${p} viz: inf   |   ${p} viz: dist inf=4e18   (renders >= threshold as ∞)",
             "Examples: ${p} viz: adj graph directed   |   ${p} viz: bit.tree fenwick",
             "Separate multiple hints with commas (,).",
         ],
@@ -1021,6 +1252,20 @@ pub fn describe_help_at(
     let cl = clauses[ci]
     if cl.target.is_empty() {
         return general_help(comment, on_viz)
+    }
+    if cl.var == "*" || (cl.lens.is_none() && (cl.lens_word == "inf" || cl.lens_word.starts_with("inf="))) {
+        let out: Vec<str> = []
+        for iss in cl.issues {
+            out.push("Issue: ${iss.message}")
+        }
+        out.push("Formats large sentinel integers (>= threshold) as ∞ / -∞ and keeps crates compact.")
+        out.push("Global: ${comment} viz: inf   or   ${comment} viz: inf=4e18   or   ${comment} viz: inf=INF")
+        out.push("Per-var: ${comment} viz: dist inf   or   ${comment} viz: dp grid inf=1e9")
+        return HintHelp {
+            title: "Infinity sentinel formatting (inf)",
+            lines: move out,
+            on_viz_line: on_viz,
+        }
     }
     if cl.var_err is .Some(why) {
         let out: Vec<str> = [why.clone()]

@@ -1356,3 +1356,64 @@ test "Corner drag scales factory machines proportionally to pack more on screen,
         assert app.debug.sizes.is_empty()
     }
 }
+
+test "Shelf-column packing stacks short machines vertically beside tall machines, viz inf compacts huge sentinels, and graph dist badges avoid vertical edges" {
+    provide { std.sys.Host, judge.Meter } {
+        // 1) Shelf-column packing: u and v stack vertically in the same column beside tall adj.
+        let src_pack = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: adj graph directed\n    vector<vector<int>> adj(4);\n    adj[0] = {1, 2};\n    adj[1] = {3};\n    adj[2] = {3};\n    int u = 1;\n    int v = 2;\n    cout << u + v + adj[0][0] << '\\n';\n}\n"
+        let .Some(tr_p) = judge.run_trace(judge.TraceRequest { run: 63, problem_idx: 0, lang: .Cpp, source: src_pack.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_p = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_p.look.now_ns = 1_000_000_000u64
+        app_p.edit.open(src_pack, .Cpp)
+        app_p.view = .Debug
+        app_p.debug.load(move tr_p, .Cpp, 1_000_000_000u64)
+        app_p.debug.playing = false
+        let fp = lay_factory_sized(app_p.debug.visible_plan(), app_p.debug.sizes, 662.0)
+        let .Some(ai) = fp.find("adj") else { assert false; return }
+        let .Some(ui_m) = fp.find("u") else { assert false; return }
+        let .Some(vi_m) = fp.find("v") else { assert false; return }
+        assert fp.machines[ui_m].row == fp.machines[ai].row && fp.machines[vi_m].row == fp.machines[ai].row
+        assert fp.machines[ui_m].at.x == fp.machines[vi_m].at.x
+        assert fp.machines[ui_m].at.y + fp.machines[ui_m].at.h < fp.machines[vi_m].at.y
+
+        // 2) // viz: inf compacts 4e18 into ∞ and shrinks dist machine width.
+        let src_no_inf = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    const long long INF = 4000000000000000000LL;\n    vector<long long> dist = {INF, 0, 5, 2};\n    cout << dist[1] << '\\n';\n}\n"
+        let src_inf = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: inf\n    const long long INF = 4000000000000000000LL;\n    vector<long long> dist = {INF, 0, 5, 2};\n    cout << dist[1] << '\\n';\n}\n"
+        let .Some(tr_no) = judge.run_trace(judge.TraceRequest { run: 64, problem_idx: 0, lang: .Cpp, source: src_no_inf.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let .Some(tr_in) = judge.run_trace(judge.TraceRequest { run: 65, problem_idx: 0, lang: .Cpp, source: src_inf.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app_no = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_no.debug.load(move tr_no, .Cpp, 1_000_000_000u64)
+        let app_in = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app_in.debug.load(move tr_in, .Cpp, 1_000_000_000u64)
+        let f_no = lay_factory(app_no.debug.visible_plan(), 662.0)
+        let f_in = lay_factory(app_in.debug.visible_plan(), 662.0)
+        let .Some(dn) = f_no.find("dist") else { assert false; return }
+        let .Some(di) = f_in.find("dist") else { assert false; return }
+        assert f_in.machines[di].shape.chars <= 2 && f_no.machines[dn].shape.chars >= 18
+        assert f_in.machines[di].at.w < f_no.machines[dn].at.w * 0.5
+        if app_in.debug.value_at(app_in.debug.step_count() - 1, "dist") is .Some(dv) {
+            assert value_line(dv, app_in.debug.inf_for("dist")) == "∞, 0, 5, 2"
+        } else {
+            assert false
+        }
+
+        // 3) Graph dist badge avoids an incident vertical edge & its weight pill above the node.
+        let at = ui.Rect { x: 0.0, y: 0.0, w: 320.0, h: 240.0 }
+        let pts: Vec<(f32, f32)> = [(80.0, 110.0), (240.0, 80.0), (240.0, 175.0)]
+        let shown: Vec<bool> = [true, true, true]
+        let routed: Vec<RoutedEdge> = [
+            RoutedEdge {
+                from: 2, to: 1, slot: 0,
+                x0: 240.0, y0: 175.0, x1: 240.0, y1: 80.0,
+                cx: 240.0, cy: 127.5, mx: 240.0, my: 142.0,
+                label: "3", alpha: 1.0, self_rank: 0, is_curved: false, pinned: false,
+            },
+        ]
+        let br = place_graph_node_badge(at, pts, shown, routed, [], [], 2, 15.0, 18.0, 13.0)
+        // Must not sit on the vertical edge directly above node 2 (y < 160 around x = 240).
+        assert !seg_hits_rect(240.0, 160.0, 240.0, 95.0, grown(br, 1.0))
+        // Clean node 1 (no edge going north) keeps its badge on top.
+        let br1 = place_graph_node_badge(at, pts, shown, routed, [], [br], 1, 15.0, 18.0, 13.0)
+        assert br1.y + br1.h <= 80.0 - 15.0
+    }
+}

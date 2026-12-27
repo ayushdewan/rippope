@@ -173,9 +173,11 @@ pub fn lens_spec_of(lens: Lens) -> LensSpec {
             lens: .Plain,
             name: "plain",
             summary: "disable automatic view",
-            example_args: "",
+            example_args: "inf=1e9",
             implemented: true,
-            args: [],
+            args: [
+                ArgSpec { key: "inf", syntax: "inf | inf=<val>", summary: "format values >= threshold as ∞ (default 1e9)", kind: .Ident },
+            ],
         },
         .List => LensSpec {
             lens: .List,

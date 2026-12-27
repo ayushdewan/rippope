@@ -80,6 +80,7 @@ pub struct Shape {
     pub sub_items: u64,
     pub lens: viz.Lens = .Plain,
     pub heap_arity: u64 = 2,
+    pub inf: Option<i64> = .None,
 }
 
 pub struct Plant {
@@ -546,11 +547,12 @@ priv fn is_container_kind(k: judge.ValueKind) -> bool {
     k is .Seq | .Stack | .Queue | .Heap | .Set | .Map | .Rec | .Grid
 }
 
-pub fn shape_of_in(values: Vec<judge.Value>, v: judge.Value) -> Shape {
+pub fn shape_of_in(values: Vec<judge.Value>, v: judge.Value, inf_thr: Option<i64> = .None) -> Shape {
     let arity: u64 = if v.hint_of("arity") == .Some("4") { 4 } else { 2 }
-    let s = Shape { kind: v.kind, items: v.items.len(), chars: 1, key_chars: 0, rows: v.rows.len(), cols: 0, layout: .Flat, sub_items: 0, lens: .Plain, heap_arity: arity }
+    let s = Shape { kind: v.kind, items: v.items.len(), chars: 1, key_chars: 0, rows: v.rows.len(), cols: 0, layout: .Flat, sub_items: 0, lens: .Plain, heap_arity: arity, inf: inf_thr }
     for item in v.items {
-        s.chars = std.num.max(s.chars, text_width(item))
+        let shown = if inf_thr.is_some() { viz.format_inf(item, inf_thr) } else { item.clone() }
+        s.chars = std.num.max(s.chars, text_width(shown))
     }
     for key in v.keys {
         s.key_chars = std.num.max(s.key_chars, text_width(key))
@@ -630,7 +632,93 @@ priv fn merge(a: Shape, b: Shape) -> Shape {
         sub_items: std.num.max(a.sub_items, b.sub_items),
         lens: a.lens,
         heap_arity: std.num.max(a.heap_arity, b.heap_arity),
+        inf: if a.inf.is_some() { a.inf } else { b.inf },
     }
+}
+
+priv fn find_const_inf_in_source(source_texts: Vec<str>, vname: str) -> Option<i64> {
+    if vname.is_empty() {
+        return .None
+    }
+    let vlen = vname.len()
+    for raw_line in source_texts {
+        let line = bare_code(raw_line)
+        let i: u64 = 0
+        while i + vlen <= line.len() {
+            if line[i..i + vlen] == vname {
+                let left_ok = i == 0 || !is_ident_byte(line.byte(i - 1))
+                let right_ok = i + vlen == line.len() || !is_ident_byte(line.byte(i + vlen))
+                if left_ok && right_ok {
+                    let j = i + vlen
+                    while j < line.len() && (line.byte(j) == ' ' || line.byte(j) == '\t') {
+                        j += 1
+                    }
+                    if j < line.len() && line.byte(j) == '=' && (j + 1 >= line.len() || line.byte(j + 1) != '=') {
+                        j += 1
+                        while j < line.len() && (line.byte(j) == ' ' || line.byte(j) == '\t') {
+                            j += 1
+                        }
+                        let start = j
+                        while j < line.len() {
+                            let c = line.byte(j)
+                            if (c >= '0' && c <= '9') || c == 'e' || c == 'E' || c == '.' {
+                                j += 1
+                            } else {
+                                break
+                            }
+                        }
+                        if j > start {
+                            if viz.parse_inf_number(line[start..j].clone()) is .Some(num) {
+                                return .Some(num)
+                            }
+                        }
+                    }
+                }
+                i += vlen
+            } else {
+                i += 1
+            }
+        }
+    }
+    .None
+}
+
+priv fn resolve_inf_for(t: judge.Trace, hints: Vec<viz.Hint>, name: str, source_texts: Vec<str>) -> Option<i64> {
+    let chosen_val: Option<i64> = .None
+    let chosen_var: Option<str> = .None
+    for h in hints {
+        if h.var == name && (h.inf_val.is_some() || h.inf_var.is_some()) {
+            chosen_val = h.inf_val
+            chosen_var = h.inf_var.clone()
+            break
+        }
+    }
+    if chosen_val.is_none() && chosen_var.is_none() {
+        for h in hints {
+            if h.var == "*" && (h.inf_val.is_some() || h.inf_var.is_some()) {
+                chosen_val = h.inf_val
+                chosen_var = h.inf_var.clone()
+                break
+            }
+        }
+    }
+    if chosen_val is .Some(v) {
+        return .Some(v)
+    }
+    if chosen_var is .Some(vname) {
+        for v in t.values {
+            if v.name == vname && v.kind == .Int {
+                if viz.parse_inf_number(v.text()) is .Some(num) {
+                    return .Some(num)
+                }
+            }
+        }
+        if find_const_inf_in_source(source_texts, vname) is .Some(num) {
+            return .Some(num)
+        }
+        return .Some(viz.DEFAULT_INF_THRESHOLD)
+    }
+    .None
 }
 
 priv fn chosen_for(chosen: Vec<(str, viz.Lens)>, name: str) -> Option<viz.Lens> {
@@ -741,9 +829,17 @@ priv fn receiver_hint_for(t: judge.Trace, call: str, hints: Vec<viz.Hint>, sourc
 }
 
 priv fn build_plans(t: judge.Trace, hints: Vec<viz.Hint>, chosen: Vec<(str, viz.Lens)>, source_texts: Vec<str>) -> Vec<Plan> {
+    let inf_cache: Map<str, Option<i64>> = Map.new<str, Option<i64>>()
     let shapes: Vec<Shape> = []
     for v in t.values {
-        shapes.push(shape_of_in(t.values, v))
+        let thr: Option<i64> = if inf_cache.lookup(v.name) is .Some(cached) {
+            cached
+        } else {
+            let resolved = resolve_inf_for(t, hints, v.name, source_texts)
+            inf_cache.insert(v.name.clone(), resolved)
+            resolved
+        }
+        shapes.push(shape_of_in(t.values, v, thr))
     }
     let plans: Vec<Plan> = []
     let plan_ids: Vec<Vec<Vec<u64>>> = []
@@ -782,9 +878,14 @@ priv fn build_plans(t: judge.Trace, hints: Vec<viz.Hint>, chosen: Vec<(str, viz.
         let call = plans[p].call.clone()
         for idx in 0..plans[p].plants.len() {
             let name = plans[p].plants[idx].name.clone()
-            let eff_hint: Option<viz.Hint> = match viz.find_hint(hints, name) {
+            let raw_hint: Option<viz.Hint> = match viz.find_hint(hints, name) {
                 .Some(h) => .Some(h),
                 .None => if name == "self" || name == "this" { receiver_hint_for(t, call, hints, source_texts) } else { .None },
+            }
+            let eff_hint: Option<viz.Hint> = if raw_hint is .Some(h) {
+                if h.inf_only { .None } else { .Some(h) }
+            } else {
+                .None
             }
             let c = viz.choose(
                 t.values,
@@ -822,6 +923,9 @@ priv fn build_plans(t: judge.Trace, hints: Vec<viz.Hint>, chosen: Vec<(str, viz.
                 }
             }
             plans[p].plants[idx].shape.lens = c.lens
+            if plans[p].plants[idx].shape.inf.is_none() {
+                plans[p].plants[idx].shape.inf = resolve_inf_for(t, hints, name, source_texts)
+            }
             plans[p].plants[idx].choice = move c
         }
     }
@@ -1180,6 +1284,20 @@ pub fn State.has_custom_size(d: State, name: str) -> bool {
         }
     }
     false
+}
+
+pub fn State.inf_for(d: State, name: str) -> Option<i64> {
+    for p in d.plan() {
+        if p.name == name && p.shape.inf.is_some() {
+            return p.shape.inf
+        }
+    }
+    for h in d.hints {
+        if h.var == "*" && h.inf_val.is_some() {
+            return h.inf_val
+        }
+    }
+    .None
 }
 
 pub fn State.set_machine_size(mut s: State, name: str, raw: MachineSize) {

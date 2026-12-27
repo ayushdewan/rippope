@@ -1015,3 +1015,27 @@ test "Phase 5-6 experimental: linked list with Step.heap/@oid cycles, array-back
     let .Some(tnodes) = extract_trie(vals, .Some([]), vals[tr_grid], ti) else { assert false; return }
     assert tnodes.len() == 3 && tnodes[1].edge_ch == "a" && tnodes[2].edge_ch == "b"
 }
+
+test "viz inf hint parses global, per-variable, scientific notation, and identifier thresholds" {
+    assert parse_inf_number("4e18") == .Some(4_000_000_000_000_000_000i64)
+    assert parse_inf_number("1e9") == .Some(1_000_000_000i64)
+    assert parse_inf_number("1000000000") == .Some(1_000_000_000i64)
+    assert parse_inf_number("0").is_none() && parse_inf_number("-5").is_none() && parse_inf_number("1e30").is_none()
+    assert format_inf("4000000000000000000", .Some(1_000_000_000i64)) == "∞"
+    assert format_inf("-4000000000000000000", .Some(1_000_000_000i64)) == "-∞"
+    assert format_inf("42", .Some(1_000_000_000i64)) == "42"
+
+    let g1 = parse_hints(["// viz: inf"], "//")
+    assert g1.len() == 1 && g1[0].var == "*" && g1[0].inf_val == .Some(DEFAULT_INF_THRESHOLD) && g1[0].inf_only
+    let g2 = parse_hints(["// viz: inf=4e18"], "//")
+    assert g2.len() == 1 && g2[0].var == "*" && g2[0].inf_val == .Some(4_000_000_000_000_000_000i64)
+    let p1 = parse_hints(["// viz: dist inf, dp grid inf=1e9"], "//")
+    assert p1.len() == 2
+    assert p1[0].var == "dist" && p1[0].inf_val == .Some(DEFAULT_INF_THRESHOLD) && p1[0].inf_only
+    assert p1[1].var == "dp" && p1[1].lens == .Grid && p1[1].inf_val == .Some(1_000_000_000i64) && !p1[1].inf_only
+
+    let doc: Vec<str> = ["const long long INF = 4e18;", "vector<long long> dist;", "// viz: inf=INF, dist inf=4e18"]
+    assert lint_document(doc, "//").is_empty()
+    let help = describe_help(doc, 2, "//")
+    assert help.title.contains("inf")
+}
