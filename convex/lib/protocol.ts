@@ -36,10 +36,10 @@ export const LIMITS = {
 } as const;
 
 export const LANG_CAPABILITIES = {
-  cpp: { ext: "cpp", compileLimitMs: 15_000, judgeEnabled: true, traceEnabled: false },
+  cpp: { ext: "cpp", compileLimitMs: 15_000, judgeEnabled: true, traceEnabled: true },
   python: { ext: "py", compileLimitMs: 10_000, judgeEnabled: true, traceEnabled: true },
   blood: { ext: "blood", compileLimitMs: 30_000, judgeEnabled: true, traceEnabled: false },
-  rust: { ext: "rs", compileLimitMs: 20_000, judgeEnabled: true, traceEnabled: false },
+  rust: { ext: "rs", compileLimitMs: 20_000, judgeEnabled: true, traceEnabled: true },
 } as const;
 
 export const vLangId = v.union(

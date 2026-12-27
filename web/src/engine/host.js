@@ -307,7 +307,8 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         });
         renderer.device.addEventListener('uncapturederror', (e) => console.error(e.error.message));
 
-        const code = WebAssembly.compileStreaming(fetch('rippope.wasm'));
+        const wasmUrl = import.meta.env?.DEV ? `rippope.wasm?t=${Date.now()}` : 'rippope.wasm';
+        const code = WebAssembly.compileStreaming(fetch(wasmUrl));
         await Promise.all([loadArt(), loadFonts(), bridge.hydrate()]);
         const module = await code;
         if (unmounted) {

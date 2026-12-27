@@ -67,6 +67,8 @@ describe("protocol boundary parsers", () => {
     for (const cap of Object.values(LANG_CAPABILITIES)) {
       expect(cap.judgeEnabled).toBe(true);
     }
+    expect(LANG_CAPABILITIES.cpp.traceEnabled).toBe(true);
     expect(LANG_CAPABILITIES.python.traceEnabled).toBe(true);
+    expect(LANG_CAPABILITIES.rust.traceEnabled).toBe(true);
   });
 });

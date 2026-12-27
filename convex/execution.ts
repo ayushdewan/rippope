@@ -344,6 +344,8 @@ export const appendStep = internalMutation({
     event: vStepEvent,
     traceStorageId: v.optional(v.id("_storage")),
     traceByteLength: v.optional(v.number()),
+    outputStorageId: v.optional(v.id("_storage")),
+    outputByteLength: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
@@ -364,14 +366,25 @@ export const appendStep = internalMutation({
       createdAt: now,
     });
 
+    const ttl = job.isAnonymous ? LIMITS.anonTraceTtlMs : LIMITS.linkedTraceTtlMs;
     if (args.traceStorageId) {
-      const ttl = job.isAnonymous ? LIMITS.anonTraceTtlMs : LIMITS.linkedTraceTtlMs;
       await ctx.db.insert("traceArtifacts", {
         ownerId: job.ownerId,
         jobId: args.jobId,
         lang: job.lang,
         storageId: args.traceStorageId,
         byteLength: args.traceByteLength ?? 0,
+        createdAt: now,
+        expiresAt: now + ttl,
+      });
+    }
+    if (args.outputStorageId) {
+      await ctx.db.insert("traceArtifacts", {
+        ownerId: job.ownerId,
+        jobId: args.jobId,
+        lang: job.lang,
+        storageId: args.outputStorageId,
+        byteLength: args.outputByteLength ?? 0,
         createdAt: now,
         expiresAt: now + ttl,
       });
@@ -758,9 +771,22 @@ export const pollAndGrade = internalAction({
             event: { kind: "tested", result: graded },
           });
         } else if (ev.kind === "traced") {
-          const outputText = ev.outputPath
-            ? await readSandboxFileText(ctx, job.sandboxId, ev.outputPath)
-            : "";
+          let outputStorageId: Id<"_storage"> | undefined;
+          let outputPayload:
+            | { kind: "inline"; text: string }
+            | { kind: "blob"; storageId: Id<"_storage">; byteLength: number };
+
+          if (!ev.outputPath || ev.outputBytes === 0) {
+            outputPayload = { kind: "inline", text: "" };
+          } else if (ev.outputBytes <= 64 * 1024) {
+            const outputText = await readSandboxFileText(ctx, job.sandboxId, ev.outputPath);
+            outputPayload = { kind: "inline", text: outputText };
+          } else {
+            const buf = await readSandboxFileBytes(ctx, job.sandboxId, ev.outputPath);
+            outputStorageId = await ctx.storage.store(new Blob([buf], { type: "text/plain" }));
+            outputPayload = { kind: "blob", storageId: outputStorageId, byteLength: buf.byteLength };
+          }
+
           let traceStorageId: Id<"_storage"> | undefined;
           let rawPayload:
             | { kind: "inline"; text: string }
@@ -785,10 +811,12 @@ export const pollAndGrade = internalAction({
               trouble: ev.trouble,
               log: ev.log,
               raw: rawPayload,
-              output: { kind: "inline", text: outputText },
+              output: outputPayload,
             },
             traceStorageId,
             traceByteLength: ev.traceBytes,
+            outputStorageId,
+            outputByteLength: ev.outputBytes,
           });
           finished = true;
           break;

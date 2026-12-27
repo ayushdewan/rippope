@@ -5,6 +5,7 @@ exactly what the compiler sees. Only text is inserted; `trace.hpp` has the funct
 """
 import ctypes as C
 import ctypes.util
+import glob
 import os
 import re
 import shutil
@@ -47,14 +48,32 @@ def run(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
 
 
+def _find_linux_libclang():
+    found = os.environ.get("RIPPOPE_LIBCLANG") or ctypes.util.find_library("clang")
+    if found:
+        return found
+    patterns = (
+        "/usr/lib/*-linux-gnu/libclang-*.so.1",
+        "/usr/lib/*-linux-gnu/libclang.so.1",
+        "/usr/lib/llvm-*/lib/libclang.so.1",
+        "/usr/lib/llvm-*/lib/libclang-*.so.1",
+        "/usr/lib64/libclang.so*",
+        "/usr/lib/libclang.so*",
+    )
+    for pat in patterns:
+        matches = sorted(glob.glob(pat), reverse=True)
+        if matches:
+            return matches[0]
+    return "/usr/lib/llvm-19/lib/libclang.so.1"
+
+
 def load():
     if sys.platform == "darwin":
         clang = run("/usr/bin/xcrun", "-f", "clang")
         lib = C.CDLL(os.path.join(os.path.dirname(os.path.dirname(clang)), "lib", "libclang.dylib"))
     else:
         clang = os.environ.get("RIPPOPE_CLANG") or shutil.which("clang++") or shutil.which("clang") or "/usr/bin/clang"
-        lib_path = os.environ.get("RIPPOPE_LIBCLANG") or ctypes.util.find_library("clang") or "/usr/lib/llvm-19/lib/libclang.so.1"
-        lib = C.CDLL(lib_path)
+        lib = C.CDLL(_find_linux_libclang())
     for name, res, args in [
         ("createIndex", C.c_void_p, [C.c_int, C.c_int]),
         ("parseTranslationUnit", C.c_void_p, [C.c_void_p, C.c_char_p, C.POINTER(C.c_char_p), C.c_int, C.c_void_p, C.c_uint, C.c_uint]),

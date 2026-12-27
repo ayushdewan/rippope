@@ -1,4 +1,4 @@
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RIPPOPE_DEBUG_DIR=/opt/rippope/debug \
@@ -7,16 +7,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     clang \
-    libc++-dev \
-    libc++abi-dev \
+    g++ \
+    libclang1 \
     libclang-dev \
-    lld \
     python3 \
     rustc \
     util-linux \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /opt/rippope/debug /run/rippope && chmod 700 /run/rippope
+RUN mkdir -p /opt/rippope/debug /tmp/rippope && chmod 755 /opt/rippope/debug /tmp/rippope
 COPY resources/debug/ /opt/rippope/debug/
 COPY sandbox/runner.py /opt/rippope/runner.py
 RUN chmod 755 /opt/rippope/runner.py

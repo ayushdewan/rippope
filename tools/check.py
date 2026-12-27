@@ -117,6 +117,7 @@ def backend():
         return False
 
     for cmd in (
+        [sys.executable, str(ROOT / "tools" / "sync_sandbox_assets.py"), "--check"],
         ["npm", "run", "typecheck:convex"],
         ["npm", "run", "test:backend"],
         ["npx", "tsc", "-p", "web/tsconfig.json", "--noEmit"],

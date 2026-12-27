@@ -508,20 +508,29 @@ export class CloudBridge {
             this.teardownWatch("judge");
             return;
           } else if (ev.kind === "traced") {
+            let trouble = ev.trouble;
             let raw = ev.rawInline ?? "";
             if (ev.rawUrl) {
               const resp = await fetch(ev.rawUrl);
-              if (resp.ok) raw = await resp.text();
+              if (resp.ok) {
+                raw = await resp.text();
+              } else if (!trouble) {
+                trouble = `Could not download trace recording (HTTP ${resp.status})`;
+              }
             }
             let output = ev.outputInline ?? "";
             if (ev.outputUrl) {
               const resp = await fetch(ev.outputUrl);
-              if (resp.ok) output = await resp.text();
+              if (resp.ok) {
+                output = await resp.text();
+              } else if (!trouble) {
+                trouble = `Could not download traced output (HTTP ${resp.status})`;
+              }
             }
             if (state.closed) return;
             this.callbacks?.onTraced({
               run,
-              trouble: ev.trouble,
+              trouble,
               log: ev.log,
               raw,
               output,

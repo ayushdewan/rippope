@@ -135,6 +135,13 @@ def main():
     env = {**os.environ, "PATH": path}
 
     subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "sync_sandbox_assets.py")],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+
+    subprocess.run(
         [
             sys.executable,
             str(ROOT / "tools" / "build_pack.py"),
