@@ -79,12 +79,13 @@ def drop_privs(mem_mb, fsize_bytes):
                 resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
             except Exception:
                 pass
-        try:
-            nobody = pwd.getpwnam("nobody")
-            os.setgid(nobody.pw_gid)
-            os.setuid(nobody.pw_uid)
-        except Exception:
-            pass
+        if os.geteuid() == 0:
+            try:
+                nobody = pwd.getpwnam("nobody")
+                os.setgid(nobody.pw_gid)
+                os.setuid(nobody.pw_uid)
+            except Exception:
+                pass
     return preexec
 
 lang = manifest["lang"]
@@ -243,17 +244,13 @@ export async function createAndLaunchSandbox(
   args: { ownerId: string; image?: string; manifest: SandboxManifest },
 ): Promise<{ sandboxId: string; execId: string }> {
   const created = await daytona.createSandbox(ctx, {
-    ...(args.image ? { image: args.image } : {}),
-    persistent: false,
-    lifetimeSeconds: 180,
+    ...(args.image ? { snapshot: args.image } : {}),
     autoStopInterval: 2,
-    cpu: 1,
-    memory: 2,
+    autoDeleteInterval: 2,
     userKey: args.ownerId,
-    idempotencyKey: `rippope-job-${args.manifest.jobId}`,
   });
 
-  const jobDir = `/run/rippope/${args.manifest.jobId}`;
+  const jobDir = `/tmp/rippope/${args.manifest.jobId}`;
   await daytona.run(ctx, {
     sandboxId: created.sandboxId,
     command: `mkdir -p ${jobDir} && chmod 700 ${jobDir} && : > ${jobDir}/events.ndjson`,
@@ -287,7 +284,7 @@ export async function readSandboxEvents(
   ctx: ActionCtx,
   args: { sandboxId: string; jobId: string; execId: string; fromByteOffset: number },
 ): Promise<{ events: SandboxRawEvent[]; nextByteOffset: number; exited: boolean }> {
-  const eventsPath = `/run/rippope/${args.jobId}/events.ndjson`;
+  const eventsPath = `/tmp/rippope/${args.jobId}/events.ndjson`;
   const text = await daytona.readFile(ctx, { sandboxId: args.sandboxId, path: eventsPath });
 
   const encoder = new TextEncoder();
