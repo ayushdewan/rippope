@@ -201,6 +201,7 @@ pub struct State {
     /// The same for the factory floor, in points.
     pub floor_nudge: f32,
     pub hints: Vec<viz.Hint>,
+    pub global_inf: Option<i64> = .None,
     pub chosen: Vec<(str, viz.Lens)>,
     pub lang: lang.Language,
     pub graph_overrides: Vec<GraphOverride>,
@@ -213,7 +214,7 @@ pub fn State.new() -> State {
         trace: .None, lines: [], plans: [], pointers: [], run: 0, recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
         watches: [], hidden: [], sizes: [], resize_hover: .None, resize_drag: .None, stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
         hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
-        hints: [], chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None, last_move: .Single,
+        hints: [], global_inf: .None, chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None, last_move: .Single,
     }
 }
 
@@ -982,6 +983,7 @@ pub fn State.load(mut d: State, move t: judge.Trace, l: lang.Language, now_ns: u
     d.lines = highlight_all(t.source, l)
     let texts = line_texts(d.lines)
     d.hints = viz.parse_hints(texts, l.spec().comment)
+    d.global_inf = resolve_inf_for(t, d.hints, "*", texts)
     d.plans = build_plans(t, d.hints, d.chosen, texts)
     d.pointers = []
     for line in d.lines {
@@ -1292,12 +1294,7 @@ pub fn State.inf_for(d: State, name: str) -> Option<i64> {
             return p.shape.inf
         }
     }
-    for h in d.hints {
-        if h.var == "*" && h.inf_val.is_some() {
-            return h.inf_val
-        }
-    }
-    .None
+    d.global_inf
 }
 
 pub fn State.set_machine_size(mut s: State, name: str, raw: MachineSize) {

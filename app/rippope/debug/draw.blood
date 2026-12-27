@@ -330,8 +330,24 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
     }
 }
 
-priv fn draw_resized(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, pal: rippope.Palette, wide: f32) {
-    if s.sizes.is_empty() {
+priv fn draw_chip_tray(
+    mut v: ui.View<rippope.Msg>,
+    look: rippope.Look,
+    pal: rippope.Palette,
+    wide: f32,
+    head_key: str,
+    list_key: str,
+    row_prefix: str,
+    item_key_prefix: str,
+    action_key: str,
+    title: str,
+    action_label: str,
+    move action_msg: rippope.Msg,
+    glyph: str,
+    names: Vec<str>,
+    item_msg: fn(str) -> rippope.Msg,
+) {
+    if names.is_empty() {
         return
     }
     let head = v.style(rippope.heading_style(pal))
@@ -341,15 +357,15 @@ priv fn draw_resized(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, 
         font: rippope.font(12.0, look.output_face),
         ..rippope.button_ghost_style(pal)
     })
-    v.row("resized_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-        v.text("h", "Resized (${s.sizes.len()})", head)
-        v.button_styled("reset_all", "Reset all", off, .Debug { msg: .ResetAllSizes })
+    v.row(head_key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("h", "${title} (${names.len()})", head)
+        v.button_styled(action_key, action_label, off, move action_msg)
     }
     let rows: Vec<Vec<u64>> = []
     let cur_row: Vec<u64> = []
     let cur_w: f32 = 0.0
-    for i in 0..s.sizes.len() {
-        let est = (s.sizes[i].0.len() + 2).to_f32() * 7.6 + 22.0
+    for i in 0..names.len() {
+        let est = (names[i].len() + 2).to_f32() * 7.6 + 22.0
         if !cur_row.is_empty() && cur_w + 6.0 + est > wide {
             rows.push(move cur_row)
             cur_row = [i]
@@ -363,61 +379,36 @@ priv fn draw_resized(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, 
     if !cur_row.is_empty() {
         rows.push(move cur_row)
     }
-    v.col("resized_list", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
+    v.col(list_key, ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
         for r in 0..rows.len() {
-            v.row("rrow_${r}", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { v =>
+            v.row("${row_prefix}_${r}", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { v =>
                 for idx in rows[r] {
-                    let name = s.sizes[idx].0
-                    v.button_styled("reset_${idx}", "↺ ${name}", chip, .Debug { msg: .ResetSize { name: name.clone() } })
+                    let name = names[idx]
+                    v.button_styled("${item_key_prefix}_${idx}", "${glyph} ${name}", chip, item_msg(name.clone()))
                 }
             }
         }
     }
 }
 
+priv fn unhide_msg(name: str) -> rippope.Msg {
+    .Debug { msg: .Hide { name: name.clone() } }
+}
+
+priv fn reset_size_msg(name: str) -> rippope.Msg {
+    .Debug { msg: .ResetSize { name: name.clone() } }
+}
+
+priv fn draw_resized(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, pal: rippope.Palette, wide: f32) {
+    let names: Vec<str> = []
+    for (n, _) in s.sizes {
+        names.push(n.clone())
+    }
+    draw_chip_tray(mut v, look, pal, wide, "resized_head", "resized_list", "rrow", "reset", "reset_all", "Resized", "Reset all", .Debug { msg: .ResetAllSizes }, "↺", names, reset_size_msg)
+}
+
 priv fn draw_hidden(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, pal: rippope.Palette, wide: f32) {
-    if s.hidden.is_empty() {
-        return
-    }
-    let head = v.style(rippope.heading_style(pal))
-    let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_ghost_style(pal) })
-    let chip = v.style(ui.Style {
-        pad: ui.Insets.xy(8.0, 3.0),
-        font: rippope.font(12.0, look.output_face),
-        ..rippope.button_ghost_style(pal)
-    })
-    v.row("hidden_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-        v.text("h", "Hidden (${s.hidden.len()})", head)
-        v.button_styled("show_all", "Show all", off, .Debug { msg: .UnhideAll })
-    }
-    let rows: Vec<Vec<u64>> = []
-    let cur_row: Vec<u64> = []
-    let cur_w: f32 = 0.0
-    for i in 0..s.hidden.len() {
-        let est = (s.hidden[i].len() + 2).to_f32() * 7.6 + 22.0
-        if !cur_row.is_empty() && cur_w + 6.0 + est > wide {
-            rows.push(move cur_row)
-            cur_row = [i]
-            cur_w = est
-        } else {
-            if !cur_row.is_empty() { cur_w += 6.0 }
-            cur_row.push(i)
-            cur_w += est
-        }
-    }
-    if !cur_row.is_empty() {
-        rows.push(move cur_row)
-    }
-    v.col("hidden_list", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
-        for r in 0..rows.len() {
-            v.row("hrow_${r}", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { v =>
-                for idx in rows[r] {
-                    let name = s.hidden[idx]
-                    v.button_styled("unhide_${idx}", "+ ${name}", chip, .Debug { msg: .Hide { name: name.clone() } })
-                }
-            }
-        }
-    }
+    draw_chip_tray(mut v, look, pal, wide, "hidden_head", "hidden_list", "hrow", "unhide", "show_all", "Hidden", "Show all", .Debug { msg: .UnhideAll }, "+", s.hidden.clone(), unhide_msg)
 }
 
 priv fn wrap_input(msg: rippope.TextBoxMsg) -> rippope.Msg {

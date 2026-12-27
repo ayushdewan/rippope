@@ -117,6 +117,18 @@ priv fn scale_emitted(
     }
 }
 
+priv fn with_machine_scale(
+    mut v: ui.View<rippope.Msg>,
+    ox: f32,
+    oy: f32,
+    k: f32,
+    body: |mut ui.View<rippope.Msg>| -> (),
+) {
+    let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
+    body(mut v)
+    scale_emitted(mut v, p0, t0, r0, ox, oy, k)
+}
+
 pub struct Factory {
     pub machines: Vec<Machine>,
     /// Bottom edge of each row; its belt runs just below.
@@ -216,10 +228,10 @@ priv fn grid_cell_size(s: Shape, v: judge.Value) -> (f32, f32) {
 }
 
 priv fn grid_cell_size_for(s: Shape, v: judge.Value, w: f32) -> (f32, f32) {
-    grid_cell_size_in(s, v, w, 10000.0)
+    grid_cell_size_in(s, v, w, .None)
 }
 
-priv fn grid_cell_size_in(s: Shape, v: judge.Value, w: f32, h: f32) -> (f32, f32) {
+priv fn grid_cell_size_in(s: Shape, v: judge.Value, w: f32, max_h: Option<f32>) -> (f32, f32) {
     let (cw, pitch) = grid_cell_size(s, v)
     let max_cols: u64 = 0
     for rc in v.rows {
@@ -232,17 +244,15 @@ priv fn grid_cell_size_in(s: Shape, v: judge.Value, w: f32, h: f32) -> (f32, f32
     }
     let out_p = pitch
     let n_rows = v.rows.len()
-    if n_rows > 0 && HEAD_H + 22.0 + n_rows.to_f32() * pitch > h {
+    if max_h is .Some(h) && n_rows > 0 && HEAD_H + 22.0 + n_rows.to_f32() * pitch > h {
         let fit_h = (h - HEAD_H - 24.0) / n_rows.to_f32()
         out_p = std.num.max(std.num.min(pitch, fit_h), 14.0)
     }
     (out_w, out_p)
 }
 
-priv fn stack_silo(h: f32, pitch: f32) -> u64 {
-    if h >= 9000.0 {
-        return SILO
-    }
+priv fn stack_silo(max_h: Option<f32>, pitch: f32) -> u64 {
+    let .Some(h) = max_h else { return SILO }
     let fit = ((h - HEAD_H - 16.0) / std.num.max(pitch, 1.0)).to_i64()
     if fit < 1 { 1u64 } else { fit.to_u64() }
 }
@@ -382,6 +392,18 @@ priv struct SizedPlant {
     k: f32,
 }
 
+priv fn sort_by_height_desc(mut items: Vec<SizedPlant>) {
+    for i in 1..items.len() {
+        let cur = items[i].clone()
+        let j = i
+        while j > 0 && items[j - 1].h < cur.h {
+            items[j] = items[j - 1].clone()
+            j -= 1
+        }
+        items[j] = move cur
+    }
+}
+
 /// Places a function's machines in rows on a floor `width` points wide: input and output first, then
 /// variable machines packed into shelves with vertical subcolumns to avoid tall-next-to-short waste.
 pub fn lay_factory(plants: Vec<Plant>, width: f32) -> Factory {
@@ -403,17 +425,7 @@ pub fn lay_factory_sized(plants: Vec<Plant>, sizes: Vec<(str, MachineSize)>, wid
         let (w, h, k) = resolved_machine_dims(p, ov, full)
         items.push(SizedPlant { plant: p.clone(), w, h, k })
     }
-    // Stable sort by height descending so the tallest machine sets each shelf's height and shorter
-    // machines pack neatly into subcolumns beside it without expanding the shelf.
-    for i in 1..items.len() {
-        let cur = items[i].clone()
-        let j = i
-        while j > 0 && items[j - 1].h < cur.h {
-            items[j] = items[j - 1].clone()
-            j -= 1
-        }
-        items[j] = move cur
-    }
+    sort_by_height_desc(mut items)
     let shelves: Vec<Shelf> = []
     let max_x = FLOOR_LEFT + full
     for it in items {
@@ -647,34 +659,33 @@ pub fn Factory.hit_lens(f: Factory, x: f32, y: f32) -> Option<(str, viz.Lens)> {
 
 /// Where each item of `v` rests inside its machine. Items without room get no height.
 pub fn cells(s: Shape, w: f32, v: judge.Value) -> Vec<ui.Rect> {
-    cells_in(s, w, 10000.0, v)
+    cells_in(s, w, .None, v)
 }
 
-pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
+pub fn cells_in(s: Shape, w: f32, max_h: Option<f32>, v: judge.Value) -> Vec<ui.Rect> {
     if is_custom(s.lens) {
         return []
     }
     let vk = shown_kind(s, v)
-    let (cw, pitch) = if vk == .Grid { grid_cell_size_in(s, v, w, h) } else { cell_size(s) }
+    let (cw, pitch) = if vk == .Grid { grid_cell_size_in(s, v, w, max_h) } else { cell_size(s) }
     let out: Vec<ui.Rect> = []
     let n = v.items.len()
     let top = HEAD_H + 9.0
-    let max_y = h - 5.0
     if !(s.lens == .Plain && v.kind == .Heap) {
         match value_layout(s, v) {
             .Table { .. } => {
                 for i in 0..n {
                     let ry = top + LEDGER_HEAD_H + i.to_f32() * LEDGER_ROW_H
-                    let rh = if ry + LEDGER_ROW_H - 2.0 <= max_y { LEDGER_ROW_H - 2.0 } else { 0.0 }
-                    out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: rh })
+                    let fits = if max_h is .Some(h) { ry + LEDGER_ROW_H - 2.0 <= h - 5.0 } else { true }
+                    out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: if fits { LEDGER_ROW_H - 2.0 } else { 0.0 } })
                 }
                 return out
             },
             .Bays => {
                 for i in 0..n {
                     let ry = top + i.to_f32() * BAY_H
-                    let rh = if ry + BAY_H - 4.0 <= max_y { BAY_H - 4.0 } else { 0.0 }
-                    out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: rh })
+                    let fits = if max_h is .Some(h) { ry + BAY_H - 4.0 <= h - 5.0 } else { true }
+                    out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: if fits { BAY_H - 4.0 } else { 0.0 } })
                 }
                 return out
             },
@@ -685,7 +696,7 @@ pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
         .Grid => {
             for r in 0..v.rows.len() {
                 let ry = top + 10.0 + r.to_f32() * pitch
-                let row_fits = ry + pitch - 1.0 <= max_y
+                let row_fits = if max_h is .Some(h) { ry + pitch - 1.0 <= h - 5.0 } else { true }
                 for c in 0..v.rows[r] {
                     let col_fits = 26.0 + (c + 1).to_f32() * (cw + 1.0) <= w
                     out.push(ui.Rect { x: 26.0 + c.to_f32() * (cw + 1.0), y: ry, w: cw, h: if row_fits && col_fits { pitch - 1.0 } else { 0.0 } })
@@ -695,15 +706,16 @@ pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
         .Rec => {
             for i in 0..n {
                 let ry = top + i.to_f32() * pitch
-                let rh = if ry + pitch - 3.0 <= max_y { pitch - 3.0 } else { 0.0 }
-                out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: rh })
+                let fits = if max_h is .Some(h) { ry + pitch - 3.0 <= h - 5.0 } else { true }
+                out.push(ui.Rect { x: 11.0, y: ry, w: w - 22.0, h: if fits { pitch - 3.0 } else { 0.0 } })
             }
         },
         .Stack => {
-            let silo = stack_silo(h, pitch)
+            let silo = stack_silo(max_h, pitch)
             let hidden = if n > silo { n - silo } else { 0 }
             let slots = std.num.min(std.num.max(s.items, 1), silo)
-            let floor = std.num.min(HEAD_H + 8.0 + slots.to_f32() * pitch, max_y - 2.0)
+            let raw_floor = HEAD_H + 8.0 + slots.to_f32() * pitch
+            let floor = if max_h is .Some(h) { std.num.min(raw_floor, h - 7.0) } else { raw_floor }
             for i in 0..n {
                 let up = if i >= hidden { i - hidden + 1 } else { 0 }
                 let ry = floor - up.to_f32() * pitch
@@ -715,7 +727,7 @@ pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
             let arity = if s.heap_arity >= 2 { s.heap_arity } else { 2 }
             let max_lvl: u64 = if arity >= 4 { 3 } else { 5 }
             let levels = std.num.max(heap_levels(std.num.max(n, 1), arity), 1)
-            let eff_pitch = if h < 9000.0 && HEAD_H + 12.0 + levels.to_f32() * pitch > h {
+            let eff_pitch = if max_h is .Some(h) && HEAD_H + 12.0 + levels.to_f32() * pitch > h {
                 std.num.max((h - HEAD_H - 16.0) / levels.to_f32(), 20.0)
             } else {
                 pitch
@@ -727,7 +739,8 @@ pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
                 let step = (w - 22.0) / across.to_f32()
                 let rw = if step < cw { std.num.min(cw, step - 2.0) } else { cw }
                 let ry = top + level.to_f32() * eff_pitch
-                let fits = level < max_lvl && rw >= 18.0 && ry + box_h <= max_y
+                let fits_y = if max_h is .Some(h) { ry + box_h <= h - 5.0 } else { true }
+                let fits = level < max_lvl && rw >= 18.0 && fits_y
                 out.push(ui.Rect { x: 11.0 + (slot.to_f32() + 0.5) * step - rw * 0.5, y: ry, w: if fits { rw } else { cw }, h: if fits { box_h } else { 0.0 } })
             }
         },
@@ -736,8 +749,8 @@ pub fn cells_in(s: Shape, w: f32, h: f32, v: judge.Value) -> Vec<ui.Rect> {
             let high: f32 = if vk == .Map { 26.0 } else if vk == .Set { 24.0 } else if vk == .Str { 25.0 } else { 27.0 }
             for i in 0..n {
                 let ry = top + (i / across).to_f32() * pitch
-                let rh = if ry + high <= max_y { high } else { 0.0 }
-                out.push(ui.Rect { x: 11.0 + (i % across).to_f32() * (cw + 3.0), y: ry, w: cw, h: rh })
+                let fits = if max_h is .Some(h) { ry + high <= h - 5.0 } else { true }
+                out.push(ui.Rect { x: 11.0 + (i % across).to_f32() * (cw + 3.0), y: ry, w: cw, h: if fits { high } else { 0.0 } })
             }
         },
     }
@@ -1293,7 +1306,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palett
     }
     let vk = shown_kind(m.shape, value)
     let hue = kind_ink(vk)
-    let (cw, pitch) = if vk == .Grid { grid_cell_size_in(m.shape, value, at.w, at.h) } else { cell_size(m.shape) }
+    let (cw, pitch) = if vk == .Grid { grid_cell_size_in(m.shape, value, at.w, .Some(at.h)) } else { cell_size(m.shape) }
     if value.is_scalar() {
         boxed(mut v, inner, render.made_of(rippope.rgb(0x120E18u32), .Slate), 4.0, rippope.blend(hue, rippope.rgb(rippope.INK), 0.50), 1.2)
         return
@@ -1325,7 +1338,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palett
                 let x = if side == 0 { at.x + (at.w - cw) * 0.5 - 8.0 } else { at.x + (at.w + cw) * 0.5 + 3.0 }
                 rippope.slab(mut v, x, at.y + HEAD_H + 5.0, 5.0, at.h - HEAD_H - 12.0, rippope.blend(hue, rippope.rgb(rippope.INK), 0.55), 2.0)
             }
-            let silo = stack_silo(at.h, pitch)
+            let silo = stack_silo(.Some(at.h), pitch)
             let hidden = if value.items.len() > silo { value.size - silo } else { 0 }
             if hidden > 0 {
                 words_at(mut v, "+${hidden}", ui.Rect { x: at.x, y: at.y + at.h - 23.0, w: at.w - 8.0, h: 14.0 }, 10.0, ui.FACE_SEMIBOLD, rippope.blend(hue, rippope.rgb(rippope.PARCHMENT), 0.3), .Right)
@@ -1349,7 +1362,7 @@ priv fn draw_fittings(mut v: ui.View<rippope.Msg>, s: State, pal: rippope.Palett
     if value.items.is_empty() && vk != .Str {
         words_at(mut v, "empty", inner, rippope.TYPE_SMALL, ui.FACE_MEDIUM, rippope.rgb(0x786A7Cu32))
     } else if vk != .Stack {
-        let rests = cells_in(m.shape, at.w, at.h, value)
+        let rests = cells_in(m.shape, at.w, .Some(at.h), value)
         let clipped: u64 = 0
         for r in rests {
             if r.h <= 0.0 {
@@ -1685,7 +1698,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     }
     let empty_vals: Vec<judge.Value> = []
     let vals = if s.trace is .Some(t) { t.values } else { empty_vals }
-    let rests = cells_in(m.shape, at.w, at.h, shown)
+    let rests = cells_in(m.shape, at.w, .Some(at.h), shown)
     if !moving || a.land <= 0.0 {
         if !flying {
             for i in 0..rests.len() {
@@ -1697,7 +1710,7 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let old = a.before ?? judge.Value.empty(now.kind)
     let ok = shown_kind(m.shape, old)
     let nk = shown_kind(m.shape, now)
-    let was = cells_in(m.shape, at.w, at.h, old)
+    let was = cells_in(m.shape, at.w, .Some(at.h), old)
     let pairs = match_items_as(old, now, nk)
     let gone: Vec<bool> = []
     for _ in 0..was.len() {
@@ -1800,7 +1813,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     }
     let d = s
     let eff_layout = value_layout(m.shape, now)
-    let rests = cells_in(m.shape, at.w, at.h, now)
+    let rests = cells_in(m.shape, at.w, .Some(at.h), now)
     let taken: Vec<(u64, u64)> = []
     let flags: Vec<(str, u64, u64)> = []
     let quick = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.18 } }
@@ -1902,7 +1915,7 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
             }
         }
     }
-    let (gcw, gpitch) = if now.kind == .Grid { grid_cell_size_in(m.shape, now, at.w, at.h) } else { cell_size(m.shape) }
+    let (gcw, gpitch) = if now.kind == .Grid { grid_cell_size_in(m.shape, now, at.w, .Some(at.h)) } else { cell_size(m.shape) }
     for f in 0..flags.len() {
         let (var, n, which) = (flags[f].0.clone(), flags[f].1, flags[f].2)
         if now.kind != .Grid && n < rests.len() && rests[n].h <= 0.0 {
@@ -2075,7 +2088,7 @@ priv fn branches(mut m: rippope.Mesh, s: Shape, a: Act, at: ui.Rect) {
         return
     }
     let prev_n = if a.changed && a.land < 0.72 { if a.before is .Some(b) { b.items.len() } else { 0 } } else { value.items.len() }
-    let rests = cells_in(s, at.w, at.h, value)
+    let rests = cells_in(s, at.w, .Some(at.h), value)
     let ink = rippope.blend(kind_ink(.Heap), rippope.rgb(rippope.INK), 0.45)
     let arity = if s.heap_arity >= 2 { s.heap_arity } else { 2 }
     for i in 1..std.num.min(rests.len(), prev_n) {
@@ -2371,10 +2384,10 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                     } else {
                         .None
                     }
-                    let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
-                    draw_casing(mut v, s, pal, f.machines[i], acts[i], logicals[i], jam_cnt.is_some())
-                    draw_fittings(mut v, s, pal, f.machines[i], acts[i], logicals[i], jam_cnt)
-                    scale_emitted(mut v, p0, t0, r0, spots[i].x, spots[i].y, f.machines[i].scale)
+                    with_machine_scale(mut v, spots[i].x, spots[i].y, f.machines[i].scale) { v =>
+                        draw_casing(mut v, s, pal, f.machines[i], acts[i], logicals[i], jam_cnt.is_some())
+                        draw_fittings(mut v, s, pal, f.machines[i], acts[i], logicals[i], jam_cnt)
+                    }
                 }
             }
             v.col("struts", full) { v =>
@@ -2387,9 +2400,9 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                         branches(mut mesh, f.machines[i].shape, acts[i], logicals[i])
                     }
                     if !mesh.tris.is_empty() {
-                        let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
-                        v.tris(mesh.tris)
-                        scale_emitted(mut v, p0, t0, r0, spots[i].x, spots[i].y, f.machines[i].scale)
+                        with_machine_scale(mut v, spots[i].x, spots[i].y, f.machines[i].scale) { v =>
+                            v.tris(mesh.tris)
+                        }
                     }
                 }
             }
@@ -2407,24 +2420,24 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
             }
             v.col("goods", full) { v =>
                 for i in 2..f.machines.len() {
-                    let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
-                    draw_goods(mut v, s, world, look, f.machines[i], acts[i], logicals[i], false, g_geoms[i])
-                    scale_emitted(mut v, p0, t0, r0, spots[i].x, spots[i].y, f.machines[i].scale)
+                    with_machine_scale(mut v, spots[i].x, spots[i].y, f.machines[i].scale) { v =>
+                        draw_goods(mut v, s, world, look, f.machines[i], acts[i], logicals[i], false, g_geoms[i])
+                    }
                 }
             }
             v.col("marks", full) { v =>
                 for i in 2..f.machines.len() {
-                    let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
-                    draw_marks(mut v, s, world, look, f.machines[i], acts[i], logicals[i], g_geoms[i])
-                    scale_emitted(mut v, p0, t0, r0, spots[i].x, spots[i].y, f.machines[i].scale)
+                    with_machine_scale(mut v, spots[i].x, spots[i].y, f.machines[i].scale) { v =>
+                        draw_marks(mut v, s, world, look, f.machines[i], acts[i], logicals[i], g_geoms[i])
+                    }
                 }
             }
             v.col("flying", full) { v =>
                 for i in 2..f.machines.len() {
-                    let (p0, t0, r0) = (v.decl.paints.len(), v.decl.paint_texts.len(), v.decl.tris.len())
-                    draw_goods(mut v, s, world, look, f.machines[i], acts[i], logicals[i], true)
-                    draw_arrival(mut v, s, world, look, acts[i], logicals[i], i + d.pos % 97)
-                    scale_emitted(mut v, p0, t0, r0, spots[i].x, spots[i].y, f.machines[i].scale)
+                    with_machine_scale(mut v, spots[i].x, spots[i].y, f.machines[i].scale) { v =>
+                        draw_goods(mut v, s, world, look, f.machines[i], acts[i], logicals[i], true)
+                        draw_arrival(mut v, s, world, look, acts[i], logicals[i], i + d.pos % 97)
+                    }
                 }
                 draw_parcels(mut v, s, world, look, f, moves, t)
             }
