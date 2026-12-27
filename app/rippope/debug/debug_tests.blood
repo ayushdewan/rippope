@@ -1262,3 +1262,97 @@ test "Hide removes noisy variables from the factory floor, clears watches, persi
         assert app.debug.hidden.is_empty() && lay_factory(app.debug.visible_plan(), 662.0).find("keep").is_some()
     }
 }
+
+test "Corner drag scales factory machines proportionally to pack more on screen, while edge drag resizes disproportionately" {
+    provide { std.sys.Host, judge.Meter } {
+        let src = "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // viz: g graph directed\n    vector<vector<int>> g(4);\n    g[0] = {1, 2};\n    g[1] = {3};\n    g[2] = {3};\n    vector<int> a = {10, 20, 30, 40, 50, 60, 70, 80};\n    cout << a[0] + g[0][0] << '\\n';\n}\n"
+        let .Some(tr) = judge.run_trace(judge.TraceRequest { run: 62, problem_idx: 0, lang: .Cpp, source: src.clone(), input: "" }, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
+        let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.edit.open(src, .Cpp)
+        app.view = .Debug
+        app.debug.load(tr.clone(), .Cpp, 1_000_000_000u64)
+        app.debug.playing = false
+        app.debug.go(app.debug.step_count() - 1, 1_000_000_000u64)
+
+        let floor_w: f32 = 662.0
+        let full = floor_w - FLOOR_LEFT - FLOOR_RIGHT
+        let f0 = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        let .Some(gi0) = f0.find("g") else { assert false; return }
+        let .Some(ai0) = f0.find("a") else { assert false; return }
+        let gr0 = f0.machines[gi0].at
+        let ar0 = f0.machines[ai0].at
+
+        // Corner & edge hit-testing, plus hide-chip priority near top-right.
+        assert f0.hit_resize(gr0.x + gr0.w - 2.0, gr0.y + gr0.h - 2.0) == .Some((gi0, .SE))
+        assert f0.hit_resize(gr0.x + 2.0, gr0.y + gr0.h - 2.0) == .Some((gi0, .SW))
+        assert f0.hit_resize(gr0.x + gr0.w - 1.0, gr0.y + gr0.h * 0.5) == .Some((gi0, .E))
+        assert f0.hit_resize(gr0.x + gr0.w * 0.5, gr0.y + gr0.h - 1.0) == .Some((gi0, .S))
+        assert f0.hit_hide(gr0.x + gr0.w - 14.0, gr0.y + 12.0) == .Some("g")
+        assert f0.hit_resize(gr0.x + gr0.w - 14.0, gr0.y + 12.0).is_none()
+
+        // Drag SE corner of both `g` and `a` inward to scale proportionally.
+        let _ = update(mut app.debug, .ResizePress { name: "g", handle: .SE, x: gr0.x + gr0.w, y: gr0.y + gr0.h, scale: 1.0, logical_w: gr0.w, logical_h: gr0.h, floor_full: full }, app.look, mut app.out)
+        assert app.debug.desired_cursor() == .Some(.Pointer)
+        let _ = update(mut app.debug, .ResizeMove { x: gr0.x + gr0.w * 0.55, y: gr0.y + gr0.h * 0.55 }, app.look, mut app.out)
+        let _ = update(mut app.debug, .ResizeRelease, app.look, mut app.out)
+
+        let _ = update(mut app.debug, .ResizePress { name: "a", handle: .SE, x: ar0.x + ar0.w, y: ar0.y + ar0.h, scale: 1.0, logical_w: ar0.w, logical_h: ar0.h, floor_full: full }, app.look, mut app.out)
+        let _ = update(mut app.debug, .ResizeMove { x: ar0.x + ar0.w * 0.55, y: ar0.y + ar0.h * 0.55 }, app.look, mut app.out)
+        let _ = update(mut app.debug, .ResizeRelease, app.look, mut app.out)
+
+        let f1 = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        let .Some(gi1) = f1.find("g") else { assert false; return }
+        let .Some(ai1) = f1.find("a") else { assert false; return }
+        let gr1 = f1.machines[gi1].at
+        let ar1 = f1.machines[ai1].at
+        assert f1.machines[gi1].scale < 0.70 && f1.machines[gi1].scale >= MIN_MACHINE_SCALE
+        // Aspect ratio preserved under proportional corner scale.
+        assert std.f32.abs((gr1.w / gr1.h) - (gr0.w / gr0.h)) < 0.02
+        assert std.f32.abs((ar1.w / ar1.h) - (ar0.w / ar0.h)) < 0.02
+        // Shrinking packs both containers onto the same row and shortens total floor height.
+        assert f1.machines[gi1].row == f1.machines[ai1].row
+        assert f1.height < f0.height
+
+        // Scaled hide chip still hits at the scaled position.
+        let k_g = f1.machines[gi1].scale
+        assert f1.hit_hide(gr1.x + gr1.w - 14.0 * k_g, gr1.y + 12.0 * k_g) == .Some("g")
+
+        // Edge drag on `a` (East edge) changes width independently (disproportional) and reflows rows.
+        let _ = update(mut app.debug, .ResetSize { name: "a" }, app.look, mut app.out)
+        let f2 = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        let .Some(ai2) = f2.find("a") else { assert false; return }
+        let ar2 = f2.machines[ai2].at
+        let _ = update(mut app.debug, .ResizePress { name: "a", handle: .E, x: ar2.x + ar2.w, y: ar2.y + ar2.h * 0.5, scale: 1.0, logical_w: ar2.w, logical_h: ar2.h, floor_full: full }, app.look, mut app.out)
+        assert app.debug.desired_cursor() == .Some(.ResizeEW)
+        let _ = update(mut app.debug, .ResizeMove { x: ar2.x + 150.0, y: ar2.y + ar2.h * 0.5 }, app.look, mut app.out)
+        let _ = update(mut app.debug, .ResizeRelease, app.look, mut app.out)
+
+        let f3 = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        let .Some(ai3) = f3.find("a") else { assert false; return }
+        let ar3 = f3.machines[ai3].at
+        assert f3.machines[ai3].scale == 1.0
+        assert ar3.w < ar2.w - 40.0
+        assert ar3.h > ar2.h
+
+        // Vertical South edge drag changes height independently and sets ResizeNS cursor.
+        let _ = update(mut app.debug, .ResizePress { name: "a", handle: .S, x: ar3.x + ar3.w * 0.5, y: ar3.y + ar3.h, scale: 1.0, logical_w: ar3.w, logical_h: ar3.h, floor_full: full }, app.look, mut app.out)
+        assert app.debug.desired_cursor() == .Some(.ResizeNS)
+        let _ = update(mut app.debug, .ResizeMove { x: ar3.x + ar3.w * 0.5, y: ar3.y + 82.0 }, app.look, mut app.out)
+        let _ = update(mut app.debug, .ResizeRelease, app.look, mut app.out)
+        let f4 = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        let .Some(ai4) = f4.find("a") else { assert false; return }
+        assert f4.machines[ai4].at.h < ar3.h - 20.0
+
+        // Render scaled + edge-resized floor through a full Scene step.
+        let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+
+        // Sizes persist across reloads, and ResetAllSizes clears them.
+        app.debug.load(move tr, .Cpp, 2_000_000_000u64)
+        assert app.debug.has_custom_size("g") && app.debug.has_custom_size("a")
+        let _ = update(mut app.debug, .ResetAllSizes, app.look, mut app.out)
+        assert app.debug.sizes.is_empty()
+    }
+}

@@ -316,7 +316,52 @@ priv fn draw_watches(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World
     }
     if d.watches.is_empty() {
         v.col("none", ui.Box { w: .Fill, h: .Hug, style: card }) { v =>
-            v.text("t", "Click any machine to watch its variable, or hover and click × to hide variables you don't need.", hint)
+            v.text("t", "Click a machine to watch, hover × to hide, or drag corners (scale) and edges (resize).", hint)
+        }
+    }
+}
+
+priv fn draw_resized(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, pal: rippope.Palette, wide: f32) {
+    if s.sizes.is_empty() {
+        return
+    }
+    let head = v.style(rippope.heading_style(pal))
+    let off = v.style(ui.Style { pad: ui.Insets.xy(9.0, 3.0), ..rippope.button_ghost_style(pal) })
+    let chip = v.style(ui.Style {
+        pad: ui.Insets.xy(8.0, 3.0),
+        font: rippope.font(12.0, look.output_face),
+        ..rippope.button_ghost_style(pal)
+    })
+    v.row("resized_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+        v.text("h", "Resized (${s.sizes.len()})", head)
+        v.button_styled("reset_all", "Reset all", off, .Debug { msg: .ResetAllSizes })
+    }
+    let rows: Vec<Vec<u64>> = []
+    let cur_row: Vec<u64> = []
+    let cur_w: f32 = 0.0
+    for i in 0..s.sizes.len() {
+        let est = (s.sizes[i].0.len() + 2).to_f32() * 7.6 + 22.0
+        if !cur_row.is_empty() && cur_w + 6.0 + est > wide {
+            rows.push(move cur_row)
+            cur_row = [i]
+            cur_w = est
+        } else {
+            if !cur_row.is_empty() { cur_w += 6.0 }
+            cur_row.push(i)
+            cur_w += est
+        }
+    }
+    if !cur_row.is_empty() {
+        rows.push(move cur_row)
+    }
+    v.col("resized_list", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
+        for r in 0..rows.len() {
+            v.row("rrow_${r}", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { v =>
+                for idx in rows[r] {
+                    let name = s.sizes[idx].0
+                    v.button_styled("reset_${idx}", "↺ ${name}", chip, .Debug { msg: .ResetSize { name: name.clone() } })
+                }
+            }
         }
     }
 }
@@ -392,6 +437,7 @@ priv fn draw_debug_side(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
         }
         draw_watches(mut v, s, world, look, pal, wide)
         draw_hidden(mut v, s, look, pal, wide)
+        draw_resized(mut v, s, look, pal, wide)
         if d.trace is .Some(t) {
             if !t.steps.is_empty() {
                 let step = t.steps[d.pos]

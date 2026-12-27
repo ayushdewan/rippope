@@ -533,6 +533,18 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             }
 
             let kind = w.step_host(app, mut sh)
+            let want_cursor: Option<ui.PointerCursor> = if app.view == .Debug && !app.look.covered {
+                app.debug.desired_cursor()
+            } else {
+                .None
+            }
+            if want_cursor is .Some(cur) {
+                if sh.cursor != cur {
+                    let _ = sh.set_cursor(cur)
+                }
+            } else if sh.cursor is .ResizeEW | .ResizeNS {
+                let _ = sh.set_cursor(.Default)
+            }
             let armed_now = false
             if app.dev.is_arming() is .Some(seq) {
                 if capture_clean_frame(seq, app, sh, w, mut r) is .Some(frame) {

@@ -956,13 +956,17 @@ fn hit_graph_target(d: State, f: Factory, x: f32, y: f32) -> Option<DragTarget> 
         if m.role != .Variable || m.shape.lens != .Graph {
             continue
         }
-        if x < m.at.x || x > m.at.x + m.at.w || y < m.at.y + HEAD_H || y > m.at.y + m.at.h {
+        let k = std.num.max(m.scale, 0.01)
+        if x < m.at.x || x > m.at.x + m.at.w || y < m.at.y + HEAD_H * k || y > m.at.y + m.at.h {
             continue
         }
+        let lr = logical_rect(m.at, k)
+        let lx = m.at.x + (x - m.at.x) / k
+        let ly = m.at.y + (y - m.at.y) / k
         let .Some(g) = m.choice.graph else { continue }
         let now = d.value_at(d.pos, m.name)
         let act = Act { now, before: .None, land: 1.0, changed: false, read: false, watched: d.is_watched(m.name), hovered: false }
-        let .Some(geom) = resolve_graph_geometry(d, t, m, act, m.at, g) else { continue }
+        let .Some(geom) = resolve_graph_geometry(d, t, m, act, lr, g) else { continue }
         for re in geom.routed {
             if re.label.is_empty() || re.from == re.to || re.alpha <= 0.02 {
                 continue
@@ -970,7 +974,7 @@ fn hit_graph_target(d: State, f: Factory, x: f32, y: f32) -> Option<DragTarget> 
             let pw = edge_pill_width(re.label)
             let half_w = pw * 0.5 + 3.0
             let half_h: f32 = 10.5
-            if x >= re.mx - half_w && x <= re.mx + half_w && y >= re.my - half_h && y <= re.my + half_h {
+            if lx >= re.mx - half_w && lx <= re.mx + half_w && ly >= re.my - half_h && ly <= re.my + half_h {
                 return .Some(.EdgeLabel { machine: m.name.clone(), from: re.from, to: re.to, slot: re.slot })
             }
         }
@@ -980,8 +984,8 @@ fn hit_graph_target(d: State, f: Factory, x: f32, y: f32) -> Option<DragTarget> 
             if i >= g.shown.len() || !g.shown[i] {
                 continue
             }
-            let dx = x - geom.pts[i].0
-            let dy = y - geom.pts[i].1
+            let dx = lx - geom.pts[i].0
+            let dy = ly - geom.pts[i].1
             if dx * dx + dy * dy <= hit_r2 {
                 return .Some(.Node { machine: m.name.clone(), node: i })
             }
@@ -1604,10 +1608,10 @@ priv fn draw_bars(
     let col_w = inner_w / count.to_f32()
     let axis_y = at.y + at.h - (if compact_h { 22.0 } else { 36.0 })
     let top_pad: f32 = if compact_h { 8.0 } else { 14.0 }
-    let min_row_h: f32 = if compact_h { 18.0 } else { 24.0 }
-    let row_h = std.num.min(44.0, std.num.max((axis_y - (at.y + HEAD_H + top_pad)) / levels.to_f32(), min_row_h))
-    let bar_gap: f32 = if row_h < 24.0 { 4.0 } else { 8.0 }
-    let bar_h = std.num.min(26.0, std.num.max(row_h - bar_gap, 12.0))
+    let avail_h = std.num.max(axis_y - (at.y + HEAD_H + top_pad), 12.0)
+    let row_h = std.num.min(44.0, std.num.max(avail_h / levels.to_f32(), 10.0))
+    let bar_gap: f32 = if row_h < 20.0 { 2.0 } else if row_h < 26.0 { 4.0 } else { 8.0 }
+    let bar_h = std.num.min(26.0, std.num.max(row_h - bar_gap, 8.0))
 
     let hue = kind_ink(.Seq)
     let ink_bg = rippope.rgb(rippope.INK)
@@ -1988,7 +1992,7 @@ priv fn draw_sparse(
     let inner_w = std.num.max(at.w - 20.0 - hdr_w, 40.0)
     let cell_w = std.num.min(34.0, inner_w / cols.to_f32())
     let top_y = at.y + HEAD_H + 20.0
-    let cell_h = std.num.min(24.0, std.num.max((at.h - HEAD_H - 28.0) / lvls.to_f32(), 14.0))
+    let cell_h = std.num.min(24.0, std.num.max((at.h - HEAD_H - 28.0) / lvls.to_f32(), 10.0))
 
     let steel = rippope.rgb(0x1A1521u32)
     let border = rippope.rgb(0x3D3248u32)
@@ -2045,8 +2049,9 @@ priv fn draw_list(
     let step_x = box_w + gap_x
     let per_row = std.num.max(((at.w - pad_x * 2.0) / step_x).to_u64(), 1)
     let rows = (n + per_row - 1) / per_row
-    let row_h: f32 = 48.0
-    let top_y = at.y + HEAD_H + std.num.max(((at.h - HEAD_H) - rows.to_f32() * row_h) * 0.5, 14.0) + box_h * 0.5
+    let body_h = std.num.max(at.h - HEAD_H - 12.0, 28.0)
+    let row_h = std.num.min(48.0, std.num.max(body_h / rows.to_f32(), 32.0))
+    let top_y = at.y + HEAD_H + std.num.max(((at.h - HEAD_H) - rows.to_f32() * row_h) * 0.5, 10.0) + box_h * 0.5
 
     let pts: Vec<(f32, f32)> = []
     let shown: Vec<bool> = []

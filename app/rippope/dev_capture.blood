@@ -832,7 +832,7 @@ priv fn build_debug_context(app: AppState, panes: Vec<PaneSnapshot>, sel: ui.Rec
                             break
                         }
                     }
-                    let fac = rippope.debug.lay_factory(app.debug.visible_plan(), fac_rect.w)
+                    let fac = rippope.debug.lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, fac_rect.w)
                     let scroll = rippope.debug.follow(app.debug, fac, fac_rect.h)
                     for m in fac.machines {
                         let screen_r = ui.Rect {

@@ -7,6 +7,57 @@ const STEP_MS: [u64; 5] = [1600, 850, 420, 190, 70]
 const SPEED_NAMES: [str; 5] = ["½×", "1×", "2×", "4×", "12×"]
 /// How long the machines take to act out one step made by hand.
 const HAND_STEP_MS: u64 = 700
+pub const MIN_MACHINE_SCALE: f32 = 0.40
+pub const MAX_MACHINE_SCALE: f32 = 1.75
+
+@derive(Copy, Eq)
+pub struct MachineSize {
+    pub scale: f32 = 1.0,
+    pub width: Option<f32> = .None,
+    pub height: Option<f32> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ResizeHandle {
+    N,
+    S,
+    E,
+    W,
+    NE,
+    NW,
+    SE,
+    SW,
+}
+
+pub fn ResizeHandle.is_corner(h: ResizeHandle) -> bool {
+    h is .NE | .NW | .SE | .SW
+}
+
+pub fn ResizeHandle.is_horiz(h: ResizeHandle) -> bool {
+    h is .E | .W
+}
+
+pub fn ResizeHandle.is_vert(h: ResizeHandle) -> bool {
+    h is .N | .S
+}
+
+@derive(Eq)
+pub struct ResizeHover {
+    pub name: str,
+    pub handle: ResizeHandle,
+}
+
+pub struct ResizeDrag {
+    pub name: str,
+    pub handle: ResizeHandle,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub start_scale: f32,
+    pub start_w: f32,
+    pub start_h: f32,
+    pub floor_full: f32,
+    pub moved: bool,
+}
 
 @derive(Copy, Eq)
 pub enum LayoutMode {
@@ -134,6 +185,9 @@ pub struct State {
     pub speed: u64,
     pub watches: Vec<Watch>,
     pub hidden: Vec<str> = [],
+    pub sizes: Vec<(str, MachineSize)> = [],
+    pub resize_hover: Option<ResizeHover> = .None,
+    pub resize_drag: Option<ResizeDrag> = .None,
     /// Playing pauses whenever a watched variable changes.
     pub stop_on_watch: bool,
     /// Which input source was last recorded, the exact stdin fed, and the editable box.
@@ -156,7 +210,7 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         trace: .None, lines: [], plans: [], pointers: [], run: 0, recording: false, pos: 0, from: 0, moved_ns: 0, playing: false, speed: 1,
-        watches: [], hidden: [], stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
+        watches: [], hidden: [], sizes: [], resize_hover: .None, resize_drag: .None, stop_on_watch: false, source: .Sample { i: 0 }, fed: "", input: rippope.TextBox.new(),
         hovered: .None, code_nudge: 0.0, floor_nudge: 0.0,
         hints: [], chosen: [], lang: .Cpp, graph_overrides: [], graph_drag: .None, last_move: .Single,
     }
@@ -844,6 +898,8 @@ pub fn State.load(mut d: State, move t: judge.Trace, l: lang.Language, now_ns: u
     d.floor_nudge = 0.0
     d.graph_overrides = []
     d.graph_drag = .None
+    d.resize_hover = .None
+    d.resize_drag = .None
     d.playing = t.ending != .Failed
     let kept: Vec<str> = []
     for w in d.watches {
@@ -1089,6 +1145,12 @@ pub fn State.toggle_hide(mut d: State, name: str) {
     if d.hovered == .Some(name.clone()) {
         d.hovered = .None
     }
+    if d.resize_hover is .Some(rh) && rh.name == name {
+        d.resize_hover = .None
+    }
+    if d.resize_drag is .Some(rd) && rd.name == name {
+        d.resize_drag = .None
+    }
     if d.is_watched(name) {
         d.toggle_watch(name)
     }
@@ -1096,6 +1158,77 @@ pub fn State.toggle_hide(mut d: State, name: str) {
 
 pub fn State.unhide_all(mut d: State) {
     d.hidden = []
+}
+
+pub fn size_in(sizes: Vec<(str, MachineSize)>, name: str) -> MachineSize {
+    for (n, sz) in sizes {
+        if n == name {
+            return sz
+        }
+    }
+    MachineSize {}
+}
+
+pub fn State.size_of(d: State, name: str) -> MachineSize {
+    size_in(d.sizes, name)
+}
+
+pub fn State.has_custom_size(d: State, name: str) -> bool {
+    for (n, _) in d.sizes {
+        if n == name {
+            return true
+        }
+    }
+    false
+}
+
+pub fn State.set_machine_size(mut s: State, name: str, raw: MachineSize) {
+    let k = std.num.clamp(raw.scale, MIN_MACHINE_SCALE, MAX_MACHINE_SCALE)
+    let snapped = if std.f32.abs(k - 1.0) < 0.018 { 1.0 } else { k }
+    let sz = MachineSize { scale: snapped, width: raw.width, height: raw.height }
+    if sz.scale == 1.0 && sz.width.is_none() && sz.height.is_none() {
+        s.reset_machine_size(name)
+        return
+    }
+    for i in 0..s.sizes.len() {
+        if s.sizes[i].0 == name {
+            s.sizes[i] = (name.clone(), sz)
+            return
+        }
+    }
+    s.sizes.push((name.clone(), sz))
+}
+
+pub fn State.reset_machine_size(mut s: State, name: str) {
+    let kept: Vec<(str, MachineSize)> = []
+    let all = std.mem.replace(mut s.sizes, [])
+    for (n, sz) in move all {
+        if n != name {
+            kept.push((move n, sz))
+        }
+    }
+    s.sizes = move kept
+}
+
+pub fn State.reset_all_sizes(mut s: State) {
+    s.sizes = []
+    s.resize_drag = .None
+}
+
+pub fn State.desired_cursor(s: State) -> Option<ui.PointerCursor> {
+    let handle: Option<ResizeHandle> = if s.resize_drag is .Some(d) {
+        .Some(d.handle)
+    } else if s.resize_hover is .Some(h) {
+        .Some(h.handle)
+    } else {
+        .None
+    }
+    match handle {
+        .Some(.E) | .Some(.W) => .Some(.ResizeEW),
+        .Some(.N) | .Some(.S) => .Some(.ResizeNS),
+        .Some(.NE) | .Some(.NW) | .Some(.SE) | .Some(.SW) => .Some(.Pointer),
+        .None => .None,
+    }
 }
 
 /// How many changes of a watch have happened by the current step.
@@ -1222,7 +1355,21 @@ pub enum Msg {
     /// To the nearest change of a watched variable.
     Change { watch: u64, forward: bool },
     StopOnWatch,
-    Hover { name: Option<str> },
+    Hover { name: Option<str>, resize: Option<ResizeHover> = .None },
+    ResizePress {
+        name: str,
+        handle: ResizeHandle,
+        x: f32,
+        y: f32,
+        scale: f32,
+        logical_w: f32,
+        logical_h: f32,
+        floor_full: f32,
+    },
+    ResizeMove { x: f32, y: f32 },
+    ResizeRelease,
+    ResetSize { name: str },
+    ResetAllSizes,
     /// Records again with another sample as input.
     Sample { i: u64 },
     /// Keyboard or pointer event for the editable test input box.
@@ -1426,6 +1573,10 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
                 s.chosen.push((name.clone(), lens))
             }
             s.clear_graph_override(name)
+            let cur_sz = s.size_of(name)
+            if cur_sz.width.is_some() || cur_sz.height.is_some() {
+                s.set_machine_size(name, MachineSize { scale: cur_sz.scale, width: .None, height: .None })
+            }
             if s.trace is .Some(t) {
                 let texts = line_texts(s.lines)
                 s.plans = build_plans(t, s.hints, s.chosen, texts)
@@ -1441,7 +1592,75 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             s.stop_on_watch = !s.stop_on_watch
             out.play(.UiClick, 0.55, 1.0)
         },
-        .Hover { name } => s.hovered = name.clone(),
+        .Hover { name, resize } => {
+            s.hovered = name.clone()
+            s.resize_hover = resize.clone()
+        },
+        .ResizePress { name, handle, x, y, scale, logical_w, logical_h, floor_full } => {
+            s.hovered = .Some(name.clone())
+            s.resize_hover = .Some(ResizeHover { name: name.clone(), handle })
+            s.resize_drag = .Some(ResizeDrag {
+                name: name.clone(),
+                handle,
+                start_x: x,
+                start_y: y,
+                start_scale: scale,
+                start_w: logical_w,
+                start_h: logical_h,
+                floor_full,
+                moved: false,
+            })
+        },
+        .ResizeMove { x, y } => {
+            if s.resize_drag.clone() is .Some(drag) {
+                let dx = x - drag.start_x
+                let dy = y - drag.start_y
+                let moved = drag.moved || (dx * dx + dy * dy > 6.25)
+                s.resize_drag = .Some(ResizeDrag { moved, ..drag.clone() })
+                if moved {
+                    let cur = s.size_of(drag.name)
+                    if drag.handle.is_corner() {
+                        let sw = std.num.max(drag.start_w * drag.start_scale, 20.0)
+                        let sh = std.num.max(drag.start_h * drag.start_scale, 20.0)
+                        let sx: f32 = if drag.handle is .NE | .SE { 1.0 } else { -1.0 }
+                        let sy: f32 = if drag.handle is .SW | .SE { 1.0 } else { -1.0 }
+                        let proj = (sx * dx * sw + sy * dy * sh) / (sw * sw + sh * sh)
+                        let max_k = std.num.min(MAX_MACHINE_SCALE, std.num.max(drag.floor_full / std.num.max(drag.start_w, 1.0), MIN_MACHINE_SCALE))
+                        let next_k = std.num.clamp(drag.start_scale * (1.0 + proj), MIN_MACHINE_SCALE, max_k)
+                        s.set_machine_size(drag.name, MachineSize { scale: next_k, width: cur.width, height: cur.height })
+                    } else if drag.handle.is_horiz() {
+                        let sx: f32 = if drag.handle == .E { 1.0 } else { -1.0 }
+                        let k = std.num.max(drag.start_scale, MIN_MACHINE_SCALE)
+                        let max_lw = std.num.max(drag.floor_full / k, 80.0)
+                        let next_w = std.num.clamp(drag.start_w + sx * dx / k, 80.0, max_lw)
+                        s.set_machine_size(drag.name, MachineSize { scale: cur.scale, width: .Some(next_w), height: cur.height })
+                    } else {
+                        let sy: f32 = if drag.handle == .S { 1.0 } else { -1.0 }
+                        let k = std.num.max(drag.start_scale, MIN_MACHINE_SCALE)
+                        let next_h = std.num.clamp(drag.start_h + sy * dy / k, 56.0, 900.0)
+                        s.set_machine_size(drag.name, MachineSize { scale: cur.scale, width: cur.width, height: .Some(next_h) })
+                    }
+                }
+            }
+        },
+        .ResizeRelease => {
+            if s.resize_drag is .Some(drag) {
+                let was_moved = drag.moved
+                s.resize_drag = .None
+                if was_moved {
+                    out.play(.UiClick, 0.35, 1.02)
+                }
+            }
+        },
+        .ResetSize { name } => {
+            s.reset_machine_size(name)
+            s.resize_drag = .None
+            out.play(.BracketSnap, 0.45, 1.05)
+        },
+        .ResetAllSizes => {
+            s.reset_all_sizes()
+            out.play(.UiClick, 0.5, 1.05)
+        },
         .Sample { i } => {
             if s.feed(.Sample { i }) {
                 return .Record
@@ -1538,6 +1757,8 @@ pub fn State.record(mut s: State, problem_idx: u64, p: content.Problem, l: lang.
     s.trace = .None
     s.hovered = .None
     s.graph_drag = .None
+    s.resize_hover = .None
+    s.resize_drag = .None
     out.ask(.Trace { req: judge.TraceRequest { run: s.run, problem_idx, lang: l, source: source.clone(), input: move input } })
     out.play(.JudgeStart, 0.55, 1.12)
 }
