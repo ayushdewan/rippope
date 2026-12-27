@@ -1636,17 +1636,17 @@ priv fn draw_goods(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
     let a = if m.shape.lens == .Heap { unwrapped_act(s, m, raw_a) } else { raw_a }
     let .Some(now) = a.now else { return }
     let face = look.output_face
-    if now.is_scalar() {
-        if !flying {
-            draw_reading(mut v, face, now, a, at, m.shape.inf)
-        }
-        return
-    }
     if is_custom(m.shape.lens) {
         if !flying {
             if s.trace is .Some(t) {
                 draw_custom_with_geom(mut v, face, t, m, a, at, s, look.now_ns, cached_geom)
             }
+        }
+        return
+    }
+    if now.is_scalar() {
+        if !flying {
+            draw_reading(mut v, face, now, a, at, m.shape.inf)
         }
         return
     }

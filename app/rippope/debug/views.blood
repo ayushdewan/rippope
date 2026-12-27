@@ -2350,4 +2350,21 @@ priv fn draw_trie(
             words_at(mut v, nodes[i].edge_ch, pill, 9.5, face, white)
         }
     }
+
+    let flags: Vec<(str, u64)> = []
+    if d.pos < t.steps.len() {
+        for vid in t.steps[d.pos].values {
+            if vid >= t.values.len() { continue }
+            let pv = t.values[vid]
+            if pv.kind == .Ptr && pv.name != m.name && pv.ptr_oid is .Some(poid) && poid != 0 {
+                for i in 0..nodes.len() {
+                    if nodes[i].oid == .Some(poid) {
+                        flags.push((pv.name.clone(), i))
+                        break
+                    }
+                }
+            }
+        }
+    }
+    draw_pointer_flags_at(mut v, face, flags, pts, shown, node_r + 4.0)
 }

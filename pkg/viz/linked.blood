@@ -11,6 +11,7 @@ pub struct LinkedListFrame {
 
 pub struct TrieNode {
     pub id: u64,
+    pub oid: Option<u64> = .None,
     pub label: str,
     pub terminal: bool,
     pub parent: i64,
@@ -319,7 +320,7 @@ priv fn extract_record_trie(values: Vec<judge.Value>, heap: Option<Vec<u64>>, v:
             ech.clone()
         }
         let my_idx = nodes.len()
-        nodes.push(TrieNode { id: rv.oid ?? my_idx, label: move lbl, terminal: term, parent: par_i, edge_ch: move ech })
+        nodes.push(TrieNode { id: rv.oid ?? my_idx, oid: rv.oid, label: move lbl, terminal: term, parent: par_i, edge_ch: move ech })
         if field_kid_single(values, rv, cf) is .Some(ckid) {
             let cv = values[ckid]
             if cv.kind == .Map {

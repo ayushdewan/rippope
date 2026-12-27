@@ -274,6 +274,11 @@ template <class T> bool same(const T& a, const T& b) {
         } else {
             return false;
         }
+    } else if constexpr (is_unique_ptr<Base>::value || is_shared_ptr<Base>::value) {
+        return a.get() == b.get();
+    } else if constexpr (is_optional<Base>::value) {
+        if (a.has_value() != b.has_value()) return false;
+        return !a.has_value() || same(*a, *b);
     } else if constexpr (is_stack<Base>::value || is_queue<Base>::value || is_heap<Base>::value) {
         return same(inside(a), inside(b));
     } else if constexpr (Ranged<Base>) {
@@ -907,7 +912,9 @@ template <class T> size_t count_elements(const T& x, int depth) {
     } else if constexpr (is_stack<T>::value || is_queue<T>::value || is_heap<T>::value) {
         return count_elements(inside(x), depth);
     } else if constexpr (is_unique_ptr<T>::value || is_shared_ptr<T>::value) {
-        return x ? count_elements(*x, depth + 1) : 1;
+        using P = std::remove_cv_t<typename std::remove_cvref_t<T>::element_type>;
+        if constexpr (Record<P>) return 1;
+        else return x ? count_elements(*x, depth + 1) : 1;
     } else if constexpr (is_optional<T>::value) {
         return x.has_value() ? count_elements(*x, depth + 1) : 1;
     } else if constexpr (Record<T>) {
@@ -1001,11 +1008,47 @@ template <class T> const char* kind_name_of(const T& x) {
     } else return "unset";
 }
 
-template <class T> void format_value(const T& x, std::string& out, int depth);
+struct HeapJob {
+    const void* ptr;
+    uint64_t oid;
+    void (*emit)(const void*, std::string&, uint64_t);
+};
 
-template <class T> int emit_child(const T& x, int depth) {
-    std::string body;
-    format_value(x, body, depth);
+inline std::unordered_map<const void*, uint64_t>& heap_oids() {
+    static auto* m = new std::unordered_map<const void*, uint64_t>();
+    return *m;
+}
+
+inline uint64_t& next_heap_oid() {
+    static uint64_t n = 1;
+    return n;
+}
+
+inline std::vector<HeapJob>& step_heap_queue() {
+    static auto* q = new std::vector<HeapJob>();
+    return *q;
+}
+
+inline std::unordered_set<const void*>& step_heap_seen() {
+    static auto* s = new std::unordered_set<const void*>();
+    return *s;
+}
+
+inline std::vector<int>& step_heap_ids() {
+    static auto* v = new std::vector<int>();
+    return *v;
+}
+
+inline uint64_t oid_of_ptr(const void* p) {
+    auto& m = heap_oids();
+    auto it = m.find(p);
+    if (it != m.end()) return it->second;
+    uint64_t id = next_heap_oid()++;
+    m.emplace(p, id);
+    return id;
+}
+
+inline int intern_body(std::string body) {
     if (body.empty()) body = "unset\t0\t";
     auto& cache = node_cache();
     auto it = cache.find(body);
@@ -1014,6 +1057,34 @@ template <class T> int emit_child(const T& x, int depth) {
     pending() += "N\t" + std::to_string(id) + "\t\t" + body + "\n";
     cache.emplace(std::move(body), id);
     return id;
+}
+
+template <class R> void emit_heap_record(const void* p, std::string& out, uint64_t oid) {
+    std::string body;
+    size_t n = 0;
+    static_cast<const R*>(p)->rp_show_(body, n, 0);
+    head(out, "rec", n);
+    if (n > 0) { out += '\x01'; out += body; }
+    out += "\toid=";
+    out += std::to_string(oid);
+}
+
+template <class R> uint64_t enqueue_heap_record(const R* p) {
+    const void* raw = static_cast<const void*>(p);
+    uint64_t oid = oid_of_ptr(raw);
+    auto& seen = step_heap_seen();
+    if (seen.size() < 64 && seen.insert(raw).second) {
+        step_heap_queue().push_back({raw, oid, &emit_heap_record<R>});
+    }
+    return oid;
+}
+
+template <class T> void format_value(const T& x, std::string& out, int depth);
+
+template <class T> int emit_child(const T& x, int depth) {
+    std::string body;
+    format_value(x, body, depth);
+    return intern_body(std::move(body));
 }
 
 template <class C> void format_seq_kids(std::string& out, const C& c, int depth) {
@@ -1124,9 +1195,27 @@ template <class T> void format_value(const T& x, std::string& out, int depth) {
         out += "…";
         return;
     }
-    if constexpr (std::is_same_v<T, bool> || Whole<T> || std::is_enum_v<T> || std::is_floating_point_v<T> || std::is_pointer_v<T>) {
+    if constexpr (std::is_pointer_v<T>) {
         if (depth == 0 && untouched(x)) { head(out, "unset", 0); return; }
-        head(out, std::is_same_v<T, bool> ? "bool" : std::is_floating_point_v<T> ? "float" : std::is_pointer_v<T> ? "ptr" : "int", 1);
+        head(out, "ptr", 1);
+        if (untouched(x)) {
+            out += '?';
+            return;
+        }
+        using P = std::remove_cv_t<std::remove_pointer_t<T>>;
+        if constexpr (Record<P>) {
+            if (!x) {
+                out += "null";
+            } else {
+                out += '@';
+                out += std::to_string(enqueue_heap_record<P>(x));
+            }
+        } else {
+            put_scalar(out, x);
+        }
+    } else if constexpr (std::is_same_v<T, bool> || Whole<T> || std::is_enum_v<T> || std::is_floating_point_v<T>) {
+        if (depth == 0 && untouched(x)) { head(out, "unset", 0); return; }
+        head(out, std::is_same_v<T, bool> ? "bool" : std::is_floating_point_v<T> ? "float" : "int", 1);
         if (untouched(x)) out += '?'; else put_scalar(out, x);
     } else if constexpr (Char<T>) {
         if (depth == 0 && (unsigned char)x == 0xAA) { head(out, "unset", 0); return; }
@@ -1176,9 +1265,14 @@ template <class T> void format_value(const T& x, std::string& out, int depth) {
         head(out, "heap", c.size());
         format_seq_kids(out, c, depth);
     } else if constexpr (is_unique_ptr<T>::value || is_shared_ptr<T>::value) {
+        using P = std::remove_cv_t<typename std::remove_cvref_t<T>::element_type>;
         if (!x) {
             head(out, "ptr", 1);
             out += "null";
+        } else if constexpr (Record<P>) {
+            head(out, "ptr", 1);
+            out += '@';
+            out += std::to_string(enqueue_heap_record<P>(x.get()));
         } else {
             format_value(*x, out, depth);
         }
@@ -1573,6 +1667,9 @@ inline bool at(int line) {
         if (!hidden) visible.push_back(i);
     }
     static std::string& now = *new std::string;
+    step_heap_queue().clear();
+    step_heap_seen().clear();
+    step_heap_ids().clear();
     for (size_t idx : visible) {
         Slot& s = vs[idx];
         if (s.is_iter) continue;
@@ -1612,6 +1709,18 @@ inline bool at(int line) {
             pending() += "N\t" + std::to_string(s.version) + "\t" + s.name + "\t" + now + "\n";
         }
     }
+    for (size_t qi = 0; qi < step_heap_queue().size() && step_heap_ids().size() < 64; ++qi) {
+        HeapJob job = step_heap_queue()[qi];
+        std::string hbody;
+        job.emit(job.ptr, hbody, job.oid);
+        int hid = intern_body(std::move(hbody));
+        step_heap_ids().push_back(hid);
+    }
+    std::string heap_list;
+    for (size_t i = 0; i < step_heap_ids().size(); ++i) {
+        if (i) heap_list += ',';
+        heap_list += std::to_string(step_heap_ids()[i]);
+    }
     std::string list;
     for (size_t idx : visible) {
         Slot& s = vs[idx];
@@ -1624,7 +1733,12 @@ inline bool at(int line) {
     uint64_t fid = cs.empty() ? 0 : cs.back().id;
     // Two checks of the same line with nothing in between look like one step.
     static std::string& before = *new std::string;
-    std::string step = "S\t" + std::to_string(line) + "\t" + std::to_string(cs.size()) + "\t" + std::to_string(printed()) + "\t" + path + "\t" + list + "\t" + std::to_string(fid) + "\n";
+    std::string step = "S\t" + std::to_string(line) + "\t" + std::to_string(cs.size()) + "\t" + std::to_string(printed()) + "\t" + path + "\t" + list + "\t" + std::to_string(fid);
+    if (!heap_list.empty()) {
+        step += "\t";
+        step += heap_list;
+    }
+    step += "\n";
     if (step != before) pending() += step;
     before = std::move(step);
     if (pending().size() > 1u << 16) flush();

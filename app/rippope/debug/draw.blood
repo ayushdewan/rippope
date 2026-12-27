@@ -161,7 +161,14 @@ priv fn draw_tape(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
 }
 
 pub fn watch_uses_viz(p: Plant, x: judge.Value) -> bool {
-    !x.is_scalar() && x.kind != .Unset && (is_custom(p.shape.lens) || p.shape.lens == .Heap || p.shape.lens == .Grid || x.kind == .Grid)
+    if x.kind == .Unset {
+        return false
+    }
+    if x.is_scalar() {
+        return (p.shape.lens == .Bits && x.kind == .Int)
+            || ((p.shape.lens is .List | .Trie) && x.kind == .Ptr && x.ptr_oid.is_some())
+    }
+    is_custom(p.shape.lens) || p.shape.lens == .Heap || p.shape.lens == .Grid || x.kind == .Grid
 }
 
 priv fn watch_viz_height(p: Plant, t: judge.Trace, x: judge.Value, inner_w: f32) -> f32 {

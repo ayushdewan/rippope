@@ -343,6 +343,20 @@ def crawl_heap_object(root):
                         vid = emit_child(dv, 1, set())
                     mp.append("%d\x1d%d" % (kid, vid))
                 cid = emit_body("map\t%d\t\x01%s" % (len(mp), "\x1f".join(mp)))
+            elif isinstance(v, list) and any(object_fields(cv) is not None for cv in v):
+                lp = []
+                for cv in v[:32]:
+                    if object_fields(cv) is not None:
+                        coid = oid_of(cv)
+                        vid = emit_body("ptr\t1\t@%d" % coid)
+                        if coid not in step_heap_oids:
+                            queue.append(cv)
+                    elif cv is None:
+                        vid = emit_body("ptr\t1\tnull")
+                    else:
+                        vid = emit_child(cv, 1, set())
+                    lp.append(str(vid))
+                cid = emit_body("seq\t%d\t\x01%s" % (len(lp), ",".join(lp)))
             else:
                 cid = emit_child(v, 1, set())
             pair_parts.append("%s\x1d%d" % (k, cid))
