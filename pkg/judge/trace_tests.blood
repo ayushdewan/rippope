@@ -477,7 +477,15 @@ test "Python cyclic linked list emits Step.heap and @oid, and C++ unique_ptr/Rus
         let cpp_src = "#include <bits/stdc++.h>\nusing namespace std;\nstruct Node { int v; unique_ptr<Node> next; };\nint main() {\n    auto head = make_unique<Node>(Node{1, make_unique<Node>(Node{2, nullptr})});\n    cout << head->v << '\\n';\n}\n"
         let tc = trace(.Cpp, cpp_src, "")
         assert tc.ending == .Finished && tc.output == "1\n"
-        assert kind(tc, "head") == .Rec
+        let .Some(hv) = latest(tc, "head") else { assert false; return }
+        assert hv.kind == .Ptr && hv.ptr_oid.is_some()
+        let saw_cpp_heap = false
+        for st in tc.steps {
+            if st.heap.len() >= 2 {
+                saw_cpp_heap = true
+            }
+        }
+        assert saw_cpp_heap
 
         let rs_src = "use std::collections::LinkedList;\nfn main() {\n    let mut ll: LinkedList<i32> = LinkedList::new();\n    ll.push_back(10);\n    ll.push_back(20);\n    println!(\"{}\", ll.len());\n}\n"
         let tr = trace(.Rust, rs_src, "")
