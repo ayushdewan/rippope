@@ -1,44 +1,79 @@
 namespace campaign
 
-test "all rooms lie on contiguous floors and wings of at most eight" {
+test "every building has three floors that never change, and every floor at most eight machines of alike problems" {
     let lib = content.load()
     let s = State.new(lib)
     let next: u64 = 0
-    for f in s.floors {
-        assert f.first == next
-        assert f.count >= 1
-        if f.chapter > 0 || f.is_training_floor() {
-            assert f.count <= ROOMS_PER_FLOOR
-        }
-        let w_next = f.first
-        for w in 0..f.wing_count() {
-            let (wf, wc) = f.wing_slice(w)
-            assert wf == w_next && wc >= 1 && wc <= ROOMS_PER_FLOOR
-            for i in wf..wf + wc {
-                assert f.wing_of(i) == w
+    for i in 0..s.floors.len() {
+        let f = s.floors[i]
+        assert f.first == next && f.count >= 1
+        assert f.machine_count() == std.num.min(f.count, MACHINES_PER_FLOOR)
+        // Machines share out the floor's problems in order, none with more than one above any other.
+        let at = f.first
+        let (_, most) = f.machine(0)
+        for k in 0..f.machine_count() {
+            let (first, count) = f.machine(k)
+            assert first == at && count >= 1 && count <= most && count + 1 >= most
+            for idx in first..first + count {
+                assert f.machine_of(idx) == k && lib.problems[idx].chapter == f.chapter && s.floor_of(idx) == i
             }
-            w_next += wc
+            at += count
+            assert !s.machine_kinds(i, k).is_empty() && s.machine_kinds(i, k).len() <= 2
         }
-        assert w_next == f.first + f.count
-        for i in f.first..f.first + f.count {
-            assert lib.problems[i].chapter == f.chapter
-        }
+        assert at == f.first + f.count
+        assert f.machine(f.machine_count()) == (at, 0)
         next += f.count
     }
     assert next == lib.problems.len()
+
+    for ch in 1..s.chapter_count() {
+        let floors = s.chapter_floors(ch)
+        assert floors.len() == FLOORS_PER_BUILDING
+        for fi in floors {
+            assert s.floors[fi].machine_count() == MACHINES_PER_FLOOR
+            // A few problems each, enough to stay with a machine for a while.
+            let (_, count) = s.floors[fi].machine(0)
+            assert count >= 3 && count <= 6
+        }
+        // Each floor is harder than the one before it, and each machine than the one beside it.
+        for fi in floors {
+            for idx in s.floors[fi].first + 1..s.floors[fi].first + s.floors[fi].count {
+                assert lib.problems[idx].rating >= lib.problems[idx - 1].rating
+            }
+        }
+        let (_, below) = s.floor_rating_range(floors[0], lib)
+        let (above, _) = s.floor_rating_range(floors[2], lib)
+        assert above >= below
+    }
 }
 
-test "first four rooms open immediately and clearing reaches three ahead" {
+test "two problems of every machine open at once, and clearing one opens the next two of that machine only" {
     let s = State.new(content.load())
-    assert s.status(0) == .Available && s.status(1) == .Available && s.status(2) == .Available && s.status(3) == .Available
-    assert s.status(4) == .Locked
+    // Red Hook's ground floor holds eight lessons, a machine each.
+    for i in 0..8u64 {
+        assert s.status(i) == .Available
+    }
     assert s.floors[0].z_level() == 0 && s.floors[0].is_training_floor()
     assert s.floors[1].z_level() == -1 && !s.floors[1].is_training_floor()
-    assert s.clear(1) == 1
-    assert s.status(4) == .Available && s.status(5) == .Locked
-    assert s.clear(1) == 0
-    s.unclear(1)
-    assert s.status(4) == .Locked && s.solved_count() == 0
+    assert s.status(s.floors[1].first) == .Locked
+    for i in 0..4u64 {
+        let _ = s.clear(i)
+    }
+    let b1 = s.floors[1]
+    let (first, count) = b1.machine(0)
+    let (second, _) = b1.machine(1)
+    assert count == 5
+    assert s.status(first) == .Available && s.status(first + 1) == .Available && s.status(first + 2) == .Locked
+    assert s.machine_next(1, 0) == first
+    assert s.clear(first + 1) == 2
+    assert s.status(first + 2) == .Available && s.status(first + 3) == .Available && s.status(first + 4) == .Locked
+    assert s.clear(first + 1) == 0
+    assert s.clear(first) == 0 && s.machine_next(1, 0) == first + 2
+    // Clearing the end of a machine opens nothing of the next one.
+    assert s.clear(first + 4) == 0
+    assert s.status(second + 1) == .Available && s.status(second + 2) == .Locked
+    s.unclear(first + 1)
+    assert s.status(first + 2) == .Available && s.status(first + 3) == .Locked
 }
 
 test "stairs unseal at half a floor and downstream districts open once the entry floor passes" {
@@ -56,6 +91,17 @@ test "stairs unseal at half a floor and downstream districts open once the entry
     assert s.floor_open(sorting) && s.next_room(sorting) == s.floors[sorting].first
     assert s.open_problem_count() >= 16
     assert s.status(lib.problems.len() - 1) == .Locked
+
+    // A building passes with four clears a floor, and is cleared only with all of it.
+    for fi in s.chapter_floors(1) {
+        assert s.floor_open(fi)
+        for k in 0..4u64 {
+            let _ = s.clear(s.floors[fi].machine(k).0)
+        }
+    }
+    assert s.chapter_passed(1) && !s.chapter_cleared(1)
+    clear_chapter(mut s, 1)
+    assert s.chapter_cleared(1)
 }
 
 test "progress is saved by id, and a pack that is missing keeps its own" {
@@ -90,92 +136,29 @@ priv fn first_floor_of(s: State, chapter: u64) -> u64 {
     0
 }
 
-priv fn last_floor_of(s: State, chapter: u64) -> u64 {
-    let last: u64 = 0
-    for i in 0..s.floors.len() {
-        if s.floors[i].chapter == chapter {
-            last = i
-        }
-    }
-    last
-}
-
-priv fn has_downstream(lib: content.Library, chapter: u64) -> bool {
-    for ch in 0..lib.chapters.len() {
-        if lib.chapters[ch].after == .Some(chapter) {
-            return true
-        }
-    }
-    false
-}
-
-test "stairs_target descends within a realm, crosses to an unpassed downstream realm, and stops when locked or final" {
-    let lib = content.load()
-    let s = State.new(lib)
-    assert s.stairs_target(0) == .None
-    assert s.stairs_target(999) == .None
-
-    let f1 = s.floors[1]
-    for idx in f1.first..f1.first + f1.count {
-        let _ = s.clear(idx)
-    }
-    assert s.passed(f1) && !s.floor_open(1)
-    assert s.stairs_target(1) == .None
-
-    for idx in 0..3u64 {
-        let _ = s.clear(idx)
-    }
-    assert s.stairs_target(0) == .None
-    let _ = s.clear(3)
-    assert s.stairs_target(0) == .Some(1)
-    assert s.stairs_target(1) == .Some(2)
-
-    let ch1_first = first_floor_of(s, 1)
-    let ch0_last = ch1_first - 1
-    assert s.floors[ch0_last].chapter == 0
-    clear_chapter(mut s, 0)
-    assert s.stairs_target(ch0_last) == .Some(ch1_first)
-
-    clear_chapter(mut s, 1)
-    let ch7_first = first_floor_of(s, 7)
-    assert lib.chapters[7].after == .Some(0)
-    assert s.stairs_target(ch0_last) == .Some(ch7_first)
-
-    for ch in 0..lib.chapters.len() {
-        if lib.chapters[ch].after == .Some(0) {
-            clear_chapter(mut s, ch)
-        }
-    }
-    assert s.stairs_target(ch0_last) == .Some(ch1_first)
-
-    // Find a leaf chapter whose prereq is chapter 0 (already cleared above) and confirm stairs stop on its last floor.
-    let leaf: u64 = 0
-    for ch in 1..lib.chapters.len() {
-        if lib.chapters[ch].after == .Some(0) && !has_downstream(lib, ch) {
-            leaf = ch
-            break
-        }
-    }
-    assert leaf > 0
-    let leaf_last = last_floor_of(s, leaf)
-    assert s.floors[leaf_last].chapter == leaf && s.floor_open(leaf_last) && s.passed(s.floors[leaf_last])
-    assert s.stairs_target(leaf_last) == .None
-}
-
-test "entrance_target ascends only on floors 2 and beyond within a realm" {
+test "way_in leads from a sealed floor to the open one it waits for" {
     let s = State.new(content.load())
-    assert s.entrance_target(0) == .None
-    assert s.entrance_target(999) == .None
-    assert s.floors[1].chapter == 0 && s.floors[1].depth == 1
-    assert s.entrance_target(1) == .Some(0)
-    assert s.floors[2].chapter == 0 && s.floors[2].depth == 2
-    assert s.entrance_target(2) == .Some(1)
-
-    let ch1_first = first_floor_of(s, 1)
-    assert s.floors[ch1_first].depth == 0
-    assert s.entrance_target(ch1_first) == .None
-    assert s.floors[ch1_first + 1].chapter == 1 && s.floors[ch1_first + 1].depth == 1
-    assert s.entrance_target(ch1_first + 1) == .Some(ch1_first)
+    assert s.way_in(0) == .None && s.way_in(999) == .None
+    // Everything waits for the first floor of Red Hook at the start, wherever it is.
+    for i in 1..s.floors.len() {
+        assert !s.floor_open(i)
+        assert s.way_in(i) == .Some((0, 4))
+    }
+    let _ = s.clear(0)
+    assert s.way_in(1) == .Some((0, 3))
+    clear_chapter(mut s, 0)
+    let ch1 = first_floor_of(s, 1)
+    assert s.floor_open(ch1) && s.way_in(ch1) == .None
+    // Further down, the way in is the first floor of the building.
+    assert s.way_in(ch1 + 2) == .Some((ch1, s.floors[ch1].quota()))
+    // At any time it is an open floor with something left to clear.
+    for i in 0..s.floors.len() {
+        if s.way_in(i) is .Some((gate, more)) {
+            assert !s.floor_open(i) && s.floor_open(gate) && more > 0
+        } else {
+            assert s.floor_open(i)
+        }
+    }
 }
 
 test "Floor.zone classifies Red Hook training floor, demon basements, and deep vaults" {
@@ -206,29 +189,27 @@ test "floor_status_summary tracks solved, available, and total rooms per Z-level
     let ch1_f0 = first_floor_of(s, 1)
     let ch1_f1 = ch1_f0 + 1
 
-    assert s.floor_status_summary(0) == (0, INITIAL_OPEN_ROOMS, f0.count)
+    assert s.floor_status_summary(0) == (0, 8, f0.count)
     assert s.floor_status_summary(1) == (0, 0, f1.count)
     assert s.floor_status_summary(ch1_f0) == (0, 0, s.floors[ch1_f0].count)
     assert s.floor_status_summary(999) == (0, 0, 0)
 
-    // Clearing room 1 solves 1 and opens room 4 (skip span 3), keeping 4 rooms available.
     let _ = s.clear(1)
-    assert s.floor_status_summary(0) == (1, 4, f0.count)
+    assert s.floor_status_summary(0) == (1, 7, f0.count)
 
     // Pre-clearing a room on a locked floor counts as solved while available stays 0.
     let _ = s.clear(s.floors[ch1_f1].first)
     assert s.floor_status_summary(ch1_f1) == (1, 0, s.floors[ch1_f1].count)
     s.unclear(s.floors[ch1_f1].first)
 
-    // Clearing rooms 0, 2, 3 meets the Z=0 quota and opens B1 (every wing opens INITIAL_OPEN_ROOMS rooms)
-    // as well as Ch 1 entry floor (8-room floor -> INITIAL_OPEN_ROOMS available), while Ch 1 Floor 2 stays locked.
+    // Clearing three more meets the quota of Z=0 and opens B1 and the first floor of Ch 1, two problems a machine, while
+    // the second floor of Ch 1 stays locked.
     let _ = s.clear(0)
     let _ = s.clear(2)
     let _ = s.clear(3)
-    assert s.floor_status_summary(0) == (4, 3, f0.count)
-    // B1: Cellar Cisterns has 35 rooms = 4 full wings (4*4=16) + 1 partial wing of 3 (3) = 19 available.
-    assert s.floor_status_summary(1) == (0, 19, f1.count)
-    assert s.floor_status_summary(ch1_f0) == (0, INITIAL_OPEN_ROOMS, s.floors[ch1_f0].count)
+    assert s.floor_status_summary(0) == (4, 4, f0.count)
+    assert s.floor_status_summary(1) == (0, 16, f1.count)
+    assert s.floor_status_summary(ch1_f0) == (0, 16, s.floors[ch1_f0].count)
     assert s.floor_status_summary(ch1_f1) == (0, 0, s.floors[ch1_f1].count)
 }
 
@@ -237,18 +218,18 @@ test "clearing 4 rooms on Red Hook Z=0 opens all 10 basements and multiple Londo
     let s = State.new(lib)
 
     assert s.unlocked_chapters() == [0]
-    assert s.chapter_available_count(0) == INITIAL_OPEN_ROOMS
+    assert s.chapter_available_count(0) == 8
     assert s.chapter_available_count(1) == 0
     assert s.chapter_available_count(999) == 0
-    assert s.open_problem_count() == INITIAL_OPEN_ROOMS
+    assert s.open_problem_count() == 8
 
     for i in 0..4u64 {
         let _ = s.clear(i)
     }
 
     assert s.floor_open(1) && s.floors[1].z_level() == -1
-    assert s.floor_status_summary(1) == (0, 19, s.floors[1].count)
-    assert s.chapter_available_count(0) >= 200
+    assert s.floor_status_summary(1) == (0, 16, s.floors[1].count)
+    assert s.chapter_available_count(0) == 4 + 10 * 16
 
     let unlocked = s.unlocked_chapters()
     assert unlocked.len() >= 4
@@ -258,13 +239,13 @@ test "clearing 4 rooms on Red Hook Z=0 opens all 10 basements and multiple Londo
     for ch in unlocked {
         assert s.chapter_open(ch)
         let open_in_ch = s.chapter_available_count(ch)
-        assert open_in_ch >= INITIAL_OPEN_ROOMS
+        assert open_in_ch >= 16
         total_from_chapters += open_in_ch
     }
     for ch in 0..lib.chapters.len() {
         if lib.chapters[ch].after == .Some(0) {
             assert s.chapter_open(ch)
-            assert s.chapter_available_count(ch) == INITIAL_OPEN_ROOMS
+            assert s.chapter_available_count(ch) == 16
         }
     }
     assert total_from_chapters == s.open_problem_count()
@@ -389,8 +370,8 @@ test "Red Hook Floor 1 Syntax Looms unlocks CSES stratum entries while keeping d
     assert s.is_stratum_entry(3) && !s.is_stratum_entry(4)
     assert s.is_stratum_entry(5) && !s.is_stratum_entry(6)
 
-    // Before passing Floor 1 (Z=0): only 4 Syntax Looms are open across the entire atlas.
-    assert s.open_problem_count() == 4
+    // Before passing Floor 1 (Z=0): only the 8 Syntax Looms are open across the entire atlas.
+    assert s.open_problem_count() == 8
     assert s.unlocked_chapters() == [0]
     for i in 1..11u64 {
         assert !s.floor_open(i)
@@ -414,7 +395,7 @@ test "Red Hook Floor 1 Syntax Looms unlocks CSES stratum entries while keeping d
     for idx in dp1.first..dp1.first + 4 {
         let _ = s.clear(idx)
     }
-    assert s.floor_open(6) && s.stairs_target(5) == .Some(6)
+    assert s.floor_open(6)
     assert !s.floor_open(2) && !s.floor_open(4)
 }
 
@@ -431,12 +412,12 @@ test "London Codeforces districts unlock progressively and report rating bands a
     assert s.unlocked_chapters() == [0, 1, 3, 5]
     assert !s.chapter_open(2) && !s.chapter_open(4)
 
-    // Open-problem choice is wide immediately: 3 remaining looms + 5*4 CSES strata + 3*4 London districts = 35!
-    assert s.open_problem_count() == 35
+    // 4 remaining looms + 5*8 CSES strata + 3*8 London districts, all of them machines of one problem.
+    assert s.open_problem_count() == 68
 
-    // Rating strata and automatic CF rating fallback on Ch 3.
+    // Floors are called after the ratings of what is on them, whatever the pack says.
     let ch1_f0 = first_floor_of(s, 1)
-    assert s.chapter_strata(1, lib) == [("CF 800–1100", ch1_f0), ("CF 1200–1500", ch1_f0 + 1)]
+    assert s.chapter_strata(1, lib) == [("CF 800–1080", ch1_f0), ("CF 1200–1480", ch1_f0 + 1)]
     assert s.floor_rating_range(ch1_f0, lib) == (800, 1080)
     assert s.chapter_rating_range(1, lib) == (800, 1480)
     assert s.floor_rating_range(0, lib) == (0, 0)
@@ -496,33 +477,25 @@ test "normalize_stratum_family strips B-prefixes and Roman numerals cleanly" {
     assert normalize_stratum_family("CF 2400+ IX") == "CF 2400+"
 }
 
-test "Floor.quota caps at 4 and Wing pagination helpers handle multi-wing basements cleanly" {
+test "Floor.quota caps at 4 and a floor shares its problems out evenly" {
     let f0 = Floor { chapter: 0, depth: 0, first: 0, count: 8 }
     assert f0.quota() == 4
-    assert f0.wing_count() == 1
-    assert f0.wing_of(0) == 0 && f0.wing_of(7) == 0 && f0.wing_of(99) == 0
-    assert f0.wing_slice(0) == (0, 8) && f0.wing_slice(5) == (0, 8)
+    assert f0.machine_count() == 8 && f0.machine(0) == (0, 1) && f0.machine(7) == (7, 1) && f0.machine(8) == (8, 0)
+    assert f0.machine_of(0) == 0 && f0.machine_of(7) == 7 && f0.machine_of(99) == 0
 
     let small = Floor { chapter: 1, depth: 0, first: 100, count: 6 }
-    assert small.quota() == 3
+    assert small.quota() == 3 && small.machine_count() == 6
     let tiny = Floor { chapter: 1, depth: 0, first: 100, count: 1 }
-    assert tiny.quota() == 1
+    assert tiny.quota() == 1 && tiny.machine_count() == 1
     let empty = Floor { chapter: 0, depth: 0, first: 42, count: 0 }
-    assert empty.wing_count() == 1 && empty.wing_of(42) == 0 && empty.wing_slice(0) == (42, 0)
+    assert empty.machine_count() == 0 && empty.machine(0) == (42, 0) && empty.machine_of(42) == 0
 
+    // 35 are three machines of five and five of four.
     let b1 = Floor { chapter: 0, depth: 1, first: 8, count: 35 }
-    assert b1.quota() == 4
-    assert b1.wing_count() == 5
-    assert b1.wing_of(7) == 0
-    assert b1.wing_of(8) == 0 && b1.wing_of(15) == 0
-    assert b1.wing_of(16) == 1 && b1.wing_of(23) == 1
-    assert b1.wing_of(40) == 4 && b1.wing_of(42) == 4
-    assert b1.wing_of(43) == 0
-    assert b1.wing_slice(0) == (8, 8)
-    assert b1.wing_slice(1) == (16, 8)
-    assert b1.wing_slice(3) == (32, 8)
-    assert b1.wing_slice(4) == (40, 3)
-    assert b1.wing_slice(99) == (40, 3)
+    assert b1.quota() == 4 && b1.machine_count() == 8
+    assert b1.machine(0) == (8, 5) && b1.machine(2) == (18, 5) && b1.machine(3) == (23, 4) && b1.machine(7) == (39, 4)
+    assert b1.machine_of(7) == 0 && b1.machine_of(12) == 0 && b1.machine_of(13) == 1
+    assert b1.machine_of(42) == 7 && b1.machine_of(43) == 0
 }
 
 test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 Codeforces districts" {
@@ -539,16 +512,13 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
     assert s.floor_stratum(1, lib) == "B1: Cellar Cisterns"
     assert s.floor_stratum(10, lib) == "B10: The Under-Cathedral"
 
-    // Exact 10 Red Hook Dungeon Basements (total 400 CSES problems, quota 4 each, multi-wing counts).
+    // The 10 basements hold all 400 CSES problems.
     let expected_counts: Vec<u64> = [35, 35, 37, 36, 41, 48, 37, 43, 28, 60]
-    let expected_wings: Vec<u64> = [5, 5, 5, 5, 6, 6, 5, 6, 4, 8]
     let cses_total: u64 = 0
     for b in 0..10u64 {
         let f = s.floors[b + 1]
         assert f.chapter == 0 && f.depth == b + 1 && f.z_level() == 0i64 - (b + 1).to_i64()
-        assert f.count == expected_counts[b]
-        assert f.wing_count() == expected_wings[b]
-        assert f.quota() == 4
+        assert f.count == expected_counts[b] && f.machine_count() == 8 && f.quota() == 4
         cses_total += f.count
     }
     assert cses_total == 400
@@ -577,33 +547,21 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
         let _ = s.clear(i)
     }
 
-    // All 10 Red Hook Dungeon Basements open immediately, with first 4 rooms of EVERY wing available!
+    // All 10 basements open at once, with the first two problems of every machine.
     for fi in 1..11u64 {
         assert s.floor_open(fi)
         let f = s.floors[fi]
-        for w in 0..f.wing_count() {
-            let (wf, wc) = f.wing_slice(w)
-            for k in 0..wc {
-                let want = if k < INITIAL_OPEN_ROOMS { Room.Available } else { Room.Locked }
-                assert s.status(wf + k) == want
+        for k in 0..f.machine_count() {
+            let (first, count) = f.machine(k)
+            for i in 0..count {
+                assert s.status(first + i) == (if i < OPEN_AT_FIRST { Room.Available } else { Room.Locked })
             }
         }
     }
 
-    // Within B1 Wing 0, clearing room at w_pos 1 opens w_pos 4 without leaking into Wing 1's locked tail.
-    let (w0_first, _) = s.floors[1].wing_slice(0)
-    let (w1_first, _) = s.floors[1].wing_slice(1)
-    assert s.status(w0_first + 4) == .Locked && s.status(w1_first + 4) == .Locked
-    assert s.clear(w0_first + 1) == 1
-    assert s.status(w0_first + 4) == .Available && s.status(w0_first + 5) == .Locked
-    assert s.status(w1_first + 4) == .Locked
-    // Clearing Wing 0's last room (w_pos 7) does not unlock anything in Wing 1 (w_pos 4 stays locked).
-    let _ = s.clear(w0_first + 7)
-    assert s.status(w1_first + 4) == .Locked
-
     // Starting London districts (Ch 1, Ch 7, Ch 10) open immediately; downstream districts stay locked.
     assert s.unlocked_chapters() == [0, 1, 7, 10]
-    assert s.open_problem_count() >= 200
+    assert s.open_problem_count() == 4 + 13 * 16
 
     // Passing Ch 1 (Sifting Sorting Mills) entry floor unlocks Ch 2, 3, 4, 6.
     let ch1_f0 = s.floors[first_floor_of(s, 1)]
@@ -613,15 +571,14 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
     assert s.chapter_open(2) && s.chapter_open(3) && s.chapter_open(4) && s.chapter_open(6)
     assert !s.chapter_open(5) && !s.chapter_open(8) && !s.chapter_open(9) && !s.chapter_open(12)
 
-    // Every London Codeforces district (1..12) keeps <= 8-room floors, nonzero rating bounds, and clean strata.
+    // Every other district has three floors, each called after its ratings.
     for ch in 1..13u64 {
-        for fi in s.chapter_floors(ch) {
-            assert s.floors[fi].count <= ROOMS_PER_FLOOR
-        }
         let (lo, hi) = s.chapter_rating_range(ch, lib)
         assert lo >= 800 && hi >= lo
-        let strata = s.chapter_strata(ch, lib)
-        assert strata.len() >= 1 && strata.len() <= 6
+        for fi in s.chapter_floors(ch) {
+            let (flo, fhi) = s.floor_rating_range(fi, lib)
+            assert s.floor_stratum(fi, lib) == "CF ${flo}–${fhi}"
+        }
     }
 
     // Live save round-trip across redhook/*, cses/*, and cf/* ids.

@@ -152,11 +152,11 @@ test "a room without local trials cannot be judged into a clear" {
 test "dungeon rooms open widely on entry and the map renders" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     assert app.world.campaign.status(0) == .Available
-    assert app.world.campaign.status(3) == .Available
-    assert app.world.campaign.status(4) == .Locked
+    assert app.world.campaign.status(7) == .Available
+    assert app.world.campaign.status(8) == .Locked
     let _ = app.world.campaign.clear(1)
-    assert app.world.campaign.status(4) == .Available
-    assert app.world.campaign.status(5) == .Locked
+    assert app.world.campaign.status(7) == .Available
+    assert app.world.campaign.status(8) == .Locked
 
     let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -206,10 +206,10 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and p
         conclude(mut app, move report)
         assert !app.run.busy.is_some()
         assert app.world.campaign.is_solved(0)
-        assert app.world.campaign.status(1) == .Available
-        assert app.world.campaign.status(2) == .Available
-        assert app.world.campaign.status(3) == .Available
-        assert app.world.campaign.status(4) == .Locked
+        for i in 1..8u64 {
+            assert app.world.campaign.status(i) == .Available
+        }
+        assert app.world.campaign.status(8) == .Locked
 
         // Re-render scene with AC verdict card & per-test badges
         w.invalidate()
@@ -716,4 +716,114 @@ test "a boss holds the last room of every floor and nowhere else" {
         }
     }
     assert met.len() == 9
+}
+
+/// Where `text` is painted, on the canvas that it is painted on.
+priv fn painted_at(w: ui.Scene<Msg>, text: str) -> Option<(f32, f32)> {
+    let bytes = w.slab.v.decl.bytes.items.view_of()
+    for pt in w.slab.v.decl.paint_texts {
+        let from = pt.byte_off.to_u64()
+        let to = from + pt.byte_len.to_u64()
+        if to <= bytes.len() && std.text.from_utf8_lossy(bytes[from..to]) == text {
+            return .Some((pt.x, pt.y))
+        }
+    }
+    .None
+}
+
+/// Lets the window draw and settle for `frames` frames after the last thing that happened.
+priv fn let_settle(mut app: AppState, mut sh: ui.Window, mut w: ui.Scene<Msg>, frames: u64) needs { ui.WindowHost } {
+    for _ in 0..frames {
+        let _ = app.advance(app.look.now_ns + 16_666_667u64)
+        w.invalidate()
+        w.input(mut app, ui.Input.Tick { now_ns: app.look.now_ns })
+        let _ = w.step_host(app, mut sh)
+    }
+}
+
+test "in the window, cards are chosen and entered with the pointer, and London is pulled along even across a panel" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.view = .Map
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let_settle(mut app, mut sh, mut w, 4)
+        let bar = TOP_BAR_H + LINTEL_H
+        let (cw, ch): (f32, f32) = (1320.0, 840.0 - bar)
+        let house = rippope.map.cutaway_plate_rect(cw, ch)
+
+        // The card of the third machine, by its corner, well away from the machine itself.
+        let card = rippope.map.machine_cards(app.map, app.world.campaign, house, cw, ch)[2]
+        assert (card.floor, card.machine) == (0, 2) && card.at.y + 6.0 < card.y - 30.0
+        let (x, y) = (card.at.x + 5.0, bar + card.at.y + 5.0)
+        w.input(mut app, ui.Input.Move { x, y })
+        let_settle(mut app, mut sh, mut w, 2)
+        assert app.map.hovered_machine == .Some((0, 2)) && app.map.selected == 0
+        w.input(mut app, ui.Input.Down { x, y })
+        w.input(mut app, ui.Input.Up { x, y })
+        let_settle(mut app, mut sh, mut w, 90)
+        assert app.map.selected == 2 && app.map.close && app.view == .Map
+
+        // Its list has opened where the camera came to rest, and the row of its problem enters it.
+        let near = rippope.map.settled_plate(app.map, app.world.campaign, cw, ch)
+        let cards = rippope.map.machine_cards(app.map, app.world.campaign, near, cw, ch)
+        let .Some(list) = rippope.map.open_list(app.map, app.world.campaign, cards, cw, ch) else { sh.close(); assert false; return }
+        assert list.first == 2 && list.count == 1
+        let (rx, ry) = (list.at.x + list.at.w * 0.5, bar + list.at.y + list.at.h * 0.5)
+        w.input(mut app, ui.Input.Move { x: rx, y: ry })
+        let_settle(mut app, mut sh, mut w, 2)
+        assert app.map.hovered == .Some(2) && app.map.hovered_machine == .None
+        w.input(mut app, ui.Input.Down { x: rx, y: ry })
+        w.input(mut app, ui.Input.Up { x: rx, y: ry })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.view == .Editor && app.world.room == 2
+
+        // Out on the map again, the button in the corner leads back to London.
+        app.on(Msg.ToggleMap, mut ui.Cmds.new<Msg>())
+        let_settle(mut app, mut sh, mut w, 60)
+        w.input(mut app, ui.Input.Down { x: 1230.0, y: 81.0 })
+        w.input(mut app, ui.Input.Up { x: 1230.0, y: 81.0 })
+        let_settle(mut app, mut sh, mut w, 90)
+        assert app.map.lens == .London && !app.map.close
+
+        // A pull from the middle of the city to the right, over the folio in the corner and beyond.
+        let floor = app.map.view_floor
+        w.input(mut app, ui.Input.Down { x: 700.0, y: 420.0 })
+        for step in 1..13u64 {
+            w.input(mut app, ui.Input.Move { x: 700.0 + step.to_f32() * 40.0, y: 420.0 + step.to_f32() * 27.0 })
+            let_settle(mut app, mut sh, mut w, 1)
+        }
+        assert app.map.grip.is_some()
+        let .Some(eye) = app.map.roam else { sh.close(); assert false; return }
+        assert eye.k > 1.45 && eye.u < 0.45
+        w.input(mut app, ui.Input.Up { x: 1180.0, y: 744.0 })
+        let_settle(mut app, mut sh, mut w, 30)
+        assert app.map.grip.is_none() && app.map.view_floor == floor && app.map.lens == .London
+
+        // The same button now shows all of the city again.
+        w.input(mut app, ui.Input.Down { x: 1230.0, y: 81.0 })
+        w.input(mut app, ui.Input.Up { x: 1230.0, y: 81.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert !app.map.close && app.map.roam.is_none()
+        w.input(mut app, ui.Input.Wheel { x: 600.0, y: 400.0, dy: -50.0 })
+        let_settle(mut app, mut sh, mut w, 2)
+        assert app.map.close && app.map.roam.is_some()
+
+        // A district's plate stands for the district, wherever it had to go. It is drawn with the picture of the city.
+        w.input(mut app, ui.Input.Down { x: 1230.0, y: 81.0 })
+        w.input(mut app, ui.Input.Up { x: 1230.0, y: 81.0 })
+        app.look.props.images.insert("london_atlas", ui.ImageId { raw: 1u32 })
+        let_settle(mut app, mut sh, mut w, 90)
+        assert !app.map.close && app.world.campaign.floors[app.map.view_floor].chapter == 0
+        let .Some((px, py)) = painted_at(w, "Greenwich Observatory") else { sh.close(); assert false; return }
+        w.input(mut app, ui.Input.Move { x: px + 4.0, y: bar + py + 6.0 })
+        let_settle(mut app, mut sh, mut w, 2)
+        assert app.map.hovered_chapter == .Some(7)
+        w.input(mut app, ui.Input.Down { x: px + 4.0, y: bar + py + 6.0 })
+        w.input(mut app, ui.Input.Up { x: px + 4.0, y: bar + py + 6.0 })
+        let_settle(mut app, mut sh, mut w, 2)
+        assert app.map.close && app.world.campaign.floors[app.map.view_floor].chapter == 7
+        sh.close()
+    }
 }

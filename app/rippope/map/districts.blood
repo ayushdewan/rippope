@@ -1,0 +1,424 @@
+/// The districts of the city: the plate with each one's name, and the outline of the one under the pointer. The plates keep
+/// their size while the camera moves, so they are laid out on the canvas.
+namespace rippope.map
+
+pub struct DistrictPlate {
+    pub chapter: u64,
+    pub at: ui.Rect,
+    /// Where the district's marker is, which the plate stands over.
+    pub x: f32,
+    pub y: f32,
+}
+
+const PLATE_H: f32 = 37.0
+/// Between a marker and the plate over it.
+const PLATE_LIFT: f32 = 14.0
+/// The sign of the district's state on the left of a plate, and the margins.
+const PLATE_AROUND: f32 = 38.0
+
+/// What kind of problems a district holds, in a word or two.
+pub fn district_topic(chapter: u64) -> str {
+    match chapter {
+        0 => "Syntax, CSES",
+        1 => "Sorting, greedy",
+        2 => "Binary search",
+        3 => "Dynamic programming",
+        4 => "Graphs, paths",
+        5 => "Trees",
+        6 => "Data structures",
+        7 => "Number theory",
+        8 => "Counting, probability",
+        9 => "Strings",
+        10 => "Bitmasks, constructive",
+        11 => "Geometry, games",
+        12 => "Hardest of every kind",
+        _ => "",
+    }
+}
+
+// Where things are
+
+/// Whether `(u, v)` of the city's picture shows district `chapter`.
+priv fn outline_holds(chapter: u64, u: f32, v: f32) -> bool {
+    let line = london_outline_uv(chapter)
+    let n = line.len() / 2
+    let (px, py) = (u * 10000.0, v * 10000.0)
+    let inside = false
+    for i in 0..n {
+        let j = if i + 1 < n { i + 1 } else { 0 }
+        let (ax, ay) = (line[i * 2].to_f32(), line[i * 2 + 1].to_f32())
+        let (bx, by) = (line[j * 2].to_f32(), line[j * 2 + 1].to_f32())
+        if (ay > py) != (by > py) && px < ax + (py - ay) / (by - ay) * (bx - ax) {
+            inside = !inside
+        }
+    }
+    inside
+}
+
+/// The district whose buildings show at `(x, y)` of the resting canvas, or whose marker is there.
+pub fn hit_test_london_plate(c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    let plate = london_plate_rect(w, h)
+    let near: f32 = 15.0 * std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
+    let best: Option<u64> = .None
+    let best_d2 = near * near
+    for ci in 0..c.chapter_count() {
+        let (px, py) = london_plate_xy(plate, ci)
+        let d2 = (x - px) * (x - px) + (y - py) * (y - py)
+        if d2 < best_d2 {
+            best_d2 = d2
+            best = .Some(ci)
+        }
+    }
+    if best.is_some() {
+        return best
+    }
+    // Where two outlines meet, the building in front has it.
+    let front: f32 = 0.0
+    for ci in 0..c.chapter_count() {
+        let (_, base) = london_plate_base_uv(ci)
+        if base > front && outline_holds(ci, (x - plate.x) / plate.w, (y - plate.y) / plate.h) {
+            front = base
+            best = .Some(ci)
+        }
+    }
+    best
+}
+
+priv fn rects_touch(a: ui.Rect, b: ui.Rect, gap: f32) -> bool {
+    a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap
+}
+
+/// What the panels over the city cover: the title, the open districts, the folio and the way back.
+priv fn city_panels(s: State, world: rippope.World, w: f32, h: f32) -> Vec<ui.Rect> {
+    let hops = rail_district_hops(world, world.campaign.floors[s.view_floor].chapter, true).len()
+    let list_h = 52.0 + hops.to_f32() * 44.5
+    let out: Vec<ui.Rect> = [ui.Rect { x: 16.0, y: 14.0, w: 418.0, h: 70.0 }, ui.Rect { x: w - MAP_FOLIO_W - 16.0, y: h - 238.0, w: MAP_FOLIO_W, h: 222.0 }]
+    if hops > 0 {
+        out.push(ui.Rect { x: 16.0, y: h - 16.0 - list_h, w: MAP_SIDEBAR_W, h: list_h })
+    }
+    if s.close {
+        out.push(ui.Rect { x: w - 144.0, y: 14.0, w: 128.0, h: 42.0 })
+    }
+    out
+}
+
+priv struct PlateSpot {
+    at: ui.Rect,
+    /// How much worse it is than right over the marker.
+    cost: f32,
+}
+
+/// Where the plate of a marker at `(x, y)` may go.
+priv fn plate_spots(x: f32, y: f32, wide: f32) -> Vec<PlateSpot> {
+    let out: Vec<PlateSpot> = []
+    // The marker's line has to reach the plate, clear of its corners.
+    let most = std.num.max(wide * 0.5 - 14.0, 0.0)
+    for up in 0..14u64 {
+        let lift = up.to_f32() * 8.0
+        for step in 0..15u64 {
+            let slide = (step.to_f32() - 7.0) * 0.143 * most
+            let at = ui.Rect { x: x - wide * 0.5 + slide, y: y - PLATE_LIFT - PLATE_H - lift, w: wide, h: PLATE_H }
+            out.push(PlateSpot { at, cost: lift * 1.6 + std.f32.abs(slide) })
+        }
+    }
+    out.push(PlateSpot { at: ui.Rect { x: x + 16.0, y: y - PLATE_H * 0.5, w: wide, h: PLATE_H }, cost: 70.0 })
+    out.push(PlateSpot { at: ui.Rect { x: x - 16.0 - wide, y: y - PLATE_H * 0.5, w: wide, h: PLATE_H }, cost: 72.0 })
+    out
+}
+
+/// Lays the plates out over the city seen at `seen`, each as wide as `wide` says for its district, or as `slim` says where
+/// there is no room for that. None overlaps another or a panel. One is left out only where there is no room for it at all.
+pub fn district_plates(wide: Vec<f32>, slim: Vec<f32>, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32) -> Vec<DistrictPlate> {
+    let ahead: Vec<u64> = []
+    let (best, left_out) = plates_in_turn(ahead, wide, slim, seen, panels, w, h)
+    // Whoever found no room chooses sooner the next time.
+    for _ in 0..4u64 {
+        if left_out.is_empty() {
+            break
+        }
+        let sooner: Vec<u64> = move left_out
+        for ci in ahead {
+            if !sooner.contains(ci) {
+                sooner.push(ci)
+            }
+        }
+        ahead = move sooner
+        let (plates, missing) = plates_in_turn(ahead, wide, slim, seen, panels, w, h)
+        left_out = move missing
+        if plates.len() > best.len() {
+            best = move plates
+        }
+    }
+    best
+}
+
+/// The plates when the districts `ahead` choose their places first and the others from the front of the city to the back,
+/// and the districts that found none.
+priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32) -> (Vec<DistrictPlate>, Vec<u64>) {
+    let turns: Vec<u64> = ahead.clone()
+    while turns.len() < wide.len() {
+        let next: u64 = 0
+        let lowest: f32 = -1.0e9
+        for ci in 0..wide.len() {
+            let (_, y) = london_plate_xy(seen, ci)
+            if !turns.contains(ci) && y > lowest {
+                lowest = y
+                next = ci
+            }
+        }
+        turns.push(next)
+    }
+    let out: Vec<DistrictPlate> = []
+    let left_out: Vec<u64> = []
+    let taken: Vec<ui.Rect> = panels.clone()
+    for ci in turns {
+        let (x, y) = london_plate_xy(seen, ci)
+        if x < 0.0 || x > w || y < 0.0 || y > h {
+            // The camera has been moved away from it.
+            continue
+        }
+        let spot = best_spot(x, y, wide[ci], taken, w, h)
+        if spot.is_none() {
+            spot = best_spot(x, y, slim[ci], taken, w, h)
+        }
+        if spot is .Some(at) {
+            taken.push(at)
+            out.push(DistrictPlate { chapter: ci, at, x, y })
+        } else {
+            left_out.push(ci)
+        }
+    }
+    (out, left_out)
+}
+
+/// Where the plate of a marker at `(x, y)` goes best, clear of what is `taken`: over the marker if it can be, else a little
+/// to a side or higher up, else next to it.
+priv fn best_spot(x: f32, y: f32, wide: f32, taken: Vec<ui.Rect>, w: f32, h: f32) -> Option<ui.Rect> {
+    let best: Option<ui.Rect> = .None
+    let least: f32 = 1.0e9
+    for spot in plate_spots(x, y, wide) {
+        let at = ui.Rect { x: std.num.clamp(spot.at.x, 12.0, std.num.max(w - wide - 12.0, 12.0)), ..spot.at }
+        if spot.cost >= least || at.y < 5.0 || at.y + at.h > h - 5.0 || (at.x > x + 24.0 || at.x + at.w < x - 24.0) {
+            continue
+        }
+        let free = true
+        for other in taken {
+            free = free && !rects_touch(at, other, 3.0)
+        }
+        if free {
+            best = .Some(at)
+            least = spot.cost
+        }
+    }
+    best
+}
+
+/// The district whose plate is at `(x, y)`.
+pub fn plate_at(plates: Vec<DistrictPlate>, x: f32, y: f32) -> Option<u64> {
+    for p in plates {
+        if x >= p.at.x && x < p.at.x + p.at.w && y >= p.at.y && y < p.at.y + p.at.h {
+            return .Some(p.chapter)
+        }
+    }
+    .None
+}
+
+// How they look
+
+priv fn plate_name_font() -> ui.Font {
+    rippope.font(14.0, rippope.FACE_DISPLAY)
+}
+
+priv fn plate_line_font() -> ui.Font {
+    rippope.font(11.2, ui.FACE_SEMIBOLD)
+}
+
+/// The second line of a plate; `more` adds how hard the problems are.
+priv fn plate_line(world: rippope.World, chapter: u64, more: bool) -> str {
+    let c = world.campaign
+    let open = c.chapter_available_count(chapter)
+    let line = district_topic(chapter)
+    if open > 0 {
+        line = "${open} open · ${line}"
+    }
+    let (lo, hi) = c.chapter_rating_range(chapter, world.lib)
+    if more && hi > 0 { "${line} · ${lo}–${hi}" } else { line }
+}
+
+priv fn plate_width(world: rippope.World, chapter: u64, more: bool, mut v: ui.View<rippope.Msg>) -> f32 {
+    let name = v.measure_text(district_crest_name(world, chapter), plate_name_font())
+    let line = v.measure_text(plate_line(world, chapter, more), plate_line_font())
+    std.num.max(name, line) + PLATE_AROUND
+}
+
+/// The plates as they are drawn and clicked on now. The chosen district's says more than the others.
+fn shown_plates(s: State, world: rippope.World, seen: ui.Rect, w: f32, h: f32, mut v: ui.View<rippope.Msg>) -> Vec<DistrictPlate> {
+    let chosen = world.campaign.floors[s.view_floor].chapter
+    let wide: Vec<f32> = []
+    let slim: Vec<f32> = []
+    for ci in 0..world.lib.chapters.len() {
+        wide.push(plate_width(world, ci, ci == chosen, mut v))
+        slim.push(v.measure_text(district_crest_name(world, ci), plate_name_font()) + PLATE_AROUND)
+    }
+    district_plates(wide, slim, seen, city_panels(s, world, w, h), w, h)
+}
+
+/// Paints either all plates but the one of the district under the pointer or, `on_top`, only that one. It goes on a layer
+/// of its own, or the writing on the plates beneath would show through.
+fn paint_district_plates(s: State, world: rippope.World, plates: Vec<DistrictPlate>, on_top: bool, w: f32, mut v: ui.View<rippope.Msg>) {
+    let chosen = world.campaign.floors[s.view_floor].chapter
+    for p in plates {
+        if (s.hovered_chapter == .Some(p.chapter)) == on_top {
+            paint_district_plate(world, p, p.chapter == chosen, on_top, w, mut v)
+        }
+    }
+}
+
+priv fn paint_district_plate(world: rippope.World, plate: DistrictPlate, chosen: bool, hovered: bool, w: f32, mut v: ui.View<rippope.Msg>) {
+    let ci = plate.chapter
+    let open = world.campaign.chapter_open(ci)
+    let passed = open && world.campaign.chapter_cleared(ci)
+    let gold = rippope.rgb(0xF0C878u32)
+    let shade = rippope.rgb(0x120C0Au32)
+
+    let at = plate.at
+    if hovered && !chosen {
+        let need = plate_width(world, ci, true, mut v)
+        at = ui.Rect { x: std.num.clamp(at.x - (need - at.w) * 0.5, 12.0, std.num.max(w - need - 12.0, 12.0)), y: at.y, w: need, h: at.h }
+    }
+    let (fill, edge, name_ink, line_ink) = if passed {
+        (rippope.rgb(0x1D4433u32), rippope.rgb(0x9BD3AEu32), rippope.rgb(0xF4FBEFu32), rippope.rgb(0xB9E2C5u32))
+    } else if open {
+        (rippope.rgb(0x7A2A1Cu32), gold, rippope.rgb(0xFFF4DEu32), rippope.rgb(0xFFD98Fu32))
+    } else {
+        (rippope.rgb(0x1B1520u32), rippope.rgb(0xA08A68u32), rippope.rgb(0xF3E8D2u32), rippope.rgb(0xCDBFA6u32))
+    }
+
+    rippope.slab(mut v, at.x - 1.0, at.y + 2.5, at.w + 2.0, at.h + 1.5, ui.Color.with_alpha(shade, 0.42), 6.0)
+    if chosen || hovered {
+        rippope.slab(mut v, at.x - 3.0, at.y - 3.0, at.w + 6.0, at.h + 6.0, shade, 7.0)
+    }
+    let _ = v.paint_rect(ui.PaintRect {
+        at, fill, radius: 5.0,
+        border_w: if chosen || hovered { 2.2 } else { 1.5 },
+        border_color: if chosen || hovered { gold } else { edge },
+    })
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: at.x + 3.5, y: at.y + 3.5, w: at.w - 7.0, h: at.h - 7.0 },
+        fill: ui.Color.with_alpha(fill, 0.0), radius: 2.5, border_w: 0.7, border_color: ui.Color.with_alpha(edge, 0.34),
+    })
+
+    let mid = at.y + at.h * 0.5
+    if passed {
+        let _ = v.paint_text("✓", ui.PaintText { at: ui.Rect { x: at.x + 9.0, y: mid - 9.0, w: 14.0, h: 18.0 }, color: edge, font: rippope.font(13.5, ui.FACE_BOLD) })
+    } else if open {
+        let _ = v.paint_text("◆", ui.PaintText { at: ui.Rect { x: at.x + 9.0, y: mid - 8.5, w: 14.0, h: 17.0 }, color: gold, font: rippope.font(12.5, ui.FACE_BOLD) })
+    } else {
+        paint_padlock(mut v, at.x + 10.5, mid - 6.0, edge)
+    }
+    let x = at.x + 27.0
+    let _ = v.paint_text(district_crest_name(world, ci), ui.PaintText {
+        at: ui.Rect { x, y: at.y + 2.0, w: at.w - 28.0, h: 18.0 }, color: name_ink, font: plate_name_font(),
+    })
+    let line = fitted(mut v, plate_line(world, ci, chosen || hovered), plate_line_font(), at.w - PLATE_AROUND + 3.0)
+    let _ = v.paint_text(line, ui.PaintText {
+        at: ui.Rect { x, y: at.y + 18.5, w: at.w - 28.0, h: 15.0 }, color: line_ink, font: plate_line_font(),
+    })
+}
+
+/// The markers on the districts, and what joins each to its plate.
+fn build_district_marks(s: State, world: rippope.World, look: rippope.Look, plates: Vec<DistrictPlate>, seen: ui.Rect) -> rippope.Mesh {
+    let m = rippope.Mesh.new(1.0)
+    let chosen = world.campaign.floors[s.view_floor].chapter
+    let shade = rippope.rgb(0x1B1520u32)
+    let gold = rippope.rgb(0xF0C878u32)
+    for p in plates {
+        let from = ui.canvas.Pt.new(std.num.clamp(p.x, p.at.x + 1.0, p.at.x + p.at.w - 1.0), std.num.min(p.at.y + p.at.h - 1.0, p.y))
+        let to = ui.canvas.Pt.new(p.x, p.y)
+        push_beam(mut m, from, to, 2.2, shade)
+        push_beam(mut m, from, to, 0.9, gold)
+    }
+    for ci in 0..world.lib.chapters.len() {
+        let (x, y) = london_plate_xy(seen, ci)
+        let open = world.campaign.chapter_open(ci)
+        let core = if open && world.campaign.chapter_cleared(ci) {
+            rippope.rgb(0x4FA777u32)
+        } else if open {
+            rippope.rgb(0xD0432Bu32)
+        } else {
+            rippope.rgb(0x8C7C68u32)
+        }
+        if ci == chosen {
+            let swell = rippope.wave(look.now_ns, 2600, 0.0) * 1.8
+            push_diamond_ring(mut m, x, y, 16.5 + swell, 10.2 + swell * 0.6, 2.5, shade)
+            push_diamond_ring(mut m, x, y, 16.5 + swell, 10.2 + swell * 0.6, 1.4, gold)
+        }
+        push_diamond_fill(mut m, x, y, 10.5, 7.2, shade, shade)
+        push_diamond_fill(mut m, x, y, 8.4, 5.6, gold, gold)
+        push_diamond_fill(mut m, x, y, 6.0, 3.9, core, core)
+    }
+    m
+}
+
+/// A light over the buildings of district `chapter` and a gold line around them, with the city seen at `seen`.
+fn build_district_outline(chapter: u64, seen: ui.Rect) -> rippope.Mesh {
+    let m = rippope.Mesh.new(1.0)
+    let line = london_outline_uv(chapter)
+    let n = line.len() / 2
+    if n < 3 {
+        return m
+    }
+    let pts: Vec<ui.canvas.Pt> = []
+    for i in 0..n {
+        let (x, y) = london_uv_to_xy(seen, line[i * 2].to_f32() / 10000.0, line[i * 2 + 1].to_f32() / 10000.0)
+        pts.push(ui.canvas.Pt.new(x, y))
+    }
+    let light = ui.Color.with_alpha(rippope.rgb(0xFFE7A8u32), 0.03)
+    let fill = london_outline_fill(chapter)
+    for t in 0..fill.len() / 3 {
+        let (a, b, c) = (pts[fill[t * 3].to_u64()], pts[fill[t * 3 + 1].to_u64()], pts[fill[t * 3 + 2].to_u64()])
+        m.soft_tri(a, b, c, light, light, light)
+    }
+
+    // Which way is out at each corner, longer where the line turns sharply so that its width stays the same.
+    let outward: Vec<ui.canvas.Pt> = []
+    for i in 0..n {
+        let (before, here, after) = (pts[if i == 0 { n - 1 } else { i - 1 }], pts[i], pts[if i + 1 < n { i + 1 } else { 0 }])
+        let (ax, ay) = unit(here.x - before.x, here.y - before.y)
+        let (bx, by) = unit(after.x - here.x, after.y - here.y)
+        let (nx, ny) = unit(ay + by, 0.0 - ax - bx)
+        let reach = 1.0 / std.num.max(nx * ay - ny * ax, 0.55)
+        outward.push(ui.canvas.Pt.new(nx * reach, ny * reach))
+    }
+    let gold = rippope.rgb(0xFFD884u32)
+    let shade = rippope.rgb(0x1B1520u32)
+    let glow = rippope.rgb(0xFFC65Au32)
+    // From the outside in: how far out, and the color there.
+    let bands: Vec<(f32, ui.Color)> = [
+        (11.0, ui.Color.with_alpha(glow, 0.0)), (3.4, ui.Color.with_alpha(glow, 0.55)),
+        (3.3, ui.Color.with_alpha(shade, 0.0)), (2.6, ui.Color.with_alpha(shade, 0.95)), (1.6, ui.Color.with_alpha(shade, 0.95)),
+        (1.1, gold), (-1.2, gold),
+        (-1.8, ui.Color.with_alpha(shade, 0.85)), (-3.2, ui.Color.with_alpha(shade, 0.0)),
+    ]
+    for b in 0..bands.len() - 1 {
+        let (far, far_ink) = bands[b]
+        let (near, near_ink) = bands[b + 1]
+        for i in 0..n {
+            let j = if i + 1 < n { i + 1 } else { 0 }
+            m.soft_quad(
+                pushed(pts[i], outward[i], far), pushed(pts[j], outward[j], far), pushed(pts[j], outward[j], near), pushed(pts[i], outward[i], near),
+                far_ink, far_ink, near_ink, near_ink,
+            )
+        }
+    }
+    m
+}
+
+priv fn unit(x: f32, y: f32) -> (f32, f32) {
+    let len = std.f32.sqrt(x * x + y * y)
+    if len < 0.0001 { (0.0, 0.0) } else { (x / len, y / len) }
+}
+
+priv fn pushed(p: ui.canvas.Pt, way: ui.canvas.Pt, by: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(p.x + way.x * by, p.y + way.y * by)
+}

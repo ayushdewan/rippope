@@ -81,10 +81,11 @@ priv fn FoeKind.named(name: str) -> FoeKind {
 
 /// Who guards problem `idx`.
 pub fn foe_for(w: World, idx: u64) -> FoeKind {
-    let f = w.campaign.floors[w.campaign.floor_of(idx)]
+    let floor = w.campaign.floor_of(idx)
+    let f = w.campaign.floors[floor]
     let room = idx - f.first
     if room + 1 == f.count {
-        return FOE_KINDS[6 + (f.first / campaign.ROOMS_PER_FLOOR + f.depth) % 3]
+        return FOE_KINDS[6 + floor % 3]
     }
     let natives = w.lib.chapters[f.chapter].foes
     FoeKind.named(natives[if room % 3 == 1 { natives.len() - 1 } else { 0 }])

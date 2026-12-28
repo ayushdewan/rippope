@@ -352,16 +352,26 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
     if ok { 0u8 } else { 3u8 }
 }
 
-/// What `step` of `--then` does: `london`, `cutaway` or `floor` for a lens, `out` to step back, `view-3` for a floor,
-/// `pick-4` for a district, `enter-4` to go inside it, `room` for the selected room, and `map` to come back from it.
+/// What `step` of `--then` does: `london` or `cutaway` for a lens, `out` to step back, `view-3` for a floor, `pick-4` for
+/// a district, `enter-4` to go inside it, `wheel-30` to move in on the city 30 hundredths across, `near-9` and `open-9`
+/// for the pointer over the machine of problem 9 and a click on it, `point-9` and `take-9` for the same in its list, `over-3` for the pointer over a district, `room` for the selected room, and `map` to come back from it.
 priv fn map_step(app: AppState, step: str) -> Option<Msg> {
     let parts = step.split("-")
     let n = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { 0u64 }
     match parts[0] {
         "london" => .Some(.Map { msg: .SetLens { lens: .London } }),
         "cutaway" => .Some(.Map { msg: .SetLens { lens: .Cutaway } }),
-        "floor" => .Some(.Map { msg: .SetLens { lens: .Floor } }),
         "out" => .Some(.Map { msg: .ZoomOut }),
+        "wheel" => .Some(.Map { msg: .Scroll { x: n.to_f32() * 0.01 * WINDOW_W, y: 400.0, dy: -60.0, w: WINDOW_W, h: WINDOW_H - TOP_BAR_H - LINTEL_H } }),
+        "over" => {
+            let (w, h) = (WINDOW_W, WINDOW_H - TOP_BAR_H - LINTEL_H)
+            let (x, y) = rippope.map.london_plate_xy(rippope.map.london_plate_rect(w, h), n)
+            .Some(.Map { msg: .Hover { x, y, w, h } })
+        },
+        "near" => .Some(.Map { msg: .PointMachine { floor: app.world.campaign.floor_of(n), machine: machine_of(app, n) } }),
+        "open" => .Some(.Map { msg: .PickMachine { floor: app.world.campaign.floor_of(n), machine: machine_of(app, n) } }),
+        "point" => .Some(.Map { msg: .PointRoom { idx: n } }),
+        "take" => .Some(.Map { msg: .PickRoom { idx: n } }),
         "room" => .Some(.Enter { idx: app.map.selected }),
         "map" => .Some(.ToggleMap),
         "view" => .Some(.Map { msg: .View { floor: n } }),
@@ -369,6 +379,12 @@ priv fn map_step(app: AppState, step: str) -> Option<Msg> {
         "enter" => .Some(.Map { msg: .SelectChapter { chapter: n, enter: true } }),
         _ => .None,
     }
+}
+
+/// The machine that holds problem `idx`, on its floor.
+priv fn machine_of(app: AppState, idx: u64) -> u64 {
+    let c = app.world.campaign
+    c.floors[c.floor_of(idx)].machine_of(idx)
 }
 
 /// Plays the comma-separated `steps`, letting all but the last settle, and saves the listed `frames` of the last one

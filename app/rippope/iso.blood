@@ -62,6 +62,11 @@ pub fn Mesh.quad(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt,
     push_tri(mut m, a, c, d, ia, ic, id, ui.engine.TRI_SHARP_AB)
 }
 
+/// Triangle for building up a soft shape, like `soft_quad`.
+pub fn Mesh.soft_tri(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color) {
+    push_tri(mut m, a, b, c, ia, ib, ic, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA)
+}
+
 /// Quad for building up a soft shape: no edge is smoothed, so neighbors meet without hairlines.
 pub fn Mesh.soft_quad(mut m: Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt, ia: ui.Color, ib: ui.Color, ic: ui.Color, id: ui.Color) {
     let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA

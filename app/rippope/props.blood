@@ -2,28 +2,11 @@
 /// is simply not drawn.
 namespace rippope
 
-/// Side of a room's canvas in points, and where the room's center sits in it.
-const ROOM_SIDE: f32 = 240.0
-const ROOM_AT_X: f32 = 120.0
-const ROOM_AT_Y: f32 = 125.0
-/// The same for one slab of a bridge, whose anchor is the middle of its far edge.
-const SLAB_SIDE: f32 = 68.0
-const SLAB_AT_X: f32 = 26.0
-const SLAB_AT_Y: f32 = 24.0
-/// Length of a slab in grid units.
-const SLAB_LEN: f32 = 0.5
-/// Half a bridge's width in grid units.
-pub const BRIDGE_HALF: f32 = 0.42
-
 const FLAME_FRAMES: u64 = 16
 const FLAME_FRAME_NS: u64 = 62_000_000u64
 
-const PROP_FILES: [str; 70] = [
-    "abyss", "arena", "brazier", "brazier_dark", "chest", "chest_grand", "lock", "landing", "stairs", "stairs_dark", "stairs_up",
-    "room", "room_dark", "room_both", "room_both_dark", "room_left", "room_left_dark", "room_right", "room_right_dark",
-    "slab0_x", "slab0_x_dark", "slab0_y", "slab0_y_dark", "slab1_x", "slab1_x_dark", "slab1_y", "slab1_y_dark",
-    "slab2_x", "slab2_x_dark", "slab2_y", "slab2_y_dark", "slab3_x", "slab3_x_dark", "slab3_y", "slab3_y_dark",
-    "slab_end_x", "slab_end_x_dark", "slab_end_y", "slab_end_y_dark", "corner_x", "corner_x_dark", "corner_y", "corner_y_dark",
+const PROP_FILES: [str; 32] = [
+    "arena", "brazier", "brazier_dark", "chest", "chest_grand",
     "cutaway_full", "cutaway_shell", "cutaway_z0", "cutaway_lift",
     "cutaway_b01", "cutaway_b02", "cutaway_b03", "cutaway_b04", "cutaway_b05",
     "cutaway_b06", "cutaway_b07", "cutaway_b08", "cutaway_b09", "cutaway_b10",
@@ -145,18 +128,6 @@ pub fn draw_prop_tinted(mut v: ui.View<Msg>, key: str, ix: u64, art: PropArt, na
     }
 }
 
-/// A walled platform with its floor centered on `(x, y)`. Unlit ones are cold and dark.
-pub fn draw_platform(mut v: ui.View<Msg>, ix: u64, art: PropArt, name: str, x: f32, y: f32, k: f32, lit: bool) {
-    draw_prop(mut v, "platform", ix, art, if lit { name.clone() } else { "${name}_dark" }, ui.Rect { x: x - ROOM_AT_X * k, y: y - ROOM_AT_Y * k, w: ROOM_SIDE * k, h: ROOM_SIDE * k })
-}
-
-/// One piece of bridge whose anchor is at `(x, y)`. The two directions mirror each other.
-pub fn draw_slab(mut v: ui.View<Msg>, ix: u64, art: PropArt, piece: str, along_x: bool, x: f32, y: f32, k: f32, lit: bool) {
-    let name = "${piece}${if along_x { "_x" } else { "_y" }}${if lit { "" } else { "_dark" }}"
-    let ax = if along_x { SLAB_AT_X } else { SLAB_SIDE - SLAB_AT_X }
-    draw_prop(mut v, "slab", ix, art, name, ui.Rect { x: x - ax * k, y: y - SLAB_AT_Y * k, w: SLAB_SIDE * k, h: SLAB_SIDE * k })
-}
-
 /// Fire burning with its base at `(x, foot)`, `height` points tall.
 pub fn draw_flame(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f32, height: f32, now_ns: u64, phase: f32) {
     let frame = (now_ns / FLAME_FRAME_NS + (phase * FLAME_FRAMES.to_f32()).to_u64()) % FLAME_FRAMES
@@ -177,11 +148,6 @@ pub fn draw_brazier(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f3
 pub fn draw_chest(mut v: ui.View<Msg>, ix: u64, art: PropArt, grand: bool, x: f32, foot: f32, k: f32) {
     let (w, h): (f32, f32) = if grand { (86.0, 89.6) } else { (70.0, 80.8) }
     draw_prop(mut v, "chest", ix, art, if grand { "chest_grand" } else { "chest" }, ui.Rect { x: x - w * 0.5 * k, y: foot - (h - 6.0) * k, w: w * k, h: h * k })
-}
-
-/// Padlock standing at `(x, foot)` in a sealed room.
-pub fn draw_lock(mut v: ui.View<Msg>, ix: u64, art: PropArt, x: f32, foot: f32, k: f32) {
-    draw_prop(mut v, "lock", ix, art, "lock", ui.Rect { x: x - 26.0 * k, y: foot - 50.4 * k, w: 52.0 * k, h: 56.4 * k })
 }
 
 /// Glints that wink in turn on the gold of a chest whose foot is at `(x, foot)`.

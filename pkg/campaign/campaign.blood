@@ -1,14 +1,17 @@
-/// Dungeon progression: each chapter is a realm, split into floors of up to eight rooms, one room for each problem.
-/// Rooms follow the chapter's own order, so topics and difficulty build from room to room.
+/// Dungeon progression: each chapter is a building, split into floors with up to eight machines each. A machine holds a run
+/// of problems that are about equally hard; nothing ever changes places. Problems follow the chapter's own order, so topics
+/// and difficulty build from machine to machine and from floor to floor.
 namespace campaign
 
-pub const ROOMS_PER_FLOOR: u64 = 8
-/// Rooms immediately open on any unlocked floor so players always have wide choice.
-pub const INITIAL_OPEN_ROOMS: u64 = 4
-/// How many rooms ahead a cleared room reaches.
-pub const ROOM_SKIP_SPAN: u64 = 3
+pub const MACHINES_PER_FLOOR: u64 = 8
+/// Floors of a building whose pack does not name its own.
+pub const FLOORS_PER_BUILDING: u64 = 3
+/// How many problems of every machine are open as soon as its floor is.
+pub const OPEN_AT_FIRST: u64 = 2
+/// How many problems ahead a cleared one opens, within its machine.
+pub const REACH: u64 = 2
 
-/// Progression state of a room.
+/// Progression state of a problem, which the player sees as a room.
 @derive(Copy, Eq, Show)
 pub enum Room {
     Solved,
@@ -24,42 +27,46 @@ pub enum ZoneKind {
     DeepVault,
 }
 
-/// A contiguous run of rooms: problems `first .. first + count`.
+/// A contiguous run of problems, `first .. first + count`, shared out among the floor's machines.
 @derive(Copy, Eq, Show)
 pub struct Floor {
     pub chapter: u64,
-    /// Zero-based depth within the realm (0 = surface/factory floor, 1+ = basement levels).
+    /// Zero-based depth within the building (0 = ground floor, 1+ = below it).
     pub depth: u64,
     pub first: u64,
     pub count: u64,
 }
 
-/// Rooms that must be cleared before the stairs down unseal: half of the floor rounded up, capped at 4.
+/// Problems that must be cleared before the floor below opens: half of the floor rounded up, capped at 4.
 pub fn Floor.quota(f: Floor) -> u64 {
     std.num.min((f.count + 1) / 2, 4u64)
 }
 
-/// Number of 8-room wings on this floor (at least 1).
-pub fn Floor.wing_count(f: Floor) -> u64 {
-    if f.count == 0 { 1u64 } else { (f.count + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR }
+/// How many machines stand on this floor.
+pub fn Floor.machine_count(f: Floor) -> u64 {
+    std.num.min(f.count, MACHINES_PER_FLOOR)
 }
 
-/// Zero-based wing index containing problem `idx` on this floor, or `0` if out of bounds.
-pub fn Floor.wing_of(f: Floor, idx: u64) -> u64 {
-    if idx >= f.first && idx < f.first + f.count { (idx - f.first) / ROOMS_PER_FLOOR } else { 0u64 }
-}
-
-/// Returns `(wing_first, wing_count)` (at most `ROOMS_PER_FLOOR` rooms) for `wing` clamped to `0..f.wing_count() - 1`.
-pub fn Floor.wing_slice(f: Floor, wing: u64) -> (u64, u64) {
-    if f.count == 0 {
-        return (f.first, 0u64)
+/// The problems of machine `k`, as `(first, count)`. The floor's problems are shared out evenly, in order.
+pub fn Floor.machine(f: Floor, k: u64) -> (u64, u64) {
+    let n = f.machine_count()
+    if k >= n {
+        return (f.first + f.count, 0u64)
     }
-    let last_wing = f.wing_count() - 1
-    let clamped = if wing > last_wing { last_wing } else { wing }
-    let offset = clamped * ROOMS_PER_FLOOR
-    let remaining = f.count - offset
-    let count = if remaining > ROOMS_PER_FLOOR { ROOMS_PER_FLOOR } else { remaining }
-    (f.first + offset, count)
+    let each = f.count / n
+    let extra = f.count % n
+    (f.first + k * each + std.num.min(k, extra), each + (if k < extra { 1u64 } else { 0u64 }))
+}
+
+/// The machine that holds problem `idx`, or the first one if `idx` is on another floor.
+pub fn Floor.machine_of(f: Floor, idx: u64) -> u64 {
+    for k in 0..f.machine_count() {
+        let (first, count) = f.machine(k)
+        if idx >= first && idx < first + count {
+            return k
+        }
+    }
+    0
 }
 
 /// Vertical elevation of this floor (0 = ground/factory floor, negative = underground basement).
@@ -95,6 +102,8 @@ pub struct State {
     priv stratum_families: Vec<str>,
     /// True when a floor is the first floor of its stratum family within its chapter.
     priv stratum_entry: Vec<bool>,
+    /// What kinds of problems each machine holds, `MACHINES_PER_FLOOR` entries for every floor.
+    priv kinds: Vec<Vec<str>>,
     priv solved: Vec<bool>,
     priv best: Vec<Option<u64>>,
     /// Progress on problems that are not in the library now. It stays in the save.
@@ -104,7 +113,7 @@ pub struct State {
 
 pub fn State.new(lib: content.Library) -> State {
     let s = State {
-        floors: [], ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [],
+        floors: [], ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [], kinds: [],
         solved: [], best: [], elsewhere: [], best_elsewhere: [],
     }
     for c in lib.chapters {
@@ -130,11 +139,59 @@ pub fn State.new(lib: content.Library) -> State {
         s.strata.push(move label)
         s.stratum_families.push(move fam)
         s.stratum_entry.push(is_first)
+        for k in 0..MACHINES_PER_FLOOR {
+            s.kinds.push(kinds_of_machine(f, k, lib))
+        }
     }
     s
 }
 
-/// Splits rooms, already grouped by chapter, into evenly sized floors of at most `ROOMS_PER_FLOOR`.
+/// The tags of machine `k`'s problems that tell it best from the rest of the floor: at most two, the strongest first.
+priv fn kinds_of_machine(f: Floor, k: u64, lib: content.Library) -> Vec<str> {
+    let (first, count) = f.machine(k)
+    let tags: Vec<str> = []
+    for idx in first..first + count {
+        for tag in lib.problems[idx].tags {
+            if !tags.contains(tag) && tag != "cses" && tag != "syntax" {
+                tags.push(tag.clone())
+            }
+        }
+    }
+    let scores: Vec<f32> = []
+    for tag in tags {
+        let here = tagged(lib, tag, first, count)
+        let everywhere = tagged(lib, tag, f.first, f.count).to_f32() / f.count.to_f32()
+        // One problem alone does not make a kind, unless there is little else.
+        let weight: f32 = if here > 1 || count == 1 { 1.0 } else { 0.4 }
+        scores.push(here.to_f32() / count.to_f32() * (1.0 - 0.75 * everywhere) * weight)
+    }
+    let out: Vec<str> = []
+    for _ in 0..std.num.min(tags.len(), 2) {
+        let best: u64 = 0
+        for i in 1..tags.len() {
+            if scores[i] > scores[best] {
+                best = i
+            }
+        }
+        if out.is_empty() || scores[best] >= 0.2 {
+            out.push(tags[best].clone())
+        }
+        scores[best] = -1.0
+    }
+    out
+}
+
+/// How many of the `count` problems from `first` on have `tag`.
+priv fn tagged(lib: content.Library, tag: str, first: u64, count: u64) -> u64 {
+    let n: u64 = 0
+    for idx in first..first + count {
+        n += if lib.problems[idx].tags.contains(tag) { 1u64 } else { 0u64 }
+    }
+    n
+}
+
+/// Splits problems, already grouped by chapter, into floors: those that the pack names in Red Hook, and
+/// `FLOORS_PER_BUILDING` even ones in every other building. Few problems make fewer floors.
 /// In Chapter 0 (Red Hook), an opening Syntax Looms run (or distinct opening pack up to one floor)
 /// stays together on Floor 1 (`depth == 0`, `Z = 0`) so the CSES Basement begins cleanly at Floor 2.
 priv fn build_floors(lib: content.Library) -> Vec<Floor> {
@@ -156,7 +213,7 @@ priv fn build_floors(lib: content.Library) -> Vec<Floor> {
                 pack_end += 1
             }
             let lead_count = pack_end - start
-            if lead_count >= 1 && lead_count <= ROOMS_PER_FLOOR && pack_end < end {
+            if lead_count >= 1 && lead_count <= MACHINES_PER_FLOOR && pack_end < end {
                 floors.push(Floor { chapter: 0, depth: 0, first: start, count: lead_count })
                 body_start = pack_end
                 depth_offset = 1
@@ -166,7 +223,7 @@ priv fn build_floors(lib: content.Library) -> Vec<Floor> {
                     s_end += 1
                 }
                 let s_count = s_end - start
-                if s_count >= 1 && s_count <= ROOMS_PER_FLOOR && s_end < end {
+                if s_count >= 1 && s_count <= MACHINES_PER_FLOOR && s_end < end {
                     floors.push(Floor { chapter: 0, depth: 0, first: start, count: s_count })
                     body_start = s_end
                     depth_offset = 1
@@ -177,7 +234,7 @@ priv fn build_floors(lib: content.Library) -> Vec<Floor> {
         if total > 0 {
             if ch == 0 && !lib.problems[body_start].stratum.trim().is_empty() {
                 // Group contiguous Chapter 0 basement problems sharing the same stratum
-                // (e.g. "B1: Cellar Cisterns" .. "B10: The Under-Cathedral") into one multi-wing basement each.
+                // (e.g. "B1: Cellar Cisterns" .. "B10: The Under-Cathedral") into one basement each.
                 let cur = body_start
                 let d: u64 = 0
                 while cur < end {
@@ -191,7 +248,7 @@ priv fn build_floors(lib: content.Library) -> Vec<Floor> {
                     d += 1
                 }
             } else {
-                let levels = (total + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR
+                let levels = std.num.min((total + MACHINES_PER_FLOOR - 1) / MACHINES_PER_FLOOR, FLOORS_PER_BUILDING)
                 let first = body_start
                 for d in 0..levels {
                     let count = total / levels + (if d < total % levels { 1u64 } else { 0u64 })
@@ -205,7 +262,8 @@ priv fn build_floors(lib: content.Library) -> Vec<Floor> {
     floors
 }
 
-/// Majority non-empty `Problem.stratum` on floor `f`, falling back to Codeforces rating band or chapter title.
+/// What floor `f` is called: in Red Hook what the pack says for most of its problems, elsewhere how hard its problems are,
+/// and failing that the chapter's title.
 priv fn compute_floor_stratum(f: Floor, lib: content.Library) -> str {
     let labels: Vec<str> = []
     let counts: Vec<u64> = []
@@ -240,6 +298,10 @@ priv fn compute_floor_stratum(f: Floor, lib: content.Library) -> str {
             }
         }
     }
+    let range = if max_rating == 0 { "" } else if min_rating == max_rating { "CF ${min_rating}" } else { "CF ${min_rating}–${max_rating}" }
+    if f.chapter > 0 && !range.is_empty() {
+        return range
+    }
     if !labels.is_empty() {
         let best: u64 = 0
         for i in 1..labels.len() {
@@ -249,8 +311,8 @@ priv fn compute_floor_stratum(f: Floor, lib: content.Library) -> str {
         }
         return labels[best].clone()
     }
-    if max_rating > 0 {
-        return if min_rating == max_rating { "CF ${min_rating}" } else { "CF ${min_rating}–${max_rating}" }
+    if !range.is_empty() {
+        return range
     }
     if f.chapter < lib.chapters.len() && !lib.chapters[f.chapter].title.is_empty() {
         return lib.chapters[f.chapter].title.clone()
@@ -494,6 +556,12 @@ pub fn State.chapter_passed(s: State, chapter: u64) -> bool {
     true
 }
 
+/// Whether every problem of the district is cleared.
+pub fn State.chapter_cleared(s: State, chapter: u64) -> bool {
+    let (done, total) = s.chapter_progress(chapter)
+    done == total
+}
+
 /// Passing a district's entry floor opens connected districts across London so players are never bottlenecked.
 pub fn State.chapter_gateway_passed(s: State, chapter: u64) -> bool {
     if s.chapter_first_floor(chapter) is .Some(fi) {
@@ -575,41 +643,35 @@ pub fn State.unlocked_chapters(s: State) -> Vec<u64> {
     out
 }
 
-/// Floor the entrance stairs on `floor` ascend to (floors 2 and beyond within a realm).
-pub fn State.entrance_target(s: State, floor: u64) -> Option<u64> {
-    if floor == 0 || floor >= s.floors.len() || s.floors[floor].depth == 0 {
+/// Where to go on while `floor` is sealed: the open floor that everything up to it waits for, and how many more rooms
+/// have to be cleared there. Nothing if `floor` is open.
+pub fn State.way_in(s: State, floor: u64) -> Option<(u64, u64)> {
+    if floor >= s.floors.len() || s.floor_open(floor) {
         return .None
     }
-    .Some(floor - 1)
-}
-
-/// Floor the stairs on `floor` descend to once it is open and passed.
-pub fn State.stairs_target(s: State, floor: u64) -> Option<u64> {
-    if floor >= s.floors.len() || !s.floor_open(floor) || !s.passed(s.floors[floor]) {
-        return .None
-    }
-    let f = s.floors[floor]
-    if floor + 1 < s.floors.len() && s.floors[floor + 1].chapter == f.chapter {
-        return .Some(floor + 1)
-    }
-    let fallback: Option<u64> = .None
-    for i in 0..s.floors.len() {
-        let next = s.floors[i]
-        if next.depth == 0 && s.after[next.chapter] == .Some(f.chapter) && s.floor_open(i) {
-            if !s.chapter_passed(next.chapter) {
-                return .Some(i)
-            }
-            if fallback.is_none() {
-                fallback = .Some(i)
-            }
+    let at = floor
+    // Each step goes to what the last floor waits for.
+    for _ in 0..s.floors.len() {
+        let f = s.floors[at]
+        let entry = f.chapter == 0 && s.is_stratum_entry(at)
+        let before: Option<u64> = if f.depth > 0 && !entry {
+            .Some(at - 1)
+        } else {
+            s.chapter_first_floor(if f.depth > 0 { f.chapter } else { s.after[f.chapter] ?? f.chapter })
         }
+        let .Some(gate) = before else { return .None }
+        if s.floor_open(gate) {
+            let (done, quota) = (s.cleared_on(s.floors[gate]), s.floors[gate].quota())
+            return .Some((gate, if quota > done { quota - done } else { 0 }))
+        }
+        at = gate
     }
-    fallback
+    .None
 }
 
-/// Whether room `idx` is cleared, open to challenge, or still sealed.
-/// The first four rooms of every 8-room wing on an open floor are immediately available,
-/// and clearing a room reaches three ahead within its wing.
+/// Whether problem `idx` is cleared, open to challenge, or still sealed.
+/// The first `OPEN_AT_FIRST` problems of every machine on an open floor are open, and clearing one opens the next `REACH`
+/// of its machine.
 pub fn State.status(s: State, idx: u64) -> Room {
     if idx >= s.solved.len() {
         return .Locked
@@ -621,16 +683,35 @@ pub fn State.status(s: State, idx: u64) -> Room {
     if !s.floor_open(i) {
         return .Locked
     }
-    let room = idx - s.floors[i].first
-    let w_pos = room % ROOMS_PER_FLOOR
-    if w_pos < INITIAL_OPEN_ROOMS
-        || s.solved[idx - 1]
-        || (w_pos >= 2 && s.solved[idx - 2])
-        || (w_pos >= ROOM_SKIP_SPAN && s.solved[idx - ROOM_SKIP_SPAN]) {
+    let f = s.floors[i]
+    let (first, _) = f.machine(f.machine_of(idx))
+    let at = idx - first
+    let reached = at < OPEN_AT_FIRST
+    for back in 1..std.num.min(at, REACH) + 1 {
+        reached = reached || s.solved[idx - back]
+    }
+    if reached {
         .Available
     } else {
         .Locked
     }
+}
+
+/// What kinds of problems machine `k` of `floor` holds: at most two tags, the most telling first.
+pub fn State.machine_kinds(s: State, floor: u64, k: u64) -> Vec<str> {
+    let at = floor * MACHINES_PER_FLOOR + k
+    if at < s.kinds.len() { s.kinds[at].clone() } else { [] }
+}
+
+/// The problem to go on with at machine `k` of `floor`: the first that is open to challenge, else the first of all.
+pub fn State.machine_next(s: State, floor: u64, k: u64) -> u64 {
+    let (first, count) = s.floors[floor].machine(k)
+    for idx in first..first + count {
+        if s.status(idx) == .Available {
+            return idx
+        }
+    }
+    first
 }
 
 /// The first room of floor `i` that is open to challenge, else its first room.

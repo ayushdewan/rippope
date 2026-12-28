@@ -1,194 +1,213 @@
 /// Tests for getting around on the map.
 namespace rippope.map
 
-test "every room on every floor wing can be clicked at its own center" {
-    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
-    for f in app.world.campaign.floors {
-        for wing in 0..f.wing_count() {
-            let vf = floor_wing_view(f, wing)
-            assert vf.count <= campaign.ROOMS_PER_FLOOR
-            for room in 0..vf.count {
-                let (x, y) = map_room_xy(vf, room, 1010.0, 604.0)
-                assert hit_test_map_room(vf, x, y, 1010.0, 604.0) == .Some(vf.first + room)
+/// Sizes of the canvas that the map has to work at.
+priv fn canvas_sizes() -> Vec<(f32, f32)> {
+    [(1010.0, 604.0), (1320.0, 794.0), (1720.0, 1034.0), (1100.0, 900.0)]
+}
+
+/// The cards of `s` once its camera is at rest.
+priv fn settled_cards(s: State, c: campaign.State, w: f32, h: f32) -> Vec<MachineCard> {
+    machine_cards(s, c, settled_plate(s, c, w, h), w, h)
+}
+
+/// Whether `at` is clear of the rail, the title, the folio and the edges of the canvas.
+priv fn in_the_clear(at: ui.Rect, w: f32, h: f32) -> bool {
+    at.x >= MAP_SIDEBAR_W + 16.0 && at.x + at.w <= w && at.y > 60.0 && at.y + at.h <= h && (at.y + at.h <= h - FOLIO_REACH || at.x + at.w <= w - MAP_FOLIO_W - 16.0)
+}
+
+test "every machine of the floor on show has a card of its own, clear of the panels and of the other cards" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    for (w, h) in canvas_sizes() {
+        for floor in 0..c.floors.len() {
+            for close in [false, true] {
+                s.show(c.floors[floor].first, c)
+                s.look_closer(close)
+                let cards = settled_cards(s, c, w, h)
+                let here: u64 = 0
+                for i in 0..cards.len() {
+                    let a = cards[i].at
+                    here += if cards[i].floor == floor { 1u64 } else { 0u64 }
+                    assert cards[i].machine < c.floors[cards[i].floor].machine_count()
+                    assert cards[i].full || cards[i].floor != floor
+                    // Close up there is only the floor on show.
+                    assert !close || cards[i].floor == floor
+                    // In a small window the folio covers a corner of the whole building, but never of a floor close up.
+                    if cards[i].floor == floor && (close || w >= 1320.0) {
+                        // Room for a word or two at least.
+                        assert a.w >= 72.0 && in_the_clear(a, w, h)
+                    }
+                    for j in 0..i {
+                        assert !rects_touch(a, cards[j].at, 0.0)
+                    }
+                }
+                assert here == c.floors[floor].machine_count()
+                assert close || cards.len() == here + others_in_view(c, floor)
             }
         }
     }
 }
 
-test "the first click walks over, the second enters, and sealed rooms stay shut" {
-    let lib = content.load()
-    let c = campaign.State.new(lib)
-    let _ = c.clear(0)
+/// Machines on the floors that show beside `floor`.
+priv fn others_in_view(c: campaign.State, floor: u64) -> u64 {
+    let n: u64 = 0
+    for fi in cutaway_visible_floors(c, floor) {
+        n += if fi == floor { 0u64 } else { c.floors[fi].machine_count() }
+    }
+    n
+}
+
+test "the list of any machine opens clear of the panels, with a row for each of its problems" {
+    let c = campaign.State.new(content.load())
     let s = State.new()
-    s.lens = .Floor
+    for (w, h) in canvas_sizes() {
+        for floor in 0..c.floors.len() {
+            for k in 0..c.floors[floor].machine_count() {
+                let (first, count) = c.floors[floor].machine(k)
+                s.show(first, c)
+                s.look_closer(false)
+                assert open_list(s, c, settled_cards(s, c, w, h), w, h).is_none()
+                s.look_closer(true)
+                let cards = settled_cards(s, c, w, h)
+                let .Some(list) = open_list(s, c, cards, w, h) else { assert false; return }
+                assert list.floor == floor && list.machine == k && list.first == first && list.count == count
+                assert in_the_clear(list.at, w, h)
+                // Its own card stays in sight, to be clicked again.
+                for card in cards {
+                    assert card.machine != k || !rects_touch(card.at, list.at, 0.0)
+                }
+                for i in 0..count {
+                    let row = list.row(i)
+                    assert row.y >= list.at.y && row.y + row.h <= list.at.y + list.at.h
+                    assert list.problem_at(row.x + 5.0, row.y + row.h * 0.5) == .Some(first + i)
+                }
+                assert list.problem_at(list.at.x - 1.0, list.at.y + 9.0) == .None
+            }
+        }
+    }
+}
+
+test "a click on a machine opens its list, one on a problem chooses it and the next enters, and sealed ones stay shut" {
+    let c = campaign.State.new(content.load())
+    for i in 0..4u64 {
+        let _ = c.clear(i)
+    }
+    let s = State.new()
     let out = rippope.Outbox.new()
-    let f = c.floors[0]
-    let (x, y) = map_room_xy(f, 1, 1010.0, 604.0)
-    assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.selected == 1
-    assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .Some(1)
-    let (x, y) = map_room_xy(f, 5, 1010.0, 604.0)
+    let cards = settled_cards(s, c, 1320.0, 794.0)
+    for card in cards {
+        assert card_at(cards, card.at.x + 3.0, card.at.y + card.at.h - 3.0) == .Some((card.floor, card.machine))
+    }
+    assert card_at(cards, 4.0, 4.0) == .None
+    let (first, count) = c.floors[1].machine(2)
+    let _ = c.clear(first)
+    assert update(mut s, .PointMachine { floor: 1, machine: 2 }, c, mut out) == .None
+    assert s.hovered_machine == .Some((1, 2)) && s.hovered_floor == .Some(1) && s.view_floor == 0
+    // It opens at the first problem that is left to clear.
+    assert update(mut s, .PickMachine { floor: 1, machine: 2 }, c, mut out) == .None
+    assert s.close && s.view_floor == 1 && s.selected == first + 1
+    assert update(mut s, .PointRoom { idx: first + 2 }, c, mut out) == .None
+    assert s.hovered == .Some(first + 2) && s.hovered_machine == .None
+    assert update(mut s, .PickRoom { idx: first + 2 }, c, mut out) == .None
+    assert s.selected == first + 2 && s.close
+    assert update(mut s, .PickRoom { idx: first + 2 }, c, mut out) == .Some(first + 2)
+    assert c.status(first + count - 1) == .Locked
     for _ in 0..2u64 {
-        assert update(mut s, .Click { x, y, w: 1010.0, h: 604.0 }, c, mut out) == .None
+        assert update(mut s, .PickRoom { idx: first + count - 1 }, c, mut out) == .None && s.selected == first + count - 1
     }
+    // The machine beside it takes its place; the same one again steps back.
+    assert update(mut s, .PickMachine { floor: 1, machine: 3 }, c, mut out) == .None
+    assert s.close && c.floors[1].machine_of(s.selected) == 3
+    assert update(mut s, .PickMachine { floor: 1, machine: 3 }, c, mut out) == .None
+    assert !s.close && s.view_floor == 1 && c.floors[1].machine_of(s.selected) == 3
     // Steps stay on the floor.
-    s.selected = f.first
+    s.selected = c.floors[1].first
     assert update(mut s, .Step { forward: false }, c, mut out) == .None
-    assert s.selected == f.first
-    assert update(mut s, .View { floor: 999 }, c, mut out) == .None && s.view_floor == 0
-    assert update(mut s, .View { floor: 1 }, c, mut out) == .None && s.selected == c.floors[1].first
+    assert s.selected == c.floors[1].first
+    assert update(mut s, .View { floor: 999 }, c, mut out) == .None && s.view_floor == 1
 }
 
-test "stairs hit test covers the platform and label while missing rooms and empty space" {
-    let c = campaign.State.new(content.load())
-    for f in c.floors {
-        for wing in 0..f.wing_count() {
-            let vf = floor_wing_view(f, wing)
-            let (sx, sy) = map_stairs_xy(vf, 1010.0, 604.0)
-            assert hit_test_map_stairs(vf, sx, sy, 1010.0, 604.0)
-            assert hit_test_map_stairs(vf, sx, sy + 54.0, 1010.0, 604.0)
-            assert hit_test_map_stairs(vf, sx + 60.0, sy + 56.0, 1010.0, 604.0)
-            assert !hit_test_map_stairs(vf, 0.0, 0.0, 1010.0, 604.0)
-            for room in 0..vf.count {
-                let (rx, ry) = map_room_xy(vf, room, 1010.0, 604.0)
-                assert !hit_test_map_stairs(vf, rx, ry, 1010.0, 604.0)
+test "every district has a plate in the whole city, clear of the others and of the panels" {
+    let lib = content.load()
+    let world = rippope.World { campaign: campaign.State.new(lib), lib: move lib, room: 0 }
+    for (w, h) in canvas_sizes() {
+        // As wide as the writing needs, more or less, with the most open problems there can be.
+        let wide: Vec<f32> = []
+        let slim: Vec<f32> = []
+        for ch in 0..13u64 {
+            let line = "148 open · ${district_topic(ch)}"
+            let name = district_crest_name(world, ch).len().to_f32() * 6.9
+            wide.push(std.num.max(name, line.len().to_f32() * 5.3) + PLATE_AROUND)
+            slim.push(name + PLATE_AROUND)
+        }
+        let panels: Vec<ui.Rect> = [
+            ui.Rect { x: 16.0, y: 14.0, w: 418.0, h: 70.0 },
+            ui.Rect { x: w - MAP_FOLIO_W - 16.0, y: h - 238.0, w: MAP_FOLIO_W, h: 222.0 },
+            ui.Rect { x: 16.0, y: h - 246.0, w: MAP_SIDEBAR_W, h: 230.0 },
+        ]
+        let plates = district_plates(wide, slim, london_plate_rect(w, h), panels, w, h)
+        assert plates.len() == 13
+        for i in 0..plates.len() {
+            let a = plates[i].at
+            assert a.x >= 0.0 && a.x + a.w <= w && a.y >= 0.0 && a.y + a.h <= h
+            assert plate_at(plates, a.x + a.w * 0.5, a.y + a.h * 0.5) == .Some(plates[i].chapter)
+            for panel in panels {
+                assert !rects_touch(a, panel, 0.0)
+            }
+            for j in 0..i {
+                assert !rects_touch(a, plates[j].at, 0.0) && plates[i].chapter != plates[j].chapter
             }
         }
     }
 }
 
-test "hovering and clicking stairs tracks hover, rejects sealed stairs, and descends when open" {
-    let c = campaign.State.new(content.load())
-    let s = State.new()
-    s.lens = .Floor
-    let out = rippope.Outbox.new()
-    let f0 = c.floors[0]
-    let (sx, sy) = map_stairs_xy(f0, 1010.0, 604.0)
-    let (rx, ry) = map_room_xy(f0, 0, 1010.0, 604.0)
-
-    assert update(mut s, .Hover { x: rx, y: ry, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered == .Some(0) && !s.hovered_stairs
-
-    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered == .None && s.hovered_stairs
-
-    assert update(mut s, .Leave, c, mut out) == .None
-    assert s.hovered == .None && !s.hovered_stairs
-
-    assert update(mut s, .Hover { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_stairs
-    let before_sealed = out.effects.len()
-    assert update(mut s, .Click { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == 0 && s.selected == 0 && out.effects.len() == before_sealed + 1
-
-    assert update(mut s, .Click { x: rx, y: ry, w: 1010.0, h: 604.0 }, c, mut out) == .Some(0)
-    assert !s.hovered_stairs
-
-    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_stairs
-    assert update(mut s, .View { floor: 0 }, c, mut out) == .None
-    assert !s.hovered_stairs
-
-    assert update(mut s, .Hover { x: sx, y: sy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_stairs
-    s.show(0, c)
-    assert !s.hovered_stairs
-
-    for idx in f0.first..f0.first + f0.quota() {
-        let _ = c.clear(idx)
+/// Samples the inside of the triangles of a district's outline.
+priv fn middle_of(ch: u64, i: u64) -> (f32, f32) {
+    let uv = london_outline_uv(ch)
+    let fill = london_outline_fill(ch)
+    let (u, v): (f32, f32) = (0.0, 0.0)
+    for j in 0..3u64 {
+        let at = fill[i * 3 + j].to_u64() * 2
+        u += uv[at].to_f32() / 30_000.0
+        v += uv[at + 1].to_f32() / 30_000.0
     }
-    assert update(mut s, .Hover { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_stairs
-    let before_open = out.effects.len()
-    assert update(mut s, .Click { x: sx, y: sy + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == 1
-    assert s.selected == c.next_room(1)
-    assert s.hovered == .None && !s.hovered_stairs
-    assert out.effects.len() == before_open + 1
-
-    // Clear the final Red Hook basement (B10, floor 10) to verify descending stairs enter Ch 1.
-    let rh_floors = c.chapter_floors(0)
-    assert rh_floors.len() == 11
-    let last_of_ch0 = rh_floors[rh_floors.len() - 1]
-    let next_realm = last_of_ch0 + 1
-    let f_last = c.floors[last_of_ch0]
-    for idx in f_last.first..f_last.first + f_last.quota() {
-        let _ = c.clear(idx)
-    }
-    assert update(mut s, .View { floor: last_of_ch0 }, c, mut out) == .None
-    let vf_last = floor_wing_view(f_last, floor_active_wing(s, f_last))
-    let (lsx, lsy) = map_stairs_xy(vf_last, 1010.0, 604.0)
-    assert update(mut s, .Click { x: lsx, y: lsy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == next_realm && s.selected == c.next_room(next_realm)
+    (u, v)
 }
 
-test "entrance hit test covers the platform and label while missing rooms, stairs, and empty space" {
+test "pointing anywhere at a district finds it, and nothing where there is none" {
     let c = campaign.State.new(content.load())
-    for f in c.floors {
-        for wing in 0..f.wing_count() {
-            let vf = floor_wing_view(f, wing)
-            let (ex, ey) = map_entrance_xy(vf, 1010.0, 604.0)
-            let (sx, sy) = map_stairs_xy(vf, 1010.0, 604.0)
-            assert hit_test_map_entrance(vf, ex, ey, 1010.0, 604.0)
-            assert hit_test_map_entrance(vf, ex, ey + 54.0, 1010.0, 604.0)
-            assert hit_test_map_entrance(vf, ex + 60.0, ey + 56.0, 1010.0, 604.0)
-            assert !hit_test_map_entrance(vf, 0.0, 0.0, 1010.0, 604.0)
-            assert !hit_test_map_entrance(vf, sx, sy, 1010.0, 604.0)
-            for room in 0..vf.count {
-                let (rx, ry) = map_room_xy(vf, room, 1010.0, 604.0)
-                assert !hit_test_map_entrance(vf, rx, ry, 1010.0, 604.0)
+    for (w, h) in canvas_sizes() {
+        let plate = london_plate_rect(w, h)
+        for ch in 0..13u64 {
+            let (mx, my) = london_plate_xy(plate, ch)
+            assert hit_test_london_plate(c, mx, my, w, h) == .Some(ch)
+            // Every part of an outline belongs to its district or to one that stands in front of it.
+            let mine: u64 = 0
+            let parts = london_outline_fill(ch).len() / 3
+            assert parts > 0
+            for i in 0..parts {
+                let (u, v) = middle_of(ch, i)
+                let hit = hit_test_london_plate(c, plate.x + u * plate.w, plate.y + v * plate.h, w, h)
+                assert hit.is_some()
+                mine += if hit == .Some(ch) { 1u64 } else { 0u64 }
             }
+            assert mine * 2 > parts
         }
+        assert hit_test_london_plate(c, plate.x + 2.0, plate.y + 2.0, w, h) == .None
     }
 }
 
-test "hovering and clicking the entrance is inactive on floor 1 and ascends on floors 2 and beyond" {
-    let c = campaign.State.new(content.load())
-    let s = State.new()
-    s.lens = .Floor
-    let out = rippope.Outbox.new()
-
-    // Floor 1 has no stairs going up.
-    let f0 = c.floors[0]
-    let (e0x, e0y) = map_entrance_xy(f0, 1010.0, 604.0)
-    let before_f0 = out.effects.len()
-    assert update(mut s, .Hover { x: e0x, y: e0y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert !s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
-    assert update(mut s, .Click { x: e0x, y: e0y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == 0 && out.effects.len() == before_f0
-
-    // Floor 2 has selectable ascending stairs back to Floor 1.
-    assert update(mut s, .View { floor: 1 }, c, mut out) == .None
-    let f1 = c.floors[1]
-    let (e1x, e1y) = map_entrance_xy(f1, 1010.0, 604.0)
-    let (r1x, r1y) = map_room_xy(f1, 0, 1010.0, 604.0)
-    assert update(mut s, .Hover { x: e1x, y: e1y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
-
-    assert update(mut s, .Hover { x: r1x, y: r1y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert !s.hovered_entrance && s.hovered == .Some(f1.first)
-
-    assert update(mut s, .Hover { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.hovered_entrance
-    assert update(mut s, .Leave, c, mut out) == .None
-    assert !s.hovered_entrance
-
-    assert update(mut s, .Hover { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    let before_up = out.effects.len()
-    assert update(mut s, .Click { x: e1x, y: e1y + 54.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == 0
-    assert s.selected == c.next_room(0)
-    assert !s.hovered_entrance && !s.hovered_stairs && s.hovered == .None
-    assert out.effects.len() == before_up + 1
-
-    // Floor 3 ascends to Floor 2.
-    assert update(mut s, .View { floor: 2 }, c, mut out) == .None
-    let (e2x, e2y) = map_entrance_xy(c.floors[2], 1010.0, 604.0)
-    assert update(mut s, .Click { x: e2x, y: e2y, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.view_floor == 1 && s.selected == c.next_room(1)
+test "a card tells the rating and the topics, and never the tags that all of a pack share" {
+    let lib = content.load()
+    for p in lib.problems {
+        let topics = topics_of(p)
+        assert !topics.is_empty() && !topics.contains("cses") && !topics.contains("syntax")
+        assert grade_of(lib, p) == (if p.rating > 0 { "${p.rating}" } else if p.id.starts_with("redhook/") { "Lesson" } else { "CSES" })
+    }
 }
 
-test "3D London atlas and Z-cutaway support orbiting, clicking landmarks, and riding the Z-elevator" {
+test "clicking a landmark enters its building, and the elevator rides between its floors" {
     let lib = content.load()
     let c = campaign.State.new(lib)
     let s = State.new()
@@ -222,24 +241,11 @@ test "3D London atlas and Z-cutaway support orbiting, clicking landmarks, and ri
         assert hit_test_london(s.london_cam, c, px, py, 1010.0, 604.0) == .Some(ci)
     }
 
-    // Drag-orbit rotates yaw/pitch without firing a click and switches hit-testing to procedural 3D mesh.
-    let yaw0 = s.london_cam.yaw
-    assert update(mut s, .OrbitDown { x: 200.0, y: 200.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert update(mut s, .OrbitMove { x: 240.0, y: 220.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert update(mut s, .OrbitUp { x: 240.0, y: 220.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.london_cam.yaw > yaw0 && s.lens == .London && !london_is_default_angle(s.london_cam)
-    let orb_rh = london_marker_xy(s.london_cam, 0, 1010.0, 604.0)
-    assert hit_test_london(s.london_cam, c, orb_rh.sx, orb_rh.sy, 1010.0, 604.0) == .Some(0)
-
-    // Reset camera restores default Blender diorama angle.
-    assert update(mut s, .ResetCam, c, mut out) == .None
-    assert std.f32.abs(s.london_cam.yaw - Cam3D.london_default().yaw) < 0.001
-
     // Clicking Red Hook (chapter 0, already active) via Blender plate anchor enters the 3D Z-cutaway.
     let (rhx, rhy) = london_plate_xy(plate, 0)
     assert hit_test_london(s.london_cam, c, rhx, rhy, 1010.0, 604.0) == .Some(0)
-    assert update(mut s, .OrbitDown { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert update(mut s, .OrbitUp { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert update(mut s, .Press { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert update(mut s, .Release { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
     assert s.lens == .Cutaway
 
     // Riding the Z-elevator moves down into Basement 1 (Z=-1) and back up to Factory Floor (Z=0).
@@ -250,53 +256,34 @@ test "3D London atlas and Z-cutaway support orbiting, clicking landmarks, and ri
     assert s.view_floor == 0 && c.floors[s.view_floor].z_level() == 0
 }
 
-test "full-bleed Z-cutaway is the default lens and clicks rooms on Z=0 and Z=-1 via cutaway_anchors" {
+test "a building opens whole, and its machines, floors and lift answer to the pointer" {
     let c = campaign.State.new(content.load())
     let s = State.new()
     let out = rippope.Outbox.new()
     let w: f32 = 1320.0
     let h: f32 = 796.0
-
-    // Starts in full-bleed .Cutaway hero view on Red Hook Z=0.
-    assert s.lens == .Cutaway
-    assert !s.xray_all_z
+    assert s.lens == .Cutaway && !s.close
     assert cutaway_is_hero_redhook(s.cutaway_cam, c.floors[s.view_floor].chapter)
 
-    // X-Ray toggle flips all-Z illumination cleanly.
-    assert update(mut s, .ToggleXRay, c, mut out) == .None
-    assert s.xray_all_z
-    assert update(mut s, .ToggleXRay, c, mut out) == .None
-    assert !s.xray_all_z
-
-    // Hover and click an available room on Z=0 (room 1) via projected cutaway_anchors UV.
+    // The marker of a machine is as good as its card.
     let (r1x, r1y) = cutaway_plate_room_xy(0, 1, w, h)
     assert hit_test_cutaway(s.cutaway_cam, c, s.view_floor, r1x, r1y, w, h) == .Some((0, .Some(1)))
     assert update(mut s, .Hover { x: r1x, y: r1y, w, h }, c, mut out) == .None
-    assert s.hovered == .Some(1) && s.hovered_floor == .Some(0)
-
-    // First click selects into the floating folio; second click launches the room.
+    assert s.hovered_machine == .Some((0, 1)) && s.hovered_floor == .Some(0) && s.hovered == .None
     assert update(mut s, .Click { x: r1x, y: r1y, w, h }, c, mut out) == .None
-    assert s.selected == 1 && s.view_floor == 0
-    assert update(mut s, .Click { x: r1x, y: r1y, w, h }, c, mut out) == .Some(1)
+    assert s.selected == 1 && s.view_floor == 0 && s.close
+    assert update(mut s, .Click { x: r1x, y: r1y, w, h }, c, mut out) == .None
+    assert s.selected == 1 && !s.close
 
-    // A locked room on Z=0 (room 5) can be inspected but never launched.
-    let (r5x, r5y) = cutaway_plate_room_xy(0, 5, w, h)
-    assert update(mut s, .Click { x: r5x, y: r5y, w, h }, c, mut out) == .None
-    assert s.selected == 5
-    assert update(mut s, .Click { x: r5x, y: r5y, w, h }, c, mut out) == .None
-
-    // Unlock Z=-1 Basement 1 by clearing 4 rooms on Z=0, then click directly onto Z=-1 room 0.
+    // One on the floor below goes down there.
     for idx in 0..4u64 {
         let _ = c.clear(idx)
     }
     let f1 = c.floors[1]
-    assert f1.z_level() == -1
-    assert c.status(f1.first) == .Available
-    let (b0x, b0y) = cutaway_plate_room_xy(1, 0, w, h)
-    assert hit_test_cutaway(s.cutaway_cam, c, s.view_floor, b0x, b0y, w, h) == .Some((1, .Some(f1.first)))
-    assert update(mut s, .Click { x: b0x, y: b0y, w, h }, c, mut out) == .None
-    assert s.view_floor == 1 && s.selected == f1.first
-    assert update(mut s, .Click { x: b0x, y: b0y, w, h }, c, mut out) == .Some(f1.first)
+    let (b2x, b2y) = cutaway_plate_room_xy(1, 2, w, h)
+    assert hit_test_cutaway(s.cutaway_cam, c, s.view_floor, b2x, b2y, w, h) == .Some((1, .Some(2)))
+    assert update(mut s, .Click { x: b2x, y: b2y, w, h }, c, mut out) == .None
+    assert s.view_floor == 1 && s.selected == f1.machine(2).0 && s.close
 
     // Elevator lift anchor descends monotonically from Z=0 -> Z=-1 -> Z=-2.
     let plate = cutaway_plate_rect(w, h)
@@ -313,58 +300,48 @@ test "full-bleed Z-cutaway is the default lens and clicks rooms on Z=0 and Z=-1 
     assert update(mut s, .StepFloor { down: false }, c, mut out) == .None
     assert s.view_floor == 0 && c.floors[s.view_floor].z_level() == 0
 
-    // Clicking the Z=-1 floor tab focuses Z=-1; clicking the active Z=-1 tab opens .Floor lens.
+    // Clicking the Z=-1 floor tab focuses Z=-1; clicking it again steps back.
     let (tu, tv) = cutaway_floor_tab_uv(1)
     let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
     assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
     assert s.view_floor == 1 && s.lens == .Cutaway
+    assert s.close
     assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
-    assert s.lens == .Floor
+    assert s.view_floor == 1 && s.lens == .Cutaway && !s.close
 
-    // Switching cleanly back to .Cutaway and .London.
-    assert update(mut s, .SetLens { lens: .Cutaway }, c, mut out) == .None
-    assert s.lens == .Cutaway
     assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
     assert s.lens == .London
 }
 
-test "multi-wing Red Hook basements paginate rooms cleanly and cutaway_uses_plate covers all 13 districts" {
-    let lib = content.load()
-    let c = campaign.State.new(lib)
-    let s = State.new()
-    let out = rippope.Outbox.new()
-    let w: f32 = 1320.0
-    let h: f32 = 796.0
+test "machines count from left to right, and the back row comes first" {
+    for slot in 0..3u64 {
+        for k in 0..8u64 {
+            let (u, v) = machine_uv(slot, k)
+            if k % 4 > 0 {
+                assert u > machine_uv(slot, k - 1).0
+            }
+            assert k < 4 || v > machine_uv(slot, k - 4).1
+        }
+    }
+}
 
-    // Clear Red Hook Floor 1 so all 10 Dungeon Basements B1..B10 unlock.
-    for idx in 0..4u64 {
-        let _ = c.clear(idx)
+test "a building of three floors always shows the same machines, whichever floor is on show" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    for ch in 1..13u64 {
+        let floors = c.chapter_floors(ch)
+        for fi in floors {
+            s.show(c.floors[fi].first, c)
+            assert cutaway_visible_floors(c, fi) == floors
+            let cards = settled_cards(s, c, 1320.0, 794.0)
+            assert cards.len() == 24
+            for i in 0..cards.len() {
+                assert cards[i].floor == floors[i / 8] && cards[i].machine == i % 8
+            }
+        }
     }
 
-    // Select B5: Archival Index Vaults (floor 5, 41 problems -> 6 wings), jump to Wing 2!
-    let b5 = c.floors[5]
-    assert b5.chapter == 0 && b5.depth == 5 && b5.wing_count() == 6
-    assert update(mut s, .SelectWing { floor: 5, wing: 2 }, c, mut out) == .None
-    assert s.view_floor == 5
-    assert floor_active_wing(s, b5) == 2
-    let (w2_first, w2_count) = b5.wing_slice(2)
-    assert w2_count == 8 && s.selected == w2_first
-
-    // Clicking room 1 of Slot 1 (active floor B5) in .Cutaway hits Wing 2's room 1 (w2_first + 1)!
-    let (rx, ry) = cutaway_plate_room_xy(1, 1, w, h)
-    assert hit_test_cutaway_wing(s.cutaway_cam, c, 5, 2, rx, ry, w, h) == .Some((5, .Some(w2_first + 1)))
-    assert update(mut s, .Click { x: rx, y: ry, w, h }, c, mut out) == .None
-    assert s.selected == w2_first + 1
-    assert update(mut s, .Click { x: rx, y: ry, w, h }, c, mut out) == .Some(w2_first + 1)
-
-    // In .Floor lens, clicking Wing 2 room 2 selects w2_first + 2 cleanly.
-    assert update(mut s, .SetLens { lens: .Floor }, c, mut out) == .None
-    let vf = floor_wing_view(b5, 2)
-    let (fx, fy) = map_room_xy(vf, 2, 1010.0, 604.0)
-    assert update(mut s, .Click { x: fx, y: fy, w: 1010.0, h: 604.0 }, c, mut out) == .None
-    assert s.selected == w2_first + 2
-
-    // Verify cutaway_uses_plate returns true for ALL 13 chapters (0..12) when copperplate props are registered.
+    // All 13 buildings have pictures.
     let props = rippope.PropArt.none()
     for ch in 0..13u64 {
         assert !cutaway_uses_plate(props, ch)
@@ -378,7 +355,7 @@ test "multi-wing Red Hook basements paginate rooms cleanly and cutaway_uses_plat
     }
 }
 
-test "the camera moves in on a floor and back out, and goes through to its rooms on the second click" {
+test "the camera moves in on a floor and back out, and one step leads back to London" {
     let c = campaign.State.new(content.load())
     let s = State.new()
     let out = rippope.Outbox.new()
@@ -394,20 +371,36 @@ test "the camera moves in on a floor and back out, and goes through to its rooms
     assert update(mut s, .ZoomOut, c, mut out) == .None
     assert !s.close && s.view_floor == 2 && s.lens == .Cutaway
 
-    // On the building: the first click on a floor's tab moves in, the next goes through.
+    // Choosing the floor again that is on show close up steps back from it.
+    assert update(mut s, .View { floor: 2 }, c, mut out) == .None
+    assert s.close && s.view_floor == 2
+    assert update(mut s, .View { floor: 2 }, c, mut out) == .None
+    assert !s.close && s.view_floor == 2
+
+    // On the building: a click on a floor's tab moves in, and keeps the room that was chosen.
+    s.selected = c.floors[2].first + 3
     let slot = cutaway_active_slot(cutaway_visible_floors(c, s.view_floor), s.view_floor)
     let (tu, tv) = cutaway_floor_tab_uv(slot)
     let (tx, ty) = cutaway_uv_to_xy(cutaway_plate_rect(w, h), tu, tv)
     assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
-    assert s.close && s.lens == .Cutaway
-    assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
-    assert s.lens == .Floor && s.came_from == .Cutaway && s.trip == 1
-
-    // Back out, the camera is still in front of the floor; a click beside the building steps away from it.
-    assert update(mut s, .SetLens { lens: .Cutaway }, c, mut out) == .None
-    assert s.lens == .Cutaway && s.close && s.came_from == .Floor && s.trip == 2
+    assert s.close && s.lens == .Cutaway && s.selected == c.floors[2].first + 3
+    // A click beside the building steps away from it.
     assert update(mut s, .Click { x: 2.0, y: 2.0, w, h }, c, mut out) == .None
     assert !s.close && s.lens == .Cutaway
+
+    // From close up, the way back to London is a single step, and it shows all of it.
+    s.look_closer(true)
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    assert s.lens == .London && s.came_from == .Cutaway && s.trip == 1 && !s.close
+    assert update(mut s, .SetLens { lens: .Cutaway }, c, mut out) == .None
+    assert s.lens == .Cutaway && s.trip == 2 && !s.close
+
+    // A floor of another building takes the camera there.
+    let far = c.chapter_first_floor(3) ?? 0
+    assert update(mut s, .View { floor: far }, c, mut out) == .None
+    assert s.view_floor == far && s.trip == 3 && s.close
+    assert update(mut s, .View { floor: 2 }, c, mut out) == .None
+    assert s.trip == 4
 
     // Coming out of a room returns to where the camera went in, unless that was on another floor.
     s.look_closer(true)
@@ -431,35 +424,113 @@ test "the camera moves in on a district and enters it, and a click that hits not
     assert s.lens == .London && s.close && c.floors[s.view_floor].chapter == 4
     assert update(mut s, .Click { x, y, w, h }, c, mut out) == .None
     assert s.lens == .Cutaway && s.came_from == .London && !s.close
-
-    // Close up there is only the painted city, which is seen from one side, so it cannot be turned.
-    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
-    assert update(mut s, .SelectChapter { chapter: 5, enter: false }, c, mut out) == .None
-    assert s.close
-    assert update(mut s, .OrbitDown { x: 200.0, y: 200.0, w, h }, c, mut out) == .None
-    assert update(mut s, .OrbitMove { x: 260.0, y: 220.0, w, h }, c, mut out) == .None
-    assert london_is_default_angle(s.london_cam)
 }
 
-test "whatever the camera sees, a click lands on the room or district drawn under it" {
+/// What the camera of `s` sees of the city.
+priv fn city_seen(s: State, c: campaign.State, w: f32, h: f32) -> ui.Rect {
+    let plate = london_plate_rect(w, h)
+    wanted_eye(s, .London, c, plate, w, h).sees(plate, .London, w, h)
+}
+
+test "the city can be pulled around by hand: what was taken hold of stays under the pointer, and the edges hold" {
+    let c = campaign.State.new(content.load())
+    let out = rippope.Outbox.new()
+    for (w, h) in canvas_sizes() {
+        let s = State.new()
+        assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+        let whole = city_seen(s, c, w, h)
+
+        // A pointer that slips a little still clicks.
+        assert update(mut s, .Press { x: w * 0.5, y: h * 0.5, w, h }, c, mut out) == .None
+        assert update(mut s, .Drag { x: w * 0.5 + 2.0, y: h * 0.5 + 1.0, w, h }, c, mut out) == .None
+        assert s.roam.is_none() && !s.close
+
+        // Pulling comes closer, as all of the city leaves nowhere to go, and then follows the hand.
+        let (gu, gv) = s.city_point(c, w * 0.5, h * 0.5, w, h)
+        for step in 1..12u64 {
+            let (x, y) = (w * 0.5 - step.to_f32() * 20.0, h * 0.5 + step.to_f32() * 3.0)
+            assert update(mut s, .Drag { x, y, w, h }, c, mut out) == .None
+        }
+        let (x, y) = (w * 0.5 - 220.0, h * 0.5 + 33.0)
+        let seen = city_seen(s, c, w, h)
+        assert s.roam.is_some() && s.close && seen.w > whole.w * 1.4
+        assert std.f32.abs(seen.x + gu * seen.w - x) < 1.0 && std.f32.abs(seen.y + gv * seen.h - y) < 1.0
+        let chosen = s.view_floor
+        assert update(mut s, .Release { x, y, w, h }, c, mut out) == .None
+        assert s.grip.is_none() && s.lens == .London && s.view_floor == chosen
+
+        // A second pull goes on from there at the same height, and however far it goes the city fills the canvas.
+        for (tx, ty) in [(w * 9.0, h * 9.0), (w * -9.0, h * -9.0)] {
+            assert update(mut s, .Press { x: 300.0, y: 300.0, w, h }, c, mut out) == .None
+            assert update(mut s, .Drag { x: tx, y: ty, w, h }, c, mut out) == .None
+            let edge = city_seen(s, c, w, h)
+            assert std.f32.abs(edge.w - seen.w) < 0.5
+            assert edge.x <= 0.01 && edge.y <= 0.01 && edge.x + edge.w >= w - 0.01 && edge.y + edge.h >= h - 0.01
+            // Nothing is wound up beyond the edge: the way back starts at once.
+            assert update(mut s, .Drag { x: tx + (if tx > 0.0 { -40.0 } else { 40.0 }), y: ty, w, h }, c, mut out) == .None
+            assert update(mut s, .Release { x: 0.0, y: 0.0, w, h }, c, mut out) == .None
+        }
+
+        // Clicks land on what is drawn under them wherever the camera is.
+        let plate = london_plate_rect(w, h)
+        let now = city_seen(s, c, w, h)
+        for ci in 0..13u64 {
+            let (sx, sy) = london_plate_xy(now, ci)
+            let (rx, ry) = resting_xy(plate, now, sx, sy)
+            assert hit_test_london_plate(c, rx, ry, w, h) == .Some(ci)
+        }
+        assert update(mut s, .ZoomOut, c, mut out) == .None
+        assert !s.close && s.roam.is_none()
+    }
+}
+
+test "the wheel moves in on the city under the pointer and back out to all of it" {
+    let c = campaign.State.new(content.load())
+    let out = rippope.Outbox.new()
+    let (w, h): (f32, f32) = (1320.0, 794.0)
+    let s = State.new()
+    // In a building it does nothing.
+    assert update(mut s, .Scroll { x: 600.0, y: 400.0, dy: -40.0, w, h }, c, mut out) == .None
+    assert !s.close && s.roam.is_none()
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    let (u, v) = s.city_point(c, 700.0, 380.0, w, h)
+    for _ in 0..40u64 {
+        assert update(mut s, .Scroll { x: 700.0, y: 380.0, dy: -40.0, w, h }, c, mut out) == .None
+    }
+    let near = city_seen(s, c, w, h)
+    assert std.f32.abs(near.w / london_plate_rect(w, h).w - ROAM_MOST) < 0.01
+    assert std.f32.abs(near.x + u * near.w - 700.0) < 1.0 && std.f32.abs(near.y + v * near.h - 380.0) < 1.0
+    for _ in 0..40u64 {
+        assert update(mut s, .Scroll { x: 200.0, y: 600.0, dy: 40.0, w, h }, c, mut out) == .None
+    }
+    assert !s.close && s.roam.is_none()
+
+    // Choosing a district takes the camera out of the hand.
+    assert update(mut s, .Scroll { x: 700.0, y: 380.0, dy: -60.0, w, h }, c, mut out) == .None
+    assert s.roam.is_some()
+    assert update(mut s, .SelectChapter { chapter: 5, enter: false }, c, mut out) == .None
+    assert s.close && s.roam.is_none()
+}
+
+test "whatever the camera sees, a click lands on the machine or district drawn under it" {
     let c = campaign.State.new(content.load())
     let s = State.new()
     let out = rippope.Outbox.new()
-    let sizes: Vec<(f32, f32)> = [(1010.0, 604.0), (1320.0, 794.0), (1720.0, 1034.0), (1100.0, 900.0)]
-    for (w, h) in sizes {
+    for (w, h) in canvas_sizes() {
         for floor in [0u64, 1, 2, 5, 10] {
-            assert update(mut s, .View { floor }, c, mut out) == .None
+            s.show(c.floors[floor].first, c)
+            s.look_closer(true)
             let plate = cutaway_plate_rect(w, h)
             let seen = wanted_eye(s, .Cutaway, c, plate, w, h).sees(plate, .Cutaway, w, h)
             assert seen.w > plate.w * 1.1
             let slot = cutaway_active_slot(cutaway_visible_floors(c, floor), floor)
             for room in 0..4u64 {
-                let (u, v) = cutaway_room_uv(slot, room)
+                let (u, v) = machine_uv(slot, room)
                 let (sx, sy) = cutaway_uv_to_xy(seen, u, v)
-                // Every room of the floor is on show, clear of the rail.
+                // Every machine of the floor is on show, clear of the rail.
                 assert sx > MAP_SIDEBAR_W + 16.0 && sx < w && sy > 84.0 && sy < h
                 let (x, y) = resting_xy(plate, seen, sx, sy)
-                assert hit_test_cutaway(s.cutaway_cam, c, floor, x, y, w, h) == .Some((floor, .Some(c.floors[floor].first + room)))
+                assert hit_test_cutaway(s.cutaway_cam, c, floor, x, y, w, h) == .Some((floor, .Some(room)))
             }
         }
         s.lens = .London
@@ -490,7 +561,7 @@ test "the pictures of the building fit together at any size" {
     for (name, slot) in [("cutaway_z0", 0u64), ("cutaway_b01", 1u64)] {
         let r = cutaway_picture_rect(plate, name)
         for room in 0..8u64 {
-            let (u, v) = cutaway_room_uv(slot, room)
+            let (u, v) = machine_uv(slot, room)
             let (x, y) = cutaway_uv_to_xy(plate, u, v)
             assert x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h
         }

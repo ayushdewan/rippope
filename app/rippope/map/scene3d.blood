@@ -6,7 +6,6 @@ namespace rippope.map
 pub enum MapLens {
     London,
     Cutaway,
-    Floor,
 }
 
 /// 3D camera over an X-Y ground plane with Z pointing up.
@@ -101,7 +100,7 @@ pub fn cutaway_plate_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
 /// Screen coordinates of room `room` on Red Hook cutaway slot `slot` (`0..2`) for the Blender plate.
 pub fn cutaway_plate_room_xy(depth: u64, room: u64, w: f32, h: f32) -> (f32, f32) {
     let plate = cutaway_plate_rect(w, h)
-    let (u, v) = cutaway_room_uv(depth, room)
+    let (u, v) = machine_uv(depth, room)
     cutaway_uv_to_xy(plate, u, v)
 }
 
@@ -362,35 +361,6 @@ pub fn london_marker_xy(cam: Cam3D, chapter: u64, w: f32, h: f32) -> Pt3 {
     cam.project(sp.x, sp.y, lift, w, h, london_scale(w, h))
 }
 
-/// Hit-tests the Blender 3D Victorian London diorama plate using exact `london_plate_xy` beacon
-/// and `london_plate_base_xy` street-plinth anchors plus the floating brass district crest.
-pub fn hit_test_london_plate(c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
-    let plate = london_plate_rect(w, h)
-    let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
-    let best: Option<u64> = .None
-    let best_d2: f32 = (44.0 * k) * (44.0 * k)
-    for ci in 0..c.chapter_count() {
-        let (px, py) = london_plate_xy(plate, ci)
-        let (bx, by) = london_plate_base_xy(plate, ci)
-        let dx = x - px
-        let dy = y - py
-        let d2 = dx * dx + dy * dy
-        let bdx = x - bx
-        let bdy = y - by
-        let bd2 = bdx * bdx + bdy * bdy
-        // Also accept clicks on the floating brass district crest right above the beacon.
-        let cdx = (x - px) * 0.52
-        let cdy = y - (py - 30.0 * k)
-        let cd2 = cdx * cdx + cdy * cdy
-        let hit_d2 = std.num.min(std.num.min(d2, bd2), cd2)
-        if hit_d2 < best_d2 {
-            best_d2 = hit_d2
-            best = .Some(ci)
-        }
-    }
-    best
-}
-
 /// Hit-tests the procedural 3D Victorian London mesh (used when the user drags to orbit off the hero angle).
 pub fn hit_test_london_mesh(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
     let best: Option<u64> = .None
@@ -423,10 +393,9 @@ pub fn hit_test_london(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h:
     }
 }
 
-/// Antique copperplate cartography progression routes and compass beacons pinned pixel-perfectly
-/// over `london_atlas.webp` (crisp sepia ink & burnished brass — no dark vignettes or heavy neon).
+/// The routes from each district to those it opens, over the city's picture.
 /// `plate` is where the camera sees it.
-pub fn build_london_plate_overlay_mesh(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, plate: ui.Rect) -> rippope.Mesh {
+pub fn build_london_routes(s: State, world: rippope.World, plate: ui.Rect) -> rippope.Mesh {
     let k = std.num.clamp(plate.w / 1320.0, 0.70, 1.30)
     let m = rippope.Mesh.new(k)
     let active_ch = world.campaign.floors[s.view_floor].chapter
@@ -468,42 +437,6 @@ pub fn build_london_plate_overlay_mesh(s: State, world: rippope.World, look: rip
             } else {
                 push_beam(mut m, pa, pb, 0.75 * k, ui.Color.with_alpha(sepia_mid, 0.24))
             }
-        }
-    }
-
-    // 2. Engraved compass-rose district pins pinned pixel-perfectly to every London landmark
-    for ci in 0..world.lib.chapters.len() {
-        let (px, py) = london_plate_xy(plate, ci)
-        let open = world.campaign.chapter_open(ci)
-        let passed = world.campaign.chapter_passed(ci)
-        let selected = ci == active_ch
-        let hovered = s.hovered_chapter == .Some(ci)
-        let pulse = rippope.wave(look.now_ns, 2600, ci.to_f32() * 0.19)
-        let rx = 9.0 * k
-        let ry = 5.6 * k
-
-        if selected {
-            let orx = (15.0 + pulse * 1.4) * k
-            let ory = (9.2 + pulse * 0.8) * k
-            push_diamond_fill(mut m, px, py, rx * 0.85, ry * 0.85, parchment, crimson)
-            push_diamond_ring(mut m, px, py, orx, ory, 2.4 * k, ui.Color.with_alpha(sepia_ink, 0.90))
-            push_diamond_ring(mut m, px, py, orx, ory, 1.35 * k, brass_hi)
-            push_diamond_ring(mut m, px, py, rx * 0.85, ry * 0.85, 1.15 * k, sepia_ink)
-            push_beam(mut m, ui.canvas.Pt.new(px, py - ory), ui.canvas.Pt.new(px, py - 24.0 * k), 1.4 * k, sepia_ink)
-            push_beam(mut m, ui.canvas.Pt.new(px, py - ory), ui.canvas.Pt.new(px, py - 24.0 * k), 0.75 * k, brass_hi)
-        } else if hovered {
-            push_diamond_fill(mut m, px, py, rx * 0.80, ry * 0.80, parchment, brass_gold)
-            push_diamond_ring(mut m, px, py, rx * 1.32, ry * 1.32, 2.0 * k, ui.Color.with_alpha(sepia_ink, 0.85))
-            push_diamond_ring(mut m, px, py, rx * 1.32, ry * 1.32, 1.1 * k, crimson)
-            push_beam(mut m, ui.canvas.Pt.new(px, py - ry * 1.32), ui.canvas.Pt.new(px, py - 22.0 * k), 1.1 * k, sepia_ink)
-        } else if open {
-            let accent = if passed { sage } else if ci == 0 { crimson } else { brass_gold }
-            push_diamond_fill(mut m, px, py, rx * 0.65, ry * 0.65, parchment, accent)
-            push_diamond_ring(mut m, px, py, rx * 0.92, ry * 0.92, 1.65 * k, ui.Color.with_alpha(sepia_ink, 0.86))
-            push_diamond_ring(mut m, px, py, rx * 0.92, ry * 0.92, 0.90 * k, accent)
-        } else {
-            push_diamond_fill(mut m, px, py, rx * 0.48, ry * 0.48, ui.Color.with_alpha(parchment, 0.84), ui.Color.with_alpha(sepia_mid, 0.72))
-            push_diamond_ring(mut m, px, py, rx * 0.68, ry * 0.68, 1.1 * k, ui.Color.with_alpha(sepia_ink, 0.68))
         }
     }
 
@@ -561,72 +494,6 @@ priv fn paint_district_crest(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, 
         color: sub_ink,
         font: sub_font,
     })
-}
-
-/// Paints antique copperplate cartographic tags & focused brass-parchment ribbons pinned to
-/// `london_plate_xy(plate, ci)` over `london_atlas.webp`, keeping the panoramic skyline breathable.
-pub fn paint_london_plate_crests(s: State, world: rippope.World, pal: rippope.Palette, plate: ui.Rect, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
-    let k = std.num.clamp(plate.w / 1320.0, 0.74, 1.20)
-    let active_ch = world.campaign.floors[s.view_floor].chapter
-    let tag_font = ui.Font { align: .Center, ..rippope.font(11.4, rippope.FACE_DISPLAY) }
-    let title_font = ui.Font { align: .Center, ..rippope.font(12.4, rippope.FACE_DISPLAY) }
-    let sub_font = ui.Font { align: .Center, ..rippope.font(10.0, ui.FACE_SEMIBOLD) }
-
-    let parchment = rippope.rgb(0xEFE6D4u32)
-    let parchment_hi = rippope.rgb(0xF8F2E4u32)
-    let sepia_ink = rippope.rgb(0x231B14u32)
-    let sepia_mid = rippope.rgb(0x5B4735u32)
-    let brass_edge = rippope.rgb(0xA6752Au32)
-    let crimson = rippope.rgb(0x8E3126u32)
-    let sage = rippope.rgb(0x2E6242u32)
-
-    // Draw delicate unselected parchment hairline tags first, then hovered, then selected ribbon on top.
-    for pass in 0..3u64 {
-        for ci in 0..world.lib.chapters.len() {
-            let selected = ci == active_ch
-            let hovered = s.hovered_chapter == .Some(ci)
-            let tier: u64 = if selected { 2 } else if hovered { 1 } else { 0 }
-            if tier != pass {
-                continue
-            }
-            let open = world.campaign.chapter_open(ci)
-            let passed = world.campaign.chapter_passed(ci)
-            let (px, py) = london_plate_xy(plate, ci)
-            let title = district_crest_name(world, ci)
-
-            if selected || hovered {
-                let (done, total) = world.campaign.chapter_progress(ci)
-                let band = london_district_rating_band(ci)
-                let sub = if open {
-                    "${done}/${total} · ${band}"
-                } else {
-                    "Sealed · ${band}"
-                }
-                let pw: f32 = 172.0 * k
-                let ph: f32 = 33.0 * k
-                let cx = std.num.clamp(px, pw * 0.5 + 14.0, w - pw * 0.5 - 14.0)
-                let cy = std.num.clamp(py - 46.0 * k, 66.0, h - ph - 148.0)
-                let fill = ui.Color.with_alpha(parchment_hi, 0.96)
-                let edge = if selected { crimson } else { brass_edge }
-                let sub_ink = if open { if passed { sage } else { crimson } } else { sepia_mid }
-                paint_district_crest(mut v, pal, title_font, sub_font, cx, cy, pw, ph, fill, edge, title, sepia_ink, sub, sub_ink)
-            } else {
-                let pw: f32 = (if open { 142.0 } else { 136.0 }) * k
-                let ph: f32 = 19.5 * k
-                let cy = py - 29.0 * k
-                if px < 0.0 || px > w || cy < 66.0 || cy > h - ph - 148.0 {
-                    // Close up, most of the city is out of sight.
-                    continue
-                }
-                let cx = std.num.clamp(px, pw * 0.5 + 14.0, w - pw * 0.5 - 14.0)
-                let fill = ui.Color.with_alpha(parchment, if open { 0.90 } else { 0.80 })
-                let edge = if open { ui.Color.with_alpha(sepia_mid, 0.88) } else { ui.Color.with_alpha(sepia_mid, 0.56) }
-                let dot = if passed { sage } else if open { if ci == 0 { crimson } else { brass_edge } } else { ui.Color.with_alpha(sepia_mid, 0.52) }
-                let ink = if open { sepia_ink } else { ui.Color.with_alpha(sepia_ink, 0.72) }
-                paint_parchment_tag(mut v, tag_font, cx, cy, pw, ph, fill, edge, dot, title, ink)
-            }
-        }
-    }
 }
 
 /// Builds the 3D Victorian London X-Y diorama mesh.
@@ -817,11 +684,9 @@ pub fn paint_london_plates(s: State, world: rippope.World, pal: rippope.Palette,
 
 // ---------- BLENDER 3D Z-CUTAWAY COMPOSITING, LIGHTING & HIT-TESTING ----------
 
-/// Opacity for each Blender Z-floor plate (`slot` = 0, 1, 2) under Focus vs X-Ray (`All Z`) mode.
-pub fn cutaway_z_layer_opacity(s: State, depth: u64, active_depth: u64, open: bool) -> f32 {
-    if s.xray_all_z {
-        1.0
-    } else if depth == active_depth {
+/// Opacity of what is drawn over the floor in bay `depth`: the one on show stands out.
+pub fn cutaway_z_layer_opacity(depth: u64, active_depth: u64, open: bool) -> f32 {
+    if depth == active_depth {
         1.0
     } else if open {
         0.78
@@ -865,109 +730,37 @@ pub fn build_cutaway_backdrop_mesh(alpha: f32, w: f32, h: f32) -> rippope.Mesh {
     m
 }
 
-/// Crisp sepia-ink & burnished-brass interactive room reticles, callout leaders, and wing-paginated
-/// station highlights aligned to the exact orthographic anchors in `cutaway_anchors.blood`.
-/// `plate` is where the camera sees it.
-pub fn build_cutaway_plate_light_mesh(s: State, world: rippope.World, look: rippope.Look, plate: ui.Rect) -> rippope.Mesh {
+/// The leaders from the elevation tags to the floors of a building seen at `plate`.
+fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect) -> rippope.Mesh {
     let k = std.num.clamp(plate.w / 1320.0, 0.65, 1.35)
     let m = rippope.Mesh.new(k)
     let vis = cutaway_visible_floors(world.campaign, s.view_floor)
     let active_slot = cutaway_active_slot(vis, s.view_floor)
-
-    let sepia_ink = rippope.rgb(0x231B14u32)
-    let sepia_mid = rippope.rgb(0x5B4735u32)
-    let brass_gold = rippope.rgb(0xB88232u32)
-    let brass_hi = rippope.rgb(0xE8BC68u32)
-    let crimson = rippope.rgb(0x9E392Du32)
-    let sage = rippope.rgb(0x2E6B47u32)
-    let parchment = rippope.rgb(0xF7F1E3u32)
-
-    // Interactive room station reticles and sepia callout leaders on all visible Z-window floors
     for si in 0..vis.len() {
         let fi = vis[si]
-        let f = world.campaign.floors[fi]
-        let f_open = world.campaign.floor_open(fi)
-        let f_mul = cutaway_z_layer_opacity(s, si, active_slot, f_open)
-        let zone = f.zone()
-        let wing = if fi == s.view_floor { floor_active_wing(s, f) } else { 0 }
-        let (w_first, w_count) = f.wing_slice(wing)
-
-        // Crisp sepia-and-brass architectural leader from exterior Z-tag into cutaway edge
+        let f_mul = cutaway_z_layer_opacity(si, active_slot, world.campaign.floor_open(fi))
         let (tu, tv) = cutaway_floor_tab_uv(si)
         let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
-        let is_cur_floor = fi == s.view_floor
-        let is_hov_floor = s.hovered_floor == .Some(fi)
-        let rail_col = if is_cur_floor {
-            crimson
-        } else if is_hov_floor {
-            brass_gold
+        let here = fi == s.view_floor
+        let rail_col = if here {
+            rippope.rgb(0x9E392Du32)
+        } else if s.hovered_floor == .Some(fi) {
+            rippope.rgb(0xB88232u32)
         } else {
-            ui.Color.with_alpha(sepia_mid, 0.52 * f_mul)
+            ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.52 * f_mul)
         }
         if tx - 12.0 * k > MAP_SIDEBAR_W + 16.0 {
-            push_beam(mut m, ui.canvas.Pt.new(tx - 12.0 * k, ty), ui.canvas.Pt.new(tx + 8.0 * k, ty), if is_cur_floor { 1.4 * k } else { 0.9 * k }, rail_col)
-        }
-
-        for r in 0..w_count {
-            let idx = w_first + r
-            let (u, vv) = cutaway_room_uv(si, r)
-            let (px, py) = cutaway_uv_to_xy(plate, u, vv)
-            let st = world.campaign.status(idx)
-            let is_sel = idx == s.selected
-            let is_hov = s.hovered == .Some(idx)
-            let pulse = rippope.wave(look.now_ns, 2400, (idx % 12).to_f32() * 0.17)
-
-            let tone = match st {
-                .Solved => sage,
-                .Available => match zone {
-                    .TrainingFloor => brass_gold,
-                    .DemonBasement => crimson,
-                    .DeepVault => rippope.rgb(0x6C3E82u32),
-                },
-                .Locked => sepia_mid,
-            }
-
-            let base_rx = 15.0 * k
-            let base_ry = 7.5 * k
-            let ink_ring = ui.Color.with_alpha(sepia_ink, 0.86 * f_mul)
-            if st == .Solved {
-                push_diamond_ring(mut m, px, py, base_rx * 0.86, base_ry * 0.86, 2.3 * k, ink_ring)
-                push_diamond_ring(mut m, px, py, base_rx * 0.86, base_ry * 0.86, 1.25 * k, ui.Color.with_alpha(sage, 0.95 * f_mul))
-            } else if st == .Available {
-                push_diamond_ring(mut m, px, py, base_rx * 0.90, base_ry * 0.90, 2.3 * k, ink_ring)
-                push_diamond_ring(mut m, px, py, base_rx * 0.90, base_ry * 0.90, 1.25 * k, ui.Color.with_alpha(tone, 0.94 * f_mul))
-            } else {
-                push_diamond_ring(mut m, px, py, base_rx * 0.56, base_ry * 0.56, 0.85 * k, ui.Color.with_alpha(sepia_mid, 0.44 * f_mul))
-            }
-
-            if is_sel {
-                let outer_rx = (23.0 + pulse * 1.6) * k
-                let outer_ry = (11.5 + pulse * 0.8) * k
-                push_diamond_ring(mut m, px, py, outer_rx, outer_ry, 3.2 * k, ui.Color.with_alpha(sepia_ink, 0.92))
-                push_diamond_ring(mut m, px, py, outer_rx, outer_ry, 1.8 * k, brass_hi)
-                push_diamond_ring(mut m, px, py, outer_rx - 4.0 * k, outer_ry - 2.0 * k, 1.0 * k, crimson)
-                push_beam(mut m, ui.canvas.Pt.new(px, py - outer_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 1.9 * k, ui.Color.with_alpha(sepia_ink, 0.86))
-                push_beam(mut m, ui.canvas.Pt.new(px, py - outer_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 0.95 * k, parchment)
-            } else if is_hov {
-                let hov_rx = 21.0 * k
-                let hov_ry = 10.5 * k
-                push_diamond_ring(mut m, px, py, hov_rx, hov_ry, 2.6 * k, ui.Color.with_alpha(sepia_ink, 0.88))
-                push_diamond_ring(mut m, px, py, hov_rx, hov_ry, 1.45 * k, parchment)
-                push_beam(mut m, ui.canvas.Pt.new(px, py - hov_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 1.6 * k, ui.Color.with_alpha(sepia_ink, 0.78))
-            }
+            push_beam(mut m, ui.canvas.Pt.new(tx - 12.0 * k, ty), ui.canvas.Pt.new(tx + 8.0 * k, ty), if here { 1.4 * k } else { 0.9 * k }, rail_col)
         }
     }
-
     m
 }
 
-/// Paints antique engraved parchment hover/selection room plaques and architectural Z-elevation ticks
-/// onto the orthographic copperplate cutaway plate for the active 3-floor Z-window `vis[si]`.
-pub fn paint_cutaway_plate_overlays(s: State, world: rippope.World, plate: ui.Rect, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
+/// Paints the elevation tags beside the floors of a building seen at `plate`.
+fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, mut v: ui.View<rippope.Msg>) {
     let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
     let vis = cutaway_visible_floors(world.campaign, s.view_floor)
     let tag_font = ui.Font { align: .Center, ..rippope.font(11.8, rippope.FACE_DISPLAY) }
-    let room_font = ui.Font { align: .Center, ..rippope.font(12.6, rippope.FACE_DISPLAY) }
 
     let parchment = rippope.rgb(0xEFE6D4u32)
     let parchment_hi = rippope.rgb(0xF8F2E4u32)
@@ -975,9 +768,7 @@ pub fn paint_cutaway_plate_overlays(s: State, world: rippope.World, plate: ui.Re
     let sepia_mid = rippope.rgb(0x5B4735u32)
     let brass_edge = rippope.rgb(0xA6752Au32)
     let crimson = rippope.rgb(0x8E3126u32)
-    let sage = rippope.rgb(0x2E6242u32)
 
-    // 1. Architectural Z-elevation tags sitting cleanly outside the left cutaway edge
     for si in 0..vis.len() {
         let fi = vis[si]
         let f = world.campaign.floors[fi]
@@ -1006,82 +797,36 @@ pub fn paint_cutaway_plate_overlays(s: State, world: rippope.World, plate: ui.Re
         let dot = if is_cur { crimson } else if open { brass_edge } else { ui.Color.with_alpha(sepia_mid, 0.45) }
         paint_parchment_tag(mut v, tag_font, tag_cx, ty - th * 0.5, tw, th, fill, edge, dot, z_txt, ink)
     }
-
-    // 2. Engraved parchment nameplate floating above the active room (and hovered room if distinct)
-    for si in 0..vis.len() {
-        let fi = vis[si]
-        let f = world.campaign.floors[fi]
-        let wing = if fi == s.view_floor { floor_active_wing(s, f) } else { 0 }
-        let (w_first, w_count) = f.wing_slice(wing)
-        for r in 0..w_count {
-            let idx = w_first + r
-            let is_sel = idx == s.selected
-            let is_hov = s.hovered == .Some(idx)
-            if !is_sel && !is_hov {
-                continue
-            }
-            let (u, vv) = cutaway_room_uv(si, r)
-            let (px, py) = cutaway_uv_to_xy(plate, u, vv)
-            let st = world.campaign.status(idx)
-            let pw: f32 = 172.0 * k
-            let ph: f32 = 22.0 * k
-            let cx = std.num.clamp(px, MAP_SIDEBAR_W + 36.0 + pw * 0.5, w - 24.0 - pw * 0.5)
-            let cy = std.num.max(62.0, py - 56.0 * k)
-            let edge = if is_sel {
-                crimson
-            } else {
-                match st {
-                    .Solved => sage,
-                    .Available => brass_edge,
-                    .Locked => sepia_mid,
-                }
-            }
-            let fill = if is_sel { parchment_hi } else { ui.Color.with_alpha(parchment, 0.95) }
-            let ink = if st == .Locked { sepia_mid } else { sepia_ink }
-            let dot = match st {
-                .Solved => sage,
-                .Available => if is_sel { crimson } else { brass_edge },
-                .Locked => sepia_mid,
-            }
-            paint_parchment_tag(mut v, room_font, cx, cy, pw, ph, fill, edge, dot, world.lib.problems[idx].title, ink)
-        }
-    }
 }
 
-/// Hit-tests the orthographic Blender copperplate cutaway plate using exact `(u, v)` anchors
-/// from `cutaway_anchors.blood`, mapped cleanly to the 3-floor visible window `vis[si]` and
-/// active 8-room `wing` on `view_floor`.
-pub fn hit_test_cutaway_plate_wing(c: campaign.State, view_floor: u64, active_wing: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+/// The floor and machine at `(x, y)` of a building whose picture is seen whole, or the floor alone.
+pub fn hit_test_cutaway_plate(c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
     let plate = cutaway_plate_rect(w, h)
     let vis = cutaway_visible_floors(c, view_floor)
     let rx_lim = std.num.max(24.0, plate.w * 0.038)
     let ry_lim = std.num.max(16.0, plate.h * 0.028)
 
-    // 1. Check every room station on all visible Z-window slots (`0..vis.len()`)
-    let best_room: Option<(u64, u64)> = .None
+    let best: Option<(u64, u64)> = .None
     let best_norm: f32 = 1.0001
     for si in 0..vis.len() {
         let fi = vis[si]
-        let f = c.floors[fi]
-        let wing = if fi == view_floor { active_wing } else { 0 }
-        let (w_first, w_count) = f.wing_slice(wing)
-        for r in 0..w_count {
-            let (u, vv) = cutaway_room_uv(si, r)
+        for k in 0..c.floors[fi].machine_count() {
+            let (u, vv) = machine_uv(si, k)
             let (px, py) = cutaway_uv_to_xy(plate, u, vv)
             let nx = (x - px) / rx_lim
             let ny = (y - py) / ry_lim
             let nd2 = nx * nx + ny * ny
             if nd2 < best_norm {
                 best_norm = nd2
-                best_room = .Some((fi, w_first + r))
+                best = .Some((fi, k))
             }
         }
     }
-    if best_room is .Some((fi, idx)) {
-        return .Some((fi, .Some(idx)))
+    if best is .Some((fi, k)) {
+        return .Some((fi, .Some(k)))
     }
 
-    // 2. Check architectural Z-floor elevation tabs and cutaway floor bands
+    // Check architectural Z-floor elevation tabs and cutaway floor bands
     let best_floor: Option<u64> = .None
     let best_fd: f32 = 1_000_000.0
     let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
@@ -1104,11 +849,6 @@ pub fn hit_test_cutaway_plate_wing(c: campaign.State, view_floor: u64, active_wi
         }
     }
     if best_floor is .Some(fi) { .Some((fi, .None)) } else { .None }
-}
-
-/// Hit-tests the orthographic Blender cutaway plate on Wing 0 of `view_floor`.
-pub fn hit_test_cutaway_plate(c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
-    hit_test_cutaway_plate_wing(c, view_floor, 0, x, y, w, h)
 }
 
 // ---------- PROCEDURAL 3D BUILDING VERTICAL Z-CUTAWAY (FALLBACK & ORBIT MODE) ----------
@@ -1145,11 +885,11 @@ priv fn cutaway_slab_z(slot: u64, total: u64) -> f32 {
     top - slot.to_f32() * 1.12
 }
 
-/// World `(x, y)` of room `room` on a cutaway floor slab.
+/// World `(x, y)` of machine `room` on a cutaway floor slab.
 priv fn cutaway_room_xy(f: campaign.Floor, room: u64) -> (f32, f32) {
-    let up = (f.count + 1) / 2
+    let up = (f.machine_count() + 1) / 2
     let lower = room >= up
-    let col = if lower { up - 1 - (room - up) } else { room }
+    let col = if lower { room - up } else { room }
     let span: f32 = std.num.max(1.0, (up - 1).to_f32())
     let x: f32 = if up <= 1 { 0.0 } else { -1.20 + col.to_f32() / span * 2.40 }
     let y: f32 = if lower { 0.46 } else { -0.46 }
@@ -1174,7 +914,7 @@ pub fn hit_test_cutaway_mesh(cam: Cam3D, c: campaign.State, view_floor: u64, x: 
         let fi = vis[si]
         let f = c.floors[fi]
         let z = cutaway_slab_z(si, vis.len())
-        for r in 0..f.count {
+        for r in 0..f.machine_count() {
             let (rx, ry) = cutaway_room_xy(f, r)
             let pt = cam.project(rx, ry, z + 0.18, w, h, sc)
             let dx = x - pt.sx
@@ -1182,7 +922,7 @@ pub fn hit_test_cutaway_mesh(cam: Cam3D, c: campaign.State, view_floor: u64, x: 
             let d2 = dx * dx + dy * dy
             if d2 < best_d2 {
                 best_d2 = d2
-                best_room = .Some((fi, f.first + r))
+                best_room = .Some((fi, r))
             }
         }
     }
@@ -1207,19 +947,13 @@ pub fn hit_test_cutaway_mesh(cam: Cam3D, c: campaign.State, view_floor: u64, x: 
     if best_floor is .Some(fi) { .Some((fi, .None)) } else { .None }
 }
 
-/// Hit-tests the orthographic Z-cutaway plate for ALL 13 Victorian London districts (`0..12`),
-/// respecting the active 8-room `active_wing` on `view_floor`.
-pub fn hit_test_cutaway_wing(cam: Cam3D, c: campaign.State, view_floor: u64, active_wing: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+/// The floor and machine at `(x, y)` of the open building, or the floor alone, with the camera at rest.
+pub fn hit_test_cutaway(cam: Cam3D, c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
     if cutaway_is_hero_angle(cam) {
-        hit_test_cutaway_plate_wing(c, view_floor, active_wing, x, y, w, h)
+        hit_test_cutaway_plate(c, view_floor, x, y, w, h)
     } else {
         hit_test_cutaway_mesh(cam, c, view_floor, x, y, w, h)
     }
-}
-
-/// Hit-tests the Z-cutaway on Wing 0 of `view_floor` across all 13 districts.
-pub fn hit_test_cutaway(cam: Cam3D, c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
-    hit_test_cutaway_wing(cam, c, view_floor, 0, x, y, w, h)
 }
 
 /// Builds the procedural 3D vertical Z-cutaway mesh (automatic fallback when Blender plates aren't
@@ -1281,12 +1015,11 @@ pub fn build_cutaway_mesh(s: State, world: rippope.World, look: rippope.Look, pa
         let faces: Vec<Face3D> = []
         add_box(mut faces, cam, 0.0, 0.0, z - 0.11, 3.25, 1.80, 0.11, w, h, sc, slab_top, slab_a, slab_b, slab_edge, true)
 
-        for r in 0..f.count {
-            let idx = f.first + r
+        for r in 0..f.machine_count() {
             let (rx, ry) = cutaway_room_xy(f, r)
-            let st = world.campaign.status(idx)
-            let is_sel = idx == s.selected
-            let is_hov = s.hovered == .Some(idx)
+            let st = machine_state(world.campaign, fi, r)
+            let is_sel = is_chosen(s, world.campaign, fi, r)
+            let is_hov = s.hovered_machine == .Some((fi, r))
 
             let ped_top = match st {
                 .Solved => render.made_of(pal.success, .Brass),
@@ -1321,10 +1054,9 @@ pub fn build_cutaway_mesh(s: State, world: rippope.World, look: rippope.Look, pa
         let leader_col = if is_cur { pal.trim_lit } else { ui.Color.with_alpha(pal.trim, 0.55) }
         push_beam(mut m, ui.canvas.Pt.new(slab_edge_pt.sx, slab_edge_pt.sy), ui.canvas.Pt.new(tab_pt.sx - 86.0, tab_pt.sy), if is_cur { 1.4 } else { 0.9 }, leader_col)
 
-        for r in 0..f.count {
-            let idx = f.first + r
+        for r in 0..f.machine_count() {
             let (rx, ry) = cutaway_room_xy(f, r)
-            let st = world.campaign.status(idx)
+            let st = machine_state(world.campaign, fi, r)
             if training && st != .Locked {
                 let swing = rippope.wave(look.now_ns, 1900, r.to_f32() * 0.23) * 0.16
                 let a = cam.project(rx - 0.16, ry, z + 0.25, w, h, sc)
@@ -1381,10 +1113,9 @@ pub fn paint_cutaway_plates(s: State, world: rippope.World, pal: rippope.Palette
         paint_plaque(mut v, pal, font, tab.sx, tab.sy - 11.0, 214.0, 22.0, fill, edge, label, ink)
 
         let z = cutaway_slab_z(si, vis.len())
-        for r in 0..f.count {
-            let idx = f.first + r
+        for idx in f.first..f.first + f.count {
             if idx == s.selected || s.hovered == .Some(idx) {
-                let (rx, ry) = cutaway_room_xy(f, r)
+                let (rx, ry) = cutaway_room_xy(f, f.machine_of(idx))
                 let pt = s.cutaway_cam.project(rx, ry, z + 0.36, w, h, sc)
                 let st = world.campaign.status(idx)
                 let r_edge = match st {

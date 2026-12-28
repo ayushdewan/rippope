@@ -753,17 +753,8 @@ priv fn build_map_context(app: AppState, panes: Vec<PaneSnapshot>, sel: ui.Rect)
     let hit_ids: Vec<u64> = []
     if find_pane_rect(panes, "map_canvas_host") is .Some(host) {
         if rect_intersect(sel, host) is .Some(inter) {
-            for gy in 0..5u64 {
-                for gx in 0..5u64 {
-                    let fx = inter.x + inter.w * gx.to_f32() / 4.0 - host.x
-                    let fy = inter.y + inter.h * gy.to_f32() / 4.0 - host.y
-                    if rippope.map.hit_test_map_room(floor, fx, fy, host.w, host.h) is .Some(idx) {
-                        if !hit_ids.contains(idx) {
-                            hit_ids.push(idx)
-                        }
-                    }
-                }
-            }
+            let area = ui.Rect { x: inter.x - host.x, y: inter.y - host.y, w: inter.w, h: inter.h }
+            hit_ids = rippope.map.rooms_within(app.map, app.world.campaign, area, host.w, host.h)
         }
     }
     let hit_rooms: Vec<MapHitRoomJson> = []

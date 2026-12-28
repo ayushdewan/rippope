@@ -1,292 +1,8 @@
-/// Full-bleed Blender 3D Building Z-Cutaway (default), Painted Isometric Floor Rooms,
-/// and 3D Victorian London X-Y District Atlas framed by a floating smoked-glass & brass game HUD.
+/// Draws the map: a building of Victorian London cut open, or the city itself, with the panels floating over it.
 namespace rippope.map
 
 pub const MAP_SIDEBAR_W: f32 = 196.0
 const MAP_FOLIO_W: f32 = 396.0
-/// Half the side of a room and of the entrance and stair platforms, in grid units.
-pub const ROOM_HALF: f32 = 1.42
-const LANDING_HALF: f32 = 1.05
-
-/// Rooms on the upper route; the rest line the lower one on the way back to the stairs.
-priv fn upper_count(f: campaign.Floor) -> u64 {
-    (f.count + 1) / 2
-}
-
-/// Drawing scale for a canvas, designed at 1010 x 604.
-priv fn map_scale(w: f32, h: f32) -> f32 {
-    let kw = w / 1010.0
-    let kh = h / 604.0
-    if kw < kh { kw } else { kh }
-}
-
-/// Center of slot `col` (0 is the entrance or stairs) on the upper or lower route.
-/// Odd slots sit half a step higher, so neighbors always line up along an isometric axis.
-priv fn slot_xy(f: campaign.Floor, col: u64, lower: bool, w: f32, h: f32) -> (f32, f32) {
-    let cols = upper_count(f).to_f32() + 1.0
-    let widest = h * 0.345
-    let step = if w * 0.96 / cols < widest { w * 0.96 / cols } else { widest }
-    let x = w * 0.5 + (col.to_f32() - (cols - 1.0) * 0.5) * step - step * 0.12
-    let y = h * (if lower { 0.605 } else { 0.215 }) + (if col % 2 == 1 { 0.0 } else { step * 0.5 })
-    (x, y)
-}
-
-/// Center of room `room` on floor (or 8-room wing slice) `f` in canvas-local points.
-pub fn map_room_xy(f: campaign.Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
-    let vf = if f.count > campaign.ROOMS_PER_FLOOR { floor_wing_view(f, 0) } else { f }
-    let up = upper_count(vf)
-    if room < up {
-        slot_xy(vf, room + 1, false, w, h)
-    } else {
-        slot_xy(vf, up - (room - up), true, w, h)
-    }
-}
-
-/// Center of the entrance platform on floor `f` in canvas-local points.
-pub fn map_entrance_xy(f: campaign.Floor, w: f32, h: f32) -> (f32, f32) {
-    let vf = if f.count > campaign.ROOMS_PER_FLOOR { floor_wing_view(f, 0) } else { f }
-    slot_xy(vf, 0, false, w, h)
-}
-
-/// Center of the stairs platform on floor `f` in canvas-local points.
-pub fn map_stairs_xy(f: campaign.Floor, w: f32, h: f32) -> (f32, f32) {
-    let vf = if f.count > campaign.ROOMS_PER_FLOOR { floor_wing_view(f, 0) } else { f }
-    slot_xy(vf, 0, true, w, h)
-}
-
-/// Problem index of the room whose platform or name plate is under `(x, y)`, if any.
-pub fn hit_test_map_room(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
-    let vf = if f.count > campaign.ROOMS_PER_FLOOR { floor_wing_view(f, 0) } else { f }
-    let k = map_scale(w, h)
-    let half_w = ROOM_HALF * 2.0 * rippope.ISO_HALF_W * k
-    for room in 0..vf.count {
-        let (cx, cy) = map_room_xy(vf, room, w, h)
-        let dx = if x > cx { x - cx } else { cx - x }
-        let up_y = cy - 8.0 * k
-        let dy = if y > up_y { y - up_y } else { up_y - y }
-        let on_floor = dx / half_w + dy / (half_w * 0.62) <= 1.0
-        let on_plate = dx <= 74.0 && y >= cy + PLATE_DY * k && y <= cy + PLATE_DY * k + 22.0
-        if on_floor || on_plate {
-            return .Some(vf.first + room)
-        }
-    }
-    .None
-}
-
-priv fn hit_test_landing(cx: f32, cy: f32, x: f32, y: f32, k: f32) -> bool {
-    let half_w = LANDING_HALF * 2.0 * rippope.ISO_HALF_W * k
-    let dx = if x > cx { x - cx } else { cx - x }
-    let up_y = cy - 6.0 * k
-    let dy = if y > up_y { y - up_y } else { up_y - y }
-    let on_floor = dx / half_w + dy / (half_w * 0.62) <= 1.0
-    let on_plate = dx <= 66.0 && y >= cy + 44.0 * k && y <= cy + 44.0 * k + 24.0
-    on_floor || on_plate
-}
-
-/// Whether `(x, y)` lies on the entrance platform or its label plaque.
-pub fn hit_test_map_entrance(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
-    let (ex, ey) = map_entrance_xy(f, w, h)
-    hit_test_landing(ex, ey, x, y, map_scale(w, h))
-}
-
-/// Whether `(x, y)` lies on the stairs platform or its label plaque.
-pub fn hit_test_map_stairs(f: campaign.Floor, x: f32, y: f32, w: f32, h: f32) -> bool {
-    let (sx, sy) = map_stairs_xy(f, w, h)
-    hit_test_landing(sx, sy, x, y, map_scale(w, h))
-}
-
-/// Distance from a room's center down to its name plate.
-const PLATE_DY: f32 = 57.0
-
-/// Bridges the gap between two points on one isometric axis, given the higher one first.
-priv fn draw_span(mut v: ui.View<rippope.Msg>, art: rippope.PropArt, id: u64, x0: f32, y0: f32, x1: f32, trim0: f32, trim1: f32, k: f32, lit: bool) {
-    let along_x = x1 > x0
-    let from_x = if along_x { x1 - x0 } else { x0 - x1 }
-    let last = from_x / (rippope.ISO_HALF_W * k) - trim1 - rippope.SLAB_LEN
-    let n = if last > trim0 { ((last - trim0) / rippope.SLAB_LEN + 0.98).to_u64() } else { 0 }
-    for i in 0..n + 1 {
-        let t = if i == n { last } else { trim0 + (last - trim0) * i.to_f32() / n.to_f32() }
-        let dx = t * rippope.ISO_HALF_W * k
-        rippope.draw_slab(mut v, id * 32 + i, art, if i == n { "slab_end" } else { "slab${(id + i) % 4}" }, along_x, if along_x { x0 + dx } else { x0 - dx }, y0 + t * rippope.ISO_HALF_H * k, k, lit)
-    }
-}
-
-/// Slot size at `col`: landings at column 0, a bare junction where the lower route has no room.
-priv fn slot_half(f: campaign.Floor, col: u64, lower: bool) -> f32 {
-    let up = upper_count(f)
-    if col == 0 {
-        LANDING_HALF
-    } else if lower && up - col >= f.count - up {
-        rippope.BRIDGE_HALF
-    } else {
-        ROOM_HALF
-    }
-}
-
-/// Whether the fires at `col` burn: open rooms, the entrance, and the stairs once they unseal.
-priv fn slot_lit(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, col: u64, lower: bool) -> bool {
-    let up = upper_count(f)
-    if col == 0 {
-        let full = world.campaign.floors[s.view_floor]
-        !lower || (world.campaign.floor_open(s.view_floor) && world.campaign.passed(full))
-    } else if lower && up - col >= f.count - up {
-        slot_lit(s, world, look, f, col - 1, true)
-    } else {
-        world.campaign.status(if lower { f.first + up + (up - col) } else { f.first + col - 1 }) != .Locked
-    }
-}
-
-/// Everything the cached scenery depends on (including active Wing slice for multi-wing basements).
-priv fn floor_key(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, w: f32, h: f32) -> u64 {
-    let key = rippope.mix_key(rippope.mix_key(s.view_floor, (w * 8.0).to_u64()), (h * 8.0).to_u64())
-    key = rippope.mix_key(key, f.first)
-    key = rippope.mix_key(key, f.count)
-    key = rippope.mix_key(key, look.props.images.len())
-    key = rippope.mix_key(key, if world.campaign.floor_open(s.view_floor) { 1u64 } else { 0u64 })
-    for i in f.first..f.first + f.count {
-        key = rippope.mix_key(key, match world.campaign.status(i) {
-            .Solved => 0u64,
-            .Available => 1u64,
-            .Locked => 2u64,
-        })
-    }
-    key
-}
-
-/// Lays the floor's rooms and bridges back to front. Nothing here moves, see `floor_key`.
-priv fn draw_floor(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, w: f32, h: f32) {
-    let k = map_scale(w, h)
-    let up = upper_count(f)
-    for row in 0..2u64 {
-        let lower = row == 1
-        for pass in 0..3u64 {
-            if pass == 1 {
-                for col in 0..up {
-                    let (ax, ay) = slot_xy(f, col, lower, w, h)
-                    let (bx, by) = slot_xy(f, col + 1, lower, w, h)
-                    let ta = slot_half(f, col, lower)
-                    let tb = slot_half(f, col + 1, lower)
-                    let lit = slot_lit(s, world, look, f, col, lower) && slot_lit(s, world, look, f, col + 1, lower)
-                    let id = row * 16 + col
-                    if ay < by {
-                        draw_span(mut v, look.props, id, ax, ay, bx, ta, tb, k, lit)
-                    } else {
-                        draw_span(mut v, look.props, id, bx, by, ax, tb, ta, k, lit)
-                    }
-                }
-                continue
-            }
-            for col in 0..up + 1 {
-                if (col % 2 == 1) != (pass == 0) {
-                    continue
-                }
-                let (x, y) = slot_xy(f, col, lower, w, h)
-                let half = slot_half(f, col, lower)
-                let lit = slot_lit(s, world, look, f, col, lower)
-                let id = row * 16 + col
-                if half == rippope.BRIDGE_HALF {
-                    rippope.draw_slab(mut v, 4096 + id, look.props, "corner", true, x, y, k, lit)
-                    continue
-                }
-                let left = col % 2 == 0
-                let right = (left && col < up) || (lower && col == up)
-                let name = if col == 0 {
-                    if lower {
-                        "stairs"
-                    } else if world.campaign.entrance_target(s.view_floor).is_some() {
-                        "stairs_up"
-                    } else {
-                        "landing"
-                    }
-                } else if left && right {
-                    "room_both"
-                } else if left {
-                    "room_left"
-                } else if right {
-                    "room_right"
-                } else {
-                    "room"
-                }
-                rippope.draw_platform(mut v, id, look.props, name, x, y, k, lit)
-            }
-        }
-        if row == 0 {
-            let (x0, y0) = slot_xy(f, up, false, w, h)
-            let (_, y1) = slot_xy(f, up, true, w, h)
-            let leg = (y1 - y0) / 6.0
-            let lit = slot_lit(s, world, look, f, up, false) && slot_lit(s, world, look, f, up, true)
-            for i in 0..3u64 {
-                let top = y0 + leg * 2.0 * i.to_f32()
-                let trim: f32 = if i == 0 { ROOM_HALF } else { 0.0 - rippope.BRIDGE_HALF }
-                draw_span(mut v, look.props, 40 + i * 2, x0, top, x0 + leg * 2.0, trim, 0.0 - rippope.BRIDGE_HALF, k, lit)
-                draw_span(mut v, look.props, 41 + i * 2, x0 + leg * 2.0, top + leg, x0, rippope.BRIDGE_HALF, if i == 2 { ROOM_HALF } else { 0.0 - rippope.BRIDGE_HALF }, k, lit)
-            }
-        }
-    }
-}
-
-/// What lies over the stone: gold inlay around the chosen room, firelight, looms on Z=0 Factory Floor,
-/// creature pools on demon floors, chests, and atmospheric mist.
-priv fn build_light_mesh(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, hue: ui.Color, f: campaign.Floor, w: f32, h: f32) -> rippope.Mesh {
-    let k = map_scale(w, h)
-    let m = rippope.Mesh.new(k)
-    let training = f.is_training_floor()
-    for room in 0..f.count {
-        let idx = f.first + room
-        let (x, y) = map_room_xy(f, room, w, h)
-        let st = world.campaign.status(idx)
-        m.move_to(x, y)
-        if idx == s.selected {
-            m.rim(ROOM_HALF, pal.warning)
-        } else if s.hovered is .Some(over) {
-            if over == idx {
-                m.rim(ROOM_HALF, ui.Color.with_alpha(pal.text_primary, 0.7))
-            }
-        }
-        if st == .Available {
-            let (fx, fy) = foe_spot(s, world, look, f, room, w, h)
-            if training {
-                m.glow(fx, fy - 16.0 * k, 58.0 * k, rippope.rgb(rippope.LAMP), 0.34)
-                m.move_to(fx, fy - 2.0 * k)
-                m.shadow(0.0, 0.0, 0.45)
-                paint_loom_station(mut m, pal, fx, fy + 2.0 * k, k, look.now_ns, room.to_f32() * 0.21)
-            } else {
-                m.glow(fx, fy - 14.0 * k, 62.0 * k, hue, 0.30)
-                m.move_to(fx, fy - 3.0 * k)
-                m.shadow(0.0, 0.0, 0.5)
-            }
-        } else if st == .Solved {
-            let (cx, foot) = prize_spot(s, world, look, f, room, w, h)
-            m.glow(cx, foot - 22.0 * k, 58.0 * k, rippope.rgb(rippope.GOLD), 0.26 + rippope.wave(look.now_ns, 3100, room.to_f32() * 0.19) * 0.04)
-        }
-    }
-    if s.hovered_entrance && world.campaign.entrance_target(s.view_floor).is_some() {
-        let (ex, ey) = map_entrance_xy(f, w, h)
-        m.move_to(ex, ey)
-        m.rim(LANDING_HALF, pal.warning)
-        m.glow(ex, ey - 6.0 * k, 56.0 * k, pal.warning, 0.28)
-    }
-    if s.hovered_stairs {
-        let (sx, sy) = map_stairs_xy(f, w, h)
-        m.move_to(sx, sy)
-        if world.campaign.stairs_target(s.view_floor).is_some() {
-            m.rim(LANDING_HALF, pal.warning)
-            m.glow(sx, sy - 6.0 * k, 56.0 * k, pal.warning, 0.28)
-        } else {
-            m.rim(LANDING_HALF, ui.Color.with_alpha(pal.text_secondary, 0.4))
-        }
-    }
-    for i in 0..f.count + 2 {
-        let (p, q, lit) = room_fires(s, world, look, f, i, w, h)
-        if lit {
-            let flick = rippope.wave(look.now_ns, 620, i.to_f32() * 0.23) * 4.0 + rippope.wave(look.now_ns, 230, i.to_f32() * 0.41) * 1.5
-            m.glow(p.x, p.y - 16.0 * k, (62.0 + flick) * k, rippope.rgb(rippope.LAMP), 0.34)
-            m.glow(q.x, q.y - 16.0 * k, (62.0 - flick) * k, rippope.rgb(rippope.LAMP), 0.34)
-        }
-    }
-    m.mist(w, h, if training { rippope.rgb(rippope.LAMP) } else { hue }, look.now_ns, 5)
-    m
-}
 
 fn paint_plaque(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, font: ui.Font, cx: f32, y: f32, pw: f32, ph: f32, fill: ui.Color, edge: ui.Color, label: str, ink: ui.Color) {
     let half = pw * 0.5
@@ -304,114 +20,6 @@ fn paint_plaque(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, font: ui.Font
         color: ink,
         font,
     })
-}
-
-/// Name plates over the finished stonework.
-priv fn paint_plates(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, f: campaign.Floor, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
-    let k = map_scale(w, h)
-    let training = f.is_training_floor()
-    let font = ui.Font { align: .Center, ..rippope.font(14.5, rippope.FACE_DISPLAY) }
-    let (ex, ey) = map_entrance_xy(f, w, h)
-    let (sx, sy) = map_stairs_xy(f, w, h)
-    let ph = 23.0 * std.num.clamp(k, 0.85, 1.05)
-    let sw = 136.0 * std.num.clamp(k, 0.85, 1.0)
-    let sh = 23.0 * std.num.clamp(k, 0.85, 1.04)
-    if world.campaign.entrance_target(s.view_floor).is_some() {
-        let fill = if s.hovered_entrance { rippope.tint(pal.bg_panel, pal.warning, 0.22) } else { pal.bg_panel }
-        let edge = if s.hovered_entrance { pal.warning } else { pal.trim }
-        let ink = if s.hovered_entrance { pal.trim_lit } else { pal.warning }
-        let up_lbl = if f.chapter == 0 && f.depth == 1 { "Lift to Floor" } else { "Stairs up" }
-        paint_plaque(mut v, pal, font, ex, ey + 44.0 * k, sw, sh, fill, edge, up_lbl, ink)
-    } else {
-        let ent_lbl = if training { "Factory Gate" } else { "Entrance" }
-        let _ = v.paint_text(ent_lbl, ui.PaintText { at: ui.Rect { x: ex - 60.0, y: ey + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font })
-    }
-    let full = world.campaign.floors[s.view_floor]
-    let target = world.campaign.stairs_target(s.view_floor)
-    if target.is_some() {
-        let fill = if s.hovered_stairs { rippope.tint(pal.bg_panel, pal.warning, 0.22) } else { pal.bg_panel }
-        let edge = if s.hovered_stairs { pal.warning } else { pal.trim }
-        let ink = if s.hovered_stairs { pal.trim_lit } else { pal.warning }
-        let down_lbl = if training { "Lift to Basement" } else { "Stairs open" }
-        paint_plaque(mut v, pal, font, sx, sy + 44.0 * k, sw, sh, fill, edge, down_lbl, ink)
-    } else if world.campaign.floor_open(s.view_floor) && world.campaign.passed(full) {
-        let _ = v.paint_text("District cleared", ui.PaintText {
-            at: ui.Rect { x: sx - 64.0, y: sy + 46.0 * k, w: 128.0, h: 19.0 }, color: pal.success, font,
-        })
-    } else {
-        let sealed_lbl = if training {
-            "Lift ${world.campaign.cleared_on(full)}/${full.quota()}"
-        } else {
-            "Sealed ${world.campaign.cleared_on(full)}/${full.quota()}"
-        }
-        let _ = v.paint_text(sealed_lbl, ui.PaintText {
-            at: ui.Rect { x: sx - 60.0, y: sy + 46.0 * k, w: 120.0, h: 19.0 }, color: pal.text_secondary, font,
-        })
-    }
-    let pw = 148.0 * std.num.clamp(k, 0.76, 1.06)
-    for room in 0..f.count {
-        let idx = f.first + room
-        let (cx, cy) = map_room_xy(f, room, w, h)
-        let st = world.campaign.status(idx)
-        let here = idx == s.selected
-        let edge = match st {
-            .Solved => pal.success,
-            .Available => if here { pal.trim_lit } else { pal.trim },
-            .Locked => pal.border_subtle,
-        }
-        let fill = if here { rippope.tint(pal.bg_panel, pal.accent, 0.20) } else { pal.bg_panel }
-        let ink = if st == .Locked { pal.text_muted } else { pal.text_primary }
-        paint_plaque(mut v, pal, font, cx, cy + PLATE_DY * k, pw, ph, fill, edge, world.lib.problems[idx].title, ink)
-    }
-}
-
-/// Where the creature (or loom station on Z=0) in `room` stands.
-priv fn foe_spot(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
-    let k = map_scale(w, h)
-    let (x, y) = map_room_xy(f, room, w, h)
-    if f.first + room == s.selected { (x + 40.0 * k, y + 8.0 * k) } else { (x, y + 18.0 * k) }
-}
-
-/// Where the chest or padlock in `room` touches the floor.
-priv fn prize_spot(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, room: u64, w: f32, h: f32) -> (f32, f32) {
-    let k = map_scale(w, h)
-    let (x, y) = map_room_xy(f, room, w, h)
-    if f.first + room == s.selected { (x + 34.0 * k, y + 14.0 * k) } else { (x, y + 20.0 * k) }
-}
-
-/// Where both braziers of place `i` stand and whether they burn.
-priv fn room_fires(s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, i: u64, w: f32, h: f32) -> (ui.canvas.Pt, ui.canvas.Pt, bool) {
-    let room = i < f.count
-    let (x, y) = if room { map_room_xy(f, i, w, h) } else { slot_xy(f, 0, i == f.count + 1, w, h) }
-    let lit = if room {
-        world.campaign.status(f.first + i) != .Locked
-    } else {
-        slot_lit(s, world, look, f, 0, i == f.count + 1)
-    }
-    let k = map_scale(w, h)
-    let dx = ((if room { ROOM_HALF } else { LANDING_HALF }) - 0.19) * 2.0 * rippope.ISO_HALF_W * k
-    (ui.canvas.Pt.new(x - dx, y - 18.0 * k), ui.canvas.Pt.new(x + dx, y - 18.0 * k), lit)
-}
-
-/// Braziers, chests and padlocks.
-priv fn draw_fixtures(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, f: campaign.Floor, w: f32, h: f32) {
-    let k = map_scale(w, h)
-    for i in 0..f.count + 2 {
-        let (p, q, lit) = room_fires(s, world, look, f, i, w, h)
-        rippope.draw_brazier(mut v, i * 2, look.props, p.x, p.y, k, look.now_ns, i.to_f32() * 0.23, lit)
-        rippope.draw_brazier(mut v, i * 2 + 1, look.props, q.x, q.y, k, look.now_ns, i.to_f32() * 0.23 + 0.4, lit)
-    }
-    for room in 0..f.count {
-        let (x, foot) = prize_spot(s, world, look, f, room, w, h)
-        match world.campaign.status(f.first + room) {
-            .Solved => {
-                rippope.draw_chest(mut v, room, look.props, room + 1 == f.count, x, foot, k)
-                v.canvas("glints_${room}", ui.Size { w, h }) { mut c, _ => rippope.paint_glints(mut c, x, foot, k, look.now_ns, room.to_f32() * 0.21) }
-            },
-            .Locked => rippope.draw_lock(mut v, room, look.props, x, foot, k),
-            .Available => {},
-        }
-    }
 }
 
 /// Embers drifting upward through the cutaway & floors, derived purely from the clock.
@@ -450,21 +58,6 @@ priv fn paint_cutaway_blueprint_strokes(mut c: ui.canvas.Ctx, pal: rippope.Palet
         let tx = cx - 40.0 + ti.to_f32() * 20.0
         let th: f32 = if ti == 2 { 8.0 } else { 4.5 }
         c.line(ui.canvas.Pt.new(tx, m), ui.canvas.Pt.new(tx, m + th), if ti == 2 { lit } else { fine })
-    }
-}
-
-/// Roman numeral label for 8-room Wings (`0 -> "I"` .. `7 -> "VIII"`).
-priv fn roman_wing(wing: u64) -> str {
-    match wing {
-        0 => "I",
-        1 => "II",
-        2 => "III",
-        3 => "IV",
-        4 => "V",
-        5 => "VI",
-        6 => "VII",
-        7 => "VIII",
-        _ => "${wing + 1}",
     }
 }
 
@@ -515,7 +108,17 @@ priv fn draw_floating_crest(s: State, world: rippope.World, pal: rippope.Palette
     let sub_col = if s.lens == .London { pal.text_secondary } else { zone_accent(pal, hue, zone) }
     let sub_st = v.style(rippope.small_text(sub_col))
     let badge_st = v.style(rippope.badge_style(pal, pal.trim_lit))
-    let open_now = world.campaign.open_problem_count()
+    // In a building it is this floor that counts; in the city, all of it.
+    let (cleared, open_here, rooms_here) = world.campaign.floor_status_summary(s.view_floor)
+    let state_txt = if s.lens == .London {
+        "${world.campaign.open_problem_count()} open"
+    } else if !world.campaign.floor_open(s.view_floor) {
+        "Sealed"
+    } else if open_here > 0 {
+        "${open_here} open"
+    } else {
+        "${cleared}/${rooms_here} cleared"
+    }
     let stratum = world.campaign.floor_stratum(s.view_floor, world.lib)
 
     let title_txt = if s.lens == .London {
@@ -523,20 +126,13 @@ priv fn draw_floating_crest(s: State, world: rippope.World, pal: rippope.Palette
     } else {
         district_title(world, floor.chapter)
     }
-    let wings = floor.wing_count()
-    let wing_suffix = if wings > 1 {
-        " · Wing ${roman_wing(floor_active_wing(s, floor))}/${wings}"
-    } else {
-        ""
-    }
     let sub_txt = match s.lens {
-        .London => "${district_title(world, floor.chapter)} · ${london_district_rating_band(floor.chapter)} · Click any district",
+        .London => "${district_title(world, floor.chapter)} · ${london_district_rating_band(floor.chapter)} · Drag to look around",
         .Cutaway => if floor.is_training_floor() {
             "Z=0 · ${stratum} · No Demons"
         } else {
-            "Z=${floor.z_level()} · ${stratum}${wing_suffix}"
+            "Z=${floor.z_level()} · ${stratum}"
         },
-        .Floor => "Z=${floor.z_level()} · ${stratum}${wing_suffix} · ${world.campaign.cleared_on(floor)}/${floor.count}",
     }
 
     v.col("hud_crest_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: 16.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { v =>
@@ -544,35 +140,26 @@ priv fn draw_floating_crest(s: State, world: rippope.World, pal: rippope.Palette
             rippope.ornate_corners(mut v, pal)
             v.row("crest_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
                 v.text("realm", title_txt, title_st)
-                v.text("open_badge", "${open_now} open", badge_st)
+                v.text("open_badge", state_txt, badge_st)
             }
             v.text("topic", sub_txt, sub_st)
         }
     }
 }
 
-/// Top-right floating instrument lens pills (`Z-Cutaway` · `Floor Rooms` · `London 3D` + `All Z` / `Reset`).
-priv fn draw_floating_lens_pills(s: State, pal: rippope.Palette, mut v: ui.View<rippope.Msg>) {
+/// The one button in the top right corner: back to London from a building, and back to all of London from a part of it.
+priv fn draw_back_button(s: State, pal: rippope.Palette, mut v: ui.View<rippope.Msg>) {
+    if s.lens == .London && !s.close {
+        return
+    }
     let tray = v.style(ui.Style { blocks_input: true, ..rippope.floating_glass_style(pal, ui.Insets.xy(7.0, 6.0)) })
-    let pill_off = v.style(rippope.pill_tab_style(pal, false))
-    let pill_on = v.style(rippope.pill_tab_style(pal, true))
-    let show_reset = (s.lens == .Cutaway && !cutaway_is_hero_angle(s.cutaway_cam))
-        || (s.lens == .London && !london_is_default_angle(s.london_cam))
-
-    v.col("hud_lens_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets { left: 0.0, top: 14.0, right: 16.0, bottom: 0.0 } }) { v =>
-        v.row("lens_tabs", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: tray }) { v =>
-            v.button_styled("lens_cutaway", "Z-Cutaway", if s.lens == .Cutaway { pill_on } else { pill_off }, .Map { msg: .SetLens { lens: .Cutaway } })
-            v.button_styled("lens_floor", "Floor Rooms", if s.lens == .Floor { pill_on } else { pill_off }, .Map { msg: .SetLens { lens: .Floor } })
-            v.button_styled("lens_london", "London 3D", if s.lens == .London { pill_on } else { pill_off }, .Map { msg: .SetLens { lens: .London } })
-            if s.lens == .Cutaway {
-                let xray_lbl = if s.xray_all_z { "All Z" } else { "Focus Z" }
-                v.button_styled("lens_xray", xray_lbl, if s.xray_all_z { pill_on } else { pill_off }, .Map { msg: .ToggleXRay })
-            }
-            if s.close && s.lens != .Floor {
-                v.button_styled("zoom_out", if s.lens == .London { "Whole city" } else { "Whole building" }, pill_off, .Map { msg: .ZoomOut })
-            }
-            if show_reset {
-                v.button_styled("reset_cam", "Reset", pill_off, .Map { msg: .ResetCam })
+    let pill = v.style(rippope.pill_tab_style(pal, true))
+    v.col("hud_back_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets { left: 0.0, top: 14.0, right: 16.0, bottom: 0.0 } }) { v =>
+        v.row("back_tray", ui.Box { w: .Hug, h: .Hug, align: .Center, style: tray }) { v =>
+            if s.lens == .London {
+                v.button_styled("back_out", "← All of London", pill, .Map { msg: .ZoomOut })
+            } else {
+                v.button_styled("back_london", "← Back to London", pill, .Map { msg: .SetLens { lens: .London } })
             }
         }
     }
@@ -657,6 +244,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
 
     let floors = cutaway_visible_floors(world.campaign, s.view_floor)
     let strata = world.campaign.chapter_strata(ch, world.lib)
+    let tall = strata.len() > floors.len()
     let cur_fam = world.campaign.floor_stratum_family(s.view_floor, world.lib)
 
     v.col("hud_rail_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: 16.0, top: 106.0, right: 0.0, bottom: 16.0 } }) { v =>
@@ -678,7 +266,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
                 let stop_st = v.style(ui.Style { pad: ui.Insets.xy(9.0, 5.5), ..rippope.elevator_stop_style(pal, here, open, accent) })
                 let z_name_st = v.style(rippope.text_style(if here { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 12.8, rippope.FACE_DISPLAY))
                 let z_cnt_st = v.style(rippope.small_text(if here { pal.trim_lit } else if open { pal.text_secondary } else { pal.text_muted }))
-                let z_stratum_st = v.style(rippope.text_style(if here { accent } else if open { pal.text_secondary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
+                let z_stratum_st = v.style(rippope.text_style(if here { pal.text_primary } else if open { pal.text_secondary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
                 let marker = if here { "◆ " } else if open { "◇ " } else { "· " }
                 let stratum = world.campaign.floor_stratum(fi, world.lib)
 
@@ -687,7 +275,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
                     v.row("z_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                         v.text("z_lbl", "${marker}Z=${fl.z_level()}", z_name_st)
                         let cnt_txt = if open {
-                            if avail > 0 { "${solved}/${total} · ${avail}" } else { "${solved}/${total} ✓" }
+                            if avail > 0 { "${avail} open" } else { "${solved}/${total} ✓" }
                         } else {
                             "Sealed"
                         }
@@ -701,13 +289,12 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
                 }
             }
 
-            // 1-click Stratum Jump list: all 11 Red Hook floors (Z=0 Looms + 10 unique basements B1..B10)
-            // and rating-tier jumps across multi-stratum Codeforces districts.
-            if strata.len() > 1 {
+            // The other buildings have no floors but the three above.
+            if tall {
                 rippope.brass_divider(mut v, pal, inner_w, "rail_div_strata")
                 v.row("strata_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                    v.text("strata_hdr", if ch == 0 { "BASEMENTS" } else { "STRATUM JUMP" }, sect_st)
-                    v.text("strata_cnt", "${world.campaign.chapter_floors(ch).len()}F", v.style(rippope.small_text(pal.text_muted)))
+                    v.text("strata_hdr", "ALL FLOORS", sect_st)
+                    v.text("strata_cnt", "${strata.len()}", v.style(rippope.small_text(pal.text_muted)))
                 }
                 let list_h: f32 = std.num.min(206.0, strata.len().to_f32() * 26.0)
                 v.scroll("strata_scroll", ui.Box { w: .Fill, h: .Fixed { pt: list_h }, gap: 3.0 }) { v =>
@@ -719,7 +306,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
                         let accent = if open { zone_accent(pal, world.hue(ch), tf.zone()) } else { pal.border_subtle }
                         let chip_st = v.style(stratum_chip_style(pal, is_cur, open, accent))
                         let lbl_st = v.style(rippope.text_style(if is_cur { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
-                        let z_st = v.style(rippope.text_style(if is_cur { accent } else { pal.text_muted }, 10.0, ui.FACE_MEDIUM))
+                        let z_st = v.style(rippope.text_style(if is_cur { pal.text_primary } else { pal.text_muted }, 10.0, ui.FACE_MEDIUM))
                         let dot = if is_cur { "◆ " } else if open { "◇ " } else { "· " }
                         let jump_lbl = if ch == 0 && tf.depth >= 1 {
                             world.campaign.floor_stratum(target_floor, world.lib)
@@ -740,7 +327,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
             if !hops.is_empty() {
                 rippope.brass_divider(mut v, pal, inner_w, "rail_div_bot")
                 v.text("routes_hdr", "London Districts", sect_st)
-                let max_hops: u64 = if strata.len() > 1 { 3 } else { 4 }
+                let max_hops: u64 = if tall { 3 } else { 4 }
                 let lim = std.num.min(hops.len(), max_hops)
                 for hi in 0..lim {
                     let ci = hops[hi]
@@ -788,7 +375,7 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                     v.text("f_badge", if copen { "${cavail} open" } else { "Sealed" }, tag_st)
                 }
                 v.row("foot_meta", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
-                    v.text("f_state", "${chapter.title} · ${cdone}/${ctot} · ${cfloors}F", meta_st)
+                    v.text("f_state", "${cdone}/${ctot} cleared · ${cfloors} floors", meta_st)
                     v.text("f_band", london_district_rating_band(floor.chapter), band_st)
                 }
                 rippope.brass_divider(mut v, pal, inner_w, "folio_div")
@@ -804,8 +391,7 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                     }
                 }
                 v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .End, gap: 8.0 }) { v =>
-                    v.button_styled("enter_floor_btn", "Floor Rooms", ghost, .Map { msg: .SetLens { lens: .Floor } })
-                    v.button_styled("inspect_cut_btn", "Inspect Z-Cutaway ↵", primary, .Map { msg: .SetLens { lens: .Cutaway } })
+                    v.button_styled("inspect_cut_btn", "Go inside ↵", primary, .Map { msg: .SetLens { lens: .Cutaway } })
                 }
             } else {
                 let idx = s.selected
@@ -813,7 +399,7 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                 let st = world.campaign.status(idx)
                 let zone = floor.zone()
                 let z_tone = zone_accent(pal, hue, zone)
-                let stratum = if !p.stratum.is_empty() { p.stratum.clone() } else { world.campaign.floor_stratum(s.view_floor, world.lib) }
+                let stratum = world.campaign.floor_stratum(s.view_floor, world.lib)
                 let zone_badge_st = v.style(rippope.stratum_pill_style(pal, z_tone))
                 let st_col = match st {
                     .Solved => pal.success,
@@ -834,47 +420,36 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                         if p.rating > 0 {
                             let rat_st = v.style(rippope.rating_badge_style(pal, p.rating))
                             v.text("f_rating", "CF ${p.rating}", rat_st)
+                        } else {
+                            v.text("f_rating", "Unrated", v.style(rippope.badge_style(pal, pal.text_secondary)))
                         }
                         v.text("f_state", st_lbl, st_badge_st)
                     }
                 }
                 v.row("foot_tags", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 5.0 }) { v =>
-                    v.text("f_zone", "Z=${floor.z_level()} · ${stratum}", zone_badge_st)
-                    let max_tags = std.num.min(p.tags.len(), 3)
-                    for ti in 0..max_tags {
-                        v.text("f_tag_${ti}", p.tags[ti], chip_st)
-                    }
-                }
-                if floor.wing_count() > 1 {
-                    let cur_wing = floor_active_wing(s, floor)
-                    let w_lbl_st = v.style(rippope.small_text(pal.trim_lit))
-                    v.row("foot_wings", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0 }) { v =>
-                        v.text("w_lbl", "WING", w_lbl_st)
-                        for wi in 0..floor.wing_count() {
-                            let is_w = wi == cur_wing
-                            let w_st = v.style(ui.Style {
-                                color: .Some(if is_w { pal.brass_glow } else { pal.text_secondary }),
-                                hover_color: .Some(pal.brass_glow),
-                                font: rippope.font(11.0, rippope.FACE_DISPLAY),
-                                bg: .Some(if is_w {
-                                    render.made_of(rippope.tint(pal.bg_panel_elev, z_tone, 0.30), .Plaque)
-                                } else {
-                                    ui.Color.with_alpha(pal.bg_well, 0.72)
-                                }),
-                                hover_bg: .Some(render.made_of(rippope.tint(pal.bg_panel_elev, z_tone, 0.22), .Plaque)),
-                                border: .Some(if is_w { pal.trim_lit } else { ui.Color.with_alpha(pal.trim, 0.52) }),
-                                hover_border: .Some(pal.trim_lit),
-                                border_w: 1.0,
-                                radius: 4.0,
-                                pad: ui.Insets.xy(7.0, 2.0),
-                            })
-                            v.button_styled("wing_${wi}", roman_wing(wi), w_st, .Map { msg: .SelectWing { floor: s.view_floor, wing: wi } })
+                    let zone_txt = "Z=${floor.z_level()} · ${stratum}"
+                    v.text("f_zone", zone_txt, zone_badge_st)
+                    // As many topics as fit beside it, or each would break into two lines.
+                    let free = inner_w - v.measure_text(zone_txt, rippope.font(10.5, ui.FACE_SEMIBOLD)) - 16.0
+                    let topics = topics_of(p)
+                    for ti in 0..topics.len() {
+                        let topic = short_topic(topics[ti])
+                        free -= v.measure_text(topic, rippope.font(10.5, ui.FACE_MEDIUM)) + 19.0
+                        if free < 0.0 {
+                            break
                         }
+                        v.text("f_tag_${ti}", topic, chip_st)
                     }
                 }
                 rippope.brass_divider(mut v, pal, inner_w, "folio_div")
+                let way_in = world.campaign.way_in(s.view_floor)
                 let hint = if st == .Locked {
-                    "Clear any room within three steps behind this one to unseal it."
+                    if way_in is .Some((gate, more)) {
+                        let g = world.campaign.floors[gate]
+                        "This floor is sealed. The way here starts in ${district_short_name(world, g.chapter)}, Z=${g.z_level()}: clear ${more} more there."
+                    } else {
+                        "Clear one of the two problems before this one at the same machine to open it."
+                    }
                 } else if p.summary.is_empty() {
                     "Read the full problem statement on ${world.site(idx)}."
                 } else {
@@ -884,7 +459,7 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                 v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
                     v.row("foot_utils", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
                         if !p.id.starts_with("redhook/") {
-                            v.button_styled("cses_btn", "Open ${world.site(idx)}", ghost, .OpenStatement { idx })
+                            v.button_styled("cses_btn", "Statement", ghost, .OpenStatement { idx })
                         }
                         v.button_styled("toggle_solved_btn", if st == .Solved { "Unmark" } else { "Mark cleared" }, ghost, .MarkCleared { idx })
                     }
@@ -897,20 +472,15 @@ priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, 
                             "Enter Battle ↵"
                         }
                         v.button_styled("open_node_btn", go_lbl, primary, .Enter { idx })
-                    } else if s.lens == .Cutaway {
-                        v.button_styled("open_floor_btn", "Floor Rooms", ghost, .Map { msg: .SetLens { lens: .Floor } })
+                    } else {
+                        // Showing the floor that is on show steps away from it, so stay with a problem instead.
+                        let msg: Msg = if way_in is .Some((gate, _)) { .View { floor: gate } } else { .PickRoom { idx: world.campaign.next_room(s.view_floor) } }
+                        v.button_styled("find_open_btn", "Go to open problems", primary, .Map { msg })
                     }
                 }
             }
         }
     }
-}
-
-/// Fits the painted abyss behind the rooms over the whole canvas.
-priv fn abyss_rect(w: f32, h: f32) -> ui.Rect {
-    let ratio: f32 = 1600.0 / 905.0
-    let (aw, ah) = if w / std.num.max(h, 1.0) > ratio { (w, w / ratio) } else { (h * ratio, h) }
-    ui.Rect { x: (w - aw) * 0.5, y: (h - ah) * 0.5, w: aw, h: ah }
 }
 
 /// The city, with `plate` where the camera sees it. `pins` fades what is written over it.
@@ -920,12 +490,22 @@ priv fn draw_london_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope.
         if pins > 0.0 {
             let faded = v.style(ui.Style { opacity: pins })
             v.stack("london_pins", ui.Box { w: .Fill, h: .Fill, style: faded }) { v =>
+                let plates = shown_plates(s, world, plate, w, h, mut v)
                 v.col("london_overlay", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    let mesh = build_london_plate_overlay_mesh(s, world, look, pal, plate)
-                    v.tris(mesh.tris)
+                    let routes = build_london_routes(s, world, plate)
+                    v.tris(routes.tris)
+                    if s.hovered_chapter is .Some(ci) {
+                        let outline = build_district_outline(ci, plate)
+                        v.tris(outline.tris)
+                    }
+                    let marks = build_district_marks(s, world, look, plates, plate)
+                    v.tris(marks.tris)
                 }
                 v.col("london_plates", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    paint_london_plate_crests(s, world, pal, plate, w, h, mut v)
+                    paint_district_plates(s, world, plates, false, w, mut v)
+                }
+                v.col("london_top_plate", ui.Box { w: .Fill, h: .Fill }) { v =>
+                    paint_district_plates(s, world, plates, true, w, mut v)
                 }
             }
         }
@@ -994,7 +574,7 @@ priv fn draw_redhook_floors(mut v: ui.View<rippope.Msg>, s: State, world: rippop
                 if slot <= -1.0 || slot >= 3.0 || (resting && f.depth == 0) {
                     continue
                 }
-                let shade = v.spring("shade_${i}", cutaway_z_layer_opacity(s, i, here, c.floor_open(all[i])), travel())
+                let shade = v.spring("shade_${i}", cutaway_z_layer_opacity(i, here, c.floor_open(all[i])), travel())
                 let baked: f32 = if f.depth == 0 { 0.0 } else { 1.0 }
                 let at = ui.Rect { x: plate.x, y: plate.y - top + (slot - baked) * CUTAWAY_SLOT_DV * plate.h, w: plate.w, h: plate.h }
                 draw_cutaway_picture(mut v, "cutaway_slot", i, look, if f.depth == 0 { "cutaway_z0" } else { cutaway_basement_prop(f.depth) }, at, shade * alpha)
@@ -1003,9 +583,15 @@ priv fn draw_redhook_floors(mut v: ui.View<rippope.Msg>, s: State, world: rippop
     }
     if resting {
         // The lamps of the loom floor hang up among the roof trusses.
-        let shade = v.spring("shade_looms", cutaway_z_layer_opacity(s, 0, here, true), travel())
+        let shade = v.spring("shade_looms", cutaway_z_layer_opacity(0, here, true), travel())
         draw_cutaway_picture(mut v, "cutaway_looms", 0, look, "cutaway_z0", plate, shade * alpha)
     }
+}
+
+/// Where the markers and cards of a building seen at `seen` go. They ride along with the floors they belong to.
+priv fn pinned_rect(s: State, c: campaign.State, shot: Shot, seen: ui.Rect) -> ui.Rect {
+    let ride = if c.floors[s.view_floor].chapter == 0 { window_start(c, s.view_floor).to_f32() - shot.scroll } else { 0.0 }
+    ui.Rect { x: seen.x, y: seen.y + ride * CUTAWAY_SLOT_DV * seen.h, w: seen.w, h: seen.h }
 }
 
 /// The open building, with `seen` where the camera sees its plate. `paper` fades the sheet it is drawn on, and `pins`
@@ -1048,17 +634,39 @@ priv fn draw_cutaway_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope
     if pins <= 0.0 {
         return
     }
-    // Markers ride along with the floors they belong to.
-    let ride = if chapter == 0 { window_start(world.campaign, s.view_floor).to_f32() - shot.scroll } else { 0.0 }
-    let pinned = ui.Rect { x: seen.x, y: seen.y + ride * CUTAWAY_SLOT_DV * seen.h, w: seen.w, h: seen.h }
+    let pinned = pinned_rect(s, world.campaign, shot, seen)
+    let cards = machine_cards(s, world.campaign, pinned, w, h)
+    // The small cards make room for the full ones as the camera moves in on a floor.
+    let near = seen.w / cutaway_plate_rect(w, h).w
     let faded = v.style(ui.Style { opacity: pins })
+    let small = v.style(ui.Style { opacity: std.num.clamp((1.2 - near) * 7.0, 0.0, 1.0) })
     v.stack("cutaway_pins", ui.Box { w: .Fill, h: .Fill, style: faded }) { v =>
         v.col("cutaway_lights", ui.Box { w: .Fill, h: .Fill }) { v =>
-            let mesh = build_cutaway_plate_light_mesh(s, world, look, pinned)
-            v.tris(mesh.tris)
+            let leaders = build_floor_leaders(s, world, pinned)
+            v.tris(leaders.tris)
+            let marks = build_machine_marks(s, world, look, cards)
+            v.tris(marks.tris)
         }
-        v.col("cutaway_plates", ui.Box { w: .Fill, h: .Fill }) { v =>
-            paint_cutaway_plate_overlays(s, world, pinned, w, h, mut v)
+        v.col("cutaway_tags", ui.Box { w: .Fill, h: .Fill }) { v =>
+            paint_floor_tags(s, world, pinned, mut v)
+        }
+        v.col("cutaway_chips", ui.Box { w: .Fill, h: .Fill, style: small }) { v =>
+            paint_machine_cards(s, world, cards, false, false, w, mut v)
+        }
+        v.col("cutaway_cards", ui.Box { w: .Fill, h: .Fill }) { v =>
+            paint_machine_cards(s, world, cards, true, false, w, mut v)
+        }
+        v.col("cutaway_top_chip", ui.Box { w: .Fill, h: .Fill, style: small }) { v =>
+            paint_machine_cards(s, world, cards, false, true, w, mut v)
+        }
+        v.col("cutaway_top_card", ui.Box { w: .Fill, h: .Fill }) { v =>
+            paint_machine_cards(s, world, cards, true, true, w, mut v)
+        }
+        if open_list(s, world.campaign, cards, w, h) is .Some(list) {
+            let opened = v.style(ui.Style { opacity: std.num.clamp((near - 1.0) * 8.0, 0.0, 1.0) })
+            v.col("cutaway_list", ui.Box { w: .Fill, h: .Fill, style: opened }) { v =>
+                paint_machine_list(s, world, list, mut v)
+            }
         }
         v.canvas("cutaway_blueprint", ui.Size { w, h }) { mut c, _ =>
             paint_cutaway_blueprint_strokes(mut c, pal, w, h)
@@ -1066,76 +674,7 @@ priv fn draw_cutaway_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope
     }
 }
 
-/// The rooms of the floor on show, with the hero, the creatures and the prizes in them.
-priv fn draw_floor_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, canvas_w: f32, canvas_h: f32) {
-    let floor = world.campaign.floors[s.view_floor]
-    let hue = world.hue(floor.chapter)
-    let k = map_scale(canvas_w, canvas_h)
-    let vf = floor_wing_view(floor, floor_active_wing(s, floor))
-    rippope.draw_prop(mut v, "abyss", 0, look.props, "abyss", abyss_rect(canvas_w, canvas_h))
-    v.col("haze", ui.Box { w: .Fill, h: .Fill }) { v =>
-        let wash = if vf.is_training_floor() { rippope.rgb(rippope.LAMP) } else { hue }
-        rippope.slab(mut v, 0.0, 0.0, canvas_w, canvas_h, ui.Color.with_alpha(wash, if vf.is_training_floor() { 0.09 } else { 0.055 }), 0.0)
-        let mesh = rippope.Mesh.new(k)
-        mesh.mist(canvas_w, canvas_h, wash, look.now_ns, 0)
-        rippope.recess(mut mesh, 0.0, 0.0, canvas_w, canvas_h, 54.0)
-        v.tris(mesh.tris)
-    }
-    v.col_rev("stone", floor_key(s, world, look, vf, canvas_w, canvas_h), ui.Box { w: .Fill, h: .Fill }) { v =>
-        v.stack("floor", ui.Box { w: .Fill, h: .Fill }) { v =>
-            draw_floor(mut v, s, world, look, vf, canvas_w, canvas_h)
-        }
-    }
-    let has_hero = s.selected >= vf.first && s.selected < vf.first + vf.count
-    let hero_px: f32 = 0.0
-    let hero_py: f32 = 0.0
-    if has_hero {
-        let (hx, hy) = map_room_xy(vf, s.selected - vf.first, canvas_w, canvas_h)
-        let walk = ui.motion.Token {
-            enter: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
-            exit: ui.motion.Spring { duration: 0.38, bounce: 0.12 },
-        }
-        hero_px = v.spring("hero_x", hx - 36.0 * k, walk)
-        hero_py = v.spring("hero_y", hy + 18.0 * k, walk)
-    }
-    v.col("light", ui.Box { w: .Fill, h: .Fill }) { v =>
-        let mesh = build_light_mesh(s, world, look, pal, hue, vf, canvas_w, canvas_h)
-        if has_hero {
-            mesh.move_to(hero_px, hero_py - 2.0 * k)
-            mesh.shadow(0.0, 0.0, 0.44)
-        }
-        v.tris(mesh.tris)
-    }
-    draw_fixtures(mut v, s, world, look, vf, canvas_w, canvas_h)
-    let hero_drawn = !has_hero
-    let training = vf.is_training_floor()
-    for pass_behind in [true, false] {
-        if !training {
-            for room in 0..vf.count {
-                let idx = vf.first + room
-                if world.campaign.status(idx) == .Available {
-                    let (x, y) = foe_spot(s, world, look, vf, room, canvas_w, canvas_h)
-                    if (y <= hero_py) == pass_behind {
-                        let kind = rippope.foe_for(world, idx)
-                        rippope.draw_foe(mut v, "foe_${room}", look.foe_art, kind, x, y, (if kind.is_boss() { 112.0 } else { 84.0 }) * k, 1.0, look.now_ns, room.to_f32() * 0.17)
-                    }
-                }
-            }
-        }
-        if pass_behind && !hero_drawn {
-            rippope.draw_hero_sprite(mut v, "hero_at", look.hero_art, .Idle, hero_px, hero_py, 98.0 * k, look.now_ns)
-            hero_drawn = true
-        }
-    }
-    v.col("plates", ui.Box { w: .Fill, h: .Fill }) { v =>
-        paint_plates(s, world, look, pal, vf, canvas_w, canvas_h, mut v)
-    }
-    v.col("embers", ui.Box { w: .Fill, h: .Fill }) { v =>
-        paint_embers(s, world, look, pal, canvas_w, canvas_h, mut v)
-    }
-}
-
-/// Draws the full-bleed Blender 3D Z-Cutaway, Floor Rooms, or 3D London map with floating diegetic HUD.
+/// Draws the open building or the city, with the panels floating over it.
 /// `presence` is 1, or on its way there while the player steps back out of a room.
 pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, mut v: ui.View<rippope.Msg>) {
     let pal = look.pal
@@ -1147,11 +686,9 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
     let stage = v.style(ui.Style { bg: .Some(pal.bg_app), clip_children: true })
 
     if !look.covered {
-        v.key(ui.KeyIn.Escape, ui.Mods {}, if s.close && s.lens != .Floor { .Map { msg: .ZoomOut } } else { .ToggleMap })
+        v.key(ui.KeyIn.Escape, ui.Mods {}, if s.close { .Map { msg: .ZoomOut } } else { .ToggleMap })
         v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods {}, .Map { msg: .SetLens { lens: .Cutaway } })
-        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods {}, .Map { msg: .SetLens { lens: .Floor } })
-        v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods {}, .Map { msg: .SetLens { lens: .London } })
-        v.key(ui.KeyIn.Char { ch: 120u32 }, ui.Mods {}, .Map { msg: .ToggleXRay })
+        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods {}, .Map { msg: .SetLens { lens: .London } })
         v.key(ui.KeyIn.Up, ui.Mods {}, .Map { msg: .StepFloor { down: false } })
         v.key(ui.KeyIn.Down, ui.Mods {}, .Map { msg: .StepFloor { down: true } })
         v.key(ui.KeyIn.Right, ui.Mods {}, .Map { msg: .Step { forward: true } })
@@ -1159,7 +696,6 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
         match s.lens {
             .London => v.key(ui.KeyIn.Enter, ui.Mods {}, .Map { msg: .SetLens { lens: .Cutaway } }),
             .Cutaway => v.key(ui.KeyIn.Enter, ui.Mods {}, .Enter { idx: s.selected }),
-            .Floor => v.key(ui.KeyIn.Enter, ui.Mods {}, .Enter { idx: s.selected }),
         }
     }
 
@@ -1174,27 +710,41 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
             let (plate, seen) = match s.lens {
                 .London => (london_plate_rect(canvas_w, canvas_h), shot.london),
                 .Cutaway => (cutaway_plate_rect(canvas_w, canvas_h), shot.cutaway),
-                .Floor => (ui.Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h }, shot.rooms),
             }
+            // A list takes the pointer before the cards do, and a card before the machine behind it.
+            let cards = if s.lens == .Cutaway {
+                machine_cards(s, world.campaign, pinned_rect(s, world.campaign, shot, seen), canvas_w, canvas_h)
+            } else {
+                []
+            }
+            // A plate stands for its district: what happens on it happens at the district's marker.
+            let plates = if s.lens == .London { shown_plates(s, world, seen, canvas_w, canvas_h, mut v) } else { [] }
+            let (w, h) = (canvas_w, canvas_h)
+            let list = open_list(s, world.campaign, cards, w, h)
             v.on_input { move ev =>
-                let (x, y) = resting_xy(plate, seen, ev.x, ev.y)
+                let (x, y) = if plate_at(plates, ev.x, ev.y) is .Some(ci) { london_plate_xy(plate, ci) } else { resting_xy(plate, seen, ev.x, ev.y) }
+                let row: Option<u64> = if list is .Some(l) { l.problem_at(ev.x, ev.y) } else { .None }
+                let card = card_at(cards, ev.x, ev.y)
                 match move ev.kind {
-                    .Move => if s.lens == .Floor {
-                        .Send(.Map { msg: .Hover { x, y, w: canvas_w, h: canvas_h } })
+                    .Move => if s.grip.is_some() {
+                        .Send(.Map { msg: .Drag { x: ev.x, y: ev.y, w, h } })
+                    } else if row is .Some(idx) {
+                        .Send(.Map { msg: .PointRoom { idx } })
+                    } else if card is .Some((floor, machine)) {
+                        .Send(.Map { msg: .PointMachine { floor, machine } })
                     } else {
-                        .Send(.Map { msg: .OrbitMove { x, y, w: canvas_w, h: canvas_h } })
+                        .Send(.Map { msg: .Hover { x, y, w, h } })
                     },
-                    .Down { .. } => if s.lens == .Floor {
-                        .Send(.Map { msg: .Click { x, y, w: canvas_w, h: canvas_h } })
+                    .Down { .. } => .Send(.Map { msg: .Press { x: ev.x, y: ev.y, w, h } }),
+                    .Up { .. } => if row is .Some(idx) {
+                        .Send(.Map { msg: .PickRoom { idx } })
+                    } else if card is .Some((floor, machine)) {
+                        .Send(.Map { msg: .PickMachine { floor, machine } })
                     } else {
-                        .Send(.Map { msg: .OrbitDown { x, y, w: canvas_w, h: canvas_h } })
+                        .Send(.Map { msg: .Release { x, y, w, h } })
                     },
-                    .Up { .. } | .Cancel => if s.lens == .Floor {
-                        .Pass
-                    } else {
-                        .Send(.Map { msg: .OrbitUp { x, y, w: canvas_w, h: canvas_h } })
-                    },
-                    .Leave => .Send(.Map { msg: .Leave }),
+                    .Wheel { dy, .. } => .Send(.Map { msg: .Scroll { x: ev.x, y: ev.y, dy, w, h } }),
+                    .Leave | .Cancel => .Send(.Map { msg: .Leave }),
                     _ => .Pass,
                 }
             }
@@ -1202,7 +752,7 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
 
         // Layer 1..4: Floating Victorian Diegetic Game HUD (zero boxy website chrome!)
         draw_floating_crest(s, world, pal, floor, mut v)
-        draw_floating_lens_pills(s, pal, mut v)
+        draw_back_button(s, pal, mut v)
         draw_floating_elevator_rail(s, world, pal, floor, mut v)
         draw_floating_folio(s, world, look, pal, floor, mut v)
     }

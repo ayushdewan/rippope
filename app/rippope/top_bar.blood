@@ -86,26 +86,6 @@ priv fn rail_district_name(s: AppState, chapter: u64) -> str {
     }
 }
 
-/// Short Roman numeral label for 8-room Wing pagination (0 -> "I", 1 -> "II", ...).
-priv fn wing_roman(wing: u64) -> str {
-    match wing {
-        0 => "I",
-        1 => "II",
-        2 => "III",
-        3 => "IV",
-        4 => "V",
-        5 => "VI",
-        6 => "VII",
-        7 => "VIII",
-        _ => "${wing + 1}",
-    }
-}
-
-/// Active wing index for floor `f` given a focused room `room_idx`.
-priv fn active_wing_of(f: campaign.Floor, room_idx: u64) -> u64 {
-    if room_idx >= f.first && room_idx < f.first + f.count { f.wing_of(room_idx) } else { 0u64 }
-}
-
 /// Active district + stratum/Z-elevation telemetry label and accent color for a floor in Map view.
 priv fn floor_telemetry(s: AppState, fi: u64, pal: Palette) -> (str, ui.Color) {
     if s.world.campaign.floors.is_empty() {
@@ -116,12 +96,6 @@ priv fn floor_telemetry(s: AppState, fi: u64, pal: Palette) -> (str, ui.Color) {
     let district = rail_district_name(s, f.chapter)
     let stratum = s.world.campaign.floor_stratum(idx, s.world.lib)
     let family = s.world.campaign.floor_stratum_family(idx, s.world.lib)
-    let wing_tag = if f.wing_count() > 1 {
-        let w = active_wing_of(f, s.map.selected)
-        " · Wing ${wing_roman(w)}"
-    } else {
-        ""
-    }
     let (elev, tone) = match f.zone() {
         .TrainingFloor => (
             if !stratum.is_empty() { "Z=0 · ${stratum}" } else { "Z=0 · Syntax Looms" },
@@ -130,34 +104,34 @@ priv fn floor_telemetry(s: AppState, fi: u64, pal: Palette) -> (str, ui.Color) {
         .DeepVault => (
             if f.chapter == 0 {
                 if !stratum.is_empty() {
-                    "Z=${f.z_level()} · ${stratum}${wing_tag}"
+                    "Z=${f.z_level()} · ${stratum}"
                 } else {
-                    "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+                    "Z=${f.z_level()} · B${f.depth}"
                 }
             } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                "Z=${f.z_level()} · ${family}${wing_tag}"
+                "Z=${f.z_level()} · ${family}"
             } else {
-                "Z=${f.z_level()}${wing_tag}"
+                "Z=${f.z_level()}"
             },
             if f.chapter == 0 { rgb(0xC084FCu32) } else { s.world.hue(f.chapter) },
         ),
         .DemonBasement => (
             if f.chapter == 0 {
                 if !stratum.is_empty() {
-                    "Z=${f.z_level()} · ${stratum}${wing_tag}"
+                    "Z=${f.z_level()} · ${stratum}"
                 } else {
-                    "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+                    "Z=${f.z_level()} · B${f.depth}"
                 }
             } else if f.depth == 0 {
                 if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                    "Z=0 · ${family}${wing_tag}"
+                    "Z=0 · ${family}"
                 } else {
-                    "Z=0${wing_tag}"
+                    "Z=0"
                 }
             } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                "Z=${f.z_level()} · ${family}${wing_tag}"
+                "Z=${f.z_level()} · ${family}"
             } else {
-                "Z=${f.z_level()}${wing_tag}"
+                "Z=${f.z_level()}"
             },
             if f.chapter == 0 { pal.accent } else { s.world.hue(f.chapter) },
         ),
@@ -181,15 +155,10 @@ priv fn editor_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
     if f.chapter == 0 {
         let stratum = s.world.campaign.floor_stratum(fi, s.world.lib)
         let tone = if f.zone() == .DeepVault { rgb(0xC084FCu32) } else { pal.accent }
-        let wing_tag = if f.wing_count() > 1 {
-            " · W${active_wing_of(f, s.world.room) + 1}/${f.wing_count()}"
-        } else {
-            ""
-        }
         let lbl = if !stratum.is_empty() {
-            "Z=${f.z_level()} · ${stratum}${wing_tag}"
+            "Z=${f.z_level()} · ${stratum}"
         } else {
-            "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+            "Z=${f.z_level()} · B${f.depth}"
         }
         return ("${district} · ${lbl}", tone)
     }
@@ -244,7 +213,6 @@ priv fn bar_key(s: AppState, wide: bool) -> u64 {
     key = mix_key(key, s.map.selected)
     key = mix_key(key, match s.map.lens {
         .Cutaway => 0u64,
-        .Floor => 1u64,
         .London => 2u64,
     })
     for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.is_testing(s.world.room, s.look.now_ns), s.left_open, s.right_open, s.look.dev, s.dev.is_overlay(), wide] {
