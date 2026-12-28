@@ -28,17 +28,14 @@ const DRAFT: str = "drafts/redhook/001.cpp"
 test "code that has not passed survives quitting" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.edit.ed.set_text("// unfinished")
-    // A problem of the floor below, which is sealed: the app opens again at one that is not.
     app.enter(8)
     app.edit.ed.set_text("// also unfinished")
+    // The app opens again at the problem it was closed at.
     let next = reopened(mut app)
-    assert next.world.room == 0
-    assert next.edit.ed.buf.text() == "// unfinished"
-    for i in 0..4u64 {
-        let _ = next.world.campaign.clear(i)
-    }
-    next.enter(8)
+    assert next.world.room == 8
     assert next.edit.ed.buf.text() == "// also unfinished"
+    next.enter(0)
+    assert next.edit.ed.buf.text() == "// unfinished"
 }
 
 test "a draft wins over the code that passed before it" {

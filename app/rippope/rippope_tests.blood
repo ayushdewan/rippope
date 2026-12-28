@@ -151,12 +151,9 @@ test "a room without local trials cannot be judged into a clear" {
 
 test "dungeon rooms open widely on entry and the map renders" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    assert app.world.campaign.status(0) == .Available
-    assert app.world.campaign.status(7) == .Available
-    assert app.world.campaign.status(8) == .Locked
-    let _ = app.world.campaign.clear(1)
-    assert app.world.campaign.status(7) == .Available
-    assert app.world.campaign.status(8) == .Locked
+    for idx in 0..app.world.lib.problems.len() {
+        assert app.world.campaign.status(idx) == .Available
+    }
 
     let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -206,10 +203,9 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and p
         conclude(mut app, move report)
         assert !app.run.busy.is_some()
         assert app.world.campaign.is_solved(0)
-        for i in 1..8u64 {
+        for i in 1..9u64 {
             assert app.world.campaign.status(i) == .Available
         }
-        assert app.world.campaign.status(8) == .Locked
 
         // Re-render scene with AC verdict card & per-test badges
         w.invalidate()
@@ -290,11 +286,11 @@ test "version 1 saves keep their solved problems after the catalog is reordered"
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.restore([vault.Found { key: vault.PROGRESS, text: .Ok("version=1\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n") }])
     assert app.to_save_data().solved == ["cses/1068", "cses/1083"]
-    // Floor 1 (Z=0 Syntax Looms) is not yet passed, so CSES Basement stays locked while keeping CSES progress intact.
-    assert app.world.problem().id == "redhook/001"
+    // The problem that was open is found by its id, wherever it is now.
+    assert app.world.problem().id == "cses/1094"
     assert app.world.campaign.best_ms(8) == .Some(133) && app.world.campaign.best_ms(9) == .Some(30)
 
-    // Once Floor 1 is passed, restoring a v3 save with redhook, cses, and cf IDs round-trips cleanly.
+    // A v3 save with redhook, cses, and cf IDs round-trips cleanly.
     for i in 0..4u64 {
         let _ = app.world.campaign.clear(i)
     }
@@ -738,6 +734,55 @@ priv fn let_settle(mut app: AppState, mut sh: ui.Window, mut w: ui.Scene<Msg>, f
         w.invalidate()
         w.input(mut app, ui.Input.Tick { now_ns: app.look.now_ns })
         let _ = w.step_host(app, mut sh)
+    }
+}
+
+test "in the window, the wheel rides through the floors over the building and the stops of its rail" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.view = .Map
+        let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+        let_settle(mut app, mut sh, mut w, 4)
+
+        w.input(mut app, ui.Input.Wheel { x: 760.0, y: 420.0, dy: 40.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == 1 && !app.map.close
+        // A swipe across is not meant for the floors.
+        w.input(mut app, ui.Input.Wheel { x: 760.0, y: 420.0, dx: 90.0, dy: 30.0, precise: true })
+        let_settle(mut app, mut sh, mut w, 30)
+        assert app.map.view_floor == 1
+
+        // Over a stop of the rail it does the same, and a click there still goes to that floor.
+        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 225.0, dy: 40.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == 2 && !app.map.close
+        w.input(mut app, ui.Input.Down { x: 110.0, y: 225.0 })
+        w.input(mut app, ui.Input.Up { x: 110.0, y: 225.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == 1 && app.map.close
+
+        // The list of all floors scrolls instead, so that another one than the first is at its top.
+        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 440.0, dy: 60.0 })
+        let_settle(mut app, mut sh, mut w, 30)
+        assert app.map.view_floor == 1
+        w.input(mut app, ui.Input.Down { x: 110.0, y: 412.0 })
+        w.input(mut app, ui.Input.Up { x: 110.0, y: 412.0 })
+        let_settle(mut app, mut sh, mut w, 30)
+        assert app.map.view_floor >= 2
+        // Down to its end, where the deepest floor is.
+        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 440.0, dy: 900.0 })
+        let_settle(mut app, mut sh, mut w, 30)
+        w.input(mut app, ui.Input.Down { x: 110.0, y: 572.0 })
+        w.input(mut app, ui.Input.Up { x: 110.0, y: 572.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == 10 && app.map.close
+        // The folio lets the wheel through to the building behind it.
+        w.input(mut app, ui.Input.Wheel { x: 1100.0, y: 700.0, dy: -40.0 })
+        let_settle(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == 9 && app.map.close
+        sh.close()
     }
 }
 

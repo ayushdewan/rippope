@@ -355,7 +355,7 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
 }
 
 /// What `step` of `--then` does: `london` or `cutaway` for a lens, `out` to step back, `view-3` for a floor, `pick-4` for
-/// a district, `enter-4` to go inside it, `wheel-30` to move in on the city 30 hundredths across, `near-9` and `open-9`
+/// a district, `enter-4` to go inside it, `wheel-30` to move in on the city 30 hundredths across, `down` and `up` to turn it by a notch over a building, `near-9` and `open-9`
 /// for the pointer over the machine of problem 9 and a click on it, `point-9` and `take-9` for the same in its list, `over-3` for the pointer over a district, `room` for the selected room, and `map` to come back from it.
 priv fn map_step(app: AppState, step: str) -> Option<Msg> {
     let parts = step.split("-")
@@ -365,6 +365,8 @@ priv fn map_step(app: AppState, step: str) -> Option<Msg> {
         "cutaway" => .Some(.Map { msg: .SetLens { lens: .Cutaway } }),
         "out" => .Some(.Map { msg: .ZoomOut }),
         "wheel" => .Some(.Map { msg: .Scroll { x: n.to_f32() * 0.01 * WINDOW_W, y: 400.0, dy: -60.0, w: WINDOW_W, h: WINDOW_H - TOP_BAR_H - LINTEL_H } }),
+        "down" => .Some(.Map { msg: .Ride { dy: 40.0, precise: false, at: app.look.now_ns } }),
+        "up" => .Some(.Map { msg: .Ride { dy: -40.0, precise: false, at: app.look.now_ns } }),
         "over" => {
             let (w, h) = (WINDOW_W, WINDOW_H - TOP_BAR_H - LINTEL_H)
             let (x, y) = rippope.map.london_plate_xy(rippope.map.london_plate_rect(w, h), n)

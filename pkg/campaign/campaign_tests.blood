@@ -1,5 +1,32 @@
 namespace campaign
 
+/// A campaign that opens step by step.
+priv fn gated(lib: content.Library) -> State {
+    let s = State.new(lib)
+    s.gated = true
+    s
+}
+
+test "nothing is held back unless the campaign is gated" {
+    let lib = content.load()
+    let s = State.new(lib)
+    let n = lib.problems.len()
+    assert !s.gated && s.open_problem_count() == n && s.unlocked_chapters().len() == s.chapter_count()
+    for i in 0..s.floors.len() {
+        assert s.floor_open(i) && s.way_in(i) == .None
+        assert s.floor_status_summary(i) == (0, s.floors[i].count, s.floors[i].count)
+    }
+    for idx in 0..n {
+        assert s.status(idx) == .Available
+    }
+    assert s.status(n) == .Locked && !s.floor_open(s.floors.len())
+    // Clearing one opens nothing, and a machine goes on with the first that is left.
+    let f = s.floors[s.floors.len() - 1]
+    let (first, _) = f.machine(3)
+    assert s.clear(first) == 0 && s.status(first) == .Solved && s.open_problem_count() == n - 1
+    assert s.machine_next(s.floors.len() - 1, 3) == first + 1
+}
+
 test "every building has three floors that never change, and every floor at most eight machines of alike problems" {
     let lib = content.load()
     let s = State.new(lib)
@@ -48,7 +75,7 @@ test "every building has three floors that never change, and every floor at most
 }
 
 test "two problems of every machine open at once, and clearing one opens the next two of that machine only" {
-    let s = State.new(content.load())
+    let s = gated(content.load())
     // Red Hook's ground floor holds eight lessons, a machine each.
     for i in 0..8u64 {
         assert s.status(i) == .Available
@@ -78,7 +105,7 @@ test "two problems of every machine open at once, and clearing one opens the nex
 
 test "stairs unseal at half a floor and downstream districts open once the entry floor passes" {
     let lib = content.load()
-    let s = State.new(lib)
+    let s = gated(lib)
     for i in 0..3u64 {
         let _ = s.clear(i)
     }
@@ -137,7 +164,7 @@ priv fn first_floor_of(s: State, chapter: u64) -> u64 {
 }
 
 test "way_in leads from a sealed floor to the open one it waits for" {
-    let s = State.new(content.load())
+    let s = gated(content.load())
     assert s.way_in(0) == .None && s.way_in(999) == .None
     // Everything waits for the first floor of Red Hook at the start, wherever it is.
     for i in 1..s.floors.len() {
@@ -183,7 +210,7 @@ test "Floor.zone classifies Red Hook training floor, demon basements, and deep v
 }
 
 test "floor_status_summary tracks solved, available, and total rooms per Z-level" {
-    let s = State.new(content.load())
+    let s = gated(content.load())
     let f0 = s.floors[0]
     let f1 = s.floors[1]
     let ch1_f0 = first_floor_of(s, 1)
@@ -215,7 +242,7 @@ test "floor_status_summary tracks solved, available, and total rooms per Z-level
 
 test "clearing 4 rooms on Red Hook Z=0 opens all 10 basements and multiple London districts with wide choice" {
     let lib = content.load()
-    let s = State.new(lib)
+    let s = gated(lib)
 
     assert s.unlocked_chapters() == [0]
     assert s.chapter_available_count(0) == 8
@@ -344,7 +371,7 @@ priv fn make_london_fixture() -> content.Library {
 
 test "Red Hook Floor 1 Syntax Looms unlocks CSES stratum entries while keeping deeper strata sequential" {
     let lib = make_london_fixture()
-    let s = State.new(lib)
+    let s = gated(lib)
 
     // Floor 0 is the 8-room Syntax Looms training floor; Floors 1..10 are stratified CSES Basement.
     assert s.floors[0].chapter == 0 && s.floors[0].depth == 0 && s.floors[0].count == 8
@@ -401,7 +428,7 @@ test "Red Hook Floor 1 Syntax Looms unlocks CSES stratum entries while keeping d
 
 test "London Codeforces districts unlock progressively and report rating bands and strata" {
     let lib = make_london_fixture()
-    let s = State.new(lib)
+    let s = gated(lib)
 
     // Pass Red Hook Z=0 Syntax Looms.
     for i in 0..4u64 {
@@ -500,7 +527,7 @@ test "Floor.quota caps at 4 and a floor shares its problems out evenly" {
 
 test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 Codeforces districts" {
     let lib = content.load()
-    let s = State.new(lib)
+    let s = gated(lib)
 
     assert s.chapter_count() == 13
     assert s.chapter_floors(0).len() == 11

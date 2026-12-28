@@ -90,6 +90,7 @@ test "the list of any machine opens clear of the panels, with a row for each of 
 
 test "a click on a machine opens its list, one on a problem chooses it and the next enters, and sealed ones stay shut" {
     let c = campaign.State.new(content.load())
+    c.gated = true
     for i in 0..4u64 {
         let _ = c.clear(i)
     }
@@ -537,7 +538,7 @@ test "the wheel moves in on the city under the pointer and back out to all of it
     let out = rippope.Outbox.new()
     let (w, h): (f32, f32) = (1320.0, 794.0)
     let s = State.new()
-    // In a building it does nothing.
+    // It has no hold on the city from inside a building.
     assert update(mut s, .Scroll { x: 600.0, y: 400.0, dy: -40.0, w, h }, c, mut out) == .None
     assert !s.close && s.roam.is_none()
     assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
@@ -558,6 +559,72 @@ test "the wheel moves in on the city under the pointer and back out to all of it
     assert s.roam.is_some()
     assert update(mut s, .SelectChapter { chapter: 5, enter: false }, c, mut out) == .None
     assert s.close && s.roam.is_none()
+}
+
+/// Swipes over a trackpad for `events` events of `dy` points each, 16 ms apart from `at` on. The floors it went through.
+priv fn swipe(mut r: Ride, dy: f32, events: u64, at: u64) -> u64 {
+    let floors: u64 = 0
+    for i in 0..events {
+        if r.turn(dy, true, at + i * 16_000_000) {
+            floors += 1
+        }
+    }
+    floors
+}
+
+test "a notch of the wheel is a floor, and so is a short swipe, while a long one goes on" {
+    let ms: u64 = 1_000_000
+    let r = State.new().ride
+    // Notches, however far each says it turned, but no faster than the lift can go.
+    assert r.turn(40.0, false, 1000 * ms) && r.turn(400.0, false, 1300 * ms) && r.turn(40.0, false, 1500 * ms)
+    assert !r.turn(40.0, false, 1530 * ms) && !r.turn(40.0, false, 1560 * ms) && r.turn(40.0, false, 1700 * ms)
+    // The other way it goes at once.
+    assert r.turn(-40.0, false, 1710 * ms)
+    assert !r.turn(0.0, false, 3000 * ms) && !r.turn(std.f32.NAN, true, 3000 * ms)
+
+    // A finger that only rests on the trackpad gets nowhere.
+    assert swipe(mut r, 2.0, 8, 4000 * ms) == 0
+    // 200 points are one floor, and after a rest another one.
+    assert swipe(mut r, 10.0, 20, 5000 * ms) == 1
+    assert swipe(mut r, 10.0, 20, 6000 * ms) == 1
+    // Back up right away.
+    assert swipe(mut r, -10.0, 5, 6330 * ms) == 1
+    // Ten floors take a long pull, and the hardest flick does not rush through them.
+    assert swipe(mut r, 13.0, 200, 8000 * ms) == 10
+    let rushed = swipe(mut r, 300.0, 60, 20_000 * ms)
+    assert rushed >= 4 && rushed <= 7
+}
+
+test "the wheel rides through the floors of a building, as close to them as before, and stops at its ends" {
+    let c = campaign.State.new(content.load())
+    let out = rippope.Outbox.new()
+    let s = State.new()
+    let now: u64 = 0
+    for ch in [0u64, 4] {
+        let all = c.chapter_floors(ch)
+        for close in [false, true] {
+            s.show(c.floors[all[0]].first, c)
+            s.look_closer(close)
+            let trip = s.trip
+            for i in 1..all.len() + 2 {
+                now += 1_000_000_000
+                assert update(mut s, .Ride { dy: 40.0, precise: false, at: now }, c, mut out) == .None
+                assert s.view_floor == all[std.num.min(i, all.len() - 1)] && s.close == close
+                assert s.selected == c.next_room(s.view_floor)
+            }
+            for i in 1..all.len() + 2 {
+                now += 1_000_000_000
+                assert update(mut s, .Ride { dy: -40.0, precise: false, at: now }, c, mut out) == .None
+                assert s.view_floor == all[if i < all.len() { all.len() - 1 - i } else { 0 }] && s.close == close
+            }
+            assert s.lens == .Cutaway && s.trip == trip
+        }
+    }
+    // The city has no floors.
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    let floor = s.view_floor
+    assert update(mut s, .Ride { dy: 40.0, precise: false, at: now + 1_000_000_000 }, c, mut out) == .None
+    assert s.view_floor == floor
 }
 
 test "whatever the camera sees, a click lands on the machine or district drawn under it" {

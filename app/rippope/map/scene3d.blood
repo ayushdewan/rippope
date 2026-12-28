@@ -393,11 +393,14 @@ pub fn hit_test_london(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h:
     }
 }
 
-/// The routes from each district to those it opens, over the city's picture.
+/// The routes from each district to those it opens, over the city's picture. None if all are open from the start.
 /// `plate` is where the camera sees it.
 pub fn build_london_routes(s: State, world: rippope.World, plate: ui.Rect) -> rippope.Mesh {
     let k = std.num.clamp(plate.w / 1320.0, 0.70, 1.30)
     let m = rippope.Mesh.new(k)
+    if !world.campaign.gated {
+        return m
+    }
     let active_ch = world.campaign.floors[s.view_floor].chapter
 
     let sepia_ink = rippope.rgb(0x231B14u32)

@@ -117,6 +117,53 @@ fn State.zoom_by(mut s: State, c: campaign.State, x: f32, y: f32, dy: f32, w: f3
     s.hold(u, v, x, y, k, w, h)
 }
 
+/// How the wheel has been turning over a building, which it rides through floor by floor.
+@derive(Copy)
+pub struct Ride {
+    pub down: bool,
+    /// Points turned that way since the last floor.
+    pub turned: f32,
+    /// Whether this turn of the wheel has been to a floor yet.
+    pub going: bool,
+    /// When it last turned, and when it last came to a floor.
+    pub at: u64,
+    pub stopped_at: u64,
+}
+
+/// A trackpad gets to the first floor at a touch, and to every one after it by about the height of a floor close up,
+/// so that a short swipe with all its coasting is one floor and a long one goes on.
+const RIDE_FIRST: f32 = 24.0
+const RIDE_NEXT: f32 = 260.0
+/// The least time between two floors, and how long the wheel rests before it starts anew.
+const RIDE_PACE_NS: u64 = 150_000_000
+const RIDE_REST_NS: u64 = 200_000_000
+
+/// Turns the wheel by `dy` at `at`. True if that gets to the next floor, which every notch of a mouse wheel does.
+fn Ride.turn(mut r: Ride, dy: f32, precise: bool, at: u64) -> bool {
+    if !std.f32.is_finite(dy) || dy == 0.0 {
+        return false
+    }
+    let down = dy > 0.0
+    let rested = at < r.at || at - r.at > RIDE_REST_NS
+    let back = down != r.down
+    if rested || back {
+        r.turned = 0.0
+        r.going = false
+    }
+    r.down = down
+    r.at = at
+    let far = if !precise { 0.0 } else if r.going { RIDE_NEXT } else { RIDE_FIRST }
+    // What is turned while the lift is still on its way does not pile up.
+    r.turned = std.num.min(r.turned + std.f32.abs(dy), RIDE_NEXT)
+    if r.turned < far || (!back && at >= r.stopped_at && at - r.stopped_at < RIDE_PACE_NS) {
+        return false
+    }
+    r.turned = 0.0
+    r.going = true
+    r.stopped_at = at
+    true
+}
+
 /// Where `plate` lies on the canvas when seen by `eye`. The city always fills the canvas if it does at rest.
 fn Eye.sees(eye: Eye, plate: ui.Rect, lens: MapLens, w: f32, h: f32) -> ui.Rect {
     let (sx, sy) = subject_xy(lens, w, h)

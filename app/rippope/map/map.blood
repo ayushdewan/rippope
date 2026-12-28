@@ -19,6 +19,8 @@ pub struct State {
     pub grip: Option<Grip>,
     /// The camera over the city once it was moved by hand.
     pub roam: Option<Eye>,
+    /// How the wheel has been turning over a building.
+    pub ride: Ride,
     /// Whether the camera has moved in on the floor or district on show.
     pub close: bool,
     /// How many times the map has gone from one place to another, and the lens it last came from. See `draw_lenses`.
@@ -47,8 +49,10 @@ pub enum Msg {
     Drag { x: f32, y: f32, w: f32, h: f32 },
     /// It is let go; a click if it has not moved. Takes the same point as `Click`.
     Release { x: f32, y: f32, w: f32, h: f32 },
-    /// The wheel turns by `dy` over the canvas as it is seen.
+    /// The wheel turns by `dy` over the city as it is seen.
     Scroll { x: f32, y: f32, dy: f32, w: f32, h: f32 },
+    /// The wheel turns by `dy`, down if above 0, over a building or its rail; `precise` on a trackpad, `at` in ns.
+    Ride { dy: f32, precise: bool, at: u64 },
     /// Pointer over machine `machine` of `floor`, and a click on it.
     PointMachine { floor: u64, machine: u64 },
     PickMachine { floor: u64, machine: u64 },
@@ -77,6 +81,7 @@ pub fn State.new() -> State {
         cutaway_cam: Cam3D.cutaway_default(),
         grip: .None,
         roam: .None,
+        ride: Ride { down: true, turned: 0.0, going: false, at: 0, stopped_at: 0 },
         close: false,
         trip: 0,
         came_from: .Cutaway,
@@ -127,6 +132,25 @@ priv fn State.pick(mut s: State, idx: u64, c: campaign.State, mut out: rippope.O
     s.selected = idx
     out.play(.UiClick, 0.58, 1.05)
     if again && c.status(idx) != .Locked { .Some(idx) } else { .None }
+}
+
+/// Goes one floor down or up in the building, as close to it as before. False at its last one.
+priv fn State.step_floor(mut s: State, down: bool, c: campaign.State, mut out: rippope.Outbox) -> bool {
+    let all = c.chapter_floors(c.floors[s.view_floor].chapter)
+    for i in 0..all.len() {
+        if all[i] != s.view_floor {
+            continue
+        }
+        if if down { i + 1 == all.len() } else { i == 0 } {
+            return false
+        }
+        s.view_floor = if down { all[i + 1] } else { all[i - 1] }
+        s.selected = c.next_room(s.view_floor)
+        clear_hover(mut s)
+        out.play(.UiClick, 0.55, if down { 0.96 } else { 1.08 })
+        return true
+    }
+    false
 }
 
 /// Returns the room to enter, if the message asks for that.
@@ -226,6 +250,12 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
             }
         },
         .Scroll { x, y, dy, w, h } => s.zoom_by(c, x, y, dy, w, h),
+        .Ride { dy, precise, at } => {
+            if s.lens == .Cutaway && s.ride.turn(dy, precise, at) && s.step_floor(dy > 0.0, c, mut out) {
+                // What was pressed has gone from under the pointer.
+                s.grip = .None
+            }
+        },
         .Click { x, y, w, h } => {
             match s.lens {
                 .London => {
@@ -295,25 +325,8 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
             out.play(.UiClick, 0.45, 1.0)
         },
         .StepFloor { down } => {
-            let ch = c.floors[s.view_floor].chapter
-            let all = c.chapter_floors(ch)
-            for i in 0..all.len() {
-                if all[i] == s.view_floor {
-                    if down && i + 1 < all.len() {
-                        s.view_floor = all[i + 1]
-                        s.look_closer(true)
-                        s.selected = c.next_room(s.view_floor)
-                        clear_hover(mut s)
-                        out.play(.UiClick, 0.55, 0.96)
-                    } else if !down && i > 0 {
-                        s.view_floor = all[i - 1]
-                        s.look_closer(true)
-                        s.selected = c.next_room(s.view_floor)
-                        clear_hover(mut s)
-                        out.play(.UiClick, 0.55, 1.08)
-                    }
-                    break
-                }
+            if s.step_floor(down, c, mut out) {
+                s.look_closer(true)
             }
         },
     }

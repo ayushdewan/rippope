@@ -6,7 +6,7 @@ namespace campaign
 pub const MACHINES_PER_FLOOR: u64 = 8
 /// Floors of a building whose pack does not name its own.
 pub const FLOORS_PER_BUILDING: u64 = 3
-/// How many problems of every machine are open as soon as its floor is.
+/// How many problems of every machine are open as soon as its floor is, in a `gated` campaign.
 pub const OPEN_AT_FIRST: u64 = 2
 /// How many problems ahead a cleared one opens, within its machine.
 pub const REACH: u64 = 2
@@ -37,7 +37,7 @@ pub struct Floor {
     pub count: u64,
 }
 
-/// Problems that must be cleared before the floor below opens: half of the floor rounded up, capped at 4.
+/// Problems that must be cleared to pass the floor, which opens the one below in a `gated` campaign: half of the floor rounded up, capped at 4.
 pub fn Floor.quota(f: Floor) -> u64 {
     std.num.min((f.count + 1) / 2, 4u64)
 }
@@ -92,6 +92,9 @@ pub fn Floor.zone(f: Floor) -> ZoneKind {
 
 pub struct State {
     pub floors: Vec<Floor>,
+    /// Whether buildings, floors and problems open one after another, as `floor_open` and `status` tell. For now nothing
+    /// is held back.
+    pub gated: bool,
     /// Ids by position, as in `content.Library.problems`.
     priv ids: Vec<str>,
     /// For each chapter, the one that has to be passed first.
@@ -113,7 +116,7 @@ pub struct State {
 
 pub fn State.new(lib: content.Library) -> State {
     let s = State {
-        floors: [], ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [], kinds: [],
+        floors: [], gated: false, ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [], kinds: [],
         solved: [], best: [], elsewhere: [], best_elsewhere: [],
     }
     for c in lib.chapters {
@@ -571,7 +574,7 @@ pub fn State.chapter_gateway_passed(s: State, chapter: u64) -> bool {
     }
 }
 
-/// A floor opens when:
+/// Every floor is open unless the campaign is `gated`. Then a floor opens when:
 /// - `depth == 0`: its prerequisite district's entry floor is passed (or immediately if `after` is `.None`).
 /// - Red Hook CSES Basement (`chapter == 0 && depth >= 1`): either it is the entry floor of a CSES
 ///   stratum family and Floor 1 (`Z = 0`, Syntax Looms) is passed, or the floor above it is open and passed.
@@ -579,6 +582,9 @@ pub fn State.chapter_gateway_passed(s: State, chapter: u64) -> bool {
 pub fn State.floor_open(s: State, i: u64) -> bool {
     if i >= s.floors.len() {
         return false
+    }
+    if !s.gated {
+        return true
     }
     let f = s.floors[i]
     if f.depth > 0 {
@@ -669,15 +675,18 @@ pub fn State.way_in(s: State, floor: u64) -> Option<(u64, u64)> {
     .None
 }
 
-/// Whether problem `idx` is cleared, open to challenge, or still sealed.
-/// The first `OPEN_AT_FIRST` problems of every machine on an open floor are open, and clearing one opens the next `REACH`
-/// of its machine.
+/// Whether problem `idx` is cleared, open to challenge, or still sealed, which only a `gated` campaign has: there the
+/// first `OPEN_AT_FIRST` problems of every machine on an open floor are open, and clearing one opens the next `REACH` of
+/// its machine.
 pub fn State.status(s: State, idx: u64) -> Room {
     if idx >= s.solved.len() {
         return .Locked
     }
     if s.solved[idx] {
         return .Solved
+    }
+    if !s.gated {
+        return .Available
     }
     let i = s.floor_of(idx)
     if !s.floor_open(i) {

@@ -199,6 +199,11 @@ priv fn stratum_chip_style(pal: rippope.Palette, active: bool, open: bool, accen
     }
 }
 
+/// What the wheel does over a building and the panels in front of it. A swipe across is not meant for the floors.
+priv fn ride(dx: f32, dy: f32, precise: bool, at: u64) -> ui.Reply<rippope.Msg> {
+    if std.f32.abs(dx) > std.f32.abs(dy) { .Take } else { .Send(.Map { msg: .Ride { dy, precise, at } }) }
+}
+
 /// Left-edge slim floating brass Z-Elevator rail (`~196px`, floating over the dark cutaway edge).
 /// In `.London` atlas mode, hides building-specific Z-stops and tucks a compact unlocked-districts
 /// quick-hop card into the open bottom-left corner so western London landmarks stay 100% unobstructed.
@@ -218,7 +223,7 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
         v.col("hud_rail_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 16.0 } }) { v =>
             v.col("realms", ui.Box { w: .Fixed { pt: MAP_SIDEBAR_W }, h: .Hug, gap: 5.0, style: housing }) { v =>
                 rippope.ornate_corners(mut v, pal)
-                v.text("routes_hdr", "OPEN DISTRICTS", head_st)
+                v.text("routes_hdr", "LONDON DISTRICTS", head_st)
                 rippope.brass_divider(mut v, pal, inner_w, "rail_div_bot")
                 for ci in hops {
                     let cavail = world.campaign.chapter_available_count(ci)
@@ -297,28 +302,35 @@ priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope
                     v.text("strata_cnt", "${strata.len()}", v.style(rippope.small_text(pal.text_muted)))
                 }
                 let list_h: f32 = std.num.min(206.0, strata.len().to_f32() * 26.0)
-                v.scroll("strata_scroll", ui.Box { w: .Fill, h: .Fixed { pt: list_h }, gap: 3.0 }) { v =>
-                    for si in 0..strata.len() {
-                        let (fam, target_floor) = strata[si]
-                        let is_cur = fam == cur_fam
-                        let open = world.campaign.floor_open(target_floor)
-                        let tf = world.campaign.floors[target_floor]
-                        let accent = if open { zone_accent(pal, world.hue(ch), tf.zone()) } else { pal.border_subtle }
-                        let chip_st = v.style(stratum_chip_style(pal, is_cur, open, accent))
-                        let lbl_st = v.style(rippope.text_style(if is_cur { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
-                        let z_st = v.style(rippope.text_style(if is_cur { pal.text_primary } else { pal.text_muted }, 10.0, ui.FACE_MEDIUM))
-                        let dot = if is_cur { "◆ " } else if open { "◇ " } else { "· " }
-                        let jump_lbl = if ch == 0 && tf.depth >= 1 {
-                            world.campaign.floor_stratum(target_floor, world.lib)
-                        } else {
-                            fam
-                        }
-                        v.row_at("stratum", target_floor, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 4.0, style: chip_st }) { v =>
-                            v.on_click(.Map { msg: .View { floor: target_floor } })
-                            v.text("st_name", "${dot}${jump_lbl}", lbl_st)
-                            v.text("st_z", "Z=${tf.z_level()}", z_st)
+                v.col("strata_view", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { v =>
+                    v.scroll("strata_scroll", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { v =>
+                        for si in 0..strata.len() {
+                            let (fam, target_floor) = strata[si]
+                            let is_cur = fam == cur_fam
+                            let open = world.campaign.floor_open(target_floor)
+                            let tf = world.campaign.floors[target_floor]
+                            let accent = if open { zone_accent(pal, world.hue(ch), tf.zone()) } else { pal.border_subtle }
+                            let chip_st = v.style(stratum_chip_style(pal, is_cur, open, accent))
+                            let lbl_st = v.style(rippope.text_style(if is_cur { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
+                            let z_st = v.style(rippope.text_style(if is_cur { pal.text_primary } else { pal.text_muted }, 10.0, ui.FACE_MEDIUM))
+                            let dot = if is_cur { "◆ " } else if open { "◇ " } else { "· " }
+                            let jump_lbl = if ch == 0 && tf.depth >= 1 {
+                                world.campaign.floor_stratum(target_floor, world.lib)
+                            } else {
+                                fam
+                            }
+                            v.row_at("stratum", target_floor, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 4.0, style: chip_st }) { v =>
+                                v.on_click(.Map { msg: .View { floor: target_floor } })
+                                v.text("st_name", "${dot}${jump_lbl}", lbl_st)
+                                v.text("st_z", "Z=${tf.z_level()}", z_st)
+                            }
                         }
                     }
+                }
+                // Without this the building behind would take the wheel, and the list would never scroll.
+                v.on_input { move ev =>
+                    let _ = move ev
+                    .Pass
                 }
             }
 
@@ -743,7 +755,11 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
                     } else {
                         .Send(.Map { msg: .Release { x, y, w, h } })
                     },
-                    .Wheel { dy, .. } => .Send(.Map { msg: .Scroll { x: ev.x, y: ev.y, dy, w, h } }),
+                    .Wheel { dx, dy, precise } => if s.lens == .London {
+                        .Send(.Map { msg: .Scroll { x: ev.x, y: ev.y, dy, w, h } })
+                    } else {
+                        ride(dx, dy, precise, ev.time_ns)
+                    },
                     .Leave | .Cancel => .Send(.Map { msg: .Leave }),
                     _ => .Pass,
                 }
