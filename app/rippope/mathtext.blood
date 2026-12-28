@@ -79,25 +79,77 @@ priv fn is_close(c: u32) -> bool { c == 41u32 || c == 93u32 || c == 125u32 }
 
 /// Operators that take space on both sides.
 priv fn is_operator(s: str) -> bool {
-    let ops: Vec<str> = ["+", "−", "-", "·", "×", "=", "<", ">", "≤", "≥", "≠", "∈"]
+    let ops: Vec<str> = ["+", "−", "-", "·", "×", "=", "<", ">", "≤", "≥", "≠", "∈", "⊕", "≡", "≢", "→"]
     ops.contains(s)
+}
+
+/// Signs that stand close to what follows: bars, the brackets that round up or down, sums, products and roots.
+priv fn is_bar(c: u32) -> bool { c == 124u32 || (c >= 0x2308u32 && c <= 0x230Bu32) || c == 0x2211u32 || c == 0x220Fu32 || c == 0x221Au32 }
+
+/// Functions that are set upright.
+priv fn is_function(word: str) -> bool {
+    let names: Vec<str> = ["log", "MOD", "max", "min", "gcd", "lcm", "GCD", "LCM"]
+    names.contains(word)
 }
 
 /// The ordinary character behind a Unicode superscript or subscript, and where it belongs.
 priv fn script_of(c: str) -> Option<(str, Level)> {
-    let ups: Vec<str> = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹", "ᵇ", "ⁿ"]
-    let downs: Vec<str> = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉", "ᵢ", "ₙ"]
-    let up_text: Vec<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "b", "n"]
-    let down_text: Vec<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "i", "n"]
-    for i in 0..ups.len() {
-        if ups[i] == c {
-            return .Some((up_text[i].clone(), .Super))
-        }
-        if downs[i] == c {
-            return .Some((down_text[i].clone(), .Sub))
-        }
+    let ups = "⁰0¹1²2³3⁴4⁵5⁶6⁷7⁸8⁹9⁺+⁻−⁼=⁽(⁾)ᵃaᵇbᶜcᵈdᵉeᵍgʰhⁱiʲjᵏkˡlᵐmⁿnᵒoᵖpʳrˢsᵗtᵘuᵛvʷwˣxʸyᶻz"
+    let downs = "₀0₁1₂2₃3₄4₅5₆6₇7₈8₉9₊+₋−₌=₍(₎)ₐaₑeₕhᵢiⱼjₖkₗlₘmₙnₒoₚpᵣrₛsₜtᵤuᵥvₓx"
+    // Plain letters and digits are by far the most common.
+    if c.len() < 2 {
+        return .None
+    }
+    if plain_after(ups, c) is .Some(p) {
+        return .Some((move p, .Super))
+    }
+    if plain_after(downs, c) is .Some(p) {
+        return .Some((move p, .Sub))
     }
     .None
+}
+
+/// The character that follows `c` in `pairs`, where every second one stands for the one before it.
+priv fn plain_after(pairs: str, c: str) -> Option<str> {
+    let i: u64 = 0
+    while i < pairs.len() {
+        let a = std.text.decode_char(pairs, i).len
+        let b = std.text.decode_char(pairs, i + a).len
+        if pairs[i..i + a] == c {
+            return .Some(pairs[i + a..i + a + b].clone())
+        }
+        i += a + b
+    }
+    .None
+}
+
+/// Where the script begun by the mark at `i` ends: "a_N", "10_b", "2^(k+1)". Nothing if the mark is only itself, or if there
+/// are scripts within the script.
+priv fn marked_script(core: str, xs: Vec<Sym>, i: u64) -> Option<(u64, u64)> {
+    let n = xs.len()
+    if i == 0 || i + 1 >= n || (xs[i].c != 95u32 && xs[i].c != 94u32) {
+        return .None
+    }
+    let before = xs[i - 1].c
+    if !is_letter(before) && !is_digit(before) && !is_close(before) {
+        return .None
+    }
+    if is_open(xs[i + 1].c) {
+        for j in i + 2..n {
+            if script_of(core[xs[j].at..xs[j].at + xs[j].len]) is .Some(_) || xs[j].c == 95u32 {
+                return .None
+            }
+            if is_close(xs[j].c) {
+                return if j > i + 2 { .Some((i + 2, j)) } else { .None }
+            }
+        }
+        return .None
+    }
+    let j = i + 1
+    while j < n && (is_letter(xs[j].c) || is_digit(xs[j].c)) {
+        j += 1
+    }
+    if j > i + 1 && j <= i + 3 { .Some((i + 1, j)) } else { .None }
 }
 
 /// `s` without closing punctuation, which always belongs to the sentence.
@@ -154,9 +206,9 @@ priv fn reads_as_math(core: str, allow_plain_value: bool = false) -> bool {
                 j += 1
             }
             let word = core[xs[i].at..xs[j - 1].at + 1]
-            let subscripted = j < n && script_of(core[xs[j].at..xs[j].at + xs[j].len]) is .Some(_)
+            let subscripted = j < n && (xs[j].c == 94u32 || script_of(core[xs[j].at..xs[j].at + xs[j].len]) is .Some(_) || marked_script(core, xs, j) is .Some(_))
             let call = j < n && xs[j].c == 40u32
-            let ok = if j == i + 1 { is_lower(c) || call || subscripted } else { word == "log" || word == "MOD" || subscripted }
+            let ok = if j == i + 1 { is_lower(c) || call || subscripted } else { word == "log" || word == "MOD" || (call && is_function(word)) || subscripted }
             if !ok {
                 return false
             }
@@ -181,7 +233,13 @@ priv fn reads_as_math(core: str, allow_plain_value: bool = false) -> bool {
             has_math_mark = true
         } else if is_operator(ch) {
             has_math_mark = true
-        } else if !is_open(c) && !is_close(c) && c != 44u32 && c != 47u32 {
+        } else if marked_script(core, xs, i) is .Some((_, to)) {
+            has_math_mark = true
+            i = if is_open(xs[i + 1].c) { to + 1 } else { to }
+            continue
+        } else if c == 94u32 && i > 0 && i + 1 < n && is_open(xs[i + 1].c) {
+            has_math_mark = true
+        } else if !is_open(c) && !is_close(c) && !is_bar(c) && c != 44u32 && c != 47u32 {
             return false
         }
         i += 1
@@ -213,17 +271,27 @@ priv fn push_math(mut runs: Vec<MathRun>, core: str, mut depth: u64) {
         if script_of(ch) is .Some((plain, level)) {
             let text = plain.clone()
             let letter = is_letter(plain.byte(0).to_u32())
+            let follows = i > 0 && script_of(core[xs[i - 1].at..xs[i - 1].at + xs[i - 1].len]) is .Some(_)
             i += 1
             while i < n {
                 let more = script_of(core[xs[i].at..xs[i].at + xs[i].len])
                 let .Some((p, l)) = more else { break }
-                if l != level {
+                // Letters slant, and signs and digits do not.
+                if l != level || is_letter(p.byte(0).to_u32()) != letter {
                     break
                 }
                 text.push(p)
                 i += 1
             }
-            runs.push(MathRun { text: move text, ink: if letter { .Italic } else { .Upright }, level, lead: 0.05 })
+            runs.push(MathRun { text: move text, ink: if letter { .Italic } else { .Upright }, level, lead: if follows { 0.0 } else { 0.05 } })
+            operand = true
+            continue
+        }
+        if marked_script(core, xs, i) is .Some((from, to)) {
+            let inner = core[xs[from].at..xs[to - 1].at + xs[to - 1].len]
+            let level: Level = if xs[i].c == 95u32 { .Sub } else { .Super }
+            runs.push(MathRun { ink: if is_number(inner) { .Upright } else { .Italic }, text: inner.clone(), level, lead: 0.05 })
+            i = if is_open(xs[i + 1].c) { to + 1 } else { to }
             operand = true
             continue
         }
@@ -236,7 +304,7 @@ priv fn push_math(mut runs: Vec<MathRun>, core: str, mut depth: u64) {
             let text = core[xs[i].at..xs[j - 1].at + 1].clone()
             // "y1" names the first y.
             let index = !letters && i > 0 && is_letter(xs[i - 1].c)
-            let named = text == "log" || text == "MOD"
+            let named = is_function(text)
             runs.push(MathRun {
                 text: move text,
                 ink: if letters && !named { .Italic } else { .Upright },

@@ -49,6 +49,13 @@ test "the packs that come with the app can be read, and every test has what it n
             assert pack_id == "cf" && p.chapter >= 1 && p.chapter <= 12
             assert !p.stratum.is_empty()
             assert p.has_trials() && !p.samples.is_empty()
+            // The whole statement, not the start of it, and without the TeX it came with.
+            assert !p.statement_paras.is_empty() && !p.input_desc.is_empty() && !p.output_desc.is_empty()
+            for text in p.statement_paras {
+                assert !text.ends_with("…") && !text.contains("$$")
+            }
+            assert !p.input_desc.ends_with("…") && !p.output_desc.ends_with("…")
+            assert !p.input_desc.contains("$$") && !p.output_desc.contains("$$")
             assert lib.url(p).starts_with("https://codeforces.com/problemset/problem/")
             cf_count += 1
         }
@@ -106,6 +113,10 @@ test "a problem has its own starter or one made for its language" {
     assert lib.url(lib.problems[cf_idx]) == "https://codeforces.com/problemset/problem/797/B"
     assert lib.tag(lib.problems[cf_idx]) == "CF 797B"
     assert lib.problems[cf_idx].rating == 1400 && lib.problems[cf_idx].tags.contains("dp")
+    let .Some(alchemy) = lib.find("cf/912A") else { assert false; return }
+    let said = lib.problems[alchemy].statement_paras
+    assert said.len() == 3 && said[2].ends_with("in order to produce the required number of balls.")
+    assert lib.problems[alchemy].input_desc.contains("(0 ≤ A, B ≤ 10⁹)")
 }
 
 test "a second pack follows the first with chapters and labels of its own" {

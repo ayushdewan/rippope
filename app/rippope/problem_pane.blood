@@ -11,8 +11,179 @@ pub fn format_time_limit(ms: u64) -> str {
 }
 
 const PANEL_PAD: f32 = 18.0
+/// Width of the strip at the right of the panel that the scrollbar runs in.
+const BAR_W: f32 = 12.0
+const BAR_MARGIN: f32 = 4.0
 
-/// One headed block of the problem panel. Paragraphs share the body size and color.
+/// Where the statement is in its panel, as last laid out. The panel is kept from frame to frame, so the scrollbar beside
+/// it is what follows.
+@derive(Copy, Eq)
+pub struct StatementScroll {
+    /// Where the text begins under the header, and how much of it is seen at once.
+    pub top: f32 = 0.0,
+    pub height: f32 = 0.0,
+    pub at: f32 = 0.0,
+    /// How far it can go. Zero when all of it is seen.
+    pub most: f32 = 0.0,
+    /// How far down the thumb the pointer holds it.
+    pub held: Option<f32> = .None,
+    /// Where it should go next.
+    pub want: Option<f32> = .None,
+}
+
+@derive(Copy, Eq)
+pub enum StatementBar {
+    /// Takes the thumb, or brings it to the pointer.
+    Grab { y: f32 },
+    Drag { y: f32 },
+    Drop,
+    Wheel { dy: f32 },
+}
+
+priv fn statement_scroll_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("left_pane").child("prob_scroll")
+}
+
+priv fn statement_bar_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("left_bar")
+}
+
+/// Top and height of the thumb, counted from the top of the panel.
+pub fn StatementScroll.thumb(s: StatementScroll) -> (f32, f32) {
+    let track = s.height - BAR_MARGIN * 2.0
+    let h = std.f32.min(std.f32.max(track * s.height / (s.height + s.most), 28.0), track)
+    let way = if s.most > 0.0 { std.f32.clamp(s.at / s.most, 0.0, 1.0) } else { 0.0 }
+    (s.top + BAR_MARGIN + way * (track - h), h)
+}
+
+/// The scroll at which the top of the thumb is at `y`.
+priv fn StatementScroll.at_thumb(s: StatementScroll, y: f32) -> f32 {
+    let (_, h) = s.thumb()
+    let room = s.height - BAR_MARGIN * 2.0 - h
+    if room > 0.0 { std.f32.clamp((y - s.top - BAR_MARGIN) / room, 0.0, 1.0) * s.most } else { 0.0 }
+}
+
+pub fn StatementScroll.on(mut s: StatementScroll, msg: StatementBar) {
+    match msg {
+        .Grab { y } => {
+            let (top, h) = s.thumb()
+            let on_thumb = y >= top && y <= top + h
+            let hold = if on_thumb { y - top } else { h * 0.5 }
+            s.held = .Some(hold)
+            if !on_thumb {
+                s.want = .Some(s.at_thumb(y - hold))
+            }
+        },
+        .Drag { y } => {
+            if s.held is .Some(hold) {
+                s.want = .Some(s.at_thumb(y - hold))
+            }
+        },
+        .Drop => s.held = .None,
+        .Wheel { dy } => s.want = .Some(std.f32.clamp((s.want ?? s.at) + dy, 0.0, s.most)),
+    }
+}
+
+/// Moves the statement to where its scrollbar wants it, and notes where it is. True when the scrollbar has to be drawn again.
+pub fn steer_statement(mut app: AppState, mut w: ui.Scene<Msg>) -> bool {
+    let id = statement_scroll_id()
+    let .Some(text) = w.rect_of(id) else { return false }
+    let .Some(bar) = w.rect_of(statement_bar_id()) else { return false }
+    let was = app.statement
+    let next = was
+    next.top = text.y - bar.y
+    next.height = text.h
+    next.most = match w.scroll_range_for(id.bits) {
+        .Some(range) => range.most,
+        .None => 0.0,
+    }
+    let shown = w.eph.scroll_at(id, w.now_ns).x
+    if was.want is .Some(to) {
+        if w.eph.scroll_by(id, to - shown, next.most, w.now_ns) {
+            w.scroll_moved = true
+        }
+        next.want = .None
+    }
+    next.at = std.f32.clamp(w.eph.scroll_at(id, w.now_ns).x, 0.0, next.most)
+    app.statement = next
+    next != was
+}
+
+/// The scrollbar at the right of the problem panel. Without anything to scroll, only its strip is there.
+priv fn draw_statement_bar(s: StatementScroll, pal: Palette, mut v: ui.View<Msg>) {
+    let strip = v.style(ui.Style { bg: .Some(pal.bg_codex) })
+    v.col("left_bar", ui.Box { w: .Fixed { pt: BAR_W }, h: .Fill, style: strip }) { v =>
+        if s.top > 0.0 {
+            // The line under the header goes on to the edge of the panel.
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: s.top - 1.0, w: BAR_W, h: 1.0 }, fill: ui.Color.with_alpha(pal.border_subtle, 0.75) })
+        }
+        if s.most > 0.5 {
+            let (y, h) = s.thumb()
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: BAR_W - 8.0, y: s.top + BAR_MARGIN, w: 5.0, h: s.height - BAR_MARGIN * 2.0 },
+                fill: ui.Color.with_alpha(pal.trim, 0.12),
+                radius: 2.5,
+            })
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: BAR_W - 8.0, y, w: 5.0, h },
+                fill: ui.Color.with_alpha(if s.held.is_some() { pal.trim_lit } else { pal.trim }, if s.held.is_some() { 0.95 } else { 0.7 }),
+                radius: 2.5,
+            })
+        }
+    }
+    v.on_input { move ev =>
+        match move ev.kind {
+            .Down { .. } => .Send(.Statement { msg: .Grab { y: ev.y } }),
+            .Move => .Send(.Statement { msg: .Drag { y: ev.y } }),
+            .Up { .. } => .Send(.Statement { msg: .Drop }),
+            .Wheel { dy, .. } => .Send(.Statement { msg: .Wheel { dy } }),
+            _ => .Pass,
+        }
+    }
+}
+
+/// One paragraph, or an item of a list with its mark standing out to the left.
+priv fn draw_para(look: Look, mut v: ui.View<Msg>, key: str, para: str, text_w: f32) {
+    let pal = look.pal
+    let mark = list_mark(para)
+    if mark == 0 {
+        draw_math_text(mut v, key, para, text_w, TYPE_BODY, pal.text_primary, look.math_faces)
+        return
+    }
+    let indent: f32 = if mark > 4 { 24.0 } else { 15.0 }
+    let mark_st = v.style(text_style(pal.text_secondary, TYPE_BODY, ui.FACE_REGULAR))
+    v.row(key, ui.Box { w: .Fill, h: .Hug }) { v =>
+        v.col("mark", ui.Box { w: .Fixed { pt: indent }, h: .Fixed { pt: std.f32.round(TYPE_BODY * look.math_faces.line) }, justify: .Center }) { v =>
+            v.text("m", para[0..mark - 1], mark_st)
+        }
+        draw_math_text(mut v, "item", para[mark..para.len()], text_w - indent, TYPE_BODY, pal.text_primary, look.math_faces)
+    }
+}
+
+/// How many bytes the mark of a list item takes with the space after it: "• " or "12. ". None for an ordinary paragraph.
+fn list_mark(para: str) -> u64 {
+    if para.starts_with("• ") {
+        return 4
+    }
+    let i: u64 = 0
+    while i < para.len() && i < 2 && para.byte(i) >= 48u8 && para.byte(i) <= 57u8 {
+        i += 1
+    }
+    if i > 0 && i + 1 < para.len() && (para.byte(i) == 46u8 || para.byte(i) == 41u8) && para.byte(i + 1) == 32u8 { i + 2 } else { 0 }
+}
+
+/// Paragraphs that are kept as one text.
+priv fn paragraphs(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in text.split("\n\n") {
+        if !p.is_empty() {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
+/// One headed block of the problem panel. Paragraphs share the body size and color, and the items of a list stay together.
 priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, paras: Vec<str>, text_w: f32) {
     let pal = look.pal
     let head = v.style(heading_style(pal))
@@ -21,8 +192,22 @@ priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, pa
             v.text("h", heading, head)
         }
         v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 11.0 }) { v =>
-            for i in 0..paras.len() {
-                draw_math_text(mut v, "p_${i}", paras[i], text_w, TYPE_BODY, pal.text_primary, look.math_faces)
+            let i: u64 = 0
+            while i < paras.len() {
+                let first = i
+                i += 1
+                while i < paras.len() && list_mark(paras[i]) > 0 && list_mark(paras[first]) > 0 {
+                    i += 1
+                }
+                if i == first + 1 {
+                    draw_para(look, mut v, "p_${first}", paras[first], text_w)
+                } else {
+                    v.col("p_${first}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
+                        for j in first..i {
+                            draw_para(look, mut v, "i_${j}", paras[j], text_w)
+                        }
+                    }
+                }
             }
         }
     }
@@ -163,7 +348,7 @@ priv fn problem_domain_label(w: World) -> str {
 }
 
 /// Problem statement pane, drawn again when what it shows changes.
-pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>) {
+pub fn draw_problem_pane(w: World, look: Look, scroll: StatementScroll, panel_w: f32, mut v: ui.View<Msg>) {
     let pal = look.pal
     let p = w.problem()
     let is_solved = w.campaign.is_solved(w.room)
@@ -172,8 +357,8 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
     let text_w = panel_w - PANEL_PAD * 2.0
 
     let pane_style = v.style(ui.Style { bg: .Some(pal.bg_codex) })
-    let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 14.0 } })
-    let scroll_pad = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD, bottom: 24.0 } })
+    let header_style = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD - BAR_W, bottom: 14.0 } })
+    let scroll_pad = v.style(ui.Style { pad: ui.Insets { left: PANEL_PAD, top: 16.0, right: PANEL_PAD - BAR_W, bottom: 24.0 } })
     let domain_st = v.style(small_text(w.hue(p.chapter)))
     let muted_st = v.style(small_text(pal.text_muted))
     let good_st = v.style(small_text(pal.success))
@@ -183,7 +368,7 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
     let link_st = v.style(button_ghost_style(pal))
     let rule_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)) })
 
-    v.col_rev("left_pane", key, ui.Box { w: .Fixed { pt: panel_w }, h: .Fill, style: pane_style }) { v =>
+    v.col_rev("left_pane", key, ui.Box { w: .Fixed { pt: panel_w - BAR_W }, h: .Fill, style: pane_style }) { v =>
         v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: header_style }) { v =>
             v.col("name", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
                 let dom_lbl = problem_domain_label(w)
@@ -237,8 +422,8 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
                 draw_section(look, mut v, "stmt_sec", "Quest brief", [p.summary.clone()], text_w)
             }
             if !p.input_desc.is_empty() {
-                draw_section(look, mut v, "in_sec", "Input", [p.input_desc.clone()], text_w)
-                draw_section(look, mut v, "out_sec", "Output", [p.output_desc.clone()], text_w)
+                draw_section(look, mut v, "in_sec", "Input", paragraphs(p.input_desc), text_w)
+                draw_section(look, mut v, "out_sec", "Output", paragraphs(p.output_desc), text_w)
             }
             if !p.constraints.is_empty() {
                 v.col("con_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { v =>
@@ -264,4 +449,5 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
             v.button_styled("open_stmt", "Open on ${w.site(w.room)}", link_st, .OpenStatement { idx: w.room })
         }
     }
+    draw_statement_bar(scroll, pal, mut v)
 }

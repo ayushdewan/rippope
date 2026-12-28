@@ -2,7 +2,7 @@
 /// Supports normal interactive launch plus headless Retina capture flags:
 /// `--screenshot <path>`, `--screenshot-map <path>`, `--screenshot-judge-ac <path>`,
 /// `--screenshot-judge-wa <path>`, `--screenshot-judge-ce <path>`, `--screenshot-juice <path>`,
-/// `--screenshot-prefs <path>`, `--screenshot-debug <path> --source <file> --step <n>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
+/// `--screenshot-prefs <path>`, `--screenshot-debug <path> --source <file> --step <n>`, `--screenshot-problem <path> --problem <CSES or CF id>` with `--down <points>` for a statement that is scrolled, and `--screenshot-hero <path>`.
 /// `--at <ms>` picks a moment of the animation, counted from the verdict or from entering the room,
 /// `--width <points>` tries another window size, and `--saving unsaved|sending|saved|failed` how `--screenshot` shows saving.
 /// `--screenshot-map <path> --then <steps> --frames <n,...>` moves over the map and pictures the last move; see `map_step`.
@@ -192,7 +192,7 @@ priv fn pose_verdict(mut app: AppState, v: judge.Verdict) {
     } })
 }
 
-priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter, std.tasks.Tasks } {
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter, std.tasks.Tasks } {
     let args = std.os.args()
     let width: f32 = (std.num.parse_u64(find_arg_value(args, "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
     let sh = ui.Window.open(
@@ -213,11 +213,15 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
         app.use_language(l)
     }
 
+    let problem = find_arg_value(args, "--problem") ?? (if mode == .Editor { "1068" } else { "" })
+    if app.world.lib.find("cses/${problem}") is .Some(idx) {
+        app.enter(idx)
+    } else if app.world.lib.find("cf/${problem}") is .Some(idx) {
+        app.enter(idx)
+    }
+
     match mode {
         .Editor => {
-            if app.world.lib.find("cses/${number}") is .Some(idx) {
-                app.enter(idx)
-            }
             pose_saving(mut app, find_arg_value(args, "--saving") ?? "")
         },
         .Find => {
@@ -299,6 +303,9 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
             if parse_screenshot_verdict(find_arg_value(args, "--verdict") ?? "") is .Some(v) {
                 pose_verdict(mut app, v)
             } else {
+                if find_arg_value(args, "--source") is .Some(path) {
+                    app.edit.open(try { std.sys.Fs.read_text(path)? } catch { _ => "" }, .Cpp)
+                }
                 app.run_code()
                 app.perform_headless()
             }
@@ -344,6 +351,12 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
     for frame in 1..20u64 {
         w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
         let _ = w.step_host(app, mut sh)
+        if frame == 4 {
+            app.statement.on(.Wheel { dy: (std.num.parse_u64(find_arg_value(args, "--down") ?? "") ?? 0).to_f32() })
+        }
+        if steer_statement(mut app, mut w) {
+            w.invalidate()
+        }
     }
     if find_arg_value(args, "--then") is .Some(steps) {
         let ok = play_map(mut app, mut sh, mut r, mut w, steps, find_arg_value(args, "--frames") ?? "90", width, out_path)
@@ -690,11 +703,17 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             if !app.dev.is_frozen() && frozen_frame.is_some() {
                 frozen_frame = .None
             }
-            if moved || answered || asked {
+            if steer_statement(mut app, mut w) || moved || answered || asked {
                 w.invalidate()
             }
 
             let kind = w.step_host(app, mut sh)
+            // A new layout can move the statement or change its length.
+            let steered = steer_statement(mut app, mut w)
+            if steered {
+                w.invalidate()
+                let _ = w.step_host(app, mut sh)
+            }
             let want_cursor: Option<ui.PointerCursor> = if app.view == .Debug && !app.look.covered {
                 app.debug.desired_cursor()
             } else {
@@ -725,7 +744,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
                     w.invalidate()
                 }
             }
-            if !(kind is ui.engine.FrameKind.Idle) || armed_now || !shown {
+            if !(kind is ui.engine.FrameKind.Idle) || steered || armed_now || !shown {
                 let _ = sh.flush_a11y()
                 shown = r.present(sh, w, app.fire_time())
             }
@@ -782,8 +801,7 @@ pub fn main() -> u8 {
             return run_headless_screenshot(out_path, .Juice)
         }
         if find_arg_value(args, "--screenshot-problem") is .Some(out_path) {
-            let id = std.num.parse_u64(find_arg_value(args, "--problem") ?? "") ?? 1068
-            return run_headless_screenshot(out_path, .Editor, id)
+            return run_headless_screenshot(out_path, .Editor)
         }
         if find_arg_value(args, "--screenshot-find") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Find)

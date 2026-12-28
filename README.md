@@ -258,8 +258,9 @@ Every problem has a rating on the Codeforces scale and topic tags. Those of Code
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES has no ratings, so
 the ones in `tools/packs/cses/ratings.tsv` are estimates, and the game shows them with a `~`.
 
-The hidden tests of Codeforces problems are in `tools/packs/codeforces/tests.json`. They come from
-[open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces) and
+The statements of Codeforces problems are in `tools/packs/codeforces/statements.json`, which `tools/fetch_statements.py`
+writes from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces). Its formulas are rewritten as plain
+text, and pictures are left out. The hidden tests are in `tools/packs/codeforces/tests.json` and come from the same place and
 [CodeContests+](https://huggingface.co/datasets/ByteDance-Seed/Code-Contests-Plus), both licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only small tests were taken, so a slow solution can pass here and
 still time out on codeforces.com. CodeContests+ tests that known-right solutions fail were left out.

@@ -319,6 +319,11 @@ test "math in sentences is told apart from words" {
     assert math_outline("1 ≤ xᵢ ≤ 2·10⁵") == "1 ≤ _x_~i ≤ 2·10^5"
     assert math_outline("modulo 10⁹+7.") == "modulo 10^9+7."
     assert math_outline("Print each value aᵇ") == "Print each value _a_^b"
+    assert math_outline("costs |xᵢ-xⱼ| or aₙ₋₁") == "costs |_x_~i−_x_~j| or _a_~n~−1"
+    assert math_outline("a_N ≤ 2^(k+1), b_y") == "_a_~N ≤ 2^k+1, _b_~y"
+    assert math_outline("A_N or 10^(10¹⁰) or snake_case") == "_A_~N or 10^(10^10) or snake_case"
+    assert math_outline("∑(i = 1..n) max(aᵢ, bᵢ), but max is a word") == "∑(_i_ = 1…_n_) max(_a_~i, _b_~i), but max is a word"
+    assert math_outline("the name first_last and x ^ y") == "the name first_last and _x_ ^ _y_"
     assert math_outline("each employee 2..n, or -1.") == "each employee 2…_n_, or −1."
     assert math_outline("q lines y1 x1 y2 x2.") == "_q_ lines _y_~1 _x_~1 _y_~2 _x_~2."
     assert math_outline("n(n+1)/2 requires 64-bit arithmetic") == "_n_(_n_+1)/2 requires 64-bit arithmetic"
@@ -379,6 +384,56 @@ test "panes that are kept from frame to frame change with what they show" {
     w.invalidate()
     let _ = w.step(app, mut sh, text)
     assert w.rect_of(solved).is_some()
+}
+
+/// Draws until the statement and its scrollbar agree.
+priv fn settle_statement(mut app: AppState, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell) {
+    for _ in 0..3u64 {
+        let _ = steer_statement(mut app, mut w)
+        w.invalidate()
+        let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+    }
+    assert !steer_statement(mut app, mut w)
+}
+
+test "a long statement has a scrollbar that shows where it is and can be dragged" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let .Some(poman) = app.world.lib.find("cf/1411E") else { assert false; return }
+    app.enter(poman)
+    settle_statement(mut app, mut w, mut sh)
+    let s = app.statement
+    let (top, h) = s.thumb()
+    assert s.at == 0.0 && s.most > 100.0 && s.top > 100.0 && top == s.top + BAR_MARGIN && h < s.height - BAR_MARGIN * 2.0
+
+    let bar = w.rect_of(ui.key("root").child("page").child("workspace").child("left_bar")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let x = bar.x + bar.w * 0.5
+    w.input(mut app, ui.Input.Down { x, y: bar.y + top + 5.0 })
+    w.input(mut app, ui.Input.Move { x, y: bar.y + top + 2000.0 })
+    settle_statement(mut app, mut w, mut sh)
+    assert app.statement.at == s.most && app.statement.held == .Some(5.0)
+    let (low, _) = app.statement.thumb()
+    assert std.f32.abs(low + h - (s.top + s.height - BAR_MARGIN)) < 0.1
+    w.input(mut app, ui.Input.Up { x, y: bar.y + top + 2000.0 })
+    assert app.statement.held.is_none()
+
+    // The wheel over the text moves the bar as well.
+    w.input(mut app, ui.Input.Wheel { x: 100.0, y: bar.y + s.top + 100.0, dy: -60.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
+    settle_statement(mut app, mut w, mut sh)
+    assert std.f32.abs(app.statement.at - (s.most - 60.0)) < 0.1
+
+    // Another problem starts at its top, and a short one needs no bar.
+    let .Some(hello) = app.world.lib.find("redhook/001") else { assert false; return }
+    app.enter(hello)
+    settle_statement(mut app, mut w, mut sh)
+    assert app.statement.at == 0.0
+}
+
+test "lists and paragraphs of a statement are told apart" {
+    assert list_mark("• First") == 4 && list_mark("1. First") == 3 && list_mark("12) x") == 4
+    assert list_mark("2018 was") == 0 && list_mark("3 numbers") == 0 && list_mark("1.5 is") == 0 && list_mark("") == 0
+    assert paragraphs("a\n\nb") == ["a", "b"] && paragraphs("").is_empty()
 }
 
 test "settings and progress this version does not know are saved again as they were" {
