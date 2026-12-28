@@ -36,10 +36,10 @@ priv fn page(mut s: State, down: bool, extend: bool) {
     s.ed.buf.set_cursor(s.ed.buf.line_col_to_byte(line, lc.col), extend)
 }
 
-/// Handles a key held with Cmd. Returns what it asks of the rest of the app.
-fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Look, mut out: rippope.Outbox) -> Option<rippope.Msg> {
+/// Handles a key held with Cmd. Returns any focus or shell action.
+fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, opt: bool, look: rippope.Look, mut out: rippope.Outbox) -> Action {
     match key {
-        .Enter => return .Some(.RunCode),
+        .Enter => return .Shell { msg: .RunCode },
         .Left => {
             s.ed.buf.move_line_start(shift)
             s.sync(true)
@@ -60,19 +60,19 @@ fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Loo
             // Shift and Caps Lock report capitals.
             let c = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
             if c == 'm' {
-                return .Some(.ToggleMap)
+                return .Shell { msg: .ToggleMap }
             } else if c == ',' {
-                return .Some(.Prefs { msg: .Show { open: true } })
+                return .Shell { msg: .Prefs { msg: .Show { open: true } } }
             } else if c == 's' {
-                return .Some(.Save)
+                return .Shell { msg: .Save }
             } else if c == '.' {
-                return .Some(.Run { msg: .Stop })
+                return .Shell { msg: .Run { msg: .Stop } }
             } else if c == 'q' {
-                return .Some(.Quit)
+                return .Shell { msg: .Quit }
             } else if c == 'd' && shift {
-                return .Some(.ToggleDebug)
+                return .Shell { msg: .ToggleDebug }
             } else if c == 'i' && shift && look.dev {
-                return .Some(.Dev { msg: .Toggle })
+                return .Shell { msg: .Dev { msg: .Toggle } }
             } else if c == 'a' {
                 s.ed.buf.select_all()
                 s.sync(false)
@@ -82,6 +82,37 @@ fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Loo
                 s.after_edit(ev, look, mut out)
             } else if c == 'f' && shift {
                 s.format(look, mut out)
+            } else if c == 'f' {
+                let seed: Option<str> = if s.ed.buf.cursor.has_selection() {
+                    .Some(s.ed.buf.selected_text())
+                } else {
+                    .None
+                }
+                s.find.open_with(seed, opt)
+                s.focused = false
+                s.find.sync(mut s.ed, false)
+                s.sync(false)
+                return .FocusFind
+            } else if c == 'h' {
+                let seed: Option<str> = if s.ed.buf.cursor.has_selection() {
+                    .Some(s.ed.buf.selected_text())
+                } else {
+                    .None
+                }
+                s.find.open_with(seed, true)
+                s.focused = false
+                s.find.sync(mut s.ed, false)
+                s.sync(false)
+                return .FocusFind
+            } else if c == 'g' {
+                if !s.find.open {
+                    s.find.open_with(.None, false)
+                }
+                if s.find.step(mut s.ed, !shift) {
+                    s.sync(true)
+                } else {
+                    s.sync(false)
+                }
             } else if c == '/' {
                 let _ = s.ed.toggle_line_comment()
                 s.sync(true)
@@ -108,6 +139,61 @@ fn State.command_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Loo
     .None
 }
 
+/// Handles a key held with Ctrl on desktop macOS (web folds Ctrl into Cmd).
+fn State.ctrl_key(mut s: State, key: ui.KeyIn, shift: bool, look: rippope.Look, mut out: rippope.Outbox) -> Action {
+    match key {
+        .Space => {
+            s.assist.refresh(mut s.ed, s.code_assist, true)
+            s.sync_assist_visuals()
+        },
+        .Char { ch } => {
+            let c = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
+            if c == 'n' && !shift && s.assist.is_complete_open() {
+                if s.assist.move_selection(true) {
+                    s.sync_assist_visuals()
+                }
+            } else if c == 'p' && !shift && s.assist.is_complete_open() {
+                if s.assist.move_selection(false) {
+                    s.sync_assist_visuals()
+                }
+            } else if c == 'f' && !shift {
+                let seed: Option<str> = if s.ed.buf.cursor.has_selection() {
+                    .Some(s.ed.buf.selected_text())
+                } else {
+                    .None
+                }
+                s.find.open_with(seed, false)
+                s.focused = false
+                s.find.sync(mut s.ed, false)
+                s.sync(false)
+                return .FocusFind
+            } else if c == 'h' && !shift {
+                let seed: Option<str> = if s.ed.buf.cursor.has_selection() {
+                    .Some(s.ed.buf.selected_text())
+                } else {
+                    .None
+                }
+                s.find.open_with(seed, true)
+                s.focused = false
+                s.find.sync(mut s.ed, false)
+                s.sync(false)
+                return .FocusFind
+            } else if c == 'g' {
+                if !s.find.open {
+                    s.find.open_with(.None, false)
+                }
+                if s.find.step(mut s.ed, !shift) {
+                    s.sync(true)
+                } else {
+                    s.sync(false)
+                }
+            }
+        },
+        _ => {},
+    }
+    .None
+}
+
 /// Handles a key that is not a command.
 fn State.type_key(mut s: State, key: ui.KeyIn, mods: ui.Mods, look: rippope.Look, mut out: rippope.Outbox) {
     if key == ui.KeyIn.Escape && s.viz_help_pinned {
@@ -120,38 +206,74 @@ fn State.type_key(mut s: State, key: ui.KeyIn, mods: ui.Mods, look: rippope.Look
         return
     }
     match key {
-        .Enter => s.after_edit(s.ed.insert_newline(), look, mut out),
+        .Enter => {
+            if s.assist.is_complete_open() && s.assist.is_navigated() {
+                if s.assist.selected_item() is .Some(item) {
+                    s.after_edit(s.ed.apply_completion(item), look, mut out)
+                    return
+                }
+            }
+            s.assist.close()
+            s.after_edit(s.ed.insert_newline(), look, mut out)
+        },
         .Backspace => s.after_edit(s.ed.backspace(), look, mut out),
         .Delete => s.after_edit(s.ed.delete_forward(), look, mut out),
-        .Tab => s.after_edit(if mods.shift { s.ed.outdent_lines() } else { s.ed.tab() }, look, mut out),
+        .Tab => {
+            if !mods.shift && s.assist.is_complete_open() {
+                if s.assist.selected_item() is .Some(item) {
+                    s.after_edit(s.ed.apply_completion(item), look, mut out)
+                    return
+                }
+            }
+            s.after_edit(if mods.shift { s.ed.outdent_lines() } else { s.ed.tab() }, look, mut out)
+        },
         .Space => s.after_edit(s.ed.type_char(32u32), look, mut out),
         .Char { ch } if !mods.ctrl => s.after_edit(s.ed.type_char(ch), look, mut out),
         .Left => {
             if mods.opt { s.ed.buf.move_word_left(mods.shift) } else { s.ed.buf.move_left(mods.shift) }
+            s.assist.close()
             s.sync(true)
         },
         .Right => {
             if mods.opt { s.ed.buf.move_word_right(mods.shift) } else { s.ed.buf.move_right(mods.shift) }
+            s.assist.close()
             s.sync(true)
         },
         .Up => {
+            if !mods.opt && !mods.shift && s.assist.is_complete_open() {
+                if s.assist.move_selection(false) {
+                    s.sync_assist_visuals()
+                    return
+                }
+            }
             if mods.opt { let _ = s.ed.move_line_up() } else { s.ed.buf.move_up(mods.shift) }
+            s.assist.close()
             s.sync(true)
         },
         .Down => {
+            if !mods.opt && !mods.shift && s.assist.is_complete_open() {
+                if s.assist.move_selection(true) {
+                    s.sync_assist_visuals()
+                    return
+                }
+            }
             if mods.opt { let _ = s.ed.move_line_down() } else { s.ed.buf.move_down(mods.shift) }
+            s.assist.close()
             s.sync(true)
         },
         .Home => {
             s.ed.buf.move_line_start(mods.shift)
+            s.assist.close()
             s.sync(true)
         },
         .End => {
             s.ed.buf.move_line_end(mods.shift)
+            s.assist.close()
             s.sync(true)
         },
         .PageUp | .PageDown => {
             page(mut s, key == ui.KeyIn.PageDown, mods.shift)
+            s.assist.close()
             s.sync(true)
         },
         _ => {},

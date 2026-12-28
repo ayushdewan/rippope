@@ -9,6 +9,7 @@ pub enum Switch {
     Sound,
     FloatingCards,
     RelativeLines,
+    CodeAssist,
 }
 
 struct SwitchInfo {
@@ -21,10 +22,11 @@ struct SwitchInfo {
     note: str,
 }
 
-const SWITCHES: [SwitchInfo; 3] = [
+const SWITCHES: [SwitchInfo; 4] = [
     SwitchInfo { which: .Sound, key: "muted", starts_on: true, name: "Sound effects", note: "Typing, verdicts and map sounds" },
     SwitchInfo { which: .FloatingCards, key: "still_cards", starts_on: true, name: "Floating cards", note: "Test cards sway and lean toward the pointer" },
     SwitchInfo { which: .RelativeLines, key: "relative_lines", starts_on: false, name: "Relative line numbers", note: "Count lines from the cursor" },
+    SwitchInfo { which: .CodeAssist, key: "no_code_assist", starts_on: true, name: "Code assist", note: "Inline symbol completion and live docs" },
 ]
 
 pub struct State {

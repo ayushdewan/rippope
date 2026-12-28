@@ -81,6 +81,7 @@ fn AppState.dress(mut s: AppState) {
     s.look.dev = s.dev.is_enabled()
     s.look.covered = s.prefs.open || s.dev.is_overlay()
     s.look.hero_art.active = hero_for(s.edit.ed.lang)
+    s.edit.set_code_assist(s.prefs.is_on(.CodeAssist))
 }
 
 pub fn AppState.enable_dev(mut s: AppState) {
@@ -321,6 +322,17 @@ impl ui.App<Msg> for AppState {
                 // Shift reports capitals on some keyboards.
                 v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
                 v.key(ui.KeyIn.Char { ch: 68u32 }, ui.Mods { cmd: true, shift: true }, .ToggleDebug)
+                if s.view == .Editor {
+                    v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true }, .Edit { msg: .FindOpen { replace: false } })
+                    v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { ctrl: true }, .Edit { msg: .FindOpen { replace: false } })
+                    v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, opt: true }, .Edit { msg: .FindOpen { replace: true } })
+                    v.key(ui.KeyIn.Char { ch: 104u32 }, ui.Mods { ctrl: true }, .Edit { msg: .FindOpen { replace: true } })
+                    v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .Edit { msg: .FindStep { forward: true } })
+                    v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true, shift: true }, .Edit { msg: .FindStep { forward: false } })
+                    v.key(ui.KeyIn.Char { ch: 71u32 }, ui.Mods { cmd: true, shift: true }, .Edit { msg: .FindStep { forward: false } })
+                    v.key(ui.KeyIn.F { n: 3u8 }, ui.Mods {}, .Edit { msg: .FindStep { forward: true } })
+                    v.key(ui.KeyIn.F { n: 3u8 }, ui.Mods { shift: true }, .Edit { msg: .FindStep { forward: false } })
+                }
                 if s.look.dev {
                     v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
                     v.key(ui.KeyIn.Char { ch: 73u32 }, ui.Mods { cmd: true, shift: true }, .Dev { msg: .Toggle })
@@ -366,12 +378,24 @@ impl ui.App<Msg> for AppState {
                 }
             },
             .Edit { msg } => {
-                if rippope.edit.update(mut s.edit, msg, s.look, mut s.out) is .Some(next) {
-                    s.on(next, mut cmds)
-                    return
-                }
-                if !(msg is .Format) {
-                    return
+                match rippope.edit.update(mut s.edit, msg, s.look, mut s.out) {
+                    .None => return,
+                    .Shell { msg: next } => {
+                        s.on(next, mut cmds)
+                        return
+                    },
+                    .FocusEditor => {
+                        cmds.focus(editor_viewport_id())
+                        return
+                    },
+                    .FocusFind => {
+                        cmds.focus(rippope.edit.find_query_id())
+                        return
+                    },
+                    .FocusReplace => {
+                        cmds.focus(rippope.edit.find_replace_id())
+                        return
+                    },
                 }
             },
             .Run { msg } => {
@@ -462,8 +486,8 @@ impl ui.App<Msg> for AppState {
             },
             .Quit => cmds.quit(),
         }
-        // Whatever was clicked, the keyboard goes back to the code unless a custom-test box is focused.
-        if s.view == .Editor && !s.prefs.open && !s.run.has_focus() && !s.dev.is_overlay() {
+        // Whatever was clicked, the keyboard goes back to the code unless a custom-test or find box is focused.
+        if s.view == .Editor && !s.prefs.open && !s.run.has_focus() && !s.edit.find_has_focus() && !s.dev.is_overlay() {
             if was != .Editor {
                 s.edit.sync(false)
             }

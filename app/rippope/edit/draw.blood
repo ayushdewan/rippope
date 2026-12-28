@@ -112,6 +112,7 @@ pub fn draw(s: State, around: Around, look: rippope.Look, mut v: ui.View<rippope
 
     v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { v =>
         draw_file_bar(around.file, around.status, look, mut v)
+        draw_find_bar(s.find, look, mut v)
         draw_code_viewport(s, look, around.relative_lines, mut v)
         if active_diag is .Some(d) {
             let ink = match d.severity {

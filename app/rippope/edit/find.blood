@@ -1,0 +1,282 @@
+/// Docked Find & Replace bar state and rendering for the code workspace.
+namespace rippope.edit
+
+const FIND_INPUT_H: f32 = 26.0
+
+@derive(Eq)
+priv struct FindCacheKey {
+    ver: (u64, u64),
+    query: str,
+    opts: editor.FindOptions,
+}
+
+pub struct FindState {
+    pub open: bool,
+    pub replace_open: bool,
+    pub query: rippope.TextBox,
+    pub replacement: rippope.TextBox,
+    pub opts: editor.FindOptions,
+    pub matches: Vec<editor.MatchSpan>,
+    pub capped: bool,
+    pub active: Option<u64>,
+    priv cache_key: Option<FindCacheKey>,
+}
+
+pub fn find_query_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("center_pane").child("find_bar").child("find_row").child("query")
+}
+
+pub fn find_replace_id() -> ui.Id {
+    ui.key("root").child("page").child("workspace").child("center_pane").child("find_bar").child("replace_row").child("replace")
+}
+
+pub fn FindState.new() -> FindState {
+    FindState {
+        open: false,
+        replace_open: false,
+        query: rippope.TextBox.single_line(""),
+        replacement: rippope.TextBox.single_line(""),
+        opts: editor.FindOptions {},
+        matches: [],
+        capped: false,
+        active: .None,
+        cache_key: .None,
+    }
+}
+
+pub fn FindState.has_focus(f: FindState) -> bool {
+    f.open && (f.query.focused || (f.replace_open && f.replacement.focused))
+}
+
+pub fn FindState.release(mut f: FindState) {
+    f.query.release()
+    f.replacement.release()
+}
+
+pub fn FindState.close(mut f: FindState) {
+    f.open = false
+    f.query.focused = false
+    f.replacement.focused = false
+    f.release()
+}
+
+/// Opens the find bar, optionally seeding the query from a single-line selection.
+pub fn FindState.open_with(mut f: FindState, seed: Option<str>, replace: bool) {
+    f.open = true
+    if replace {
+        f.replace_open = true
+    }
+    if seed is .Some(s) {
+        if !s.is_empty() && !s.contains("\n") && !s.contains("\r") {
+            f.query.set_text(s)
+        }
+    }
+    f.query.buf.select_all()
+    f.query.focused = true
+    f.replacement.focused = false
+}
+
+/// Refreshes cached matches against `ed`. When `jump_to_caret` is true, picks the match
+/// nearest the editor caret and moves the caret selection to it.
+pub fn FindState.sync(mut f: FindState, mut ed: editor.Editor, jump_to_caret: bool) {
+    if !f.open {
+        return
+    }
+    let q = f.query.text()
+    let key = FindCacheKey { ver: ed.version(), query: q.clone(), opts: f.opts }
+    let changed = f.cache_key != .Some(key.clone())
+    if changed {
+        f.cache_key = .Some(move key)
+        if q.is_empty() {
+            f.matches = []
+            f.capped = false
+            f.active = .None
+            return
+        }
+        let res = editor.find_all(ed.buf, q, f.opts)
+        f.matches = move res.matches
+        f.capped = res.capped
+    }
+    if f.matches.is_empty() {
+        f.active = .None
+        return
+    }
+    if jump_to_caret || f.active.is_none() {
+        let (sel_lo, _) = ed.buf.cursor.selection_range()
+        f.active = editor.nearest_match_index(f.matches, sel_lo, true)
+        if jump_to_caret {
+            if f.active is .Some(idx) {
+                let m = f.matches[idx]
+                ed.buf.cursor = piece_table.Cursor { anchor: m.start, head: m.end, preferred_col: .None }
+            }
+        }
+    } else if f.active is .Some(idx) {
+        if idx >= f.matches.len() {
+            f.active = .Some(f.matches.len() - 1)
+        }
+    }
+}
+
+/// Jumps to the next or previous match and selects it in `ed`.
+pub fn FindState.step(mut f: FindState, mut ed: editor.Editor, forward: bool) -> bool {
+    f.sync(mut ed, false)
+    let n = f.matches.len()
+    if n == 0 {
+        return false
+    }
+    let next_idx = match f.active {
+        .Some(cur) => {
+            if forward {
+                (cur + 1) % n
+            } else if cur == 0 {
+                n - 1
+            } else {
+                cur - 1
+            }
+        },
+        .None => editor.nearest_match_index(f.matches, ed.buf.cursor.head, forward) ?? 0,
+    }
+    f.active = .Some(next_idx)
+    let m = f.matches[next_idx]
+    ed.buf.cursor = piece_table.Cursor { anchor: m.start, head: m.end, preferred_col: .None }
+    true
+}
+
+/// Replaces the currently active match and advances to the next match.
+pub fn FindState.replace_one(mut f: FindState, mut ed: editor.Editor) -> editor.EditEvent {
+    f.sync(mut ed, false)
+    let .Some(idx) = f.active else { return .None }
+    if idx >= f.matches.len() {
+        return .None
+    }
+    let m = f.matches[idx]
+    let rep = f.replacement.text()
+    let ev = ed.replace_match(m, rep)
+    f.cache_key = .None
+    f.sync(mut ed, true)
+    ev
+}
+
+/// Replaces every match in one undo step.
+pub fn FindState.replace_all(mut f: FindState, mut ed: editor.Editor) -> (u64, editor.EditEvent) {
+    let q = f.query.text()
+    let rep = f.replacement.text()
+    let (count, ev) = ed.replace_all_matches(q, rep, f.opts)
+    f.cache_key = .None
+    f.sync(mut ed, false)
+    (count, ev)
+}
+
+pub fn FindState.paste(mut f: FindState, text: Option<str>) -> bool {
+    if !f.open {
+        return false
+    }
+    if f.query.focused {
+        f.query.paste(text)
+        return true
+    }
+    if f.replace_open && f.replacement.focused {
+        f.replacement.paste(text)
+        return true
+    }
+    false
+}
+
+pub fn FindState.blink(mut f: FindState, now_ns: u64, is_shown: bool) -> bool {
+    let show = is_shown && f.open
+    let q = f.query.blink(now_ns, show)
+    let r = f.replacement.blink(now_ns, show && f.replace_open)
+    q || r
+}
+
+pub fn FindState.ms_until_blink(f: FindState, now_ns: u64) -> u64 {
+    if !f.open {
+        return 250u64
+    }
+    if f.query.focused {
+        return f.query.ms_until_blink(now_ns)
+    }
+    if f.replace_open && f.replacement.focused {
+        return f.replacement.ms_until_blink(now_ns)
+    }
+    250u64
+}
+
+priv fn wrap_find_query(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Edit { msg: .FindQuery { msg: msg.clone() } }
+}
+
+priv fn wrap_find_replace(msg: rippope.TextBoxMsg) -> rippope.Msg {
+    .Edit { msg: .FindReplace { msg: msg.clone() } }
+}
+
+priv fn find_chip(
+    mut v: ui.View<rippope.Msg>,
+    pal: rippope.Palette,
+    key: str,
+    label: str,
+    on: bool,
+    move msg: rippope.Msg,
+) {
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(7.0, 3.0),
+        font: rippope.font(rippope.TYPE_SMALL, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+        ..if on { rippope.button_ghost_on_style(pal) } else { rippope.button_ghost_style(pal) }
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+pub fn draw_find_bar(f: FindState, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    if !f.open {
+        return
+    }
+    let pal = look.pal
+    let bar = v.style(ui.Style {
+        bg: .Some(rippope.tint(pal.bg_codex, pal.trim, 0.05)),
+        pad: ui.Insets.xy(10.0, 5.0),
+    })
+    let q_empty = f.query.buf.is_empty()
+    let total = f.matches.len()
+    let count_text = if q_empty {
+        ""
+    } else if total == 0 {
+        "No results"
+    } else {
+        let cur = if f.active is .Some(i) { i + 1 } else { 1 }
+        if f.capped { "${cur} / ${total}+" } else { "${cur} / ${total}" }
+    }
+    let count_col = if !q_empty && total == 0 { pal.danger } else { pal.text_secondary }
+    let count_st = v.style(rippope.text_style(count_col, rippope.TYPE_SMALL, look.code_face))
+
+    v.col("find_bar", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: bar }) { v =>
+        rippope.rail(mut v, pal, 0.0, 0.0, 96.0, true)
+        rippope.rail(mut v, pal, 0.0, 0.0, 96.0, true, .End)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: 0.0, y: 0.0, w: 4000.0, h: 1.0 },
+            fill: ui.Color.with_alpha(pal.border_subtle, 0.8),
+            pin_y: .End,
+        })
+
+        v.row("find_row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+            find_chip(mut v, pal, "toggle_rep", if f.replace_open { "▾" } else { "▸" }, f.replace_open, .Edit { msg: .FindToggleReplace })
+            rippope.draw_text_box(f.query, "query", "Find…", FIND_INPUT_H, look, mut v, wrap_find_query)
+            if !count_text.is_empty() {
+                v.text("count", count_text, count_st)
+            }
+            find_chip(mut v, pal, "case", "Aa", f.opts.case_sensitive, .Edit { msg: .FindToggleCase })
+            find_chip(mut v, pal, "word", "W", f.opts.whole_word, .Edit { msg: .FindToggleWord })
+            find_chip(mut v, pal, "prev", "↑", false, .Edit { msg: .FindStep { forward: false } })
+            find_chip(mut v, pal, "next", "↓", false, .Edit { msg: .FindStep { forward: true } })
+            find_chip(mut v, pal, "close", "×", false, .Edit { msg: .FindClose })
+        }
+
+        if f.replace_open {
+            v.row("replace_row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                v.col("indent", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 1.0 } }) { _ => {} }
+                rippope.draw_text_box(f.replacement, "replace", "Replace…", FIND_INPUT_H, look, mut v, wrap_find_replace)
+                find_chip(mut v, pal, "rep_one", "Replace", false, .Edit { msg: .FindDoReplace })
+                find_chip(mut v, pal, "rep_all", "All", false, .Edit { msg: .FindDoReplaceAll })
+            }
+        }
+    }
+}

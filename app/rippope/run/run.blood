@@ -212,7 +212,7 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
                     s.close_composer()
                     return .Blur
                 },
-                .Edited | .None => {},
+                .Edited | .SubmitReverse | .None => {},
             }
         },
         .CustomOut { msg } => {
@@ -222,7 +222,7 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
                     s.close_composer()
                     return .Blur
                 },
-                .Edited | .None => {},
+                .Edited | .SubmitReverse | .None => {},
             }
         },
         .AddCustom => return s.try_add_custom(mut out),

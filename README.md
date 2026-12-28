@@ -27,6 +27,8 @@ once it is accepted.
 | Left / Right, Enter | Walk between rooms, enter one (map) |
 | Cmd+Enter, Cmd+. | Run local trials, stop them |
 | Cmd+S | Save now |
+| Cmd+F / Ctrl+F | Find in code (Cmd+G / F3 for next match, Ctrl+H / Cmd+Opt+F for replace) |
+| Ctrl+Space | Trigger inline symbol completion and docs |
 | Cmd+Shift+D | Open or close the debugger |
 | Cmd+Shift+F | Format code |
 | Cmd+, | Preferences: language, code colors, sound, card motion, line numbers |

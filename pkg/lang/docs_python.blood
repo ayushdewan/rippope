@@ -1,0 +1,150 @@
+/// Curated Python 3 builtins, container methods, and competitive programming stdlib modules.
+namespace lang
+
+priv fn push_py_containers(mut out: Vec<SymbolDoc>) {
+    // Top-level types & modules
+    out.push(sym("list", "", .Container, "list(iterable=())", "list($0)", "builtin", "O(1) append", "Dynamic array. O(1) append/pop at end; O(n) pop(0) or insert(0, x) (use deque for queues)."))
+    out.push(sym("dict", "", .Container, "dict(**kwargs)", "dict($0)", "builtin", "O(1) avg", "Insertion-ordered hash map. Use d.get(k, default) to avoid KeyError."))
+    out.push(sym("set", "", .Container, "set(iterable=())", "set($0)", "builtin", "O(1) avg", "Unordered hash set of unique hashable elements. Supports |, &, -, ^ set operators."))
+    out.push(sym("str", "", .Container, "str(object='')", "str($0)", "builtin", "O(n) concat", "Immutable Unicode string. Collect parts in a list and use ''.join(parts) instead of += in a loop."))
+    out.push(sym("tuple", "", .Type, "tuple(iterable=())", "tuple($0)", "builtin", "O(1) access", "Immutable sequence; hashable when all items are hashable (usable as dict/set keys)."))
+    out.push(sym("deque", "", .Container, "collections.deque(iterable=(), maxlen=None)", "deque($0)", "collections", "O(1) ends", "Double-ended queue with O(1) append/appendleft/pop/popleft. Preferred over list for BFS."))
+    out.push(sym("Counter", "", .Container, "collections.Counter(iterable=None)", "Counter($0)", "collections", "O(n) build", "Dict subclass counting hashable items. Missing keys return 0 instead of raising KeyError."))
+    out.push(sym("defaultdict", "", .Container, "collections.defaultdict(default_factory)", "defaultdict($0)", "collections", "O(1) avg", "Dict that auto-initializes missing keys via factory (e.g. defaultdict(list) or defaultdict(int)).", [p("default_factory", "callable like list, int, set")]))
+
+    out.push(sym("heapq", "", .Module, "import heapq", "heapq", "stdlib", "O(log n)", "Binary min-heap operations on a plain list. Negate values for a max-heap."))
+    out.push(sym("bisect", "", .Module, "import bisect", "bisect", "stdlib", "O(log n)", "Binary search on sorted lists: bisect_left (>= x) and bisect_right (> x)."))
+    out.push(sym("math", "", .Module, "import math", "math", "stdlib", "O(1)", "Exact integer math (gcd, lcm, isqrt, comb, perm) and floating-point functions."))
+    out.push(sym("collections", "", .Module, "from collections import deque, Counter, defaultdict", "collections", "stdlib", "", "Specialized containers: deque, Counter, defaultdict."))
+    out.push(sym("itertools", "", .Module, "import itertools", "itertools", "stdlib", "", "Fast iterator building blocks: accumulate, combinations, permutations, product, groupby."))
+    out.push(sym("functools", "", .Module, "import functools", "functools", "stdlib", "", "Higher-order helpers: @cache / @lru_cache for memoized DP, cmp_to_key, reduce."))
+    out.push(sym("sys", "", .Module, "import sys", "sys", "stdlib", "", "Fast I/O (sys.stdin.readline, sys.stdout.write) and sys.setrecursionlimit(n)."))
+
+    // list methods
+    out.push(sym("append", "list", .Method, "list.append(x)", "append($0)", "list", "O(1) amort.", "Appends x to the end of the list.", [p("x", "item to append")]))
+    out.push(sym("extend", "list", .Method, "list.extend(iterable)", "extend($0)", "list", "O(k)", "Appends all elements from iterable.", [p("iterable", "items to append")]))
+    out.push(sym("insert", "list", .Method, "list.insert(i, x)", "insert($0)", "list", "O(n)", "Inserts x before index i.", [p("i", "index"), p("x", "item")]))
+    out.push(sym("pop", "list", .Method, "list.pop(i=-1)", "pop($0)", "list", "O(1) end", "Removes and returns item at index i (default last; O(n) for pop(0)).", [p("i", "optional index (default -1)")]))
+    out.push(sym("remove", "list", .Method, "list.remove(x)", "remove($0)", "list", "O(n)", "Removes first occurrence of x; raises ValueError if absent.", [p("x", "value to remove")]))
+    out.push(sym("index", "list", .Method, "list.index(x, start=0, end=len)", "index($0)", "list", "O(n)", "Returns index of first occurrence of x.", [p("x", "value"), p("start", "optional start"), p("end", "optional end")]))
+    out.push(sym("count", "list", .Method, "list.count(x)", "count($0)", "list", "O(n)", "Counts occurrences of x.", [p("x", "value")]))
+    out.push(sym("sort", "list", .Method, "list.sort(*, key=None, reverse=False)", "sort($0)", "list", "O(n log n)", "Sorts the list in-place (Timsort, stable) and returns None.", [p("key", "optional key function"), p("reverse", "True for descending")]))
+    out.push(sym("reverse", "list", .Method, "list.reverse()", "reverse()", "list", "O(n)", "Reverses the list in-place and returns None."))
+    out.push(sym("copy", "list", .Method, "list.copy()", "copy()", "list", "O(n)", "Returns a shallow copy of the list."))
+    out.push(sym("clear", "list", .Method, "list.clear()", "clear()", "list", "O(1)", "Removes all elements."))
+
+    // dict & defaultdict methods
+    for owner in ["dict", "defaultdict"] {
+        out.push(sym("get", owner, .Method, "d.get(key, default=None)", "get($0)", owner, "O(1) avg", "Returns value for key, or default if key is absent (never inserts).", [p("key", "lookup key"), p("default", "fallback value")]))
+        out.push(sym("setdefault", owner, .Method, "d.setdefault(key, default=None)", "setdefault($0)", owner, "O(1) avg", "Returns d[key] if present, otherwise sets d[key] = default and returns it.", [p("key", "key"), p("default", "initial value")]))
+        out.push(sym("pop", owner, .Method, "d.pop(key, default)", "pop($0)", owner, "O(1) avg", "Removes key and returns its value (or default if given).", [p("key", "key to remove"), p("default", "optional fallback")]))
+        out.push(sym("keys", owner, .Method, "d.keys()", "keys()", owner, "O(1)", "Dynamic view of keys."))
+        out.push(sym("values", owner, .Method, "d.values()", "values()", owner, "O(1)", "Dynamic view of values."))
+        out.push(sym("items", owner, .Method, "d.items()", "items()", owner, "O(1)", "Dynamic view of (key, value) pairs."))
+        out.push(sym("update", owner, .Method, "d.update(other)", "update($0)", owner, "O(k)", "Merges key-value pairs from other into d.", [p("other", "dict or iterable of pairs")]))
+        out.push(sym("clear", owner, .Method, "d.clear()", "clear()", owner, "O(1)", "Removes all entries."))
+    }
+
+    // set methods
+    out.push(sym("add", "set", .Method, "s.add(x)", "add($0)", "set", "O(1) avg", "Adds x to the set.", [p("x", "hashable item")]))
+    out.push(sym("remove", "set", .Method, "s.remove(x)", "remove($0)", "set", "O(1) avg", "Removes x; raises KeyError if absent.", [p("x", "item")]))
+    out.push(sym("discard", "set", .Method, "s.discard(x)", "discard($0)", "set", "O(1) avg", "Removes x if present; does nothing if absent.", [p("x", "item")]))
+    out.push(sym("pop", "set", .Method, "s.pop()", "pop()", "set", "O(1)", "Removes and returns an arbitrary element."))
+    out.push(sym("update", "set", .Method, "s.update(iterable)", "update($0)", "set", "O(k)", "Adds all items from iterable.", [p("iterable", "items to add")]))
+    out.push(sym("clear", "set", .Method, "s.clear()", "clear()", "set", "O(1)", "Removes all elements."))
+
+    // str methods
+    out.push(sym("split", "str", .Method, "s.split(sep=None, maxsplit=-1)", "split($0)", "str", "O(n)", "Splits string into a list. With no args splits on runs of whitespace and strips ends.", [p("sep", "optional delimiter"), p("maxsplit", "max splits")]))
+    out.push(sym("join", "str", .Method, "sep.join(iterable)", "join($0)", "str", "O(n)", "Concatenates strings in iterable separated by sep.", [p("iterable", "iterable of str")]))
+    out.push(sym("strip", "str", .Method, "s.strip(chars=None)", "strip($0)", "str", "O(n)", "Removes leading and trailing whitespace (or chars).", [p("chars", "optional char set")]))
+    out.push(sym("find", "str", .Method, "s.find(sub, start=0, end=len)", "find($0)", "str", "O(n*m)", "Returns lowest index of sub, or -1 if not found.", [p("sub", "substring"), p("start", "optional start")]))
+    out.push(sym("replace", "str", .Method, "s.replace(old, new, count=-1)", "replace($0)", "str", "O(n)", "Returns copy with occurrences of old replaced by new.", [p("old", "substring to find"), p("new", "replacement"), p("count", "optional max count")]))
+    out.push(sym("startswith", "str", .Method, "s.startswith(prefix)", "startswith($0)", "str", "O(k)", "Returns True if s starts with prefix.", [p("prefix", "str or tuple of str")]))
+    out.push(sym("endswith", "str", .Method, "s.endswith(suffix)", "endswith($0)", "str", "O(k)", "Returns True if s ends with suffix.", [p("suffix", "str or tuple of str")]))
+    out.push(sym("count", "str", .Method, "s.count(sub)", "count($0)", "str", "O(n)", "Counts non-overlapping occurrences of sub.", [p("sub", "substring")]))
+    out.push(sym("lower", "str", .Method, "s.lower()", "lower()", "str", "O(n)", "Returns lowercase copy."))
+    out.push(sym("upper", "str", .Method, "s.upper()", "upper()", "str", "O(n)", "Returns uppercase copy."))
+
+    // deque & Counter methods
+    out.push(sym("append", "deque", .Method, "dq.append(x)", "append($0)", "collections", "O(1)", "Adds x to the right end.", [p("x", "item")]))
+    out.push(sym("appendleft", "deque", .Method, "dq.appendleft(x)", "appendleft($0)", "collections", "O(1)", "Adds x to the left end (0-1 BFS).", [p("x", "item")]))
+    out.push(sym("pop", "deque", .Method, "dq.pop()", "pop()", "collections", "O(1)", "Removes and returns rightmost item."))
+    out.push(sym("popleft", "deque", .Method, "dq.popleft()", "popleft()", "collections", "O(1)", "Removes and returns leftmost item."))
+    out.push(sym("rotate", "deque", .Method, "dq.rotate(n=1)", "rotate($0)", "collections", "O(k)", "Rotates right by n steps (left if negative).", [p("n", "steps")]))
+    out.push(sym("clear", "deque", .Method, "dq.clear()", "clear()", "collections", "O(1)", "Removes all elements."))
+    out.push(sym("most_common", "Counter", .Method, "c.most_common(n=None)", "most_common($0)", "collections", "O(m log n)", "Returns list of n most common (element, count) pairs.", [p("n", "optional limit")]))
+    out.push(sym("elements", "Counter", .Method, "c.elements()", "elements()", "collections", "O(total)", "Iterator repeating each element as many times as its count."))
+    out.push(sym("total", "Counter", .Method, "c.total()", "total()", "collections", "O(m)", "Sum of all counts."))
+}
+
+priv fn push_py_stdlib_and_builtins(mut out: Vec<SymbolDoc>) {
+    // heapq
+    out.push(sym("heappush", "heapq", .Function, "heapq.heappush(heap, item)", "heappush($0)", "heapq", "O(log n)", "Pushes item onto min-heap list while maintaining heap invariant.", [p("heap", "list backing the heap"), p("item", "element to push")]))
+    out.push(sym("heappop", "heapq", .Function, "heapq.heappop(heap)", "heappop($0)", "heapq", "O(log n)", "Pops and returns the smallest item from heap.", [p("heap", "non-empty heap list")]))
+    out.push(sym("heappushpop", "heapq", .Function, "heapq.heappushpop(heap, item)", "heappushpop($0)", "heapq", "O(log n)", "Pushes item then pops smallest in one faster pass.", [p("heap", "heap list"), p("item", "element")]))
+    out.push(sym("heapreplace", "heapq", .Function, "heapq.heapreplace(heap, item)", "heapreplace($0)", "heapq", "O(log n)", "Pops smallest then pushes item.", [p("heap", "non-empty heap list"), p("item", "element")]))
+    out.push(sym("heapify", "heapq", .Function, "heapq.heapify(x)", "heapify($0)", "heapq", "O(n)", "Transforms list x into a min-heap in-place in linear time.", [p("x", "list to heapify")]))
+    out.push(sym("nlargest", "heapq", .Function, "heapq.nlargest(n, iterable, key=None)", "nlargest($0)", "heapq", "O(m log n)", "Returns list of n largest elements.", [p("n", "count"), p("iterable", "source"), p("key", "optional key fn")]))
+    out.push(sym("nsmallest", "heapq", .Function, "heapq.nsmallest(n, iterable, key=None)", "nsmallest($0)", "heapq", "O(m log n)", "Returns list of n smallest elements.", [p("n", "count"), p("iterable", "source"), p("key", "optional key fn")]))
+
+    // bisect
+    out.push(sym("bisect_left", "bisect", .Function, "bisect.bisect_left(a, x, lo=0, hi=len(a))", "bisect_left($0)", "bisect", "O(log n)", "Leftmost insertion index for x in sorted list a (first index with a[i] >= x).", [p("a", "sorted list"), p("x", "target value"), p("lo", "optional low bound"), p("hi", "optional high bound")]))
+    out.push(sym("bisect_right", "bisect", .Function, "bisect.bisect_right(a, x, lo=0, hi=len(a))", "bisect_right($0)", "bisect", "O(log n)", "Rightmost insertion index for x in sorted list a (first index with a[i] > x).", [p("a", "sorted list"), p("x", "target value"), p("lo", "optional low bound"), p("hi", "optional high bound")]))
+    out.push(sym("insort_left", "bisect", .Function, "bisect.insort_left(a, x)", "insort_left($0)", "bisect", "O(n)", "Inserts x into sorted list a (O(n) list shift).", [p("a", "sorted list"), p("x", "value")]))
+    out.push(sym("insort_right", "bisect", .Function, "bisect.insort_right(a, x)", "insort_right($0)", "bisect", "O(n)", "Inserts x after existing equal elements (O(n) shift).", [p("a", "sorted list"), p("x", "value")]))
+
+    // math
+    out.push(sym("gcd", "math", .Function, "math.gcd(*integers)", "gcd($0)", "math", "O(log min)", "Greatest common divisor of one or more integers.", [p("integers", "integer arguments")]))
+    out.push(sym("lcm", "math", .Function, "math.lcm(*integers)", "lcm($0)", "math", "O(log min)", "Least common multiple of integers.", [p("integers", "integer arguments")]))
+    out.push(sym("isqrt", "math", .Function, "math.isqrt(n)", "isqrt($0)", "math", "O(log log n)", "Exact integer floor(sqrt(n)) with arbitrary precision (no float rounding bugs).", [p("n", "non-negative int")]))
+    out.push(sym("comb", "math", .Function, "math.comb(n, k)", "comb($0)", "math", "O(k)", "Exact binomial coefficient n choose k.", [p("n", "total"), p("k", "chosen")]))
+    out.push(sym("perm", "math", .Function, "math.perm(n, k=None)", "perm($0)", "math", "O(k)", "Exact number of k-permutations of n.", [p("n", "total"), p("k", "optional count")]))
+    out.push(sym("factorial", "math", .Function, "math.factorial(n)", "factorial($0)", "math", "O(n)", "Exact n!.", [p("n", "non-negative int")]))
+    out.push(sym("ceil", "math", .Function, "math.ceil(x)", "ceil($0)", "math", "O(1)", "Smallest integer >= x (for integers, (a + b - 1) // b avoids float precision loss).", [p("x", "number")]))
+    out.push(sym("floor", "math", .Function, "math.floor(x)", "floor($0)", "math", "O(1)", "Largest integer <= x.", [p("x", "number")]))
+    out.push(sym("log2", "math", .Function, "math.log2(x)", "log2($0)", "math", "O(1)", "Base-2 logarithm of x. For ints, x.bit_length() - 1 is exact.", [p("x", "positive number")]))
+    out.push(sym("inf", "math", .Type, "math.inf", "inf", "math", "O(1)", "Floating-point positive infinity (for integer DP, 10**18 is often faster)."))
+
+    // itertools & functools & sys
+    out.push(sym("accumulate", "itertools", .Function, "itertools.accumulate(iterable, func=add, initial=None)", "accumulate($0)", "itertools", "O(n)", "Yields running prefix sums (or custom fold).", [p("iterable", "input sequence"), p("func", "optional binary op"), p("initial", "optional starting value")]))
+    out.push(sym("combinations", "itertools", .Function, "itertools.combinations(iterable, r)", "combinations($0)", "itertools", "O(C(n,r))", "Yields r-length sorted combinations without replacement.", [p("iterable", "items"), p("r", "tuple size")]))
+    out.push(sym("permutations", "itertools", .Function, "itertools.permutations(iterable, r=None)", "permutations($0)", "itertools", "O(P(n,r))", "Yields r-length permutations.", [p("iterable", "items"), p("r", "optional length")]))
+    out.push(sym("product", "itertools", .Function, "itertools.product(*iterables, repeat=1)", "product($0)", "itertools", "", "Cartesian product of input iterables.", [p("iterables", "sequences"), p("repeat", "optional repeat count")]))
+    out.push(sym("lru_cache", "functools", .Function, "@functools.lru_cache(maxsize=None)", "lru_cache($0)", "functools", "O(1) hit", "Memoizes function calls (pass maxsize=None for unbounded DP).", [p("maxsize", "None for unbounded cache")]))
+    out.push(sym("cache", "functools", .Function, "@functools.cache", "cache", "functools", "O(1) hit", "Unbounded memoization decorator (Python 3.9+, faster than lru_cache(maxsize=None))."))
+    out.push(sym("cmp_to_key", "functools", .Function, "functools.cmp_to_key(func)", "cmp_to_key($0)", "functools", "", "Converts a two-argument comparator (-1/0/+1) to a key= function for sort/sorted.", [p("func", "comparator(a, b) -> int")]))
+    out.push(sym("setrecursionlimit", "sys", .Function, "sys.setrecursionlimit(limit)", "setrecursionlimit($0)", "sys", "O(1)", "Raises max recursion depth (default is 1000; raise to ~300000 for deep DFS).", [p("limit", "max call stack frames")]))
+    out.push(sym("stdin", "sys", .Type, "sys.stdin", "stdin", "sys", "", "Standard input stream. Use sys.stdin.readline or sys.stdin.buffer.read().split() for fast I/O."))
+    out.push(sym("stdout", "sys", .Type, "sys.stdout", "stdout", "sys", "", "Standard output stream. Batch output with '\\n'.join(out)."))
+
+    // Core builtins
+    out.push(sym("range", "", .Function, "range(start, stop, step=1)", "range($0)", "builtin", "O(1) space", "Lazy integer sequence [start, stop) stepping by step.", [p("start", "start (or stop if 1 arg)"), p("stop", "exclusive end"), p("step", "optional stride")]))
+    out.push(sym("len", "", .Function, "len(s) -> int", "len($0)", "builtin", "O(1)", "Returns the number of items in a container or string.", [p("s", "sequence or collection")]))
+    out.push(sym("sorted", "", .Function, "sorted(iterable, *, key=None, reverse=False) -> list", "sorted($0)", "builtin", "O(n log n)", "Returns a new sorted list from iterable (stable Timsort).", [p("iterable", "items to sort"), p("key", "optional key function"), p("reverse", "True for descending")]))
+    out.push(sym("reversed", "", .Function, "reversed(seq)", "reversed($0)", "builtin", "O(1) iter", "Returns a reverse iterator over sequence seq.", [p("seq", "reversible sequence")]))
+    out.push(sym("enumerate", "", .Function, "enumerate(iterable, start=0)", "enumerate($0)", "builtin", "O(1) iter", "Yields (index, item) pairs.", [p("iterable", "sequence"), p("start", "initial index (default 0)")]))
+    out.push(sym("zip", "", .Function, "zip(*iterables, strict=False)", "zip($0)", "builtin", "O(1) iter", "Iterates multiple iterables in parallel, stopping at the shortest.", [p("iterables", "sequences to pair")]))
+    out.push(sym("map", "", .Function, "map(func, *iterables)", "map($0)", "builtin", "O(1) iter", "Applies func lazily to items (e.g. map(int, input().split())).", [p("func", "callable"), p("iterables", "input sequences")]))
+    out.push(sym("filter", "", .Function, "filter(func, iterable)", "filter($0)", "builtin", "O(1) iter", "Yields items for which func(item) is truthy.", [p("func", "predicate or None"), p("iterable", "input sequence")]))
+    out.push(sym("sum", "", .Function, "sum(iterable, start=0)", "sum($0)", "builtin", "O(n)", "Sums numeric items from iterable.", [p("iterable", "numbers"), p("start", "initial sum")]))
+    out.push(sym("min", "", .Function, "min(iterable, *, key=None, default=...)", "min($0)", "builtin", "O(n)", "Returns smallest item.", [p("iterable", "items or args"), p("key", "optional key fn")]))
+    out.push(sym("max", "", .Function, "max(iterable, *, key=None, default=...)", "max($0)", "builtin", "O(n)", "Returns largest item.", [p("iterable", "items or args"), p("key", "optional key fn")]))
+    out.push(sym("abs", "", .Function, "abs(x)", "abs($0)", "builtin", "O(1)", "Absolute value of x.", [p("x", "number")]))
+    out.push(sym("pow", "", .Function, "pow(base, exp, mod=None)", "pow($0)", "builtin", "O(log exp)", "Fast modular exponentiation when mod is given: pow(a, e, MOD). Also computes modular inverse with pow(a, -1, MOD)!", [p("base", "base integer"), p("exp", "exponent (or -1 for mod inverse)"), p("mod", "optional modulus")]))
+    out.push(sym("divmod", "", .Function, "divmod(a, b) -> (a // b, a % b)", "divmod($0)", "builtin", "O(1)", "Returns quotient and remainder tuple in one operation.", [p("a", "dividend"), p("b", "divisor")]))
+    out.push(sym("any", "", .Function, "any(iterable) -> bool", "any($0)", "builtin", "O(n)", "Returns True if any element is truthy (short-circuits).", [p("iterable", "booleans or items")]))
+    out.push(sym("all", "", .Function, "all(iterable) -> bool", "all($0)", "builtin", "O(n)", "Returns True if all elements are truthy (short-circuits).", [p("iterable", "booleans or items")]))
+    out.push(sym("ord", "", .Function, "ord(c) -> int", "ord($0)", "builtin", "O(1)", "Unicode code point of single character c (e.g. ord(c) - ord('a')).", [p("c", "1-char string")]))
+    out.push(sym("chr", "", .Function, "chr(i) -> str", "chr($0)", "builtin", "O(1)", "Single-character string for Unicode code point i.", [p("i", "code point")]))
+    out.push(sym("bin", "", .Function, "bin(x) -> str", "bin($0)", "builtin", "O(log x)", "Binary string prefixed with '0b'. For popcount use x.bit_count().", [p("x", "integer")]))
+    out.push(sym("int", "", .Function, "int(x=0, base=10)", "int($0)", "builtin", "O(n)", "Converts number or string to arbitrary-precision integer.", [p("x", "value or string"), p("base", "optional radix (2..36)")]))
+    out.push(sym("print", "", .Function, "print(*objects, sep=' ', end='\\n')", "print($0)", "builtin", "", "Prints objects to stdout.", [p("objects", "values to print"), p("sep", "separator"), p("end", "line ending")]))
+    out.push(sym("input", "", .Function, "input() -> str", "input()", "builtin", "", "Reads a line from stdin (template aliases input = sys.stdin.readline for speed)."))
+}
+
+priv fn python_docs() -> Vec<SymbolDoc> {
+    let out: Vec<SymbolDoc> = Vec.with_capacity(120)
+    push_py_containers(mut out)
+    push_py_stdlib_and_builtins(mut out)
+    out
+}

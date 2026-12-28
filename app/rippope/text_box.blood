@@ -10,9 +10,12 @@ const TEXT_BOX_BLINK_HALF_NS: u64 = 530_000_000u64
 
 pub struct TextBox {
     pub buf: piece_table.PieceTable,
+    pub single_line: bool = false,
     pub focused: bool,
     dragging: bool,
+    pub scroll_x: f32 = 0.0,
     pub scroll_y: f32,
+    pub view_w: f32 = 220.0,
     pub view_h: f32,
     pub blink_on: bool,
     blink_from_ns: u64,
@@ -21,12 +24,12 @@ pub struct TextBox {
 
 @derive(Eq)
 pub enum TextBoxMsg {
-    Down { x: f32, y: f32, clicks: u32, shift: bool, vh: f32 },
-    Move { x: f32, y: f32, vh: f32 },
+    Down { x: f32, y: f32, clicks: u32, shift: bool, vw: f32 = 0.0, vh: f32 },
+    Move { x: f32, y: f32, vw: f32 = 0.0, vh: f32 },
     Up,
     Scroll { dy: f32, vh: f32 },
-    Key { key: ui.KeyIn, mods: ui.Mods, vh: f32 },
-    Text { text: str, vh: f32 },
+    Key { key: ui.KeyIn, mods: ui.Mods, vw: f32 = 0.0, vh: f32 },
+    Text { text: str, vw: f32 = 0.0, vh: f32 },
     Focus { focused: bool },
 }
 
@@ -34,8 +37,10 @@ pub enum TextBoxMsg {
 pub enum TextBoxAction {
     None,
     Edited,
-    /// Player asked to run or accept the text (Cmd+Enter).
+    /// Player asked to run or accept the text (Cmd+Enter, or Enter in single-line mode).
     Submit,
+    /// Player pressed Shift+Enter in single-line mode.
+    SubmitReverse,
     /// Player pressed Escape to leave the box.
     Blur,
 }
@@ -46,7 +51,18 @@ pub fn TextBox.new(text: str = "") -> TextBox {
     let end = buf.len()
     buf.set_cursor(end, false)
     TextBox {
-        buf: move buf, focused: false, dragging: false, scroll_y: 0.0, view_h: 96.0,
+        buf: move buf, single_line: false, focused: false, dragging: false, scroll_x: 0.0, scroll_y: 0.0, view_w: 220.0, view_h: 96.0,
+        blink_on: true, blink_from_ns: 0, blink_reset: true,
+    }
+}
+
+pub fn TextBox.single_line(text: str = "") -> TextBox {
+    let clean = strip_newlines(text)
+    let buf = piece_table.PieceTable.from_str(clean)
+    let end = buf.len()
+    buf.set_cursor(end, false)
+    TextBox {
+        buf: move buf, single_line: true, focused: false, dragging: false, scroll_x: 0.0, scroll_y: 0.0, view_w: 220.0, view_h: 28.0,
         blink_on: true, blink_from_ns: 0, blink_reset: true,
     }
 }
@@ -57,10 +73,11 @@ pub fn TextBox.text(b: TextBox) -> str {
 
 /// Replaces the box's text with `text`, placing the caret at the end and resetting scroll.
 pub fn TextBox.set_text(mut b: TextBox, text: str) {
-    let clean = normalize_newlines(text)
+    let clean = if b.single_line { strip_newlines(text) } else { normalize_newlines(text) }
     b.buf = piece_table.PieceTable.from_str(clean)
     let end = b.buf.len()
     b.buf.set_cursor(end, false)
+    b.scroll_x = 0.0
     b.scroll_y = 0.0
     b.dragging = false
     b.reset_blink()
@@ -69,12 +86,12 @@ pub fn TextBox.set_text(mut b: TextBox, text: str) {
 /// Inserts pasted clipboard text at the caret, replacing any active selection.
 pub fn TextBox.paste(mut b: TextBox, text: Option<str>) {
     let .Some(raw) = text else { return }
-    let clean = normalize_newlines(raw)
+    let clean = if b.single_line { strip_newlines(raw) } else { normalize_newlines(raw) }
     if clean.is_empty() {
         return
     }
     b.buf.insert_str(clean)
-    b.keep_caret_visible()
+    b.keep_caret_visible(7.5)
     b.reset_blink()
 }
 
@@ -88,10 +105,35 @@ priv fn TextBox.reset_blink(mut b: TextBox) {
     b.blink_reset = true
 }
 
-priv fn TextBox.fit(mut b: TextBox, vh: f32) {
-    if vh > 24.0 {
+priv fn TextBox.fit(mut b: TextBox, vw: f32, vh: f32) {
+    if vw > 40.0 {
+        b.view_w = vw
+    }
+    if vh > 18.0 {
         b.view_h = vh
     }
+}
+
+priv fn strip_newlines(text: str) -> str {
+    if !text.contains("\n") && !text.contains("\r") {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == '\r' || c == '\n' {
+            out.push_byte(' ')
+            if c == '\r' && i + 1 < n && text.byte(i + 1) == '\n' {
+                i += 1
+            }
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
 }
 
 priv fn normalize_newlines(text: str) -> str {
@@ -153,8 +195,22 @@ priv fn box_max_scroll(lines: u64, view_h: f32) -> f32 {
     if content_h > view_h { content_h - view_h } else { 0.0 }
 }
 
-priv fn TextBox.keep_caret_visible(mut b: TextBox) {
+priv fn TextBox.keep_caret_visible(mut b: TextBox, cw: f32) {
     let lc = b.buf.cursor_line_col()
+    if b.single_line {
+        let col = utf8_cols(b.buf.line_text(0), lc.col)
+        let caret_x = col.to_f32() * cw
+        let inner_w = std.num.max(b.view_w - TEXT_BOX_PAD_X * 2.0, cw * 4.0)
+        let next_x = b.scroll_x
+        if caret_x < next_x {
+            next_x = caret_x
+        } else if caret_x + cw > next_x + inner_w {
+            next_x = caret_x + cw - inner_w
+        }
+        b.scroll_x = std.num.max(0.0, next_x)
+        b.scroll_y = 0.0
+        return
+    }
     let top = TEXT_BOX_PAD_Y + lc.line.to_f32() * TEXT_BOX_LINE_H
     let bot = top + TEXT_BOX_LINE_H
     let next = b.scroll_y
@@ -168,6 +224,15 @@ priv fn TextBox.keep_caret_visible(mut b: TextBox) {
 }
 
 priv fn TextBox.point_to_byte(b: TextBox, x: f32, y: f32, cw: f32) -> u64 {
+    if b.single_line {
+        let text_x = x - TEXT_BOX_PAD_X + b.scroll_x
+        let col: u64 = if text_x <= 0.0 || cw <= 0.0 {
+            0
+        } else {
+            ((text_x + cw * 0.5) / cw).to_u64()
+        }
+        return col_to_byte(b.buf.line_text(0), col)
+    }
     let total = b.buf.line_count()
     let doc_y = y + b.scroll_y - TEXT_BOX_PAD_Y
     let line: u64 = if doc_y <= 0.0 {
@@ -223,27 +288,27 @@ priv fn is_box_command_key(key: ui.KeyIn) -> bool {
     }
 }
 
-priv fn TextBox.command_key(mut b: TextBox, key: ui.KeyIn, shift: bool, mut out: Outbox) -> TextBoxAction {
+priv fn TextBox.command_key(mut b: TextBox, key: ui.KeyIn, shift: bool, cw: f32, mut out: Outbox) -> TextBoxAction {
     match key {
         .Enter => return .Submit,
         .Left => {
             b.buf.move_line_start(shift)
-            b.keep_caret_visible()
+            b.keep_caret_visible(cw)
             b.reset_blink()
         },
         .Right => {
             b.buf.move_line_end(shift)
-            b.keep_caret_visible()
+            b.keep_caret_visible(cw)
             b.reset_blink()
         },
         .Up => {
             b.buf.set_cursor(0, shift)
-            b.keep_caret_visible()
+            b.keep_caret_visible(cw)
             b.reset_blink()
         },
         .Down => {
             b.buf.set_cursor(b.buf.len(), shift)
-            b.keep_caret_visible()
+            b.keep_caret_visible(cw)
             b.reset_blink()
         },
         .Char { ch } => {
@@ -261,7 +326,7 @@ priv fn TextBox.command_key(mut b: TextBox, key: ui.KeyIn, shift: bool, mut out:
                 if !sel.is_empty() {
                     out.ask(.Copy { text: move sel })
                     b.buf.backspace()
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 }
@@ -270,7 +335,7 @@ priv fn TextBox.command_key(mut b: TextBox, key: ui.KeyIn, shift: bool, mut out:
             } else if c == 'z' {
                 let changed = if shift { b.buf.redo() } else { b.buf.undo() }
                 if changed {
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 }
@@ -286,8 +351,8 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
     let cw = box_char_w(look)
     let blocked = look.covered && !modal
     match msg {
-        .Down { x, y, clicks, shift, vh } => {
-            b.fit(vh)
+        .Down { x, y, clicks, shift, vw, vh } => {
+            b.fit(vw, vh)
             let pos = b.point_to_byte(x, y, cw)
             b.focused = true
             b.dragging = clicks < 2u32
@@ -300,19 +365,21 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
             }
             b.reset_blink()
         },
-        .Move { x, y, vh } => {
-            b.fit(vh)
+        .Move { x, y, vw, vh } => {
+            b.fit(vw, vh)
             if b.dragging {
                 let pos = b.point_to_byte(x, y, cw)
                 b.buf.set_cursor(pos, true)
-                b.keep_caret_visible()
+                b.keep_caret_visible(cw)
                 b.reset_blink()
             }
         },
         .Up => b.dragging = false,
         .Scroll { dy, vh } => {
-            b.fit(vh)
-            b.scroll_y = std.num.clamp(b.scroll_y + dy, 0.0, box_max_scroll(b.buf.line_count(), b.view_h))
+            b.fit(0.0, vh)
+            if !b.single_line {
+                b.scroll_y = std.num.clamp(b.scroll_y + dy, 0.0, box_max_scroll(b.buf.line_count(), b.view_h))
+            }
         },
         .Focus { focused } => {
             b.focused = focused
@@ -322,20 +389,20 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
                 b.reset_blink()
             }
         },
-        .Text { text, vh } => {
-            b.fit(vh)
+        .Text { text, vw, vh } => {
+            b.fit(vw, vh)
             if !text.is_empty() && !blocked {
-                let clean = normalize_newlines(text)
+                let clean = if b.single_line { strip_newlines(text) } else { normalize_newlines(text) }
                 if !clean.is_empty() {
                     b.buf.insert_str(clean)
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 }
             }
         },
-        .Key { key, mods, vh } => {
-            b.fit(vh)
+        .Key { key, mods, vw, vh } => {
+            b.fit(vw, vh)
             if blocked {
                 return .None
             }
@@ -345,19 +412,22 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
                 return .Blur
             }
             if mods.cmd {
-                return b.command_key(key, mods.shift, mut out)
+                return b.command_key(key, mods.shift, cw, mut out)
             }
             match key {
                 .Enter => {
+                    if b.single_line {
+                        return if mods.shift { .SubmitReverse } else { .Submit }
+                    }
                     b.buf.insert_str("\n")
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 },
                 .Backspace => {
                     let before = b.buf.revision()
                     b.buf.backspace()
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     if b.buf.revision() != before {
                         return .Edited
@@ -366,72 +436,85 @@ pub fn TextBox.update(mut b: TextBox, msg: TextBoxMsg, look: Look, mut out: Outb
                 .Delete => {
                     let before = b.buf.revision()
                     b.buf.delete_forward()
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     if b.buf.revision() != before {
                         return .Edited
                     }
                 },
                 .Tab => {
+                    if b.single_line {
+                        return .None
+                    }
                     b.buf.insert_str("  ")
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 },
                 .Space => {
                     b.buf.insert_char(32u32)
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 },
                 .Char { ch } if !mods.ctrl => {
                     b.buf.insert_char(ch)
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                     return .Edited
                 },
                 .Left => {
                     if mods.opt { b.buf.move_word_left(mods.shift) } else { b.buf.move_left(mods.shift) }
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .Right => {
                     if mods.opt { b.buf.move_word_right(mods.shift) } else { b.buf.move_right(mods.shift) }
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .Up => {
-                    b.buf.move_up(mods.shift)
-                    b.keep_caret_visible()
+                    if b.single_line {
+                        b.buf.set_cursor(0, mods.shift)
+                    } else {
+                        b.buf.move_up(mods.shift)
+                    }
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .Down => {
-                    b.buf.move_down(mods.shift)
-                    b.keep_caret_visible()
+                    if b.single_line {
+                        b.buf.set_cursor(b.buf.len(), mods.shift)
+                    } else {
+                        b.buf.move_down(mods.shift)
+                    }
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .Home => {
                     b.buf.move_line_start(mods.shift)
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .End => {
                     b.buf.move_line_end(mods.shift)
-                    b.keep_caret_visible()
+                    b.keep_caret_visible(cw)
                     b.reset_blink()
                 },
                 .PageUp | .PageDown => {
-                    let jump = std.num.max((b.view_h / TEXT_BOX_LINE_H).to_u64(), 1u64)
-                    let lc = b.buf.cursor_line_col()
-                    let last = b.buf.line_count() - 1
-                    let next_line = if key == ui.KeyIn.PageDown {
-                        if lc.line + jump > last { last } else { lc.line + jump }
-                    } else {
-                        if lc.line > jump { lc.line - jump } else { 0 }
+                    if !b.single_line {
+                        let jump = std.num.max((b.view_h / TEXT_BOX_LINE_H).to_u64(), 1u64)
+                        let lc = b.buf.cursor_line_col()
+                        let last = b.buf.line_count() - 1
+                        let next_line = if key == ui.KeyIn.PageDown {
+                            if lc.line + jump > last { last } else { lc.line + jump }
+                        } else {
+                            if lc.line > jump { lc.line - jump } else { 0 }
+                        }
+                        b.buf.set_cursor(b.buf.line_col_to_byte(next_line, lc.col), mods.shift)
+                        b.keep_caret_visible(cw)
+                        b.reset_blink()
                     }
-                    b.buf.set_cursor(b.buf.line_col_to_byte(next_line, lc.col), mods.shift)
-                    b.keep_caret_visible()
-                    b.reset_blink()
                 },
                 _ => {},
             }
@@ -490,9 +573,12 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
     let vis_count: u64 = (height / TEXT_BOX_LINE_H).to_u64() + 3
     let end_line = if first_line + vis_count > total { total } else { first_line + vis_count }
 
+    let pad_y = if b.single_line { std.num.max((height - TEXT_BOX_LINE_H) * 0.5, 2.0) } else { TEXT_BOX_PAD_Y }
+    let ox = if b.single_line { TEXT_BOX_PAD_X - b.scroll_x } else { TEXT_BOX_PAD_X }
+
     v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: height }, style: shell }) { v =>
-        if b.focused {
-            let ay = TEXT_BOX_PAD_Y + cursor_lc.line.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
+        if b.focused && !b.single_line {
+            let ay = pad_y + cursor_lc.line.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
             if ay + TEXT_BOX_LINE_H >= 0.0 && ay <= height {
                 let _ = v.paint_rect(ui.PaintRect {
                     at: ui.Rect { x: 1.5, y: ay, w: 4000.0, h: TEXT_BOX_LINE_H },
@@ -502,13 +588,14 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
         }
         if b.buf.is_empty() {
             let _ = v.paint_text(placeholder, ui.PaintText {
-                at: ui.Rect { x: TEXT_BOX_PAD_X, y: TEXT_BOX_PAD_Y + 1.0, w: 4000.0, h: TEXT_BOX_LINE_H },
+                at: ui.Rect { x: TEXT_BOX_PAD_X, y: pad_y + 1.0, w: 4000.0, h: TEXT_BOX_LINE_H },
                 color: pal.text_muted,
                 font: text_font,
             })
         } else {
-            for line_idx in first_line..end_line {
-                let y = TEXT_BOX_PAD_Y + line_idx.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
+            let draw_end = if b.single_line { 1u64 } else { end_line }
+            for line_idx in first_line..draw_end {
+                let y = pad_y + line_idx.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
                 let line = b.buf.line_text(line_idx)
                 if has_sel && line_idx >= s_lc.line && line_idx <= e_lc.line {
                     let line_cols = utf8_cols(line, line.len())
@@ -516,7 +603,7 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
                     let c1 = if line_idx == e_lc.line { e_col } else { line_cols + 1 }
                     if c1 > c0 {
                         let _ = v.paint_rect(ui.PaintRect {
-                            at: ui.Rect { x: TEXT_BOX_PAD_X + c0.to_f32() * cw, y: y + 1.0, w: (c1 - c0).to_f32() * cw, h: TEXT_BOX_LINE_H - 2.0 },
+                            at: ui.Rect { x: ox + c0.to_f32() * cw, y: y + 1.0, w: (c1 - c0).to_f32() * cw, h: TEXT_BOX_LINE_H - 2.0 },
                             fill: pal.bg_selection,
                             radius: 2.5,
                         })
@@ -524,7 +611,7 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
                 }
                 if !line.is_empty() {
                     let _ = v.paint_text(line, ui.PaintText {
-                        at: ui.Rect { x: TEXT_BOX_PAD_X, y: y + 1.0, w: 4000.0, h: TEXT_BOX_LINE_H },
+                        at: ui.Rect { x: ox, y: y + 1.0, w: 4000.0, h: TEXT_BOX_LINE_H },
                         color: pal.text_primary,
                         font: text_font,
                     })
@@ -532,8 +619,8 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
             }
         }
         if b.focused && b.blink_on {
-            let cx = TEXT_BOX_PAD_X + cursor_col.to_f32() * cw
-            let cy = TEXT_BOX_PAD_Y + cursor_lc.line.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
+            let cx = ox + cursor_col.to_f32() * cw
+            let cy = pad_y + cursor_lc.line.to_f32() * TEXT_BOX_LINE_H - b.scroll_y
             if cy + TEXT_BOX_LINE_H >= 0.0 && cy <= height {
                 let _ = v.paint_rect(ui.PaintRect {
                     at: ui.Rect { x: cx - 2.0, y: cy + 1.0, w: 6.0, h: TEXT_BOX_LINE_H - 2.0 },
@@ -547,34 +634,43 @@ pub fn draw_text_box(b: TextBox, key: str, placeholder: str, height: f32, look: 
                 })
             }
         }
-        let max_s = box_max_scroll(total, height)
-        if max_s > 0.0 {
-            let content_h = height + max_s
-            let track_h = height - 8.0
-            let thumb_h = std.num.max(track_h * height / content_h, 18.0)
-            let thumb_y = 4.0 + (b.scroll_y / max_s) * (track_h - thumb_h)
-            let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect { x: 4.0, y: thumb_y, w: 3.0, h: thumb_h },
-                fill: ui.Color.with_alpha(pal.trim, 0.55),
-                radius: 1.5,
-                pin_x: .End,
-            })
+        if !b.single_line {
+            let max_s = box_max_scroll(total, height)
+            if max_s > 0.0 {
+                let content_h = height + max_s
+                let track_h = height - 8.0
+                let thumb_h = std.num.max(track_h * height / content_h, 18.0)
+                let thumb_y = 4.0 + (b.scroll_y / max_s) * (track_h - thumb_h)
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect { x: 4.0, y: thumb_y, w: 3.0, h: thumb_h },
+                    fill: ui.Color.with_alpha(pal.trim, 0.55),
+                    radius: 1.5,
+                    pin_x: .End,
+                })
+            }
         }
     }
     v.on_input { move ev =>
         match move ev.kind {
-            .Down { clicks, .. } => .Send(wrap(.Down { x: ev.x, y: ev.y, clicks, shift: ev.mods.shift, vh: ev.rect.h })),
-            .Move => .Send(wrap(.Move { x: ev.x, y: ev.y, vh: ev.rect.h })),
+            .Down { clicks, .. } => .Send(wrap(.Down { x: ev.x, y: ev.y, clicks, shift: ev.mods.shift, vw: ev.rect.w, vh: ev.rect.h })),
+            .Move => .Send(wrap(.Move { x: ev.x, y: ev.y, vw: ev.rect.w, vh: ev.rect.h })),
             .Up { .. } => .Send(wrap(.Up)),
             .Wheel { dy, .. } => .Send(wrap(.Scroll { dy, vh: ev.rect.h })),
             .Key { key, .. } => {
-                if ev.mods.cmd && !is_box_command_key(key) {
+                let pass_ctrl = ev.mods.ctrl && match key {
+                    .Char { ch } => {
+                        let c = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
+                        c == 'f' || c == 'g' || c == 'h'
+                    },
+                    _ => false,
+                }
+                if (ev.mods.cmd && !is_box_command_key(key)) || pass_ctrl || key is .F { .. } {
                     .Pass
                 } else {
-                    .Send(wrap(.Key { key, mods: ev.mods, vh: ev.rect.h }))
+                    .Send(wrap(.Key { key, mods: ev.mods, vw: ev.rect.w, vh: ev.rect.h }))
                 }
             },
-            .Text { text } => .Send(wrap(.Text { text: move text, vh: ev.rect.h })),
+            .Text { text } => .Send(wrap(.Text { text: move text, vw: ev.rect.w, vh: ev.rect.h })),
             .Focus => .Send(wrap(.Focus { focused: true })),
             .Blur => .Send(wrap(.Focus { focused: false })),
             _ => .Pass,

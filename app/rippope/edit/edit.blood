@@ -33,6 +33,18 @@ pub struct State {
     pub viz_help_hover: bool,
     pub viz_help_pinned: bool,
     pub cursor_on_viz: bool,
+    pub find: FindState,
+    pub assist: AssistState,
+    pub code_assist: bool,
+}
+
+@derive(Eq)
+pub enum Action {
+    None,
+    Shell { msg: rippope.Msg },
+    FocusEditor,
+    FocusFind,
+    FocusReplace,
 }
 
 @derive(Eq)
@@ -40,31 +52,74 @@ pub enum Msg {
     /// `vh` is the height of the view, which only its events know.
     Down { x: f32, y: f32, clicks: u32, shift: bool, vw: f32 = 0.0, vh: f32 },
     Move { x: f32, y: f32, vw: f32 = 0.0, vh: f32 },
+    Leave,
     Up,
     Scroll { dx: f32, dy: f32, vw: f32, vh: f32 },
     Key { key: ui.KeyIn, mods: ui.Mods, vw: f32 = 0.0, vh: f32 },
     Text { text: str, vw: f32 = 0.0, vh: f32 },
     Focus { focused: bool },
     Format,
+    AssistAccept { idx: u64 },
     VizHelpHover { hovered: bool },
     VizHelpToggle,
     VizHelpClose,
+    FindOpen { replace: bool },
+    FindClose,
+    FindToggleReplace,
+    FindQuery { msg: rippope.TextBoxMsg },
+    FindReplace { msg: rippope.TextBoxMsg },
+    FindStep { forward: bool },
+    FindToggleCase,
+    FindToggleWord,
+    FindDoReplace,
+    FindDoReplaceAll,
 }
 
 pub fn State.new(code: str, l: lang.Language) -> State {
     let ed = editor.Editor.new(code, l)
     ed.buf.set_cursor(ed.buf.line_col_to_byte(8, 4), false)
     let viewport_h: f32 = 680.0
-    let snap = build_render_snapshot(mut ed, [], 0.0, viewport_h)
+    let find = FindState.new()
+    let snap = build_render_snapshot(mut ed, [], find, 0.0, viewport_h)
     let s = State {
         ed: move ed, snap: move snap, scroll_x: 0.0, scroll_y: 0.0, viewport_w: 696.0, viewport_h, char_w: 9.0, focused: true, dragging: false,
         blink_on: true, blink_from_ns: 0, blink_reset: true, fx: game.JuiceState.new(), lint: [], lint_key: .None,
         lint_lines: [], lint_idents: Set.new(), viz_help: .None, viz_help_hover: false, viz_help_pinned: false, cursor_on_viz: false,
+        find: move find, assist: AssistState.new(), code_assist: true,
     }
     s.refresh_lint()
-    s.snap = build_render_snapshot(mut s.ed, s.lint, 0.0, viewport_h)
+    s.snap = build_render_snapshot(mut s.ed, s.lint, s.find, 0.0, viewport_h)
     s.refresh_viz_help()
     s
+}
+
+pub fn State.set_code_assist(mut s: State, enabled: bool) {
+    if s.code_assist == enabled {
+        return
+    }
+    s.code_assist = enabled
+    if !enabled {
+        s.assist.close()
+        s.assist.clear_hover()
+        s.snap.ghost_text = ""
+        s.snap.hover_underline = .None
+    }
+}
+
+fn State.sync_assist_visuals(mut s: State) {
+    s.snap.ghost_text = if s.code_assist { s.assist.ghost_text_for(s.ed, s.focused) } else { "" }
+    s.snap.hover_underline = if s.code_assist && !s.dragging && !s.assist.is_complete_open() {
+        match s.assist.hover {
+            .Some(h) => .Some((h.line, h.col_start, h.col_end)),
+            .None => .None,
+        }
+    } else {
+        .None
+    }
+}
+
+pub fn State.find_has_focus(s: State) -> bool {
+    s.find.has_focus()
 }
 
 priv fn State.refresh_lint(mut s: State) {
@@ -104,8 +159,8 @@ priv fn State.refresh_viz_help(mut s: State) {
     s.viz_help = .Some(viz.describe_help_at(s.lint_lines, cur, col, s.lint_idents, s.lint, spec.comment))
 }
 
-/// Returns what a key asks of the rest of the app, if it does.
-pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Option<rippope.Msg> {
+/// Applies one editor message and returns any focus or shell action requested.
+pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbox) -> Action {
     if look.char_w > 0.0 {
         s.char_w = look.char_w
     }
@@ -115,6 +170,10 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             let hit_x = if x < GUTTER_WIDTH { x } else { x + s.scroll_x }
             let pos = point_to_byte(mut s.ed, hit_x, y, s.scroll_y, look.char_w)
             s.focused = true
+            s.find.query.focused = false
+            s.find.replacement.focused = false
+            s.assist.close()
+            s.assist.clear_hover()
             s.dragging = clicks < 2u32
             if clicks >= 3u32 {
                 select_line_at(mut s.ed, pos)
@@ -131,12 +190,23 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
                 let hit_x = if x < GUTTER_WIDTH { GUTTER_WIDTH + s.scroll_x } else { x + s.scroll_x }
                 let pos = point_to_byte(mut s.ed, hit_x, y, s.scroll_y, look.char_w)
                 s.ed.buf.set_cursor(pos, true)
+                s.assist.clear_hover()
                 s.sync(false)
+            } else if s.code_assist && !look.covered && !s.assist.is_complete_open() {
+                let pos = point_to_hover_byte(mut s.ed, x, y, s.scroll_x, s.scroll_y, look.char_w)
+                if s.assist.update_hover(mut s.ed, pos, s.code_assist) {
+                    s.sync_assist_visuals()
+                }
             }
+        },
+        .Leave => {
+            s.assist.clear_hover()
+            s.sync_assist_visuals()
         },
         .Up => s.dragging = false,
         .Scroll { dx, dy, vw, vh } => {
             s.fit_size(vw, vh)
+            s.assist.clear_hover()
             s.scroll_y = std.num.clamp(s.scroll_y + dy, 0.0, max_scroll_y(s.ed.buf.line_count(), s.viewport_h))
             let longest: u64 = 0
             for vl in s.snap.lines {
@@ -151,22 +221,45 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
         },
         .Key { key, mods, vw, vh } => {
             s.fit_size(vw, vh)
+            s.assist.clear_hover()
             if look.covered {
                 // The window that lies over the code has the keys, but the code may still have the focus.
                 let dev_toggle = look.dev && mods.cmd && mods.shift && (key == ui.KeyIn.Char { ch: 105u32 } || key == ui.KeyIn.Char { ch: 73u32 })
                 if dev_toggle {
-                    return .Some(.Dev { msg: .Toggle })
+                    return .Shell { msg: .Dev { msg: .Toggle } }
                 }
                 let shortcut = mods.cmd && key == ui.KeyIn.Char { ch: 44u32 }
-                return if key == ui.KeyIn.Escape || shortcut { .Some(.Prefs { msg: .Show { open: false } }) } else { .None }
+                return if key == ui.KeyIn.Escape || shortcut { .Shell { msg: .Prefs { msg: .Show { open: false } } } } else { .None }
             }
             if mods.cmd {
-                return s.command_key(key, mods.shift, look, mut out)
+                return s.command_key(key, mods.shift, mods.opt, look, mut out)
+            }
+            if mods.ctrl {
+                return s.ctrl_key(key, mods.shift, look, mut out)
+            }
+            if key == ui.KeyIn.Escape {
+                if !(s.assist.popup is .Closed) {
+                    s.assist.dismiss(s.ed.version(), s.ed.buf.cursor.head)
+                    s.sync_assist_visuals()
+                    return .None
+                }
+                if s.find.open {
+                    s.find.close()
+                    s.sync(false)
+                    return .FocusEditor
+                }
+            }
+            if key is .F { n: 3u8 } && s.find.open {
+                if s.find.step(mut s.ed, !mods.shift) {
+                    s.sync(true)
+                }
+                return .None
             }
             s.type_key(key, mods, look, mut out)
         },
         .Text { text, vw, vh } => {
             s.fit_size(vw, vh)
+            s.assist.clear_hover()
             if !text.is_empty() && !look.covered {
                 let dec = std.text.decode_char(text, 0)
                 s.after_edit(if dec.len == text.len() { s.ed.type_char(dec.c) } else { s.ed.paste_text(.Some(text.clone())) }, look, mut out)
@@ -177,14 +270,121 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
             if focused {
                 s.blink_on = true
                 s.blink_reset = true
+            } else {
+                s.assist.close()
+                s.assist.clear_hover()
             }
+            s.sync_assist_visuals()
         },
-        .Format => s.format(look, mut out),
+        .Format => {
+            s.assist.close()
+            s.format(look, mut out)
+            return .FocusEditor
+        },
+        .AssistAccept { idx } => {
+            if s.assist.item_at(idx) is .Some(item) {
+                let ev = s.ed.apply_completion(item)
+                s.after_edit(ev, look, mut out)
+            }
+            return .FocusEditor
+        },
         .VizHelpHover { hovered } => s.viz_help_hover = hovered,
         .VizHelpToggle => s.viz_help_pinned = !s.viz_help_pinned,
         .VizHelpClose => {
             s.viz_help_pinned = false
             s.viz_help_hover = false
+        },
+        .FindOpen { replace } => {
+            let seed: Option<str> = if s.ed.buf.cursor.has_selection() {
+                .Some(s.ed.buf.selected_text())
+            } else {
+                .None
+            }
+            s.find.open_with(seed, replace)
+            s.focused = false
+            s.find.sync(mut s.ed, false)
+            s.sync(false)
+            return .FocusFind
+        },
+        .FindClose => {
+            s.find.close()
+            s.focused = true
+            s.sync(false)
+            return .FocusEditor
+        },
+        .FindToggleReplace => {
+            s.find.replace_open = !s.find.replace_open
+            if s.find.replace_open {
+                s.find.query.focused = false
+                s.find.replacement.focused = true
+                return .FocusReplace
+            }
+            s.find.replacement.focused = false
+            s.find.query.focused = true
+            return .FocusFind
+        },
+        .FindQuery { msg: qmsg } => {
+            let act = s.find.query.update(qmsg, look, mut out)
+            if act == .Blur {
+                s.find.close()
+                s.focused = true
+                s.sync(false)
+                return .FocusEditor
+            }
+            if act == .Edited {
+                s.find.sync(mut s.ed, true)
+                s.sync(true)
+            } else if act == .Submit || act == .SubmitReverse {
+                if s.find.step(mut s.ed, act == .Submit) {
+                    s.sync(true)
+                }
+            }
+        },
+        .FindReplace { msg: rmsg } => {
+            let act = s.find.replacement.update(rmsg, look, mut out)
+            if act == .Blur {
+                s.find.close()
+                s.focused = true
+                s.sync(false)
+                return .FocusEditor
+            }
+            if act == .Submit {
+                let ev = s.find.replace_one(mut s.ed)
+                s.after_edit(ev, look, mut out)
+            }
+        },
+        .FindStep { forward } => {
+            if !s.find.open {
+                s.find.open_with(.None, false)
+            }
+            if s.find.step(mut s.ed, forward) {
+                s.sync(true)
+            } else {
+                s.sync(false)
+            }
+        },
+        .FindToggleCase => {
+            s.find.opts.case_sensitive = !s.find.opts.case_sensitive
+            s.find.sync(mut s.ed, true)
+            s.sync(true)
+        },
+        .FindToggleWord => {
+            s.find.opts.whole_word = !s.find.opts.whole_word
+            s.find.sync(mut s.ed, true)
+            s.sync(true)
+        },
+        .FindDoReplace => {
+            let ev = s.find.replace_one(mut s.ed)
+            if !(ev is .None) {
+                s.after_edit(ev, look, mut out)
+            }
+        },
+        .FindDoReplaceAll => {
+            let (count, ev) = s.find.replace_all(mut s.ed)
+            if count > 0 {
+                out.say("Replaced ${count} ${if count == 1 { "match" } else { "matches" }}")
+                s.after_edit(ev, look, mut out)
+            }
         },
     }
     .None
@@ -207,6 +407,8 @@ pub fn State.open(mut s: State, code: str, l: lang.Language) {
     s.scroll_y = 0.0
     s.viz_help_hover = false
     s.viz_help_pinned = false
+    s.assist.close()
+    s.assist.clear_hover()
     s.sync(false)
 }
 
@@ -230,6 +432,11 @@ pub fn State.mark(mut s: State, diagnostics: Vec<lang.Diagnostic>) {
 }
 
 pub fn State.paste(mut s: State, text: Option<str>, mut out: rippope.Outbox) {
+    if s.find.paste(text) {
+        s.find.sync(mut s.ed, true)
+        s.sync(true)
+        return
+    }
     let _ = s.ed.paste_text(text)
     out.say("Pasted from clipboard")
     s.sync(true)
@@ -246,20 +453,28 @@ fn State.format(mut s: State, look: rippope.Look, mut out: rippope.Outbox) {
 pub fn State.release(mut s: State) {
     s.dragging = false
     s.viz_help_hover = false
+    s.find.release()
+    s.assist.close()
+    s.assist.clear_hover()
+    s.sync_assist_visuals()
 }
 
 /// Refreshes what is on show, scrolling the caret into view if asked to.
 pub fn State.sync(mut s: State, keep_caret_visible: bool) {
     s.blink_on = true
     s.blink_reset = true
+    if s.find.open {
+        s.find.sync(mut s.ed, false)
+    }
     if keep_caret_visible {
         let lc = s.ed.buf.cursor_line_col()
         let total = s.ed.buf.line_count()
         s.scroll_y = scroll_to_keep_cursor_visible(s.scroll_y, lc.line, total, s.viewport_h)
     }
     s.refresh_lint()
-    s.snap = build_render_snapshot(mut s.ed, s.lint, s.scroll_y, s.viewport_h)
+    s.snap = build_render_snapshot(mut s.ed, s.lint, s.find, s.scroll_y, s.viewport_h)
     s.refresh_viz_help()
+    s.sync_assist_visuals()
     if keep_caret_visible {
         s.scroll_x = scroll_x_to_keep_cursor_visible(s.scroll_x, s.snap.cursor_col, s.char_w, s.viewport_w)
     }
@@ -267,6 +482,11 @@ pub fn State.sync(mut s: State, keep_caret_visible: bool) {
 
 /// Refreshes the view after an edit, then plays its sparks and sound.
 pub fn State.after_edit(mut s: State, ev: editor.EditEvent, look: rippope.Look, mut out: rippope.Outbox) {
+    if !(ev is .None) && !(ev is .Formatted) && !(ev is .UndoRedo) {
+        s.assist.refresh(mut s.ed, s.code_assist, false)
+    } else {
+        s.assist.close()
+    }
     s.sync(true)
     let (cx, cy) = s.caret_xy(look.char_w)
     match ev {
@@ -346,6 +566,7 @@ pub fn State.step(mut s: State, last_ns: u64, now_ns: u64) -> bool {
 
 /// Updates the cursor blink phase. Returns whether the caret came or went.
 pub fn State.blink(mut s: State, now_ns: u64, is_shown: bool) -> bool {
+    let find_flipped = s.find.blink(now_ns, is_shown)
     let was_on = s.blink_on
     if !s.focused || !is_shown {
         s.blink_on = false
@@ -357,11 +578,14 @@ pub fn State.blink(mut s: State, now_ns: u64, is_shown: bool) -> bool {
     } else {
         s.blink_on = (if now_ns > s.blink_from_ns { now_ns - s.blink_from_ns } else { 0 }) / CURSOR_BLINK_HALF_NS % 2 == 0
     }
-    was_on != s.blink_on
+    find_flipped || was_on != s.blink_on
 }
 
 /// Milliseconds until the caret comes or goes.
 pub fn State.ms_until_blink(s: State, now_ns: u64) -> u64 {
+    if s.find.has_focus() {
+        return s.find.ms_until_blink(now_ns)
+    }
     if s.blink_reset || now_ns < s.blink_from_ns {
         return 16u64
     }

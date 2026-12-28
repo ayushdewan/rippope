@@ -1,0 +1,87 @@
+/// Curated Rust and Blood core collection and stdlib documentation for CP.
+namespace lang
+
+priv fn rust_docs() -> Vec<SymbolDoc> {
+    let out: Vec<SymbolDoc> = Vec.with_capacity(48)
+    // Rust containers
+    out.push(sym("Vec", "", .Container, "Vec<T>", "Vec<$0>", "std::vec", "O(1) push", "Growable heap-allocated array. Use Vec::with_capacity(n) or vec![val; n] to pre-allocate."))
+    out.push(sym("HashMap", "", .Container, "HashMap<K, V>", "HashMap<$0>", "std::collections", "O(1) avg", "Hash map with SipHash by default. Use entry(k).or_insert(v) for clean updates."))
+    out.push(sym("HashSet", "", .Container, "HashSet<T>", "HashSet<$0>", "std::collections", "O(1) avg", "Hash set of unique elements."))
+    out.push(sym("BTreeMap", "", .Container, "BTreeMap<K, V>", "BTreeMap<$0>", "std::collections", "O(log n)", "Ordered map supporting range(lo..=hi) queries and min/max keys."))
+    out.push(sym("BTreeSet", "", .Container, "BTreeSet<T>", "BTreeSet<$0>", "std::collections", "O(log n)", "Ordered set supporting range queries and first()/last()."))
+    out.push(sym("VecDeque", "", .Container, "VecDeque<T>", "VecDeque<$0>", "std::collections", "O(1) ends", "Ring-buffer double-ended queue for BFS and sliding windows."))
+    out.push(sym("BinaryHeap", "", .Container, "BinaryHeap<T>", "BinaryHeap<$0>", "std::collections", "O(log n)", "Max-heap by default. Wrap items in std::cmp::Reverse(x) for a min-heap."))
+    out.push(sym("String", "", .Container, "String", "String", "std::string", "O(1) push", "Owned UTF-8 string. Use as_bytes() for O(1) ASCII indexing."))
+    out.push(sym("Option", "", .Type, "Option<T>", "Option<$0>", "prelude", "O(1)", "Optional value: Some(v) or None."))
+    out.push(sym("Result", "", .Type, "Result<T, E>", "Result<$0>", "prelude", "O(1)", "Success Ok(v) or error Err(e)."))
+
+    // Vec methods
+    out.push(sym("push", "Vec", .Method, "fn push(&mut self, value: T)", "push($0)", "Vec", "O(1) amort.", "Appends value to the back.", [p("value", "element")]))
+    out.push(sym("pop", "Vec", .Method, "fn pop(&mut self) -> Option<T>", "pop()", "Vec", "O(1)", "Removes and returns the last element as Option<T>."))
+    out.push(sym("len", "Vec", .Method, "fn len(&self) -> usize", "len()", "Vec", "O(1)", "Number of elements."))
+    out.push(sym("is_empty", "Vec", .Method, "fn is_empty(&self) -> bool", "is_empty()", "Vec", "O(1)", "Returns true if len() == 0."))
+    out.push(sym("sort_unstable", "Vec", .Method, "fn sort_unstable(&mut self)", "sort_unstable()", "Vec", "O(n log n)", "Fast in-place unstable sort (faster than sort() for primitives)."))
+    out.push(sym("binary_search", "Vec", .Method, "fn binary_search(&self, x: &T) -> Result<usize, usize>", "binary_search($0)", "Vec", "O(log n)", "Returns Ok(idx) if found or Err(insert_idx) in sorted slice.", [p("x", "reference to target")]))
+    out.push(sym("partition_point", "Vec", .Method, "fn partition_point<P>(&self, pred: P) -> usize", "partition_point($0)", "Vec", "O(log n)", "First index where pred returns false (like C++ lower_bound).", [p("pred", "monotonic closure")]))
+    out.push(sym("clear", "Vec", .Method, "fn clear(&mut self)", "clear()", "Vec", "O(n)", "Clears elements while retaining capacity."))
+
+    // HashMap / BTreeMap methods
+    for owner in ["HashMap", "BTreeMap"] {
+        let comp = if owner == "HashMap" { "O(1) avg" } else { "O(log n)" }
+        out.push(sym("insert", owner, .Method, "fn insert(&mut self, k: K, v: V) -> Option<V>", "insert($0)", owner, comp, "Inserts key-value pair, returning previous value if any.", [p("k", "key"), p("v", "value")]))
+        out.push(sym("get", owner, .Method, "fn get(&self, k: &K) -> Option<&V>", "get($0)", owner, comp, "Looks up reference to value for key.", [p("k", "key reference")]))
+        out.push(sym("entry", owner, .Method, "fn entry(&mut self, key: K) -> Entry<K, V>", "entry($0)", owner, comp, "Gets Entry handle for in-place upsert (.or_insert(0)).", [p("key", "key")]))
+        out.push(sym("remove", owner, .Method, "fn remove(&mut self, k: &K) -> Option<V>", "remove($0)", owner, comp, "Removes key and returns its value.", [p("k", "key reference")]))
+        out.push(sym("contains_key", owner, .Method, "fn contains_key(&self, k: &K) -> bool", "contains_key($0)", owner, comp, "Returns true if key exists.", [p("k", "key reference")]))
+        out.push(sym("len", owner, .Method, "fn len(&self) -> usize", "len()", owner, "O(1)", "Number of entries."))
+    }
+
+    // HashSet / BTreeSet
+    for owner in ["HashSet", "BTreeSet"] {
+        let comp = if owner == "HashSet" { "O(1) avg" } else { "O(log n)" }
+        out.push(sym("insert", owner, .Method, "fn insert(&mut self, v: T) -> bool", "insert($0)", owner, comp, "Inserts v; returns true if newly inserted.", [p("v", "value")]))
+        out.push(sym("contains", owner, .Method, "fn contains(&self, v: &T) -> bool", "contains($0)", owner, comp, "Returns true if v is present.", [p("v", "value reference")]))
+        out.push(sym("remove", owner, .Method, "fn remove(&mut self, v: &T) -> bool", "remove($0)", owner, comp, "Removes v; returns true if it was present.", [p("v", "value reference")]))
+        out.push(sym("len", owner, .Method, "fn len(&self) -> usize", "len()", owner, "O(1)", "Number of elements."))
+    }
+
+    // VecDeque & BinaryHeap
+    out.push(sym("push_back", "VecDeque", .Method, "fn push_back(&mut self, v: T)", "push_back($0)", "VecDeque", "O(1)", "Appends to back.", [p("v", "value")]))
+    out.push(sym("push_front", "VecDeque", .Method, "fn push_front(&mut self, v: T)", "push_front($0)", "VecDeque", "O(1)", "Prepends to front.", [p("v", "value")]))
+    out.push(sym("pop_front", "VecDeque", .Method, "fn pop_front(&mut self) -> Option<T>", "pop_front()", "VecDeque", "O(1)", "Removes and returns front element."))
+    out.push(sym("pop_back", "VecDeque", .Method, "fn pop_back(&mut self) -> Option<T>", "pop_back()", "VecDeque", "O(1)", "Removes and returns back element."))
+    out.push(sym("push", "BinaryHeap", .Method, "fn push(&mut self, item: T)", "push($0)", "BinaryHeap", "O(log n)", "Pushes item onto max-heap.", [p("item", "element")]))
+    out.push(sym("pop", "BinaryHeap", .Method, "fn pop(&mut self) -> Option<T>", "pop()", "BinaryHeap", "O(log n)", "Removes and returns greatest item."))
+    out.push(sym("peek", "BinaryHeap", .Method, "fn peek(&self) -> Option<&T>", "peek()", "BinaryHeap", "O(1)", "Returns reference to greatest item."))
+    out
+}
+
+priv fn blood_docs() -> Vec<SymbolDoc> {
+    let out: Vec<SymbolDoc> = Vec.with_capacity(28)
+    out.push(sym("Vec", "", .Container, "Vec<T>", "Vec<$0>", "prelude", "O(1) push", "Dynamic growable array literal []."))
+    out.push(sym("Map", "", .Container, "Map<K, V>", "Map<$0>", "prelude", "O(1) avg", "Key-value hash map."))
+    out.push(sym("Set", "", .Container, "Set<T>", "Set<$0>", "prelude", "O(1) avg", "Unique element set."))
+    out.push(sym("Option", "", .Type, "Option<T>", "Option<$0>", "prelude", "O(1)", "Optional value: .Some(v) or .None."))
+    out.push(sym("Result", "", .Type, "Result<T, E>", "Result<$0>", "prelude", "O(1)", "Outcome: .Ok(v) or .Err(e)."))
+    out.push(sym("Bytes", "", .Container, "std.bytes.Bytes", "std.bytes.Bytes", "std.bytes", "O(1) push", "Mutable byte buffer for fast string/output building."))
+
+    out.push(sym("push", "Vec", .Method, "Vec.push(mut v, item)", "push($0)", "Vec", "O(1) amort.", "Appends item to the vector.", [p("item", "element")]))
+    out.push(sym("pop", "Vec", .Method, "Vec.pop(mut v) -> T ! NotFound", "pop()", "Vec", "O(1)", "Removes and returns last element (throws NotFound if empty)."))
+    out.push(sym("len", "Vec", .Method, "Vec.len(v) -> u64", "len()", "Vec", "O(1)", "Number of elements."))
+    out.push(sym("is_empty", "Vec", .Method, "Vec.is_empty(v) -> bool", "is_empty()", "Vec", "O(1)", "Returns true if empty."))
+    out.push(sym("clear", "Vec", .Method, "Vec.clear(mut v)", "clear()", "Vec", "O(1)", "Removes all elements."))
+
+    out.push(sym("insert", "Map", .Method, "Map.insert(mut m, k, v)", "insert($0)", "Map", "O(1) avg", "Inserts or updates key k with value v.", [p("k", "key"), p("v", "value")]))
+    out.push(sym("get", "Map", .Method, "Map.get(m, k) -> Option<V>", "get($0)", "Map", "O(1) avg", "Looks up key k.", [p("k", "key")]))
+    out.push(sym("contains", "Map", .Method, "Map.contains(m, k) -> bool", "contains($0)", "Map", "O(1) avg", "Returns true if key k is present.", [p("k", "key")]))
+    out.push(sym("insert", "Set", .Method, "Set.insert(mut s, x) -> bool", "insert($0)", "Set", "O(1) avg", "Inserts x; returns true if newly added.", [p("x", "element")]))
+    out.push(sym("contains", "Set", .Method, "Set.contains(s, x) -> bool", "contains($0)", "Set", "O(1) avg", "Returns true if x is in the set.", [p("x", "element")]))
+
+    out.push(sym("split", "str", .Method, "str.split(s, sep) -> Vec<str>", "split($0)", "str", "O(n)", "Splits s on sep.", [p("sep", "delimiter")]))
+    out.push(sym("trim", "str", .Method, "str.trim(s) -> str", "trim()", "str", "O(n)", "Strips leading and trailing whitespace."))
+    out.push(sym("len", "str", .Method, "str.len(s) -> u64", "len()", "str", "O(1)", "Byte length of string."))
+    out.push(sym("push_str", "Bytes", .Method, "Bytes.push_str(mut b, s)", "push_str($0)", "std.bytes", "O(k)", "Appends UTF-8 string bytes.", [p("s", "string")]))
+    out.push(sym("push_byte", "Bytes", .Method, "Bytes.push_byte(mut b, byte)", "push_byte($0)", "std.bytes", "O(1)", "Appends one byte.", [p("byte", "u8 byte")]))
+    out.push(sym("to_str", "Bytes", .Method, "Bytes.to_str(b) -> Option<str>", "to_str()", "std.bytes", "O(n)", "Converts valid UTF-8 bytes into str."))
+    out
+}

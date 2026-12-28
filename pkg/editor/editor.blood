@@ -35,6 +35,8 @@ pub struct Editor {
     pub clipboard: str,
     /// Whole-buffer replacements so far; each one restarts the buffer's own revision.
     priv loads: u64,
+    priv catalog: Vec<lang.SymbolDoc>,
+    priv symbols: SymbolCache,
 }
 
 /// Creates a new editor initialized with `source` and `lang`.
@@ -48,6 +50,8 @@ pub fn Editor.new(source: str, lang: lang.Language) -> Editor {
         diagnostics: [],
         clipboard: "",
         loads: 0,
+        catalog: lang.docs(),
+        symbols: SymbolCache.new(),
     }
 }
 
@@ -72,6 +76,8 @@ pub fn Editor.set_language(mut ed: Editor, lang: lang.Language) {
     ed.lang = lang
     ed.config.indent_width = lang.spec().indent
     ed.highlight.invalidate_all(lang)
+    ed.catalog = lang.docs()
+    ed.symbols = SymbolCache.new()
 }
 
 /// Replaces inline diagnostics (e.g., after a compile/judge pass).

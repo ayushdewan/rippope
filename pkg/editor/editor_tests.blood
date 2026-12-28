@@ -174,3 +174,120 @@ test "built-in Python formatter normalizes tabs and collapses excess blank lines
     let _ = ed.format_document()
     assert ed.buf.text() == "def solve():\n        x = 1\n\n    return x"
 }
+
+test "find_all supports case folding, whole-word, non-overlapping spans, nearest navigation, and single-undo replace_all" {
+    let ed = Editor.new("int foo = 1;\nint foobar = Foo + foo;\n// aaaa", .Cpp)
+
+    // Case-insensitive substring search hits foo, foobar, Foo, foo.
+    let r1 = find_all(ed.buf, "foo", FindOptions {})
+    assert !r1.capped && r1.matches.len() == 4
+    assert r1.matches[0].line == 0 && r1.matches[0].col_start == 4 && r1.matches[0].col_end == 7
+    assert r1.matches[2].line == 1 && r1.matches[2].col_start == 13
+
+    // Whole-word skips "foobar".
+    let r2 = find_all(ed.buf, "foo", FindOptions { case_sensitive: false, whole_word: true })
+    assert r2.matches.len() == 3
+
+    // Case-sensitive + whole-word hits only lowercase standalone "foo".
+    let r3 = find_all(ed.buf, "foo", FindOptions { case_sensitive: true, whole_word: true })
+    assert r3.matches.len() == 2
+
+    // Non-overlapping matches on "aaaa".
+    let r4 = find_all(ed.buf, "aa", FindOptions {})
+    assert r4.matches.len() == 2
+
+    // Nearest match navigation wraps forward and backward.
+    assert nearest_match_index(r3.matches, 0, true) == .Some(0)
+    assert nearest_match_index(r3.matches, r3.matches[0].start + 1, true) == .Some(1)
+    assert nearest_match_index(r3.matches, r3.matches[1].start + 1, true) == .Some(0)
+    assert nearest_match_index(r3.matches, 0, false) == .Some(1)
+
+    // Replace one match then undo.
+    let _ = ed.replace_match(r3.matches[0], "bar")
+    assert ed.buf.text().starts_with("int bar = 1;")
+    let _ = ed.undo()
+    assert ed.buf.text().starts_with("int foo = 1;")
+
+    // Replace all in one undo step.
+    let (n, ev) = ed.replace_all_matches("foo", "val", FindOptions { case_sensitive: true, whole_word: true })
+    assert n == 2 && ev == .Formatted
+    assert ed.buf.text() == "int val = 1;\nint foobar = Foo + val;\n// aaaa"
+    let _ = ed.undo()
+    assert ed.buf.text() == "int foo = 1;\nint foobar = Foo + foo;\n// aaaa"
+}
+
+test "C++ STL member completion, nested adj[u] indexing, fuzzy matching, signature help, and hover docs" {
+    let src = "vector<vector<int>> adj;\npriority_queue<int> pq;\nadj[0].pu\npq.\nlower_bound(a.begin(), a.end(), "
+    let ed = Editor.new(src, .Cpp)
+
+    // adj[0].pu -> push_back (resolves inner_type of vector<vector<int>>)
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(2, 9), false)
+    let c1 = ed.complete(false)
+    assert !c1.is_empty() && c1[0].label == "push_back"
+    assert c1[0].ghost_suffix == "sh_back"
+    assert c1[0].doc.complexity == "O(1) amort."
+
+    // Applying push_back places caret inside parens.
+    let _ = ed.apply_completion(c1[0])
+    assert ed.buf.line_text(2) == "adj[0].push_back()"
+    assert ed.buf.cursor_line_col().col == 17
+
+    // pq. -> priority_queue methods (top, push, pop, ...)
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(3, 3), false)
+    let c2 = ed.complete(false)
+    assert !c2.is_empty()
+    let has_top = false
+    for it in c2 {
+        if it.label == "top" { has_top = true }
+    }
+    assert has_top
+
+    // Active signature inside lower_bound(a.begin(), a.end(), |) -> param index 2 ("val")
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(4, 32), false)
+    let .Some(sig) = ed.active_signature() else { assert false; return }
+    assert sig.doc.name == "lower_bound" && sig.active_param == 2
+
+    // Hover over "push_back" in "adj[0].push_back()" returns vector::push_back docs.
+    let .Some(h1) = ed.doc_at_byte(ed.buf.line_col_to_byte(2, 10)) else { assert false; return }
+    assert h1.doc.owner == "vector" && h1.doc.name == "push_back"
+
+    // Hover over local variable "pq" shows priority_queue type.
+    let .Some(h2) = ed.doc_at_byte(ed.buf.line_col_to_byte(3, 0)) else { assert false; return }
+    assert h2.doc.name == "pq" && h2.doc.signature.contains("priority_queue")
+
+    // Exact snippet trigger "fori" ranks #1.
+    let ed_snip = Editor.new("void f() {\n    fori\n}", .Cpp)
+    ed_snip.buf.set_cursor(ed_snip.buf.line_col_to_byte(1, 8), false)
+    let cs = ed_snip.complete(false)
+    assert !cs.is_empty() && cs[0].label == "fori" && cs[0].kind == .Snippet
+
+    // Comments and strings suppress completion and hover.
+    let ed_cmt = Editor.new("// vector push_back\nconst char* s = \"vector\";", .Cpp)
+    ed_cmt.buf.set_cursor(9, false)
+    assert ed_cmt.complete(true).is_empty()
+    assert ed_cmt.doc_at_byte(5).is_none()
+    assert ed_cmt.doc_at_byte(39).is_none()
+}
+
+test "Python completion, deque/heapq member lookup, signature help, and hover docs" {
+    let src = "import heapq\nfrom collections import deque\nq = deque()\nq.po\nheapq.heappush(h, "
+    let ed = Editor.new(src, .Python)
+
+    // q.po -> pop / popleft
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(3, 4), false)
+    let c1 = ed.complete(false)
+    let has_popleft = false
+    for it in c1 {
+        if it.label == "popleft" { has_popleft = true }
+    }
+    assert has_popleft
+
+    // Signature help inside heapq.heappush(h, |) -> param index 1 ("item")
+    ed.buf.set_cursor(ed.buf.line_col_to_byte(4, 18), false)
+    let .Some(sig) = ed.active_signature() else { assert false; return }
+    assert sig.doc.owner == "heapq" && sig.doc.name == "heappush" && sig.active_param == 1
+
+    // Hover over heappush
+    let .Some(h) = ed.doc_at_byte(ed.buf.line_col_to_byte(4, 8)) else { assert false; return }
+    assert h.doc.name == "heappush" && h.doc.complexity == "O(log n)"
+}

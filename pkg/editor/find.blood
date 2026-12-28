@@ -1,0 +1,204 @@
+/// Document search and replace over `piece_table.PieceTable`.
+namespace editor
+
+@derive(Copy, Eq, Show)
+pub struct FindOptions {
+    pub case_sensitive: bool = false,
+    pub whole_word: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub struct MatchSpan {
+    pub start: u64,
+    pub end: u64,
+    pub line: u64,
+    pub col_start: u64,
+    pub col_end: u64,
+}
+
+@derive(Eq)
+pub struct FindResult {
+    pub matches: Vec<MatchSpan>,
+    pub capped: bool,
+}
+
+priv fn ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn bytes_equal(hay: [u8], at: u64, needle: [u8], case_sensitive: bool) -> bool {
+    let n = needle.len()
+    for j in 0..n {
+        let a = hay[at + j]
+        let b = needle[j]
+        if case_sensitive {
+            if a != b {
+                return false
+            }
+        } else if ascii_lower(a) != ascii_lower(b) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_word_boundary(hay: [u8], start: u64, end: u64) -> bool {
+    let before_ok = start == 0 || !is_ident_byte(hay[start - 1])
+    let after_ok = end >= hay.len() || !is_ident_byte(hay[end])
+    before_ok && after_ok
+}
+
+/// Finds non-overlapping matches of `query` in `pt` in a single linear scan,
+/// recording 0-based line and UTF-8 column coordinates for each match.
+pub fn find_all(pt: piece_table.PieceTable, query: str, opts: FindOptions, limit: u64 = 2000) -> FindResult {
+    if query.is_empty() || pt.is_empty() {
+        return FindResult { matches: [], capped: false }
+    }
+    let text = pt.text()
+    let hay: [u8] = text
+    let needle: [u8] = query
+    let n = hay.len()
+    let m = needle.len()
+    if m > n {
+        return FindResult { matches: [], capped: false }
+    }
+
+    let matches: Vec<MatchSpan> = []
+    let capped = false
+    let line: u64 = 0
+    let col: u64 = 0
+    let i: u64 = 0
+
+    while i + m <= n {
+        let hit = bytes_equal(hay, i, needle, opts.case_sensitive)
+            && (!opts.whole_word || is_word_boundary(hay, i, i + m))
+        if hit {
+            if matches.len() >= limit {
+                capped = true
+                break
+            }
+            let match_line = line
+            let col_start = col
+            let end_col = col
+            for k in 0..m {
+                let b = hay[i + k]
+                if b == 10u8 {
+                    line += 1
+                    col = 0
+                } else if (b & 0xC0u8) != 0x80u8 {
+                    col += 1
+                    if line == match_line {
+                        end_col = col
+                    }
+                }
+            }
+            matches.push(MatchSpan {
+                start: i,
+                end: i + m,
+                line: match_line,
+                col_start,
+                col_end: if end_col > col_start { end_col } else { col_start + 1 },
+            })
+            i += m
+            continue
+        }
+        let b = hay[i]
+        if b == 10u8 {
+            line += 1
+            col = 0
+        } else if (b & 0xC0u8) != 0x80u8 {
+            col += 1
+        }
+        i += 1
+    }
+
+    FindResult { matches: move matches, capped }
+}
+
+/// Returns the index of the nearest match at or after `byte_pos` when `forward` is true,
+/// or strictly before `byte_pos` when `forward` is false, wrapping around the document ends.
+pub fn nearest_match_index(matches: Vec<MatchSpan>, byte_pos: u64, forward: bool) -> Option<u64> {
+    let n = matches.len()
+    if n == 0 {
+        return .None
+    }
+    if forward {
+        let lo: u64 = 0
+        let hi: u64 = n
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if matches[mid].start < byte_pos {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return .Some(if lo < n { lo } else { 0 })
+    }
+    let lo: u64 = 0
+    let hi: u64 = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if matches[mid].start < byte_pos {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    if lo > 0 { .Some(lo - 1) } else { .Some(n - 1) }
+}
+
+/// Replaces one matched span as a single undo group and places the caret at the end of `replacement`.
+pub fn Editor.replace_match(mut ed: Editor, m: MatchSpan, replacement: str) -> EditEvent {
+    if m.start > m.end || m.end > ed.buf.len() {
+        return .None
+    }
+    let lc0 = ed.buf.byte_to_line_col(m.start)
+    ed.highlight.mark_dirty(lc0.line)
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(m.start, m.end, replacement)
+    ed.buf.set_cursor(m.start + replacement.len(), false)
+    let lc = ed.buf.cursor_line_col()
+    .TypedChar { ch: 0u32, line: lc.line, col: lc.col }
+}
+
+/// Replaces every non-overlapping match of `query` with `replacement` in one undo step.
+pub fn Editor.replace_all_matches(mut ed: Editor, query: str, replacement: str, opts: FindOptions) -> (u64, EditEvent) {
+    if query.is_empty() || ed.buf.is_empty() {
+        return (0, .None)
+    }
+    let text = ed.buf.text()
+    let hay: [u8] = text
+    let needle: [u8] = query
+    let n = hay.len()
+    let m = needle.len()
+    if m > n {
+        return (0, .None)
+    }
+
+    let out = std.bytes.Bytes.with_capacity(n)
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if i + m <= n
+            && bytes_equal(hay, i, needle, opts.case_sensitive)
+            && (!opts.whole_word || is_word_boundary(hay, i, i + m))
+        {
+            out.push_str(replacement)
+            count += 1
+            i += m
+        } else {
+            out.push_byte(hay[i])
+            i += 1
+        }
+    }
+    if count == 0 {
+        return (0, .None)
+    }
+
+    let rebuilt = out.to_str() ?? ""
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(0, ed.buf.len(), rebuilt)
+    ed.highlight.invalidate_all(ed.lang)
+    (count, .Formatted)
+}

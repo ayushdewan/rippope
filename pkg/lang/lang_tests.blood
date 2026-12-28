@@ -16,3 +16,42 @@ test "every language is told apart and can start a problem" {
     }
     assert list_labels({ s => s.in_browser }) == "C++20 and Python 3"
 }
+
+test "symbol docs catalog is valid, duplicate-free, and covers core C++ STL and Python containers" {
+    for l in ALL {
+        let docs = docs_for(l)
+        assert !docs.is_empty()
+        let seen = Set.new<str>()
+        for d in docs {
+            assert !d.name.is_empty()
+            assert !d.signature.is_empty()
+            assert !d.summary.is_empty()
+            assert !d.insert.is_empty()
+            let key = "${d.owner}::${d.name}"
+            assert seen.insert(key)
+        }
+    }
+    assert docs_for(.Plain).is_empty()
+
+    let cpp = docs_for(.Cpp)
+    let has_vec_pb = false
+    let has_pq_top = false
+    let has_lb = false
+    for d in cpp {
+        if d.owner == "vector" && d.name == "push_back" { has_vec_pb = true }
+        if d.owner == "priority_queue" && d.name == "top" { has_pq_top = true }
+        if d.owner.is_empty() && d.name == "lower_bound" { has_lb = true }
+    }
+    assert has_vec_pb && has_pq_top && has_lb
+
+    let py = docs_for(.Python)
+    let has_dq_popleft = false
+    let has_heappush = false
+    let has_bisect = false
+    for d in py {
+        if d.owner == "deque" && d.name == "popleft" { has_dq_popleft = true }
+        if d.owner == "heapq" && d.name == "heappush" { has_heappush = true }
+        if d.owner == "bisect" && d.name == "bisect_left" { has_bisect = true }
+    }
+    assert has_dq_popleft && has_heappush && has_bisect
+}

@@ -1,0 +1,675 @@
+/// Inline symbol completion, live call-signature help, and hover documentation engine.
+namespace editor
+
+pub const MAX_COMPLETIONS: u64 = 8
+
+@derive(Eq)
+pub enum CompletionTrigger {
+    Suppressed,
+    Identifier { prefix: str, replace_start: u64, at_word_boundary: bool },
+    Member { receiver: str, has_subscript: bool, sep: str, prefix: str, replace_start: u64 },
+}
+
+@derive(Eq)
+pub struct CompletionItem {
+    pub label: str,
+    pub kind: lang.SymbolKind,
+    pub insert: str,
+    pub ghost_suffix: str,
+    pub replace_start: u64,
+    pub score: u64,
+    pub doc: lang.SymbolDoc,
+}
+
+@derive(Eq)
+pub struct SignatureHelp {
+    pub doc: lang.SymbolDoc,
+    pub active_param: u64,
+    pub open_paren_pos: u64,
+}
+
+@derive(Eq)
+pub struct HoverInfo {
+    pub doc: lang.SymbolDoc,
+    pub line: u64,
+    pub col_start: u64,
+    pub col_end: u64,
+    pub byte_start: u64,
+    pub byte_end: u64,
+}
+
+priv fn ascii_lc(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn is_suppressed_tone(spans: Vec<syntax.Span>, byte_in_line: u64) -> bool {
+    let check_at = if byte_in_line > 0 { byte_in_line - 1 } else { 0 }
+    for sp in spans {
+        if check_at >= sp.start && check_at < sp.end {
+            return sp.tone == .Comment || sp.tone == .StringLit
+        }
+    }
+    false
+}
+
+priv fn count_utf8_cols_slice(s: str, byte_end: u64) -> u64 {
+    let lim = if byte_end > s.len() { s.len() } else { byte_end }
+    let cols: u64 = 0
+    for i in 0..lim {
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            cols += 1
+        }
+    }
+    cols
+}
+
+/// Scans backward from `sep_pos` (pointing just before `.` / `->` / `::`) to extract `(receiver, has_subscript)`.
+priv fn extract_receiver_before(line: str, sep_pos: u64) -> (str, bool) {
+    let i = sep_pos
+    while i > 0 && is_horiz_ws(line.byte(i - 1)) {
+        i -= 1
+    }
+    let has_subscript = false
+    if i > 0 && line.byte(i - 1) == 93u8 {
+        // Skip balanced `[...]`
+        let depth: u64 = 1
+        i -= 1
+        while i > 0 && depth > 0 {
+            i -= 1
+            let b = line.byte(i)
+            if b == 93u8 { depth += 1 }
+            else if b == 91u8 { depth -= 1 }
+        }
+        has_subscript = true
+        while i > 0 && is_horiz_ws(line.byte(i - 1)) {
+            i -= 1
+        }
+    }
+    let end = i
+    while i > 0 && is_ident_byte(line.byte(i - 1)) {
+        i -= 1
+    }
+    if i < end {
+        return (line[i..end].clone(), has_subscript)
+    }
+    ("", false)
+}
+
+/// Determines the completion trigger at `head` on `line_text`.
+priv fn detect_trigger(line_start: u64, line_text: str, col_byte: u64, spans: Vec<syntax.Span>) -> CompletionTrigger {
+    if is_suppressed_tone(spans, col_byte) {
+        return .Suppressed
+    }
+    let lim = if col_byte > line_text.len() { line_text.len() } else { col_byte }
+    let word_start = lim
+    while word_start > 0 && is_ident_byte(line_text.byte(word_start - 1)) {
+        word_start -= 1
+    }
+    let prefix = line_text[word_start..lim].clone()
+    let replace_start = line_start + word_start
+
+    // Check for `.` / `->` / `::` right before `word_start`.
+    if word_start >= 1 && line_text.byte(word_start - 1) == 46u8 {
+        let (recv, sub) = extract_receiver_before(line_text, word_start - 1)
+        if !recv.is_empty() {
+            return .Member { receiver: move recv, has_subscript: sub, sep: ".", prefix: move prefix, replace_start }
+        }
+        return .Suppressed
+    }
+    if word_start >= 2 && line_text.byte(word_start - 2) == 45u8 && line_text.byte(word_start - 1) == 62u8 {
+        let (recv, sub) = extract_receiver_before(line_text, word_start - 2)
+        if !recv.is_empty() {
+            return .Member { receiver: move recv, has_subscript: sub, sep: "->", prefix: move prefix, replace_start }
+        }
+        return .Suppressed
+    }
+    if word_start >= 2 && line_text.byte(word_start - 2) == 58u8 && line_text.byte(word_start - 1) == 58u8 {
+        let (recv, sub) = extract_receiver_before(line_text, word_start - 2)
+        if !recv.is_empty() {
+            return .Member { receiver: move recv, has_subscript: sub, sep: "::", prefix: move prefix, replace_start }
+        }
+        return .Suppressed
+    }
+
+    let at_word_boundary = word_start == 0 || is_horiz_ws(line_text.byte(word_start - 1))
+    .Identifier { prefix: move prefix, replace_start, at_word_boundary }
+}
+
+/// Scores how well `candidate` matches `prefix`. Returns 0 if no match.
+priv fn match_score(candidate: str, prefix: str) -> u64 {
+    if prefix.is_empty() {
+        return 500
+    }
+    let cn = candidate.len()
+    let pn = prefix.len()
+    if pn > cn {
+        return 0
+    }
+    if candidate == prefix {
+        return 10_000
+    }
+    // Exact case-sensitive prefix
+    let exact_pref = true
+    let ci_pref = true
+    for i in 0..pn {
+        let a = candidate.byte(i)
+        let b = prefix.byte(i)
+        if a != b {
+            exact_pref = false
+        }
+        if ascii_lc(a) != ascii_lc(b) {
+            ci_pref = false
+            break
+        }
+    }
+    if exact_pref {
+        return 8_000 - std.num.min(cn - pn, 500)
+    }
+    if ci_pref {
+        return 6_000 - std.num.min(cn - pn, 500)
+    }
+
+    // Snake/camel-boundary subsequence match (e.g. "pb" -> "push_back", "lb" -> "lower_bound")
+    let pi: u64 = 0
+    let boundary_hits: u64 = 0
+    for ci in 0..cn {
+        if pi >= pn {
+            break
+        }
+        if ascii_lc(candidate.byte(ci)) == ascii_lc(prefix.byte(pi)) {
+            let is_bound = ci == 0
+                || candidate.byte(ci - 1) == 95u8
+                || (candidate.byte(ci) >= 65u8 && candidate.byte(ci) <= 90u8)
+            if is_bound {
+                boundary_hits += 1
+            }
+            pi += 1
+        }
+    }
+    if pi == pn {
+        if boundary_hits == pn {
+            return 4_000 - std.num.min(cn, 500)
+        }
+        if pn >= 2 {
+            return 2_000 + boundary_hits * 100 - std.num.min(cn, 500)
+        }
+    }
+    0
+}
+
+/// Computes inline ghost suffix when `label` starts with `prefix` (case-sensitively).
+priv fn ghost_suffix_for(label: str, prefix: str) -> str {
+    if prefix.is_empty() || label.len() <= prefix.len() {
+        return ""
+    }
+    if label.starts_with(prefix) {
+        return label[prefix.len()..label.len()].clone()
+    }
+    ""
+}
+
+priv fn insert_ranked(mut items: Vec<CompletionItem>, item: CompletionItem) {
+    // Deduplicate by label (keeping higher score).
+    for i in 0..items.len() {
+        if items[i].label == item.label {
+            if item.score > items[i].score {
+                items[i] = item.clone()
+            }
+            return
+        }
+    }
+    items.push(item.clone())
+}
+
+priv fn sort_and_cap_items(mut items: Vec<CompletionItem>, cap: u64) {
+    let n = items.len()
+    for i in 1..n {
+        let j = i
+        while j > 0 {
+            let better = items[j].score > items[j - 1].score
+                || (items[j].score == items[j - 1].score && items[j].label.len() < items[j - 1].label.len())
+            if !better {
+                break
+            }
+            let tmp = items[j].clone()
+            items[j] = items[j - 1].clone()
+            items[j - 1] = move tmp
+            j -= 1
+        }
+    }
+    if items.len() > cap {
+        items = items.slice(0, cap)
+    }
+}
+
+priv fn local_symbol_doc(sym: BufferSymbol) -> lang.SymbolDoc {
+    let sig = if !sym.inferred_type.is_empty() {
+        "${sym.inferred_type} ${sym.name}"
+    } else if !sym.detail.is_empty() {
+        sym.detail.clone()
+    } else {
+        sym.name.clone()
+    }
+    lang.SymbolDoc {
+        name: sym.name.clone(),
+        owner: "",
+        kind: sym.kind,
+        signature: move sig,
+        insert: sym.name.clone(),
+        source: "line ${sym.line + 1}",
+        complexity: "",
+        summary: if !sym.detail.is_empty() { sym.detail.clone() } else { "Local symbol declared on line ${sym.line + 1}." },
+        params: [],
+    }
+}
+
+/// Returns ranked completion candidates at the current cursor position.
+pub fn Editor.complete(mut ed: Editor, explicit: bool) -> Vec<CompletionItem> {
+    if ed.lang == .Plain || ed.buf.cursor.has_selection() {
+        return []
+    }
+    let head = ed.buf.cursor.head
+    let lc = ed.buf.byte_to_line_col(head)
+    let (line_start, _) = ed.buf.line_range(lc.line)
+    let line_text = ed.buf.line_text(lc.line)
+    let spans = ed.line_spans(lc.line)
+
+    let trigger = detect_trigger(line_start, line_text, lc.col, spans)
+    ed.symbols.sync(ed.buf, ed.version(), ed.lang)
+
+    let items: Vec<CompletionItem> = []
+    match trigger {
+        .Suppressed => return [],
+        .Member { receiver, has_subscript, sep, prefix, replace_start } => {
+            if resolve_receiver_type(ed.symbols, receiver, has_subscript, ed.lang) is .Some(owner) {
+                for d in ed.catalog {
+                    let owner_ok = if owner.is_empty() {
+                        d.owner.is_empty()
+                    } else {
+                        d.owner == owner
+                    }
+                    if !owner_ok {
+                        continue
+                    }
+                    let sc = match_score(d.name, prefix)
+                    if sc == 0 {
+                        continue
+                    }
+                    let bonus: u64 = if d.kind == .Method || d.kind == .Function { 200 } else { 0 }
+                    insert_ranked(mut items, CompletionItem {
+                        label: d.name.clone(),
+                        kind: d.kind,
+                        insert: d.insert.clone(),
+                        ghost_suffix: ghost_suffix_for(d.name, prefix),
+                        replace_start,
+                        score: sc + bonus,
+                        doc: d.clone(),
+                    })
+                }
+            } else if ed.lang == .Python && sep == "." && (explicit || prefix.len() >= 2) {
+                // Untyped Python receiver fallback: suggest matching methods from core Python containers.
+                for d in ed.catalog {
+                    if d.owner != "list" && d.owner != "dict" && d.owner != "set" && d.owner != "str" && d.owner != "deque" {
+                        continue
+                    }
+                    let sc = match_score(d.name, prefix)
+                    if sc == 0 {
+                        continue
+                    }
+                    insert_ranked(mut items, CompletionItem {
+                        label: d.name.clone(),
+                        kind: d.kind,
+                        insert: d.insert.clone(),
+                        ghost_suffix: ghost_suffix_for(d.name, prefix),
+                        replace_start,
+                        score: sc,
+                        doc: d.clone(),
+                    })
+                }
+            }
+            if !explicit && items.len() == 1 && items[0].label == prefix {
+                return []
+            }
+            sort_and_cap_items(mut items, MAX_COMPLETIONS)
+            return items
+        },
+        .Identifier { prefix, replace_start, at_word_boundary } => {
+            if prefix.is_empty() || (!explicit && prefix.len() < 2) {
+                return []
+            }
+            // 1. Snippets from Language.spec() (exact match at word boundary ranks #1).
+            if at_word_boundary {
+                for snip in ed.lang.spec().snippets {
+                    let sc = match_score(snip.trigger, prefix)
+                    if sc == 0 {
+                        continue
+                    }
+                    let rank = if snip.trigger == prefix { 20_000u64 } else { sc + 300 }
+                    let doc = lang.SymbolDoc {
+                        name: snip.trigger.clone(),
+                        owner: "",
+                        kind: .Snippet,
+                        signature: "${snip.trigger} — ${snip.title}",
+                        insert: snip.body.clone(),
+                        source: "snippet",
+                        complexity: "",
+                        summary: snip.title.clone(),
+                        params: [],
+                    }
+                    insert_ranked(mut items, CompletionItem {
+                        label: snip.trigger.clone(),
+                        kind: .Snippet,
+                        insert: snip.body.clone(),
+                        ghost_suffix: "",
+                        replace_start,
+                        score: rank,
+                        doc: move doc,
+                    })
+                }
+            }
+
+            // 2. Top-level catalog symbols + Python `from mod import name` symbols.
+            for d in ed.catalog {
+                let imported = false
+                if !d.owner.is_empty() {
+                    for (iname, imod) in ed.symbols.imported_names {
+                        if iname == d.name && imod == d.owner {
+                            imported = true
+                            break
+                        }
+                    }
+                }
+                if !d.owner.is_empty() && !imported {
+                    continue
+                }
+                let sc = match_score(d.name, prefix)
+                if sc == 0 {
+                    continue
+                }
+                let bonus: u64 = if imported { 350 } else if d.kind == .Container || d.kind == .Function { 150 } else { 0 }
+                insert_ranked(mut items, CompletionItem {
+                    label: d.name.clone(),
+                    kind: d.kind,
+                    insert: d.insert.clone(),
+                    ghost_suffix: ghost_suffix_for(d.name, prefix),
+                    replace_start,
+                    score: sc + bonus,
+                    doc: d.clone(),
+                })
+            }
+
+            // 3. Buffer-local symbols.
+            for sym in ed.symbols.symbols {
+                if sym.name == prefix && sym.line == lc.line {
+                    continue
+                }
+                let sc = match_score(sym.name, prefix)
+                if sc == 0 {
+                    continue
+                }
+                let doc = local_symbol_doc(sym)
+                insert_ranked(mut items, CompletionItem {
+                    label: sym.name.clone(),
+                    kind: sym.kind,
+                    insert: sym.name.clone(),
+                    ghost_suffix: ghost_suffix_for(sym.name, prefix),
+                    replace_start,
+                    score: sc + 250,
+                    doc: move doc,
+                })
+            }
+
+            sort_and_cap_items(mut items, MAX_COMPLETIONS)
+            // Suppress automatic popup when the only match is already typed verbatim and is not a snippet.
+            if !explicit && items.len() == 1 && items[0].label == prefix && items[0].kind != .Snippet {
+                return []
+            }
+            return items
+        },
+    }
+}
+
+/// Applies `item` at the cursor using `$0` caret placement, avoiding duplicate `(` when already present.
+pub fn Editor.apply_completion(mut ed: Editor, item: CompletionItem) -> EditEvent {
+    let head = ed.buf.cursor.head
+    if item.replace_start > head || head > ed.buf.len() {
+        return .None
+    }
+    let lc = ed.buf.byte_to_line_col(item.replace_start)
+    let (line_start, _) = ed.buf.line_range(lc.line)
+    let indent = leading_indent(ed.buf.slice_range(line_start, item.replace_start))
+
+    let next_is_lparen = if head < ed.buf.len() {
+        ed.buf.byte_at(head) == .Some(40u8)
+    } else {
+        false
+    }
+    let template = if next_is_lparen && item.insert.ends_with("($0)") {
+        item.label.clone()
+    } else if next_is_lparen && item.insert.ends_with("()") {
+        item.label.clone()
+    } else {
+        item.insert.clone()
+    }
+
+    let expanded = expand_snippet_body(template, indent)
+    let dirty_lc = ed.buf.byte_to_line_col(item.replace_start)
+    ed.highlight.mark_dirty(dirty_lc.line)
+    ed.buf.break_undo_group()
+    ed.buf.replace_range(item.replace_start, head, expanded.text)
+    ed.buf.set_cursor(item.replace_start + expanded.cursor_offset, false)
+    let new_lc = ed.buf.cursor_line_col()
+    .SnippetExpanded { line: new_lc.line, col: new_lc.col }
+}
+
+priv fn lookup_callable_doc(ed: Editor, owner: Option<str>, name: str) -> Option<lang.SymbolDoc> {
+    if owner is .Some(ow) {
+        for d in ed.catalog {
+            if d.name == name && ((ow.is_empty() && d.owner.is_empty()) || d.owner == ow) {
+                return .Some(d.clone())
+            }
+        }
+    }
+    for d in ed.catalog {
+        if d.name == name && d.owner.is_empty() {
+            return .Some(d.clone())
+        }
+    }
+    for (iname, imod) in ed.symbols.imported_names {
+        if iname == name {
+            for d in ed.catalog {
+                if d.name == name && d.owner == imod {
+                    return .Some(d.clone())
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Returns live signature help if the caret is inside a documented call's parentheses `fn(a, |)`.
+pub fn Editor.active_signature(mut ed: Editor) -> Option<SignatureHelp> {
+    if ed.lang == .Plain || ed.buf.cursor.has_selection() {
+        return .None
+    }
+    let head = ed.buf.cursor.head
+    let lc = ed.buf.byte_to_line_col(head)
+    let spans = ed.line_spans(lc.line)
+    if is_suppressed_tone(spans, lc.col) {
+        return .None
+    }
+
+    let start_line = if lc.line >= 8 { lc.line - 8 } else { 0 }
+    let (win_start, _) = ed.buf.line_range(start_line)
+    let window = ed.buf.slice_range(win_start, head)
+    let bytes: [u8] = window
+    let n = bytes.len()
+    if n == 0 {
+        return .None
+    }
+
+    // Scan backward for the innermost unmatched '(' while tracking nesting and top-level commas.
+    let paren_depth: i64 = 0
+    let bracket_depth: i64 = 0
+    let brace_depth: i64 = 0
+    let commas: u64 = 0
+    let open_idx: Option<u64> = .None
+    let i = n
+    while i > 0 {
+        i -= 1
+        let b = bytes[i]
+        if b == 41u8 { paren_depth += 1 }
+        else if b == 93u8 { bracket_depth += 1 }
+        else if b == 125u8 { brace_depth += 1 }
+        else if b == 91u8 { if bracket_depth > 0 { bracket_depth -= 1 } }
+        else if b == 123u8 { if brace_depth > 0 { brace_depth -= 1 } }
+        else if b == 40u8 {
+            if paren_depth == 0 {
+                open_idx = .Some(i)
+                break
+            }
+            paren_depth -= 1
+        } else if b == 44u8 && paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 {
+            commas += 1
+        }
+    }
+    let .Some(op) = open_idx else { return .None }
+
+    // Extract callee identifier before `(`.
+    let end_id = op
+    while end_id > 0 && is_horiz_ws(bytes[end_id - 1]) {
+        end_id -= 1
+    }
+    let start_id = end_id
+    while start_id > 0 && is_ident_byte(bytes[start_id - 1]) {
+        start_id -= 1
+    }
+    if start_id == end_id {
+        return .None
+    }
+    let callee = window[start_id..end_id].clone()
+
+    ed.symbols.sync(ed.buf, ed.version(), ed.lang)
+    let owner: Option<str> = .None
+    if start_id >= 1 && bytes[start_id - 1] == 46u8 {
+        let (recv, sub) = extract_receiver_before(window, start_id - 1)
+        owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    } else if start_id >= 2 && bytes[start_id - 2] == 45u8 && bytes[start_id - 1] == 62u8 {
+        let (recv, sub) = extract_receiver_before(window, start_id - 2)
+        owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    } else if start_id >= 2 && bytes[start_id - 2] == 58u8 && bytes[start_id - 1] == 58u8 {
+        let (recv, sub) = extract_receiver_before(window, start_id - 2)
+        owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    }
+
+    let .Some(doc) = lookup_callable_doc(ed, owner, callee) else { return .None }
+    if doc.params.is_empty() && doc.kind != .Function && doc.kind != .Method {
+        return .None
+    }
+    .Some(SignatureHelp {
+        doc: move doc,
+        active_param: commas,
+        open_paren_pos: win_start + op,
+    })
+}
+
+/// Returns hover documentation for the symbol at UTF-8 byte offset `pos`, if any.
+pub fn Editor.doc_at_byte(mut ed: Editor, pos: u64) -> Option<HoverInfo> {
+    if ed.lang == .Plain || pos >= ed.buf.len() {
+        return .None
+    }
+    let lc = ed.buf.byte_to_line_col(pos)
+    let (line_start, _) = ed.buf.line_range(lc.line)
+    let line_text = ed.buf.line_text(lc.line)
+    if lc.col >= line_text.len() || !is_ident_byte(line_text.byte(lc.col)) {
+        return .None
+    }
+    let spans = ed.line_spans(lc.line)
+    for sp in spans {
+        if lc.col >= sp.start && lc.col < sp.end {
+            if sp.tone == .Comment || sp.tone == .StringLit {
+                return .None
+            }
+            break
+        }
+    }
+
+    let lo = lc.col
+    while lo > 0 && is_ident_byte(line_text.byte(lo - 1)) {
+        lo -= 1
+    }
+    let hi = lc.col + 1
+    while hi < line_text.len() && is_ident_byte(line_text.byte(hi)) {
+        hi += 1
+    }
+    let word = line_text[lo..hi].clone()
+    if word.is_empty() || !is_ident_start_byte(word.byte(0)) {
+        return .None
+    }
+
+    ed.symbols.sync(ed.buf, ed.version(), ed.lang)
+
+    // Member access before `lo`?
+    let member_owner: Option<str> = .None
+    if lo >= 1 && line_text.byte(lo - 1) == 46u8 {
+        let (recv, sub) = extract_receiver_before(line_text, lo - 1)
+        member_owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    } else if lo >= 2 && line_text.byte(lo - 2) == 45u8 && line_text.byte(lo - 1) == 62u8 {
+        let (recv, sub) = extract_receiver_before(line_text, lo - 2)
+        member_owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    } else if lo >= 2 && line_text.byte(lo - 2) == 58u8 && line_text.byte(lo - 1) == 58u8 {
+        let (recv, sub) = extract_receiver_before(line_text, lo - 2)
+        member_owner = resolve_receiver_type(ed.symbols, recv, sub, ed.lang)
+    }
+
+    let found: Option<lang.SymbolDoc> = .None
+    if member_owner is .Some(ow) {
+        for d in ed.catalog {
+            if d.name == word && ((ow.is_empty() && d.owner.is_empty()) || d.owner == ow) {
+                found = .Some(d.clone())
+                break
+            }
+        }
+    }
+    if found.is_none() {
+        for d in ed.catalog {
+            if d.name == word && d.owner.is_empty() {
+                found = .Some(d.clone())
+                break
+            }
+        }
+    }
+    if found.is_none() {
+        for (iname, imod) in ed.symbols.imported_names {
+            if iname == word {
+                for d in ed.catalog {
+                    if d.name == word && d.owner == imod {
+                        found = .Some(d.clone())
+                        break
+                    }
+                }
+                if found.is_some() {
+                    break
+                }
+            }
+        }
+    }
+    if found.is_none() {
+        for sym in ed.symbols.symbols {
+            if sym.name == word {
+                found = .Some(local_symbol_doc(sym))
+                break
+            }
+        }
+    }
+
+    let .Some(doc) = found else { return .None }
+    .Some(HoverInfo {
+        doc: move doc,
+        line: lc.line,
+        col_start: count_utf8_cols_slice(line_text, lo),
+        col_end: count_utf8_cols_slice(line_text, hi),
+        byte_start: line_start + lo,
+        byte_end: line_start + hi,
+    })
+}

@@ -1,0 +1,491 @@
+/// Inline completion, live call-signature help, and hover documentation state & overlays.
+namespace rippope.edit
+
+const ASSIST_MAX_ROWS: u64 = 6
+const ASSIST_ROW_H: f32 = 24.0
+const ASSIST_MAX_W: f32 = 336.0
+const ASSIST_MIN_W: f32 = 220.0
+
+@derive(Eq)
+pub enum AssistPopup {
+    Closed,
+    Complete {
+        items: Vec<editor.CompletionItem>,
+        selected: u64,
+        navigated: bool,
+        anchor_line: u64,
+        anchor_col: u64,
+    },
+    Signature {
+        sig: editor.SignatureHelp,
+        anchor_line: u64,
+        anchor_col: u64,
+    },
+}
+
+pub struct AssistState {
+    pub popup: AssistPopup,
+    pub hover: Option<editor.HoverInfo>,
+    priv hover_ver: (u64, u64),
+    priv hover_span: Option<(u64, u64)>,
+    priv hover_miss: Option<u64>,
+    priv dismissed_at: Option<((u64, u64), u64)>,
+}
+
+pub fn AssistState.new() -> AssistState {
+    AssistState {
+        popup: .Closed,
+        hover: .None,
+        hover_ver: (0, 0),
+        hover_span: .None,
+        hover_miss: .None,
+        dismissed_at: .None,
+    }
+}
+
+pub fn AssistState.close(mut a: AssistState) {
+    a.popup = .Closed
+}
+
+pub fn AssistState.clear_hover(mut a: AssistState) {
+    a.hover = .None
+    a.hover_span = .None
+    a.hover_miss = .None
+}
+
+pub fn AssistState.dismiss(mut a: AssistState, ver: (u64, u64), head: u64) {
+    a.popup = .Closed
+    a.dismissed_at = .Some((ver, head))
+}
+
+pub fn AssistState.is_complete_open(a: AssistState) -> bool {
+    a.popup is .Complete { .. }
+}
+
+pub fn AssistState.is_navigated(a: AssistState) -> bool {
+    match a.popup {
+        .Complete { navigated, .. } => navigated,
+        _ => false,
+    }
+}
+
+pub fn AssistState.selected_item(a: AssistState) -> Option<editor.CompletionItem> {
+    match a.popup {
+        .Complete { items, selected, .. } => {
+            if selected < items.len() { .Some(items[selected].clone()) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+pub fn AssistState.item_at(a: AssistState, idx: u64) -> Option<editor.CompletionItem> {
+    match a.popup {
+        .Complete { items, .. } => {
+            if idx < items.len() { .Some(items[idx].clone()) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+pub fn AssistState.move_selection(mut a: AssistState, down: bool) -> bool {
+    match a.popup {
+        .Complete { items, selected, anchor_line, anchor_col, .. } => {
+            let n = items.len()
+            if n == 0 {
+                return false
+            }
+            let next = if down {
+                (selected + 1) % n
+            } else if selected == 0 {
+                n - 1
+            } else {
+                selected - 1
+            }
+            a.popup = .Complete {
+                items: items.clone(),
+                selected: next,
+                navigated: true,
+                anchor_line,
+                anchor_col,
+            }
+            true
+        },
+        _ => false,
+    }
+}
+
+/// Recomputes completion or live signature help at the caret.
+pub fn AssistState.refresh(mut a: AssistState, mut ed: editor.Editor, enabled: bool, explicit: bool) {
+    if !enabled || ed.lang == .Plain || ed.buf.cursor.has_selection() {
+        a.popup = .Closed
+        return
+    }
+    let ver = ed.version()
+    let head = ed.buf.cursor.head
+    if !explicit && a.dismissed_at == .Some((ver, head)) {
+        a.popup = .Closed
+        return
+    }
+    if explicit || a.dismissed_at != .Some((ver, head)) {
+        a.dismissed_at = .None
+    }
+
+    let lc = ed.buf.cursor_line_col()
+    let line_text = ed.buf.line_text(lc.line)
+    let vis_col = count_utf8_cols(line_text, lc.col)
+
+    let items = ed.complete(explicit)
+    if !items.is_empty() {
+        a.popup = .Complete {
+            items: move items,
+            selected: 0,
+            navigated: false,
+            anchor_line: lc.line,
+            anchor_col: vis_col,
+        }
+        return
+    }
+
+    if ed.active_signature() is .Some(sig) {
+        a.popup = .Signature {
+            sig: move sig,
+            anchor_line: lc.line,
+            anchor_col: vis_col,
+        }
+        return
+    }
+
+    a.popup = .Closed
+}
+
+/// Returns inline ghost text to paint after the caret when the rest of the line is blank.
+pub fn AssistState.ghost_text_for(a: AssistState, ed: editor.Editor, focused: bool) -> str {
+    if !focused || ed.buf.cursor.has_selection() {
+        return ""
+    }
+    let .Some(item) = a.selected_item() else { return "" }
+    if item.ghost_suffix.is_empty() {
+        return ""
+    }
+    let lc = ed.buf.cursor_line_col()
+    let line_text = ed.buf.line_text(lc.line)
+    if lc.col < line_text.len() {
+        let tail = line_text[lc.col..line_text.len()]
+        if !editor.is_blank_str(tail) {
+            return ""
+        }
+    }
+    item.ghost_suffix
+}
+
+/// Updates hover doc for pointer byte `pos`. Returns true if the hover target changed.
+pub fn AssistState.update_hover(mut a: AssistState, mut ed: editor.Editor, pos: Option<u64>, enabled: bool) -> bool {
+    if !enabled || ed.lang == .Plain {
+        let had = a.hover.is_some()
+        a.clear_hover()
+        return had
+    }
+    let .Some(p) = pos else {
+        let had = a.hover.is_some()
+        a.clear_hover()
+        return had
+    }
+    let ver = ed.version()
+    if a.hover_ver == ver {
+        if a.hover_span is .Some((lo, hi)) {
+            if p >= lo && p < hi {
+                return false
+            }
+        }
+        if a.hover_miss == .Some(p) {
+            return false
+        }
+    }
+    a.hover_ver = ver
+    let next = ed.doc_at_byte(p)
+    let changed = next != a.hover
+    match move next {
+        .Some(info) => {
+            a.hover_span = .Some((info.byte_start, info.byte_end))
+            a.hover_miss = .None
+            a.hover = .Some(move info)
+        },
+        .None => {
+            a.hover_span = .None
+            a.hover_miss = .Some(p)
+            a.hover = .None
+        },
+    }
+    changed
+}
+
+priv fn truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let cut = max_bytes
+    while cut > 0 && (s.byte(cut) & 0xC0u8) == 0x80u8 {
+        cut -= 1
+    }
+    "${s[0..cut]}…"
+}
+
+/// Wraps `text` into at most `max_lines` lines of `max_chars` characters.
+priv fn wrap_doc_lines(text: str, max_chars: u64, max_lines: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.is_empty() || max_chars == 0 || max_lines == 0 {
+        return out
+    }
+    let words = text.split(" ")
+    let cur = std.bytes.Bytes.with_capacity(max_chars + 8)
+    for w in words {
+        if w.is_empty() {
+            continue
+        }
+        if cur.len() == 0 {
+            cur.push_str(w)
+        } else if cur.len() + 1 + w.len() <= max_chars {
+            cur.push_byte(32u8)
+            cur.push_str(w)
+        } else {
+            out.push(cur.to_str() ?? "")
+            if out.len() + 1 >= max_lines {
+                let rem = std.bytes.Bytes.with_capacity(max_chars + 4)
+                rem.push_str(w)
+                cur = move rem
+            } else {
+                cur = std.bytes.Bytes.with_capacity(max_chars + 8)
+                cur.push_str(w)
+            }
+            if out.len() >= max_lines {
+                return out
+            }
+        }
+    }
+    if cur.len() > 0 && out.len() < max_lines {
+        let tail = cur.to_str() ?? ""
+        out.push(truncate_utf8(tail, max_chars + 3))
+    }
+    out
+}
+
+priv fn kind_color(pal: rippope.Palette, k: lang.SymbolKind) -> ui.Color {
+    match k {
+        .Container | .Type => pal.syn_type,
+        .Method | .Function => pal.syn_function,
+        .Module => pal.syn_property,
+        .Snippet => pal.accent,
+        .Keyword => pal.syn_keyword,
+        .Local => pal.warning,
+    }
+}
+
+priv fn draw_doc_body(
+    mut v: ui.View<rippope.Msg>,
+    doc: lang.SymbolDoc,
+    active_param: Option<u64>,
+    card_w: f32,
+    look: rippope.Look,
+) {
+    let pal = look.pal
+    let sig_st = v.style(rippope.text_style(pal.text_primary, rippope.TYPE_SMALL, look.code_face))
+    let comp_st = v.style(rippope.text_style(pal.warning, rippope.TYPE_SMALL, ui.FACE_SEMIBOLD))
+    let src_st = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, look.code_face))
+    let body_st = v.style(rippope.text_style(pal.text_secondary, rippope.TYPE_SMALL, ui.FACE_REGULAR))
+    let param_st = v.style(rippope.text_style(pal.trim_lit, rippope.TYPE_SMALL, look.code_face))
+
+    let max_chars = std.num.max(((card_w - 24.0) / 6.8).to_u64(), 28u64)
+
+    v.row("doc_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
+        v.text("sig", truncate_utf8(doc.signature, max_chars), sig_st)
+    }
+    if !doc.complexity.is_empty() || !doc.source.is_empty() {
+        v.row("doc_meta", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { v =>
+            if !doc.complexity.is_empty() {
+                v.text("comp", doc.complexity, comp_st)
+            }
+            if !doc.source.is_empty() {
+                v.text("src", doc.source, src_st)
+            }
+        }
+    }
+    if active_param is .Some(pi) {
+        if !doc.params.is_empty() {
+            let clamped = if pi < doc.params.len() { pi } else { doc.params.len() - 1 }
+            let pd = doc.params[clamped]
+            v.text("param", "arg ${clamped + 1}: ${pd.name} — ${pd.desc}", param_st)
+        }
+    }
+    let wrapped = wrap_doc_lines(doc.summary, max_chars, 3)
+    for i in 0..wrapped.len() {
+        v.text("sum_${i}", wrapped[i], body_st)
+    }
+}
+
+priv fn estimate_doc_height(doc: lang.SymbolDoc, has_param: bool, card_w: f32) -> f32 {
+    let max_chars = std.num.max(((card_w - 24.0) / 6.8).to_u64(), 28u64)
+    let lines = wrap_doc_lines(doc.summary, max_chars, 3).len()
+    let h: f32 = 34.0 + lines.to_f32() * 16.5
+    if !doc.complexity.is_empty() || !doc.source.is_empty() {
+        h += 17.0
+    }
+    if has_param && !doc.params.is_empty() {
+        h += 17.0
+    }
+    h
+}
+
+/// Draws the caret-anchored completion/signature popover or hover documentation card.
+pub fn draw_assist_overlay(s: State, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    if !s.code_assist || look.covered {
+        return
+    }
+    let pal = look.pal
+    let card_w = std.num.clamp(s.viewport_w - 24.0, ASSIST_MIN_W, ASSIST_MAX_W)
+    let code_sx = GUTTER_WIDTH + CODE_PAD_X - s.scroll_x
+
+    match s.assist.popup {
+        .Complete { items, selected, anchor_line, anchor_col, .. } => {
+            if items.is_empty() {
+                return
+            }
+            let total = items.len()
+            let shown = std.num.min(total, ASSIST_MAX_ROWS)
+            let win_start: u64 = if selected >= ASSIST_MAX_ROWS { selected + 1 - ASSIST_MAX_ROWS } else { 0 }
+            let win_end = std.num.min(win_start + shown, total)
+
+            let line_y = CODE_PAD_TOP + anchor_line.to_f32() * CODE_LINE_H - s.scroll_y
+            let est_h = shown.to_f32() * ASSIST_ROW_H + 92.0
+            let px = std.num.clamp(
+                code_sx + anchor_col.to_f32() * look.char_w,
+                GUTTER_WIDTH + 4.0,
+                std.num.max(GUTTER_WIDTH + 4.0, s.viewport_w - card_w - 8.0),
+            )
+            let below_y = line_y + CODE_LINE_H + 3.0
+            let py = if below_y + est_h <= s.viewport_h - 6.0 {
+                below_y
+            } else {
+                std.num.max(6.0, line_y - est_h - 3.0)
+            }
+
+            let slot_st = v.style(ui.Style { overlay: true, blocks_input: false })
+            let card_st = v.style(ui.Style {
+                overlay: true,
+                blocks_input: true,
+                bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.98)),
+                border: .Some(pal.trim_lit),
+                border_w: 1.0,
+                radius: 5.0,
+                pad: ui.Insets.xy(8.0, 6.0),
+                shadow_blur: 14.0,
+                shadow_dy: 5.0,
+                shadow_alpha: 0.55,
+            })
+            let row_sel = v.style(ui.Style {
+                bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_panel_elev, pal.accent, 0.28), 0.96)),
+                radius: 3.0,
+                pad: ui.Insets.xy(6.0, 3.0),
+            })
+            let row_plain = v.style(ui.Style {
+                hover_bg: .Some(ui.Color.with_alpha(pal.bg_active_line, 0.65)),
+                radius: 3.0,
+                pad: ui.Insets.xy(6.0, 3.0),
+            })
+            let lbl_st = v.style(rippope.text_style(pal.text_primary, rippope.TYPE_SMALL, look.code_face))
+            let lbl_sel = v.style(rippope.text_style(pal.trim_lit, rippope.TYPE_SMALL, look.code_face))
+            let meta_st = v.style(rippope.text_style(pal.text_muted, rippope.TYPE_SMALL, ui.FACE_REGULAR))
+            let rule_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.9)) })
+
+            v.col("assist_slot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: px, top: py, right: 0.0, bottom: 0.0 }, style: slot_st }) { v =>
+                v.col("assist_card", ui.Box { w: .Fixed { pt: card_w }, h: .Hug, gap: 4.0, style: card_st }) { v =>
+                    for i in win_start..win_end {
+                        let it = items[i]
+                        let is_sel = i == selected
+                        let badge_st = v.style(rippope.text_style(kind_color(pal, it.kind), 10.5, ui.FACE_SEMIBOLD))
+                        v.row("ac_${i}", ui.Box { w: .Fill, h: .Fixed { pt: ASSIST_ROW_H }, align: .Center, justify: .SpaceBetween, gap: 6.0, style: if is_sel { row_sel } else { row_plain } }) { v =>
+                            v.on_click(.Edit { msg: .AssistAccept { idx: i } })
+                            v.row("l", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                                v.text("k", it.kind.badge(), badge_st)
+                                v.text("n", it.label, if is_sel { lbl_sel } else { lbl_st })
+                            }
+                            let tag = if !it.doc.complexity.is_empty() { it.doc.complexity.clone() } else { it.doc.source.clone() }
+                            if !tag.is_empty() {
+                                v.text("m", tag, meta_st)
+                            }
+                        }
+                    }
+                    if selected < total {
+                        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+                        v.col("doc", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets.xy(4.0, 2.0) }) { v =>
+                            draw_doc_body(mut v, items[selected].doc, .None, card_w, look)
+                        }
+                    }
+                }
+            }
+            return
+        },
+        .Signature { sig, anchor_line, anchor_col } => {
+            let line_y = CODE_PAD_TOP + anchor_line.to_f32() * CODE_LINE_H - s.scroll_y
+            let est_h = estimate_doc_height(sig.doc, true, card_w)
+            let px = std.num.clamp(
+                code_sx + anchor_col.to_f32() * look.char_w,
+                GUTTER_WIDTH + 4.0,
+                std.num.max(GUTTER_WIDTH + 4.0, s.viewport_w - card_w - 8.0),
+            )
+            let above_y = line_y - est_h - 4.0
+            let py = if above_y >= 6.0 { above_y } else { std.num.min(s.viewport_h - est_h - 6.0, line_y + CODE_LINE_H + 4.0) }
+            let slot_st = v.style(ui.Style { overlay: true, blocks_input: false })
+            let card_st = v.style(ui.Style {
+                overlay: true,
+                blocks_input: false,
+                bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.96)),
+                border: .Some(pal.trim),
+                border_w: 1.0,
+                radius: 5.0,
+                pad: ui.Insets.xy(10.0, 7.0),
+                shadow_blur: 12.0,
+                shadow_dy: 4.0,
+                shadow_alpha: 0.45,
+            })
+            v.col("sig_slot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: px, top: py, right: 0.0, bottom: 0.0 }, style: slot_st }) { v =>
+                v.col("sig_card", ui.Box { w: .Fixed { pt: card_w }, h: .Hug, gap: 3.0, style: card_st }) { v =>
+                    draw_doc_body(mut v, sig.doc, .Some(sig.active_param), card_w, look)
+                }
+            }
+        },
+        .Closed => {},
+    }
+
+    // Live hover doc card (shown whenever completion menu is not open and not dragging).
+    if !s.dragging {
+        if s.assist.hover is .Some(h) {
+            let line_y = CODE_PAD_TOP + h.line.to_f32() * CODE_LINE_H - s.scroll_y
+            let est_h = estimate_doc_height(h.doc, false, card_w)
+            let px = std.num.clamp(
+                code_sx + h.col_start.to_f32() * look.char_w,
+                GUTTER_WIDTH + 4.0,
+                std.num.max(GUTTER_WIDTH + 4.0, s.viewport_w - card_w - 8.0),
+            )
+            let above_y = line_y - est_h - 4.0
+            let py = if above_y >= 6.0 { above_y } else { std.num.min(s.viewport_h - est_h - 6.0, line_y + CODE_LINE_H + 4.0) }
+            let slot_st = v.style(ui.Style { overlay: true, blocks_input: false })
+            let card_st = v.style(ui.Style {
+                overlay: true,
+                blocks_input: false,
+                bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.97)),
+                border: .Some(pal.trim_lit),
+                border_w: 1.0,
+                radius: 5.0,
+                pad: ui.Insets.xy(10.0, 7.0),
+                shadow_blur: 12.0,
+                shadow_dy: 4.0,
+                shadow_alpha: 0.48,
+            })
+            v.col("hover_slot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: px, top: py, right: 0.0, bottom: 0.0 }, style: slot_st }) { v =>
+                v.col("hover_card", ui.Box { w: .Fixed { pt: card_w }, h: .Hug, gap: 3.0, style: card_st }) { v =>
+                    draw_doc_body(mut v, h.doc, .None, card_w, look)
+                }
+            }
+        }
+    }
+}

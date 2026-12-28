@@ -1,0 +1,626 @@
+/// Lexical buffer symbol and container-type scanner for local completion, member access, and hover docs.
+namespace editor
+
+@derive(Eq)
+pub struct BufferSymbol {
+    pub name: str,
+    /// Canonical container or module name (e.g. "vector", "priority_queue", "deque", "heapq").
+    pub inferred_type: str = "",
+    /// Element container type for nested containers like `vector<vector<int>> adj` -> `adj[u].` resolves to "vector".
+    pub inner_type: str = "",
+    /// Short declaration excerpt shown in hover and completion docs.
+    pub detail: str = "",
+    pub kind: lang.SymbolKind,
+    pub line: u64,
+}
+
+@derive(Copy, Eq)
+priv struct SymbolCacheKey {
+    ver: (u64, u64),
+    lang: lang.Language,
+}
+
+pub struct SymbolCache {
+    priv key: Option<SymbolCacheKey>,
+    pub symbols: Vec<BufferSymbol>,
+    /// Python `from <mod> import <name>` bindings: (local_name, module_name).
+    pub imported_names: Vec<(str, str)>,
+}
+
+pub fn SymbolCache.new() -> SymbolCache {
+    SymbolCache { key: .None, symbols: [], imported_names: [] }
+}
+
+priv fn is_ident_start_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || b == 95u8
+}
+
+priv fn strip_line_comment(line: str, comment: str) -> str {
+    if comment.is_empty() || line.len() < comment.len() {
+        return line.clone()
+    }
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    let n = line.len()
+    let cn = comment.len()
+    while i < n {
+        let b = line.byte(i)
+        if quote != 0u8 {
+            if b == 92u8 && i + 1 < n {
+                i += 2
+                continue
+            }
+            if b == quote {
+                quote = 0u8
+            }
+            i += 1
+            continue
+        }
+        if b == 34u8 || b == 39u8 {
+            quote = b
+            i += 1
+            continue
+        }
+        if i + cn <= n && line[i..i + cn] == comment {
+            return line[0..i].clone()
+        }
+        i += 1
+    }
+    line.clone()
+}
+
+priv fn is_cpp_container(name: str) -> bool {
+    match name {
+        "vector" | "string" | "deque" | "queue" | "stack" | "priority_queue"
+        | "set" | "multiset" | "unordered_set" | "map" | "multimap" | "unordered_map"
+        | "pair" | "tuple" | "array" | "bitset" => true,
+        _ => false,
+    }
+}
+
+priv fn is_cpp_keyword(name: str) -> bool {
+    match name {
+        "if" | "else" | "for" | "while" | "do" | "switch" | "case" | "break" | "continue"
+        | "return" | "const" | "constexpr" | "static" | "inline" | "struct" | "class"
+        | "enum" | "using" | "namespace" | "typedef" | "template" | "typename" | "auto"
+        | "void" | "int" | "long" | "short" | "char" | "bool" | "float" | "double"
+        | "unsigned" | "signed" | "size_t" | "true" | "false" | "nullptr" | "new" | "delete" => true,
+        _ => false,
+    }
+}
+
+priv fn is_py_keyword(name: str) -> bool {
+    match name {
+        "if" | "elif" | "else" | "for" | "while" | "def" | "class" | "return" | "pass"
+        | "break" | "continue" | "import" | "from" | "as" | "in" | "is" | "not" | "and"
+        | "or" | "True" | "False" | "None" | "lambda" | "with" | "try" | "except" | "finally"
+        | "yield" | "global" | "nonlocal" => true,
+        _ => false,
+    }
+}
+
+priv fn strip_std_prefix(s: str) -> str {
+    let t = trim_leading_ws(s)
+    if t.starts_with("std::") {
+        return t[5..t.len()].clone()
+    }
+    t
+}
+
+/// Reads an identifier starting at `at` in `s`, returning `(ident, next_index)`.
+priv fn read_ident_at(s: str, at: u64) -> (str, u64) {
+    let n = s.len()
+    let i = at
+    while i < n && is_horiz_ws(s.byte(i)) {
+        i += 1
+    }
+    if i >= n || !is_ident_start_byte(s.byte(i)) {
+        return ("", i)
+    }
+    let start = i
+    i += 1
+    while i < n && is_ident_byte(s.byte(i)) {
+        i += 1
+    }
+    (s[start..i].clone(), i)
+}
+
+/// Skips balanced `<...>` starting at `at` (which must point to `<`). Returns `(inner_slice, after_gt)`.
+priv fn read_angle_group(s: str, at: u64) -> (str, u64) {
+    let n = s.len()
+    if at >= n || s.byte(at) != 60u8 {
+        return ("", at)
+    }
+    let depth: u64 = 0
+    let i = at
+    while i < n {
+        let b = s.byte(i)
+        if b == 60u8 {
+            depth += 1
+        } else if b == 62u8 {
+            depth -= 1
+            if depth == 0 {
+                return (s[at + 1..i].clone(), i + 1)
+            }
+        }
+        i += 1
+    }
+    (s[at + 1..n].clone(), n)
+}
+
+/// Extracts `(outer_container, inner_container)` from a C++ type expression like `vector<vector<int>>`.
+priv fn parse_cpp_type_expr(raw: str, aliases: Map<str, (str, str)>) -> (str, str, u64) {
+    let i: u64 = 0
+    let n = raw.len()
+    while i < n && is_horiz_ws(raw.byte(i)) {
+        i += 1
+    }
+    // Skip leading qualifiers (`const`, `static`, `constexpr`, `unsigned`, `signed`).
+    while true {
+        let (w, next_i) = read_ident_at(raw, i)
+        if w == "const" || w == "static" || w == "constexpr" || w == "inline" || w == "unsigned" || w == "signed" {
+            i = next_i
+            continue
+        }
+        break
+    }
+    while i < n && is_horiz_ws(raw.byte(i)) {
+        i += 1
+    }
+    if i + 5 <= n && raw[i..i + 5] == "std::" {
+        i += 5
+    }
+    let (base, after_base) = read_ident_at(raw, i)
+    if base.is_empty() {
+        return ("", "", i)
+    }
+    let cur = after_base
+    while cur < n && is_horiz_ws(raw.byte(cur)) {
+        cur += 1
+    }
+    let inner_str = ""
+    if cur < n && raw.byte(cur) == 60u8 {
+        let (inside, after_gt) = read_angle_group(raw, cur)
+        inner_str = move inside
+        cur = after_gt
+    }
+    // Skip trailing `&` or `*`
+    while cur < n && (is_horiz_ws(raw.byte(cur)) || raw.byte(cur) == 38u8 || raw.byte(cur) == 42u8) {
+        cur += 1
+    }
+
+    let alias_hit: Option<(str, str)> = try {
+        let pair = aliases.get(base)?
+        .Some((pair.0.clone(), pair.1.clone()))
+    } catch {
+        NotFound { .. } => .None,
+    }
+    if alias_hit is .Some(pair) {
+        return (pair.0.clone(), pair.1.clone(), cur)
+    }
+    if is_cpp_container(base) {
+        let inner_type = ""
+        if !inner_str.is_empty() {
+            let (in_outer, _, _) = parse_cpp_type_expr(inner_str, aliases)
+            if is_cpp_container(in_outer) {
+                inner_type = move in_outer
+            }
+        }
+        return (base, inner_type, cur)
+    }
+    ("", "", cur)
+}
+
+priv fn push_or_update_sym(mut out: Vec<BufferSymbol>, sym: BufferSymbol) {
+    for i in 0..out.len() {
+        if out[i].name == sym.name {
+            if !sym.inferred_type.is_empty() || out[i].inferred_type.is_empty() {
+                out[i] = sym.clone()
+            }
+            return
+        }
+    }
+    out.push(sym.clone())
+}
+
+priv fn scan_cpp_buffer(pt: piece_table.PieceTable) -> Vec<BufferSymbol> {
+    let out: Vec<BufferSymbol> = []
+    let aliases: Map<str, (str, str)> = Map.new()
+    let lines = pt.line_count()
+
+    for line_idx in 0..lines {
+        let raw = strip_line_comment(pt.line_text(line_idx), "//")
+        let trimmed = trim_leading_ws(trim_trailing_ws(raw))
+        if trimmed.is_empty() || trimmed.byte(0) == 35u8 {
+            continue
+        }
+
+        // `using vi = vector<int>;`
+        if trimmed.starts_with("using ") && !trimmed.starts_with("using namespace ") {
+            let (alias_name, after_name) = read_ident_at(trimmed, 6)
+            let eq = after_name
+            while eq < trimmed.len() && is_horiz_ws(trimmed.byte(eq)) {
+                eq += 1
+            }
+            if !alias_name.is_empty() && eq < trimmed.len() && trimmed.byte(eq) == 61u8 {
+                let rhs = trimmed[eq + 1..trimmed.len()]
+                let (outer, inner, _) = parse_cpp_type_expr(rhs, aliases)
+                if !outer.is_empty() {
+                    aliases.insert(alias_name.clone(), (outer.clone(), inner.clone()))
+                    push_or_update_sym(mut out, BufferSymbol {
+                        name: alias_name,
+                        inferred_type: outer,
+                        inner_type: inner,
+                        detail: trimmed.clone(),
+                        kind: .Type,
+                        line: line_idx,
+                    })
+                }
+            }
+            continue
+        }
+
+        // `struct Foo`
+        if trimmed.starts_with("struct ") || trimmed.starts_with("class ") {
+            let off: u64 = if trimmed.starts_with("struct ") { 7 } else { 6 }
+            let (sname, _) = read_ident_at(trimmed, off)
+            if !sname.is_empty() {
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: sname,
+                    inferred_type: "",
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Type,
+                    line: line_idx,
+                })
+            }
+            continue
+        }
+
+        // Container variable declarations: e.g. `vector<int> a, b(n);` or `priority_queue<...> pq;`
+        let (outer, inner, after_type) = parse_cpp_type_expr(trimmed, aliases)
+        if !outer.is_empty() && after_type < trimmed.len() {
+            let i = after_type
+            let n = trimmed.len()
+            let paren_depth: u64 = 0
+            let brace_depth: u64 = 0
+            while i < n {
+                while i < n && (is_horiz_ws(trimmed.byte(i)) || trimmed.byte(i) == 38u8 || trimmed.byte(i) == 42u8) {
+                    i += 1
+                }
+                let (vname, next_i) = read_ident_at(trimmed, i)
+                if vname.is_empty() || is_cpp_keyword(vname) {
+                    break
+                }
+                let kind: lang.SymbolKind = if next_i < n && trimmed.byte(next_i) == 40u8 && trimmed.contains("{") {
+                    .Function
+                } else {
+                    .Local
+                }
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: vname,
+                    inferred_type: outer.clone(),
+                    inner_type: inner.clone(),
+                    detail: trimmed.clone(),
+                    kind,
+                    line: line_idx,
+                })
+                // Advance past initializer to next top-level `,` or `;`.
+                i = next_i
+                while i < n {
+                    let b = trimmed.byte(i)
+                    if b == 40u8 { paren_depth += 1 }
+                    else if b == 41u8 && paren_depth > 0 { paren_depth -= 1 }
+                    else if b == 123u8 { brace_depth += 1 }
+                    else if b == 125u8 && brace_depth > 0 { brace_depth -= 1 }
+                    else if paren_depth == 0 && brace_depth == 0 {
+                        if b == 44u8 {
+                            i += 1
+                            break
+                        }
+                        if b == 59u8 {
+                            i = n
+                            break
+                        }
+                    }
+                    i += 1
+                }
+            }
+            continue
+        }
+
+        // Plain C++ declarations / functions: `int n, m;`, `long long ans = 0;`, `void dfs(int u) {`
+        let (first_w, after_w) = read_ident_at(trimmed, 0)
+        if first_w == "int" || first_w == "long" || first_w == "bool" || first_w == "char"
+            || first_w == "double" || first_w == "float" || first_w == "void" || first_w == "auto"
+            || first_w == "size_t" || first_w == "const" || first_w == "constexpr"
+        {
+            let cur = after_w
+            while true {
+                let (w2, next2) = read_ident_at(trimmed, cur)
+                if w2 == "long" || w2 == "int" || w2 == "unsigned" || w2 == "signed" || w2 == "const" || w2 == "constexpr" {
+                    cur = next2
+                    continue
+                }
+                break
+            }
+            let (vname, next_i) = read_ident_at(trimmed, cur)
+            if !vname.is_empty() && !is_cpp_keyword(vname) && vname != "main" {
+                let is_fn = next_i < trimmed.len() && trimmed.byte(next_i) == 40u8 && (trimmed.contains("{") || trimmed.ends_with(");"))
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: vname,
+                    inferred_type: "",
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: if is_fn { .Function } else { .Local },
+                    line: line_idx,
+                })
+            }
+        }
+    }
+    out
+}
+
+priv fn infer_py_rhs_type(rhs_raw: str) -> str {
+    let rhs = trim_leading_ws(rhs_raw)
+    if rhs.is_empty() {
+        return ""
+    }
+    if rhs.starts_with("[") || rhs.starts_with("list(") || rhs.starts_with("sorted(") {
+        return "list"
+    }
+    if rhs.starts_with("deque(") || rhs.starts_with("collections.deque(") {
+        return "deque"
+    }
+    if rhs.starts_with("Counter(") || rhs.starts_with("collections.Counter(") {
+        return "Counter"
+    }
+    if rhs.starts_with("defaultdict(") || rhs.starts_with("collections.defaultdict(") {
+        return "defaultdict"
+    }
+    if rhs.starts_with("set(") {
+        return "set"
+    }
+    if rhs.starts_with("{") || rhs.starts_with("dict(") {
+        return "dict"
+    }
+    if rhs.starts_with("\"") || rhs.starts_with("'") || rhs.starts_with("str(") || rhs.starts_with("input(") {
+        return "str"
+    }
+    ""
+}
+
+priv fn scan_python_buffer(pt: piece_table.PieceTable) -> (Vec<BufferSymbol>, Vec<(str, str)>) {
+    let out: Vec<BufferSymbol> = []
+    let imports: Vec<(str, str)> = []
+    let lines = pt.line_count()
+
+    for line_idx in 0..lines {
+        let raw = strip_line_comment(pt.line_text(line_idx), "#")
+        let trimmed = trim_leading_ws(trim_trailing_ws(raw))
+        if trimmed.is_empty() {
+            continue
+        }
+
+        // `import heapq` or `import bisect as bs`
+        if trimmed.starts_with("import ") {
+            let rest = trimmed[7..trimmed.len()].clone()
+            for part in rest.split(",") {
+                let p = trim_leading_ws(trim_trailing_ws(part))
+                let (mod_name, next_i) = read_ident_at(p, 0)
+                if mod_name.is_empty() {
+                    continue
+                }
+                let local_name = mod_name.clone()
+                let (as_kw, after_as) = read_ident_at(p, next_i)
+                if as_kw == "as" {
+                    let (alias, _) = read_ident_at(p, after_as)
+                    if !alias.is_empty() {
+                        local_name = move alias
+                    }
+                }
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: local_name,
+                    inferred_type: mod_name,
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Module,
+                    line: line_idx,
+                })
+            }
+            continue
+        }
+
+        // `from heapq import heappush, heappop`
+        if trimmed.starts_with("from ") {
+            let (mod_name, after_mod) = read_ident_at(trimmed, 5)
+            let (imp_kw, after_imp) = read_ident_at(trimmed, after_mod)
+            if !mod_name.is_empty() && imp_kw == "import" && after_imp < trimmed.len() {
+                let imp_rest = trimmed[after_imp..trimmed.len()].clone()
+                for part in imp_rest.split(",") {
+                    let p = trim_leading_ws(trim_trailing_ws(part))
+                    let (sym_name, _) = read_ident_at(p, 0)
+                    if !sym_name.is_empty() {
+                        imports.push((sym_name.clone(), mod_name.clone()))
+                    }
+                }
+            }
+            continue
+        }
+
+        // `def foo(...):`
+        if trimmed.starts_with("def ") {
+            let (fname, _) = read_ident_at(trimmed, 4)
+            if !fname.is_empty() {
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: fname,
+                    inferred_type: "",
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Function,
+                    line: line_idx,
+                })
+            }
+            continue
+        }
+
+        // Assignment `x = expr`
+        let (lhs, after_lhs) = read_ident_at(trimmed, 0)
+        if !lhs.is_empty() && !is_py_keyword(lhs) {
+            let eq = after_lhs
+            while eq < trimmed.len() && is_horiz_ws(trimmed.byte(eq)) {
+                eq += 1
+            }
+            if eq < trimmed.len() && trimmed.byte(eq) == 61u8 && (eq + 1 >= trimmed.len() || trimmed.byte(eq + 1) != 61u8) {
+                let rhs = trimmed[eq + 1..trimmed.len()]
+                let ty = infer_py_rhs_type(rhs)
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: lhs,
+                    inferred_type: ty,
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Local,
+                    line: line_idx,
+                })
+            }
+        }
+    }
+    (out, imports)
+}
+
+priv fn infer_rust_or_blood_type(line: str, is_rust: bool) -> str {
+    if is_rust {
+        for ty in ["VecDeque", "BinaryHeap", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "String", "Vec"] {
+            if line.contains("${ty}::") || line.contains(": ${ty}") || line.contains(":${ty}") {
+                return ty.clone()
+            }
+        }
+        if line.contains("vec![") {
+            return "Vec"
+        }
+    } else {
+        for ty in ["Bytes", "Vec", "Map", "Set"] {
+            if line.contains("${ty}.") || line.contains(": ${ty}") || line.contains(":${ty}") {
+                return ty.clone()
+            }
+        }
+        if line.contains("= []") {
+            return "Vec"
+        }
+    }
+    ""
+}
+
+priv fn scan_rust_blood_buffer(pt: piece_table.PieceTable, is_rust: bool) -> Vec<BufferSymbol> {
+    let out: Vec<BufferSymbol> = []
+    let lines = pt.line_count()
+    for line_idx in 0..lines {
+        let raw = strip_line_comment(pt.line_text(line_idx), "//")
+        let trimmed = trim_leading_ws(trim_trailing_ws(raw))
+        if trimmed.is_empty() {
+            continue
+        }
+        if trimmed.starts_with("let ") {
+            let (w1, n1) = read_ident_at(trimmed, 4)
+            let vname = if w1 == "mut" {
+                let (w2, _) = read_ident_at(trimmed, n1)
+                w2
+            } else {
+                w1
+            }
+            if !vname.is_empty() {
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: vname,
+                    inferred_type: infer_rust_or_blood_type(trimmed, is_rust),
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Local,
+                    line: line_idx,
+                })
+            }
+        } else if trimmed.starts_with("fn ") || trimmed.starts_with("pub fn ") {
+            let off: u64 = if trimmed.starts_with("pub fn ") { 7 } else { 3 }
+            let (fname, _) = read_ident_at(trimmed, off)
+            if !fname.is_empty() && fname != "main" {
+                push_or_update_sym(mut out, BufferSymbol {
+                    name: fname,
+                    inferred_type: "",
+                    inner_type: "",
+                    detail: trimmed.clone(),
+                    kind: .Function,
+                    line: line_idx,
+                })
+            }
+        }
+    }
+    out
+}
+
+/// Refreshes the cached buffer symbols when `ver` or `l` changed.
+pub fn SymbolCache.sync(mut c: SymbolCache, pt: piece_table.PieceTable, ver: (u64, u64), l: lang.Language) {
+    let key = SymbolCacheKey { ver, lang: l }
+    if c.key == .Some(key) {
+        return
+    }
+    c.key = .Some(key)
+    c.imported_names = []
+    match l {
+        .Cpp => c.symbols = scan_cpp_buffer(pt),
+        .Python => {
+            let (syms, imps) = scan_python_buffer(pt)
+            c.symbols = move syms
+            c.imported_names = move imps
+        },
+        .Rust => c.symbols = scan_rust_blood_buffer(pt, true),
+        .Blood => c.symbols = scan_rust_blood_buffer(pt, false),
+        .Plain => c.symbols = [],
+    }
+}
+
+/// Resolves a receiver identifier (and optional `[...]` subscript) to a catalog owner name.
+pub fn resolve_receiver_type(c: SymbolCache, receiver: str, has_subscript: bool, l: lang.Language) -> Option<str> {
+    if receiver.is_empty() {
+        return .None
+    }
+    for sym in c.symbols {
+        if sym.name == receiver {
+            if has_subscript && !sym.inner_type.is_empty() {
+                return .Some(sym.inner_type.clone())
+            }
+            if !sym.inferred_type.is_empty() {
+                return .Some(sym.inferred_type.clone())
+            }
+        }
+    }
+    match l {
+        .Cpp => {
+            if receiver == "std" {
+                return .Some("")
+            }
+            if is_cpp_container(receiver) {
+                return .Some(receiver.clone())
+            }
+        },
+        .Python => {
+            match receiver {
+                "heapq" | "bisect" | "math" | "collections" | "itertools" | "functools" | "sys"
+                | "list" | "dict" | "set" | "str" | "deque" | "Counter" | "defaultdict" => return .Some(receiver.clone()),
+                _ => {},
+            }
+        },
+        .Rust => {
+            match receiver {
+                "Vec" | "HashMap" | "HashSet" | "BTreeMap" | "BTreeSet" | "VecDeque" | "BinaryHeap" | "String" => return .Some(receiver.clone()),
+                _ => {},
+            }
+        },
+        .Blood => {
+            match receiver {
+                "Vec" | "Map" | "Set" | "Bytes" | "str" => return .Some(receiver.clone()),
+                _ => {},
+            }
+        },
+        .Plain => {},
+    }
+    .None
+}

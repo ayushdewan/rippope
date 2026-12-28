@@ -14,6 +14,14 @@ pub struct LintMark {
     pub message: str,
 }
 
+@derive(Copy, Eq)
+pub struct VisibleMatch {
+    pub line_idx: u64,
+    pub col_start: u64,
+    pub col_end: u64,
+    pub is_active: bool,
+}
+
 /// Immutable frame snapshot derived from `editor.Editor` for zero-mutation rendering in `draw`.
 pub struct RenderSnapshot {
     pub total_lines: u64,
@@ -29,6 +37,9 @@ pub struct RenderSnapshot {
     pub bracket_close: Option<piece_table.LineCol>,
     pub lines: Vec<rippope.VisibleLine>,
     pub lint_marks: Vec<LintMark>,
+    pub find_matches: Vec<VisibleMatch>,
+    pub ghost_text: str,
+    pub hover_underline: Option<(u64, u64, u64)>,
     pub first_line: u64,
 }
 
@@ -64,6 +75,7 @@ priv fn visual_col_to_byte(line_text: str, target_col: u64) -> u64 {
 pub fn build_render_snapshot(
     mut ed: editor.Editor,
     lint: Vec<viz.HintIssue>,
+    find: FindState,
     scroll_y: f32,
     view_h: f32,
 ) -> RenderSnapshot {
@@ -149,6 +161,21 @@ pub fn build_render_snapshot(
         })
     }
 
+    let find_matches: Vec<VisibleMatch> = []
+    if find.open && !find.matches.is_empty() {
+        for mi in 0..find.matches.len() {
+            let m = find.matches[mi]
+            if m.line >= first_line && m.line < end_line {
+                find_matches.push(VisibleMatch {
+                    line_idx: m.line,
+                    col_start: m.col_start,
+                    col_end: m.col_end,
+                    is_active: find.active == .Some(mi),
+                })
+            }
+        }
+    }
+
     RenderSnapshot {
         total_lines,
         cursor_line: cursor_lc.line,
@@ -163,6 +190,9 @@ pub fn build_render_snapshot(
         bracket_close: b_close,
         lines: move lines,
         lint_marks: move lint_marks,
+        find_matches: move find_matches,
+        ghost_text: "",
+        hover_underline: .None,
         first_line,
     }
 }
@@ -194,6 +224,44 @@ pub fn point_to_byte(
     let (line_start, _) = ed.buf.line_range(line)
     let text = ed.buf.line_text(line)
     line_start + visual_col_to_byte(text, target_col)
+}
+
+/// Strict hit-test for hover docs: returns `.None` in gutter, above top pad, past last line, or past EOL.
+pub fn point_to_hover_byte(
+    mut ed: editor.Editor,
+    x: f32,
+    y: f32,
+    scroll_x: f32,
+    scroll_y: f32,
+    char_w: f32,
+) -> Option<u64> {
+    if char_w <= 0.0 || x < GUTTER_WIDTH + CODE_PAD_X {
+        return .None
+    }
+    let doc_y = y + scroll_y - CODE_PAD_TOP
+    if doc_y < 0.0 {
+        return .None
+    }
+    let line = (doc_y / CODE_LINE_H).to_u64()
+    if line >= ed.buf.line_count() {
+        return .None
+    }
+    let code_x = x - GUTTER_WIDTH - CODE_PAD_X + scroll_x
+    if code_x < 0.0 {
+        return .None
+    }
+    let col = (code_x / char_w).to_u64()
+    let text = ed.buf.line_text(line)
+    let line_cols = count_utf8_cols(text, text.len())
+    if col >= line_cols {
+        return .None
+    }
+    let byte_in_line = visual_col_to_byte(text, col)
+    if byte_in_line >= text.len() || !editor.is_ident_byte(text.byte(byte_in_line)) {
+        return .None
+    }
+    let (line_start, _) = ed.buf.line_range(line)
+    .Some(line_start + byte_in_line)
 }
 
 /// Computes the maximum valid vertical scroll offset for `total_lines` inside `view_h`.
@@ -391,6 +459,23 @@ pub fn draw_code_viewport(
                         })
                     }
 
+                    for fm in s.snap.find_matches {
+                        if fm.line_idx != vl.line_idx || fm.col_end <= fm.col_start {
+                            continue
+                        }
+                        let fx = code_sx + fm.col_start.to_f32() * look.char_w
+                        let fw = (fm.col_end - fm.col_start).to_f32() * look.char_w
+                        if fx + fw > 0.0 {
+                            let _ = v.paint_rect(ui.PaintRect {
+                                at: ui.Rect { x: fx, y: y + 1.0, w: fw, h: CODE_LINE_H - 2.0 },
+                                fill: if fm.is_active { ui.Color.with_alpha(pal.accent, 0.36) } else { ui.Color.with_alpha(pal.warning, 0.22) },
+                                radius: 3.0,
+                                border_w: if fm.is_active { 1.0 } else { 0.0 },
+                                border_color: pal.trim_lit,
+                            })
+                        }
+                    }
+
                     if s.snap.has_selection && vl.line_idx >= s.snap.sel_start_line && vl.line_idx <= s.snap.sel_end_line {
                         let line_cols = count_utf8_cols(vl.text, vl.text.len())
                         let c0 = if vl.line_idx == s.snap.sel_start_line { s.snap.sel_start_col } else { 0 }
@@ -506,6 +591,32 @@ pub fn draw_code_viewport(
                         border_w: 1.0,
                         border_color: pal.warning,
                     })
+                }
+
+                if s.snap.hover_underline is .Some((hl, hc0, hc1)) {
+                    if hc1 > hc0 {
+                        let hy = CODE_PAD_TOP + hl.to_f32() * CODE_LINE_H - s.scroll_y + sy
+                        if hy + CODE_LINE_H >= 0.0 && hy <= s.viewport_h + CODE_LINE_H {
+                            let hx = code_sx + hc0.to_f32() * look.char_w
+                            let hw = (hc1 - hc0).to_f32() * look.char_w
+                            let _ = v.paint_rect(ui.PaintRect {
+                                at: ui.Rect { x: hx, y: hy + CODE_LINE_H - 3.0, w: hw, h: 1.25 },
+                                fill: ui.Color.with_alpha(pal.trim_lit, 0.85),
+                            })
+                        }
+                    }
+                }
+
+                if s.focused && !s.snap.has_selection && !s.snap.ghost_text.is_empty() {
+                    let gy = CODE_PAD_TOP + s.snap.cursor_line.to_f32() * CODE_LINE_H - s.scroll_y + sy
+                    if gy + CODE_LINE_H >= 0.0 && gy <= s.viewport_h + CODE_LINE_H {
+                        let gw = count_utf8_cols(s.snap.ghost_text, s.snap.ghost_text.len()).to_f32() * look.char_w + 16.0
+                        let _ = v.paint_text(s.snap.ghost_text, ui.PaintText {
+                            at: ui.Rect { x: caret_cx, y: gy + 2.0, w: gw, h: CODE_LINE_H },
+                            color: ui.Color.with_alpha(pal.text_muted, 0.55),
+                            font: code_font,
+                        })
+                    }
                 }
 
                 if s.focused && s.blink_on {
@@ -625,12 +736,14 @@ pub fn draw_code_viewport(
                 }
             }
         }
+        draw_assist_overlay(s, look, mut v)
     }
 
     v.on_input { move ev =>
         match move ev.kind {
             .Down { clicks, .. } => .Send(.Edit { msg: .Down { x: ev.x, y: ev.y, clicks, shift: ev.mods.shift, vw: ev.rect.w, vh: ev.rect.h } }),
             .Move => .Send(.Edit { msg: .Move { x: ev.x, y: ev.y, vw: ev.rect.w, vh: ev.rect.h } }),
+            .Leave => .Send(.Edit { msg: .Leave }),
             .Up { .. } => .Send(.Edit { msg: .Up }),
             .Wheel { dx, dy, .. } => .Send(.Edit { msg: .Scroll { dx, dy, vw: ev.rect.w, vh: ev.rect.h } }),
             .Key { key, .. } => .Send(.Edit { msg: .Key { key, mods: ev.mods, vw: ev.rect.w, vh: ev.rect.h } }),

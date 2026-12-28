@@ -110,6 +110,8 @@ priv enum ScreenshotMode {
     Juice,
     Prefs,
     Debug,
+    Find,
+    Assist,
 }
 
 /// The app with its fonts and art.
@@ -213,6 +215,32 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
                 app.enter(idx)
             }
             pose_saving(mut app, find_arg_value(args, "--saving") ?? "")
+        },
+        .Find => {
+            app.edit.open("#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    vector<long long> dist(n, -1);\n    queue<int> q;\n    dist[0] = 0;\n    q.push(0);\n    while (!q.empty()) {\n        int u = q.front(); q.pop();\n        for (int v : adj[u]) {\n            if (dist[v] == -1) dist[v] = dist[u] + 1;\n        }\n    }\n}\n", .Cpp)
+            let _ = rippope.edit.update(mut app.edit, .FindOpen { replace: true }, app.look, mut app.out)
+            app.edit.find.query.set_text("dist")
+            app.edit.find.sync(mut app.edit.ed, true)
+            app.edit.sync(false)
+        },
+        .Assist => {
+            let pose_kind = find_arg_value(args, "--assist-mode") ?? "complete"
+            if pose_kind == "signature" {
+                app.edit.open("import heapq\n\ndef solve():\n    pq = []\n    heapq.heappush(pq, ", .Python)
+                app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+                app.edit.assist.refresh(mut app.edit.ed, true, false)
+                app.edit.sync(false)
+            } else if pose_kind == "hover" {
+                app.edit.open("#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    priority_queue<long long, vector<long long>, greater<>> pq;\n    pq.push(0);\n}\n", .Cpp)
+                app.edit.ed.buf.set_cursor(app.edit.ed.buf.line_col_to_byte(5, 14), false)
+                let _ = app.edit.assist.update_hover(mut app.edit.ed, .Some(app.edit.ed.buf.line_col_to_byte(4, 8)), true)
+                app.edit.sync(false)
+            } else {
+                app.edit.open("#include <bits/stdc++.h>\nusing namespace std;\n\nvoid solve() {\n    priority_queue<pair<long long, int>> pq;\n    pq.p", .Cpp)
+                app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+                app.edit.assist.refresh(mut app.edit.ed, true, false)
+                app.edit.sync(false)
+            }
         },
         .Prefs => app.on(Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<Msg>()),
         .Debug => {
@@ -622,6 +650,12 @@ pub fn main() -> u8 {
         if find_arg_value(args, "--screenshot-problem") is .Some(out_path) {
             let id = std.num.parse_u64(find_arg_value(args, "--problem") ?? "") ?? 1068
             return run_headless_screenshot(out_path, .Editor, id)
+        }
+        if find_arg_value(args, "--screenshot-find") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Find)
+        }
+        if find_arg_value(args, "--screenshot-assist") is .Some(out_path) {
+            return run_headless_screenshot(out_path, .Assist)
         }
         if find_arg_value(args, "--screenshot") is .Some(out_path) {
             return run_headless_screenshot(out_path, .Editor)

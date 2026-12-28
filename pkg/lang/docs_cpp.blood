@@ -1,0 +1,228 @@
+/// Curated C++20 STL containers, adapters, algorithms, and numeric/bit utilities for CP.
+namespace lang
+
+priv fn push_cpp_containers(mut out: Vec<SymbolDoc>) {
+    // Top-level containers and types
+    out.push(sym("vector", "", .Container, "std::vector<T>", "vector<$0>", "<vector>", "O(1) access", "Dynamic contiguous array. Amortized O(1) push_back; call reserve(n) to avoid reallocations."))
+    out.push(sym("string", "", .Container, "std::string", "string", "<string>", "O(1) access", "Mutable byte string with contiguous storage. Prefer push_back or += over s = s + ch."))
+    out.push(sym("deque", "", .Container, "std::deque<T>", "deque<$0>", "<deque>", "O(1) ends", "Double-ended queue with O(1) push/pop at both ends and O(1) random access."))
+    out.push(sym("queue", "", .Container, "std::queue<T>", "queue<$0>", "<queue>", "O(1) ops", "FIFO queue adapter (default backed by deque). Use front() to read and pop() to remove."))
+    out.push(sym("stack", "", .Container, "std::stack<T>", "stack<$0>", "<stack>", "O(1) ops", "LIFO stack adapter. Use top() to read and pop() to remove."))
+    out.push(sym("priority_queue", "", .Container, "std::priority_queue<T, Container, Compare>", "priority_queue<$0>", "<queue>", "O(log n)", "Binary max-heap by default (largest element at top()). For a min-heap use priority_queue<T, vector<T>, greater<T>>."))
+    out.push(sym("set", "", .Container, "std::set<T>", "set<$0>", "<set>", "O(log n)", "Ordered unique keys (red-black tree). Supports lower_bound/upper_bound in O(log n)."))
+    out.push(sym("multiset", "", .Container, "std::multiset<T>", "multiset<$0>", "<set>", "O(log n)", "Ordered keys allowing duplicates. Caution: erase(val) removes ALL copies; use erase(find(val)) to remove one."))
+    out.push(sym("unordered_set", "", .Container, "std::unordered_set<T>", "unordered_set<$0>", "<unordered_set>", "O(1) avg", "Hash set of unique keys. Worst-case O(n) on hash collisions; call reserve(n) or use custom hash."))
+    out.push(sym("map", "", .Container, "std::map<K, V>", "map<$0>", "<map>", "O(log n)", "Ordered key-value map. Caution: m[k] default-inserts k if missing; use find(k) or contains(k) to test."))
+    out.push(sym("multimap", "", .Container, "std::multimap<K, V>", "multimap<$0>", "<map>", "O(log n)", "Ordered key-value map allowing duplicate keys. No operator[]; use insert/emplace and equal_range."))
+    out.push(sym("unordered_map", "", .Container, "std::unordered_map<K, V>", "unordered_map<$0>", "<unordered_map>", "O(1) avg", "Hash table mapping keys to values. Call reserve(n) to avoid rehashing; m[k] inserts default value if absent."))
+    out.push(sym("pair", "", .Type, "std::pair<T1, T2>", "pair<$0>", "<utility>", "O(1)", "Two-element tuple with .first and .second; compares lexicographically by default."))
+    out.push(sym("tuple", "", .Type, "std::tuple<Ts...>", "tuple<$0>", "<tuple>", "O(1)", "Fixed-size heterogeneous tuple. Unpack with structured bindings: auto [a, b, c] = t;"))
+    out.push(sym("array", "", .Container, "std::array<T, N>", "array<$0>", "<array>", "O(1) access", "Fixed-size stack-allocated array that supports value semantics and lexicographical comparison."))
+    out.push(sym("bitset", "", .Container, "std::bitset<N>", "bitset<$0>", "<bitset>", "O(N/64)", "Fixed-size bit array with word-level bitwise ops (&, |, ^, <<, >>) and fast popcount via count()."))
+    out.push(sym("greater", "", .Type, "std::greater<T>", "greater<$0>", "<functional>", "O(1)", "Comparator functor for descending sort or min-heap priority_queue<T, vector<T>, greater<T>>."))
+
+    // vector methods
+    out.push(sym("push_back", "vector", .Method, "void push_back(const T& x)", "push_back($0)", "<vector>", "O(1) amort.", "Appends a copy or move of x to the end of the vector.", [p("x", "element to append")]))
+    out.push(sym("emplace_back", "vector", .Method, "T& emplace_back(Args&&... args)", "emplace_back($0)", "<vector>", "O(1) amort.", "Constructs an element in-place at the end and returns a reference to it.", [p("args", "constructor arguments")]))
+    out.push(sym("pop_back", "vector", .Method, "void pop_back()", "pop_back()", "<vector>", "O(1)", "Removes the last element. Undefined behavior if empty()."))
+    out.push(sym("size", "vector", .Method, "size_t size() const", "size()", "<vector>", "O(1)", "Returns the number of elements (unsigned; cast or use ssize() before subtracting)."))
+    out.push(sym("empty", "vector", .Method, "bool empty() const", "empty()", "<vector>", "O(1)", "Returns true if size() == 0."))
+    out.push(sym("clear", "vector", .Method, "void clear()", "clear()", "<vector>", "O(n)", "Erases all elements while keeping allocated capacity."))
+    out.push(sym("resize", "vector", .Method, "void resize(size_t n, const T& val = T())", "resize($0)", "<vector>", "O(n)", "Changes size to n, appending copies of val if growing.", [p("n", "new size"), p("val", "optional fill value")]))
+    out.push(sym("assign", "vector", .Method, "void assign(size_t n, const T& val)", "assign($0)", "<vector>", "O(n)", "Replaces contents with n copies of val (also overwrites existing elements, unlike resize).", [p("n", "count"), p("val", "value for every slot")]))
+    out.push(sym("reserve", "vector", .Method, "void reserve(size_t cap)", "reserve($0)", "<vector>", "O(n)", "Pre-allocates capacity for at least cap elements without changing size().", [p("cap", "minimum capacity")]))
+    out.push(sym("front", "vector", .Method, "T& front()", "front()", "<vector>", "O(1)", "Returns a reference to the first element."))
+    out.push(sym("back", "vector", .Method, "T& back()", "back()", "<vector>", "O(1)", "Returns a reference to the last element."))
+    out.push(sym("begin", "vector", .Method, "iterator begin()", "begin()", "<vector>", "O(1)", "Iterator to the first element."))
+    out.push(sym("end", "vector", .Method, "iterator end()", "end()", "<vector>", "O(1)", "Past-the-end iterator."))
+    out.push(sym("rbegin", "vector", .Method, "reverse_iterator rbegin()", "rbegin()", "<vector>", "O(1)", "Reverse iterator to the last element (handy for descending sort(v.rbegin(), v.rend()))."))
+    out.push(sym("rend", "vector", .Method, "reverse_iterator rend()", "rend()", "<vector>", "O(1)", "Reverse past-the-beginning iterator."))
+    out.push(sym("insert", "vector", .Method, "iterator insert(iterator pos, const T& x)", "insert($0)", "<vector>", "O(n)", "Inserts x before pos, shifting later elements.", [p("pos", "position iterator"), p("x", "value to insert")]))
+    out.push(sym("erase", "vector", .Method, "iterator erase(iterator first, iterator last)", "erase($0)", "<vector>", "O(n)", "Removes element at pos or range [first, last). Pair with unique() to deduplicate.", [p("first", "iterator to first element"), p("last", "optional end iterator")]))
+
+    // string methods
+    out.push(sym("push_back", "string", .Method, "void push_back(char c)", "push_back($0)", "<string>", "O(1) amort.", "Appends character c to the end.", [p("c", "character to append")]))
+    out.push(sym("pop_back", "string", .Method, "void pop_back()", "pop_back()", "<string>", "O(1)", "Removes the last character."))
+    out.push(sym("size", "string", .Method, "size_t size() const", "size()", "<string>", "O(1)", "Returns the byte length of the string."))
+    out.push(sym("length", "string", .Method, "size_t length() const", "length()", "<string>", "O(1)", "Alias for size()."))
+    out.push(sym("empty", "string", .Method, "bool empty() const", "empty()", "<string>", "O(1)", "Returns true if the string is empty."))
+    out.push(sym("substr", "string", .Method, "string substr(size_t pos = 0, size_t len = npos) const", "substr($0)", "<string>", "O(len)", "Returns substring starting at pos of length len (note: 2nd arg is LENGTH, not end index).", [p("pos", "start index"), p("len", "number of chars (default to end)")]))
+    out.push(sym("find", "string", .Method, "size_t find(const string& sub, size_t pos = 0) const", "find($0)", "<string>", "O(n*m)", "Returns index of first occurrence at or after pos, or string::npos if not found.", [p("sub", "substring or char"), p("pos", "optional starting index")]))
+    out.push(sym("rfind", "string", .Method, "size_t rfind(const string& sub, size_t pos = npos) const", "rfind($0)", "<string>", "O(n*m)", "Returns index of last occurrence at or before pos, or string::npos.", [p("sub", "substring or char"), p("pos", "optional max start index")]))
+    out.push(sym("append", "string", .Method, "string& append(const string& s)", "append($0)", "<string>", "O(k) amort.", "Appends characters to the end of the string.", [p("s", "string to append")]))
+    out.push(sym("erase", "string", .Method, "string& erase(size_t pos = 0, size_t len = npos)", "erase($0)", "<string>", "O(n)", "Removes len characters starting at pos.", [p("pos", "start index"), p("len", "character count")]))
+    out.push(sym("front", "string", .Method, "char& front()", "front()", "<string>", "O(1)", "First character."))
+    out.push(sym("back", "string", .Method, "char& back()", "back()", "<string>", "O(1)", "Last character."))
+    out.push(sym("begin", "string", .Method, "iterator begin()", "begin()", "<string>", "O(1)", "Iterator to first character."))
+    out.push(sym("end", "string", .Method, "iterator end()", "end()", "<string>", "O(1)", "Past-the-end iterator."))
+    out.push(sym("clear", "string", .Method, "void clear()", "clear()", "<string>", "O(1)", "Clears string contents."))
+
+    // deque methods
+    out.push(sym("push_back", "deque", .Method, "void push_back(const T& x)", "push_back($0)", "<deque>", "O(1)", "Appends x to the back.", [p("x", "element")]))
+    out.push(sym("push_front", "deque", .Method, "void push_front(const T& x)", "push_front($0)", "<deque>", "O(1)", "Prepends x to the front (great for 0-1 BFS).", [p("x", "element")]))
+    out.push(sym("emplace_back", "deque", .Method, "T& emplace_back(Args&&... args)", "emplace_back($0)", "<deque>", "O(1)", "Constructs element in-place at the back.", [p("args", "constructor args")]))
+    out.push(sym("emplace_front", "deque", .Method, "T& emplace_front(Args&&... args)", "emplace_front($0)", "<deque>", "O(1)", "Constructs element in-place at the front.", [p("args", "constructor args")]))
+    out.push(sym("pop_back", "deque", .Method, "void pop_back()", "pop_back()", "<deque>", "O(1)", "Removes the last element."))
+    out.push(sym("pop_front", "deque", .Method, "void pop_front()", "pop_front()", "<deque>", "O(1)", "Removes the first element."))
+    out.push(sym("front", "deque", .Method, "T& front()", "front()", "<deque>", "O(1)", "Reference to the first element."))
+    out.push(sym("back", "deque", .Method, "T& back()", "back()", "<deque>", "O(1)", "Reference to the last element."))
+    out.push(sym("size", "deque", .Method, "size_t size() const", "size()", "<deque>", "O(1)", "Number of elements."))
+    out.push(sym("empty", "deque", .Method, "bool empty() const", "empty()", "<deque>", "O(1)", "Returns true if empty."))
+    out.push(sym("clear", "deque", .Method, "void clear()", "clear()", "<deque>", "O(n)", "Removes all elements."))
+
+    // queue methods
+    out.push(sym("push", "queue", .Method, "void push(const T& x)", "push($0)", "<queue>", "O(1)", "Pushes x to the back of the queue.", [p("x", "element")]))
+    out.push(sym("emplace", "queue", .Method, "void emplace(Args&&... args)", "emplace($0)", "<queue>", "O(1)", "Constructs element at the back of the queue.", [p("args", "constructor args")]))
+    out.push(sym("pop", "queue", .Method, "void pop()", "pop()", "<queue>", "O(1)", "Removes the front element (returns void; read front() first)."))
+    out.push(sym("front", "queue", .Method, "T& front()", "front()", "<queue>", "O(1)", "Reference to the oldest (front) element."))
+    out.push(sym("back", "queue", .Method, "T& back()", "back()", "<queue>", "O(1)", "Reference to the newest (back) element."))
+    out.push(sym("size", "queue", .Method, "size_t size() const", "size()", "<queue>", "O(1)", "Number of queued elements."))
+    out.push(sym("empty", "queue", .Method, "bool empty() const", "empty()", "<queue>", "O(1)", "Returns true if queue is empty."))
+
+    // stack methods
+    out.push(sym("push", "stack", .Method, "void push(const T& x)", "push($0)", "<stack>", "O(1)", "Pushes x onto the top of the stack.", [p("x", "element")]))
+    out.push(sym("emplace", "stack", .Method, "void emplace(Args&&... args)", "emplace($0)", "<stack>", "O(1)", "Constructs element in-place on top.", [p("args", "constructor args")]))
+    out.push(sym("pop", "stack", .Method, "void pop()", "pop()", "<stack>", "O(1)", "Removes the top element (returns void; read top() first)."))
+    out.push(sym("top", "stack", .Method, "T& top()", "top()", "<stack>", "O(1)", "Reference to the top element."))
+    out.push(sym("size", "stack", .Method, "size_t size() const", "size()", "<stack>", "O(1)", "Number of elements."))
+    out.push(sym("empty", "stack", .Method, "bool empty() const", "empty()", "<stack>", "O(1)", "Returns true if stack is empty."))
+
+    // priority_queue methods
+    out.push(sym("push", "priority_queue", .Method, "void push(const T& x)", "push($0)", "<queue>", "O(log n)", "Inserts x and restores heap order.", [p("x", "element")]))
+    out.push(sym("emplace", "priority_queue", .Method, "void emplace(Args&&... args)", "emplace($0)", "<queue>", "O(log n)", "Constructs element in-place and sifts up.", [p("args", "constructor args")]))
+    out.push(sym("top", "priority_queue", .Method, "const T& top() const", "top()", "<queue>", "O(1)", "Returns const reference to the highest-priority element (largest by default)."))
+    out.push(sym("pop", "priority_queue", .Method, "void pop()", "pop()", "<queue>", "O(log n)", "Removes the top element (returns void; copy top() before calling pop())."))
+    out.push(sym("size", "priority_queue", .Method, "size_t size() const", "size()", "<queue>", "O(1)", "Number of elements in the heap."))
+    out.push(sym("empty", "priority_queue", .Method, "bool empty() const", "empty()", "<queue>", "O(1)", "Returns true if the heap is empty."))
+}
+
+priv fn push_cpp_assoc_and_other(mut out: Vec<SymbolDoc>) {
+    // set & multiset
+    for owner in ["set", "multiset"] {
+        let erase_note = if owner == "multiset" {
+            "Caution: erase(val) removes ALL copies of val. Pass an iterator erase(s.find(val)) to delete one."
+        } else {
+            "Removes element by key or iterator."
+        }
+        out.push(sym("insert", owner, .Method, "insert(const T& x)", "insert($0)", "<set>", "O(log n)", "Inserts x into the ordered tree.", [p("x", "key to insert")]))
+        out.push(sym("emplace", owner, .Method, "emplace(Args&&... args)", "emplace($0)", "<set>", "O(log n)", "Constructs and inserts element in-place.", [p("args", "constructor args")]))
+        out.push(sym("erase", owner, .Method, "erase(key_or_iter)", "erase($0)", "<set>", "O(log n)", erase_note, [p("target", "iterator or key")]))
+        out.push(sym("find", owner, .Method, "iterator find(const T& x)", "find($0)", "<set>", "O(log n)", "Returns iterator to x, or end() if not found.", [p("x", "key to find")]))
+        out.push(sym("count", owner, .Method, "size_t count(const T& x) const", "count($0)", "<set>", "O(log n + k)", "Counts occurrences of x (for multiset, prefer contains() or find() for membership).", [p("x", "key")]))
+        out.push(sym("contains", owner, .Method, "bool contains(const T& x) const", "contains($0)", "<set>", "O(log n)", "C++20: returns true if key x exists.", [p("x", "key")]))
+        out.push(sym("lower_bound", owner, .Method, "iterator lower_bound(const T& x)", "lower_bound($0)", "<set>", "O(log n)", "First element >= x. Always use s.lower_bound(x), NOT std::lower_bound(s.begin(), s.end(), x) which is O(n)!", [p("x", "threshold key")]))
+        out.push(sym("upper_bound", owner, .Method, "iterator upper_bound(const T& x)", "upper_bound($0)", "<set>", "O(log n)", "First element > x. Always use the member method, not std::upper_bound.", [p("x", "threshold key")]))
+        out.push(sym("begin", owner, .Method, "iterator begin()", "begin()", "<set>", "O(1)", "Iterator to minimum element."))
+        out.push(sym("end", owner, .Method, "iterator end()", "end()", "<set>", "O(1)", "Past-the-end iterator."))
+        out.push(sym("rbegin", owner, .Method, "reverse_iterator rbegin()", "rbegin()", "<set>", "O(1)", "Reverse iterator to maximum element (*s.rbegin())."))
+        out.push(sym("rend", owner, .Method, "reverse_iterator rend()", "rend()", "<set>", "O(1)", "Reverse past-the-beginning iterator."))
+        out.push(sym("size", owner, .Method, "size_t size() const", "size()", "<set>", "O(1)", "Number of elements."))
+        out.push(sym("empty", owner, .Method, "bool empty() const", "empty()", "<set>", "O(1)", "Returns true if empty."))
+        out.push(sym("clear", owner, .Method, "void clear()", "clear()", "<set>", "O(n)", "Removes all elements."))
+    }
+
+    // unordered_set
+    out.push(sym("insert", "unordered_set", .Method, "pair<iter, bool> insert(const T& x)", "insert($0)", "<unordered_set>", "O(1) avg", "Inserts x; second is true if inserted.", [p("x", "key")]))
+    out.push(sym("erase", "unordered_set", .Method, "size_t erase(const T& x)", "erase($0)", "<unordered_set>", "O(1) avg", "Removes x if present.", [p("x", "key or iterator")]))
+    out.push(sym("find", "unordered_set", .Method, "iterator find(const T& x)", "find($0)", "<unordered_set>", "O(1) avg", "Returns iterator to x or end().", [p("x", "key")]))
+    out.push(sym("count", "unordered_set", .Method, "size_t count(const T& x) const", "count($0)", "<unordered_set>", "O(1) avg", "Returns 1 if x is present, else 0.", [p("x", "key")]))
+    out.push(sym("contains", "unordered_set", .Method, "bool contains(const T& x) const", "contains($0)", "<unordered_set>", "O(1) avg", "C++20: returns true if x is present.", [p("x", "key")]))
+    out.push(sym("reserve", "unordered_set", .Method, "void reserve(size_t n)", "reserve($0)", "<unordered_set>", "O(n)", "Pre-allocates hash buckets for n keys to avoid rehash spikes.", [p("n", "expected keys")]))
+    out.push(sym("size", "unordered_set", .Method, "size_t size() const", "size()", "<unordered_set>", "O(1)", "Number of keys."))
+    out.push(sym("empty", "unordered_set", .Method, "bool empty() const", "empty()", "<unordered_set>", "O(1)", "Returns true if empty."))
+    out.push(sym("clear", "unordered_set", .Method, "void clear()", "clear()", "<unordered_set>", "O(n)", "Removes all keys."))
+
+    // map & multimap & unordered_map
+    for owner in ["map", "multimap", "unordered_map"] {
+        let hdr = if owner == "unordered_map" { "<unordered_map>" } else { "<map>" }
+        let comp = if owner == "unordered_map" { "O(1) avg" } else { "O(log n)" }
+        out.push(sym("insert", owner, .Method, "insert({k, v})", "insert($0)", hdr, comp, "Inserts a key-value pair.", [p("kv", "{key, value} pair")]))
+        out.push(sym("emplace", owner, .Method, "emplace(k, v)", "emplace($0)", hdr, comp, "Constructs and inserts key-value pair in-place.", [p("k", "key"), p("v", "value")]))
+        out.push(sym("erase", owner, .Method, "erase(key_or_iter)", "erase($0)", hdr, comp, "Removes entry by key or iterator.", [p("target", "key or iterator")]))
+        out.push(sym("find", owner, .Method, "iterator find(const K& k)", "find($0)", hdr, comp, "Returns iterator to entry for k, or end() without inserting.", [p("k", "key")]))
+        out.push(sym("count", owner, .Method, "size_t count(const K& k) const", "count($0)", hdr, comp, "Returns count of entries with key k.", [p("k", "key")]))
+        out.push(sym("contains", owner, .Method, "bool contains(const K& k) const", "contains($0)", hdr, comp, "C++20: returns true if key k exists without inserting.", [p("k", "key")]))
+        if owner != "unordered_map" {
+            out.push(sym("lower_bound", owner, .Method, "iterator lower_bound(const K& k)", "lower_bound($0)", hdr, "O(log n)", "First entry with key >= k.", [p("k", "threshold key")]))
+            out.push(sym("upper_bound", owner, .Method, "iterator upper_bound(const K& k)", "upper_bound($0)", hdr, "O(log n)", "First entry with key > k.", [p("k", "threshold key")]))
+            out.push(sym("rbegin", owner, .Method, "reverse_iterator rbegin()", "rbegin()", hdr, "O(1)", "Reverse iterator to entry with maximum key."))
+        } else {
+            out.push(sym("reserve", owner, .Method, "void reserve(size_t n)", "reserve($0)", hdr, "O(n)", "Pre-allocates hash buckets for n entries.", [p("n", "expected entries")]))
+        }
+        if owner != "multimap" {
+            out.push(sym("try_emplace", owner, .Method, "pair<iter, bool> try_emplace(k, args...)", "try_emplace($0)", hdr, comp, "Inserts only if k is absent, avoiding unnecessary value construction.", [p("k", "key"), p("args", "value constructor args")]))
+            out.push(sym("at", owner, .Method, "V& at(const K& k)", "at($0)", hdr, comp, "Returns value for k or throws out_of_range if absent.", [p("k", "key")]))
+        }
+        out.push(sym("begin", owner, .Method, "iterator begin()", "begin()", hdr, "O(1)", "Iterator to first entry."))
+        out.push(sym("end", owner, .Method, "iterator end()", "end()", hdr, "O(1)", "Past-the-end iterator."))
+        out.push(sym("size", owner, .Method, "size_t size() const", "size()", hdr, "O(1)", "Number of entries."))
+        out.push(sym("empty", owner, .Method, "bool empty() const", "empty()", hdr, "O(1)", "Returns true if empty."))
+        out.push(sym("clear", owner, .Method, "void clear()", "clear()", hdr, "O(n)", "Removes all entries."))
+    }
+
+    // pair, array, bitset
+    out.push(sym("first", "pair", .Method, "T1 first", "first", "<utility>", "O(1)", "First element of the pair."))
+    out.push(sym("second", "pair", .Method, "T2 second", "second", "<utility>", "O(1)", "Second element of the pair."))
+    out.push(sym("fill", "array", .Method, "void fill(const T& val)", "fill($0)", "<array>", "O(N)", "Sets every element of the fixed array to val.", [p("val", "fill value")]))
+    out.push(sym("size", "array", .Method, "constexpr size_t size() const", "size()", "<array>", "O(1)", "Compile-time size N."))
+    out.push(sym("begin", "array", .Method, "iterator begin()", "begin()", "<array>", "O(1)", "Iterator to first element."))
+    out.push(sym("end", "array", .Method, "iterator end()", "end()", "<array>", "O(1)", "Past-the-end iterator."))
+    out.push(sym("set", "bitset", .Method, "bitset& set(size_t pos, bool val = true)", "set($0)", "<bitset>", "O(1)", "Sets bit pos (or all bits if called with no args).", [p("pos", "bit index"), p("val", "optional true/false")]))
+    out.push(sym("reset", "bitset", .Method, "bitset& reset(size_t pos)", "reset($0)", "<bitset>", "O(1)", "Clears bit pos (or all bits if called with no args).", [p("pos", "bit index")]))
+    out.push(sym("flip", "bitset", .Method, "bitset& flip(size_t pos)", "flip($0)", "<bitset>", "O(1)", "Toggles bit pos (or all bits if called with no args).", [p("pos", "bit index")]))
+    out.push(sym("test", "bitset", .Method, "bool test(size_t pos) const", "test($0)", "<bitset>", "O(1)", "Returns bit at pos with bounds check.", [p("pos", "bit index")]))
+    out.push(sym("count", "bitset", .Method, "size_t count() const", "count()", "<bitset>", "O(N/64)", "Returns number of set (1) bits."))
+    out.push(sym("any", "bitset", .Method, "bool any() const", "any()", "<bitset>", "O(N/64)", "Returns true if at least one bit is 1."))
+    out.push(sym("none", "bitset", .Method, "bool none() const", "none()", "<bitset>", "O(N/64)", "Returns true if all bits are 0."))
+    out.push(sym("all", "bitset", .Method, "bool all() const", "all()", "<bitset>", "O(N/64)", "Returns true if all bits are 1."))
+    out.push(sym("size", "bitset", .Method, "constexpr size_t size() const", "size()", "<bitset>", "O(1)", "Number of bits N."))
+    out.push(sym("to_ullong", "bitset", .Method, "unsigned long long to_ullong() const", "to_ullong()", "<bitset>", "O(1)", "Converts bitset to unsigned long long."))
+}
+
+priv fn push_cpp_algorithms(mut out: Vec<SymbolDoc>) {
+    out.push(sym("sort", "", .Function, "void sort(RandomIt first, RandomIt last, Compare comp = less<>())", "sort($0)", "<algorithm>", "O(n log n)", "Sorts [first, last) in-place (introsort). Comparator must be a strict weak ordering (<, never <=).", [p("first", "range start"), p("last", "range end"), p("comp", "optional strict-weak comparator")]))
+    out.push(sym("stable_sort", "", .Function, "void stable_sort(RandomIt first, RandomIt last, Compare comp)", "stable_sort($0)", "<algorithm>", "O(n log n)", "Sorts [first, last) preserving relative order of equal elements.", [p("first", "range start"), p("last", "range end"), p("comp", "optional comparator")]))
+    out.push(sym("nth_element", "", .Function, "void nth_element(RandomIt first, RandomIt nth, RandomIt last)", "nth_element($0)", "<algorithm>", "O(n) avg", "Places the element that would be at nth in sorted order, partitioning smaller left and larger right.", [p("first", "range start"), p("nth", "target iterator"), p("last", "range end")]))
+    out.push(sym("reverse", "", .Function, "void reverse(BidirIt first, BidirIt last)", "reverse($0)", "<algorithm>", "O(n)", "Reverses elements in [first, last) in-place.", [p("first", "range start"), p("last", "range end")]))
+    out.push(sym("rotate", "", .Function, "ForwardIt rotate(ForwardIt first, ForwardIt n_first, ForwardIt last)", "rotate($0)", "<algorithm>", "O(n)", "Left-rotates [first, last) so n_first becomes the new first element.", [p("first", "range start"), p("n_first", "element moved to front"), p("last", "range end")]))
+    out.push(sym("unique", "", .Function, "ForwardIt unique(ForwardIt first, ForwardIt last)", "unique($0)", "<algorithm>", "O(n)", "Removes consecutive duplicates and returns new logical end. Pair with v.erase(unique(v.begin(), v.end()), v.end()).", [p("first", "sorted range start"), p("last", "range end")]))
+    out.push(sym("lower_bound", "", .Function, "ForwardIt lower_bound(ForwardIt first, ForwardIt last, const T& val)", "lower_bound($0)", "<algorithm>", "O(log n)", "Returns iterator to first element >= val in sorted [first, last). Subtract begin() for 0-based index.", [p("first", "sorted range start"), p("last", "range end"), p("val", "value to search")]))
+    out.push(sym("upper_bound", "", .Function, "ForwardIt upper_bound(ForwardIt first, ForwardIt last, const T& val)", "upper_bound($0)", "<algorithm>", "O(log n)", "Returns iterator to first element > val in sorted [first, last).", [p("first", "sorted range start"), p("last", "range end"), p("val", "value to search")]))
+    out.push(sym("binary_search", "", .Function, "bool binary_search(ForwardIt first, ForwardIt last, const T& val)", "binary_search($0)", "<algorithm>", "O(log n)", "Returns true if val appears in sorted [first, last).", [p("first", "sorted range start"), p("last", "range end"), p("val", "target value")]))
+    out.push(sym("equal_range", "", .Function, "pair<It, It> equal_range(It first, It last, const T& val)", "equal_range($0)", "<algorithm>", "O(log n)", "Returns {lower_bound, upper_bound} for val in sorted [first, last).", [p("first", "sorted range start"), p("last", "range end"), p("val", "target value")]))
+    out.push(sym("min", "", .Function, "const T& min(const T& a, const T& b)", "min($0)", "<algorithm>", "O(1)", "Returns the smaller of a and b (or min of initializer_list {a, b, c}).", [p("a", "first value"), p("b", "second value")]))
+    out.push(sym("max", "", .Function, "const T& max(const T& a, const T& b)", "max($0)", "<algorithm>", "O(1)", "Returns the larger of a and b (or max of initializer_list {a, b, c}).", [p("a", "first value"), p("b", "second value")]))
+    out.push(sym("min_element", "", .Function, "ForwardIt min_element(ForwardIt first, ForwardIt last)", "min_element($0)", "<algorithm>", "O(n)", "Returns iterator to the smallest element in [first, last). Dereference with *min_element(...).", [p("first", "range start"), p("last", "range end")]))
+    out.push(sym("max_element", "", .Function, "ForwardIt max_element(ForwardIt first, ForwardIt last)", "max_element($0)", "<algorithm>", "O(n)", "Returns iterator to the largest element in [first, last). Dereference with *max_element(...).", [p("first", "range start"), p("last", "range end")]))
+    out.push(sym("clamp", "", .Function, "const T& clamp(const T& v, const T& lo, const T& hi)", "clamp($0)", "<algorithm>", "O(1)", "Clamps v into [lo, hi].", [p("v", "value"), p("lo", "lower bound"), p("hi", "upper bound")]))
+    out.push(sym("swap", "", .Function, "void swap(T& a, T& b)", "swap($0)", "<utility>", "O(1)", "Exchanges the values of a and b (O(1) for STL containers).", [p("a", "first variable"), p("b", "second variable")]))
+    out.push(sym("fill", "", .Function, "void fill(ForwardIt first, ForwardIt last, const T& val)", "fill($0)", "<algorithm>", "O(n)", "Assigns val to every element in [first, last).", [p("first", "range start"), p("last", "range end"), p("val", "fill value")]))
+    out.push(sym("count", "", .Function, "ptrdiff_t count(InputIt first, InputIt last, const T& val)", "count($0)", "<algorithm>", "O(n)", "Counts elements equal to val in [first, last).", [p("first", "range start"), p("last", "range end"), p("val", "value")]))
+    out.push(sym("find", "", .Function, "InputIt find(InputIt first, InputIt last, const T& val)", "find($0)", "<algorithm>", "O(n)", "Linear scan for first element equal to val, returning last if absent.", [p("first", "range start"), p("last", "range end"), p("val", "target")]))
+    out.push(sym("next_permutation", "", .Function, "bool next_permutation(BidirIt first, BidirIt last)", "next_permutation($0)", "<algorithm>", "O(n)", "Transforms [first, last) into the next lexicographical permutation; returns false after wrapping to sorted.", [p("first", "range start"), p("last", "range end")]))
+    out.push(sym("prev_permutation", "", .Function, "bool prev_permutation(BidirIt first, BidirIt last)", "prev_permutation($0)", "<algorithm>", "O(n)", "Transforms [first, last) into the previous lexicographical permutation.", [p("first", "range start"), p("last", "range end")]))
+    out.push(sym("iota", "", .Function, "void iota(ForwardIt first, ForwardIt last, T value)", "iota($0)", "<numeric>", "O(n)", "Fills [first, last) with sequentially increasing values starting at value (e.g. 0, 1, 2, ...).", [p("first", "range start"), p("last", "range end"), p("value", "starting value")]))
+    out.push(sym("accumulate", "", .Function, "T accumulate(InputIt first, InputIt last, T init)", "accumulate($0)", "<numeric>", "O(n)", "Sums [first, last) starting from init. Pass 0LL (not 0) to avoid 32-bit int overflow!", [p("first", "range start"), p("last", "range end"), p("init", "initial accumulator (use 0LL for 64-bit)")]))
+    out.push(sym("partial_sum", "", .Function, "OutIt partial_sum(InIt first, InIt last, OutIt d_first)", "partial_sum($0)", "<numeric>", "O(n)", "Writes prefix sums of [first, last) starting at d_first.", [p("first", "range start"), p("last", "range end"), p("d_first", "output iterator")]))
+    out.push(sym("gcd", "", .Function, "constexpr T gcd(T a, T b)", "gcd($0)", "<numeric>", "O(log min)", "Greatest common divisor of integers a and b (always non-negative).", [p("a", "first integer"), p("b", "second integer")]))
+    out.push(sym("lcm", "", .Function, "constexpr T lcm(T a, T b)", "lcm($0)", "<numeric>", "O(log min)", "Least common multiple of integers a and b.", [p("a", "first integer"), p("b", "second integer")]))
+    out.push(sym("popcount", "", .Function, "constexpr int popcount(Unsigned x)", "popcount($0)", "<bit>", "O(1)", "C++20: number of 1-bits in unsigned integer x (cast signed ints with (unsigned long long)x).", [p("x", "unsigned integer")]))
+    out.push(sym("countl_zero", "", .Function, "constexpr int countl_zero(Unsigned x)", "countl_zero($0)", "<bit>", "O(1)", "C++20: count of leading 0-bits in unsigned x.", [p("x", "unsigned integer")]))
+    out.push(sym("countr_zero", "", .Function, "constexpr int countr_zero(Unsigned x)", "countr_zero($0)", "<bit>", "O(1)", "C++20: count of trailing 0-bits (index of lowest set bit) in unsigned x.", [p("x", "unsigned integer")]))
+    out.push(sym("bit_width", "", .Function, "constexpr int bit_width(Unsigned x)", "bit_width($0)", "<bit>", "O(1)", "C++20: minimum bits needed to represent unsigned x (floor(log2(x)) + 1 for x > 0).", [p("x", "unsigned integer")]))
+    out.push(sym("abs", "", .Function, "T abs(T x)", "abs($0)", "<cmath>", "O(1)", "Absolute value of x.", [p("x", "number")]))
+    out.push(sym("sqrt", "", .Function, "double sqrt(double x)", "sqrt($0)", "<cmath>", "O(1)", "Square root of x. For exact integer floor(sqrt(n)), adjust +/-1 around (long long)sqrtl(n).", [p("x", "non-negative value")]))
+    out.push(sym("make_pair", "", .Function, "pair<T1, T2> make_pair(a, b)", "make_pair($0)", "<utility>", "O(1)", "Constructs a pair from a and b (or use brace syntax {a, b}).", [p("a", "first"), p("b", "second")]))
+    out.push(sym("stoi", "", .Function, "int stoi(const string& s)", "stoi($0)", "<string>", "O(n)", "Parses decimal string s to 32-bit int.", [p("s", "numeric string")]))
+    out.push(sym("stoll", "", .Function, "long long stoll(const string& s)", "stoll($0)", "<string>", "O(n)", "Parses decimal string s to 64-bit long long.", [p("s", "numeric string")]))
+    out.push(sym("to_string", "", .Function, "string to_string(T val)", "to_string($0)", "<string>", "O(log val)", "Converts a number to its decimal string representation.", [p("val", "numeric value")]))
+    out.push(sym("getline", "", .Function, "istream& getline(istream& is, string& s)", "getline($0)", "<string>", "O(n)", "Reads an entire line into s. Call cin >> ws first if mixing with cin >> x.", [p("is", "input stream (e.g. cin)"), p("s", "destination string")]))
+}
+
+priv fn cpp_docs() -> Vec<SymbolDoc> {
+    let out: Vec<SymbolDoc> = Vec.with_capacity(140)
+    push_cpp_containers(mut out)
+    push_cpp_assoc_and_other(mut out)
+    push_cpp_algorithms(mut out)
+    out
+}

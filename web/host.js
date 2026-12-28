@@ -18,6 +18,7 @@ const REPEAT = 16;
 const KEYS = {
     Tab: 9, Enter: 13, Escape: 27, Backspace: 127, Delete: 63272,
     ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
+    F3: 63238,
     Home: 63273, End: 63275, PageUp: 63276, PageDown: 63277,
 };
 

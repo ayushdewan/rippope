@@ -97,6 +97,129 @@ test "inline viz lint updates live, validates vars, drives ? hover docs, and sur
     assert app.edit.lint.is_empty() && app.edit.viz_help.is_none()
 }
 
+test "Ctrl+F and Cmd+F open find bar, highlight matches, step, replace, paste, and close with Escape" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.edit.open("int alpha = 1;\nint beta = alpha + ALPHA;\n", .Cpp)
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+
+    // Ctrl+F opens find bar and focuses query box.
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'f' }, mods: ui.Mods { ctrl: true } })
+    assert app.edit.find.open
+    let _ = w.step(app, mut sh, text)
+    assert w.rect_of(find_query_id()).is_some()
+
+    // Paste into query searches immediately and highlights all 3 case-insensitive matches.
+    app.pasted(.Some("alpha"))
+    assert app.edit.find.query.text() == "alpha"
+    assert app.edit.find.matches.len() == 3
+    assert app.edit.snap.find_matches.len() == 3
+    assert app.edit.find.active == .Some(0)
+
+    // Enter steps forward, Shift+Enter steps back.
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    assert app.edit.find.active == .Some(1)
+    w.input(mut app, ui.Input.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    assert app.edit.find.active == .Some(0)
+
+    // Toggle case sensitivity drops "ALPHA".
+    let _ = update(mut app.edit, .FindToggleCase, app.look, mut app.out)
+    assert app.edit.find.matches.len() == 2
+
+    // Replace all in one undo step.
+    app.edit.find.replacement.set_text("gamma")
+    let _ = update(mut app.edit, .FindDoReplaceAll, app.look, mut app.out)
+    assert app.edit.ed.buf.text() == "int gamma = 1;\nint beta = gamma + ALPHA;\n"
+    let _ = app.edit.ed.undo()
+    assert app.edit.ed.buf.text() == "int alpha = 1;\nint beta = alpha + ALPHA;\n"
+
+    // Escape closes find bar.
+    w.input(mut app, ui.Input.Key { key: .Escape })
+    assert !app.edit.find.open
+}
+
+test "inline completion, ghost text, Tab/Enter rules, live signature docs, hover card, and CodeAssist pref work end-to-end" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.edit.open("vector<int> v;\nv.", .Cpp)
+    app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+    app.edit.sync(false)
+
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let text = ui.OutlineText { advance: 9.0 }
+    let _ = w.step(app, mut sh, text)
+    w.input(mut app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+
+    // Typing "pu" after "v." triggers inline completion with ghost suffix "sh_back".
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'p' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'u' } })
+    assert app.edit.assist.is_complete_open()
+    assert app.edit.snap.ghost_text == "sh_back"
+    let _ = w.step(app, mut sh, text)
+
+    // Tab accepts push_back() and immediately activates live signature docs inside parens!
+    w.input(mut app, ui.Input.Key { key: .Tab })
+    assert app.edit.ed.buf.line_text(1) == "v.push_back()"
+    assert app.edit.assist.popup is .Signature { .. }
+    let _ = w.step(app, mut sh, text)
+
+    // Escape dismisses popup; Enter without Up/Down navigation inserts a normal newline.
+    w.input(mut app, ui.Input.Key { key: .Escape })
+    assert app.edit.assist.popup is .Closed
+    app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'v' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'e' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'c' } })
+    assert app.edit.assist.is_complete_open()
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    assert app.edit.ed.buf.line_text(2) == "vec"
+    assert app.edit.ed.buf.line_count() == 4
+
+    // Down sets navigated = true so Enter accepts the second candidate; AssistAccept accepts by index.
+    app.edit.open("vector<int> v;\nv.", .Cpp)
+    app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+    app.edit.sync(false)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'p' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'o' } })
+    assert app.edit.assist.is_complete_open()
+    w.input(mut app, ui.Input.Key { key: .Down })
+    assert app.edit.assist.is_navigated()
+    w.input(mut app, ui.Input.Key { key: .Enter })
+    assert app.edit.ed.buf.line_text(1).starts_with("v.pop_back")
+
+    app.edit.open("vector<int> v;\nv.", .Cpp)
+    app.edit.ed.buf.set_cursor(app.edit.ed.buf.len(), false)
+    app.edit.sync(false)
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'p' } })
+    w.input(mut app, ui.Input.Key { key: .Char { ch: 'u' } })
+    assert update(mut app.edit, .AssistAccept { idx: 0 }, app.look, mut app.out) == .FocusEditor
+    assert app.edit.ed.buf.line_text(1) == "v.push_back()"
+
+    // Hovering over "vector" on line 0 populates live hover doc; hovering past EOL clears it.
+    let .Some(vp) = w.rect_of(rippope.editor_viewport_id()) else { assert false; return }
+    let hx = vp.x + GUTTER_WIDTH + CODE_PAD_X + 2.0 * 9.0
+    let hy = vp.y + CODE_PAD_TOP + 8.0
+    w.input(mut app, ui.Input.Move { x: hx, y: hy })
+    let .Some(h) = app.edit.assist.hover else { assert false; return }
+    assert h.doc.name == "vector"
+    assert app.edit.snap.hover_underline.is_some()
+    let _ = w.step(app, mut sh, text)
+
+    // Moving past EOL clears hover doc immediately.
+    w.input(mut app, ui.Input.Move { x: vp.x + GUTTER_WIDTH + CODE_PAD_X + 40.0 * 9.0, y: hy })
+    assert app.edit.assist.hover.is_none()
+    assert app.edit.snap.hover_underline.is_none()
+
+    // Disabling CodeAssist via Preferences disables completion and hover docs.
+    app.edit.set_code_assist(false)
+    w.input(mut app, ui.Input.Move { x: hx, y: hy })
+    assert app.edit.assist.hover.is_none()
+}
+
 test "viz ? quick-docs tracks cursor column, supports click-to-pin and Opt+/ toggle, and Esc closes" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
     app.edit.open("int adj, bit;\n// viz: adj graph directed, bit fenwick\n", .Cpp)

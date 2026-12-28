@@ -1,0 +1,94 @@
+/// Curated symbol and documentation catalog for inline completion, signature help, and hover docs.
+/// Kept separate from `Language.spec()` so frequent spec lookups never clone the catalog.
+namespace lang
+
+@derive(Copy, Eq, Show)
+pub enum SymbolKind {
+    Container,
+    Method,
+    Function,
+    Type,
+    Module,
+    Keyword,
+    Snippet,
+    Local,
+}
+
+pub fn SymbolKind.badge(k: SymbolKind) -> str {
+    match k {
+        .Container => "type",
+        .Method => "met",
+        .Function => "fn",
+        .Type => "type",
+        .Module => "mod",
+        .Keyword => "kw",
+        .Snippet => "snip",
+        .Local => "var",
+    }
+}
+
+@derive(Eq)
+pub struct ParamDoc {
+    pub name: str,
+    pub desc: str,
+}
+
+@derive(Eq)
+pub struct SymbolDoc {
+    pub name: str,
+    /// Empty for top-level symbols; container or module name for members (e.g. "vector", "heapq").
+    pub owner: str = "",
+    pub kind: SymbolKind,
+    pub signature: str,
+    /// Replacement text on completion accept, supporting a single `$0` caret marker.
+    pub insert: str,
+    /// Header or import hint, e.g. "<vector>" or "heapq".
+    pub source: str = "",
+    /// Time/space complexity note, e.g. "O(log n)" or "O(1) amort.".
+    pub complexity: str = "",
+    pub summary: str,
+    pub params: Vec<ParamDoc> = [],
+}
+
+priv fn sym(
+    name: str,
+    owner: str,
+    kind: SymbolKind,
+    signature: str,
+    insert: str,
+    source: str,
+    complexity: str,
+    summary: str,
+    params: Vec<ParamDoc> = [],
+) -> SymbolDoc {
+    SymbolDoc {
+        name: name.clone(),
+        owner: owner.clone(),
+        kind,
+        signature: signature.clone(),
+        insert: insert.clone(),
+        source: source.clone(),
+        complexity: complexity.clone(),
+        summary: summary.clone(),
+        params: params.clone(),
+    }
+}
+
+priv fn p(name: str, desc: str) -> ParamDoc {
+    ParamDoc { name: name.clone(), desc: desc.clone() }
+}
+
+/// Returns the full symbol documentation catalog for `l`.
+pub fn docs_for(l: Language) -> Vec<SymbolDoc> {
+    match l {
+        .Cpp => cpp_docs(),
+        .Python => python_docs(),
+        .Rust => rust_docs(),
+        .Blood => blood_docs(),
+        .Plain => [],
+    }
+}
+
+pub fn Language.docs(l: Language) -> Vec<SymbolDoc> {
+    docs_for(l)
+}

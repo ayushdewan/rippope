@@ -57,3 +57,19 @@ test "TextBox edits multiline input, moves cursor, selects, undoes, and normaliz
     assert b.update(key(.Escape), look, mut out) == .Blur
     assert !b.focused
 }
+
+test "single-line TextBox submits on Enter/Shift+Enter and strips newlines on paste" {
+    let b = TextBox.single_line("foo\nbar")
+    let look = Look.new(ui.FACE_MONO, 9.0)
+    let out = Outbox.new()
+    assert b.single_line
+    assert b.text() == "foo bar"
+
+    assert b.update(key(.Enter), look, mut out) == .Submit
+    assert b.update(key(.Enter, ui.Mods { shift: true }), look, mut out) == .SubmitReverse
+    assert b.text() == "foo bar"
+
+    b.paste(.Some("\r\nbaz"))
+    assert b.text() == "foo bar baz"
+    assert !b.text().contains("\n")
+}
