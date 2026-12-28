@@ -25,13 +25,15 @@ priv fn draw_output_box(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
 /// Height of the jeweled rail, and how far apart its gems sit when there is room.
 const GEMS_H: f32 = 70.0
 const GEM_STEP: f32 = 58.0
+/// More tests than this take turns on the rail, a row at a time.
+const GEMS_IN_ROW: u64 = 10
 
-/// Horizontal spacing between adjacent sockets in a row of `n`.
+/// Horizontal spacing between adjacent sockets for `n` tests.
 pub fn gem_step(n: u64) -> f32 {
     if n <= 1 {
         return 0.0
     }
-    let avail = (JUDGE_W - 44.0) / (n - 1).to_f32()
+    let avail = (JUDGE_W - 44.0) / (std.num.min(n, GEMS_IN_ROW) - 1).to_f32()
     if avail < GEM_STEP { avail } else { GEM_STEP }
 }
 
@@ -44,9 +46,16 @@ pub fn gem_scale(n: u64) -> f32 {
     if ratio < 0.50 { 0.50 } else if ratio > 1.0 { 1.0 } else { ratio }
 }
 
-/// Horizontal center of socket `i` in a row of `n`.
+/// Horizontal center of the socket of test `i` out of `n`, while its row is on show.
 pub fn gem_x(i: u64, n: u64) -> f32 {
-    JUDGE_W * 0.5 + (i.to_f32() - (n - 1).to_f32() * 0.5) * gem_step(n)
+    let row = i / GEMS_IN_ROW * GEMS_IN_ROW
+    let count = std.num.min(n - row, GEMS_IN_ROW)
+    JUDGE_W * 0.5 + ((i - row).to_f32() - (count - 1).to_f32() * 0.5) * gem_step(n)
+}
+
+/// How far the row of test `i` is from its place while the rail stands at row `at`.
+fn row_slide(i: u64, at: f32) -> f32 {
+    ((i / GEMS_IN_ROW).to_f32() - at) * JUDGE_W
 }
 
 /// Upright diamond around `(x, y)`, one color per side from the top left clockwise.
@@ -103,8 +112,8 @@ priv fn gem(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, y: f32, scale: f3
     }
 }
 
-/// The jeweled rail at the top of the right pane, with a socket for each test and miniature hidden
-/// cards floating inside the hidden-test sockets.
+/// The jeweled rail at the top of the right pane, with a socket for each test of the row on show and miniature
+/// hidden cards floating inside the hidden-test sockets.
 priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, n: u64) {
     if n == 0 {
         return
@@ -113,13 +122,27 @@ priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
     let first = p.samples.len()
     let hidden_n = p.hidden_cases.len()
     let show_hidden = s.is_official_view(world.room) && p.has_trials() && hidden_n > 0 && n >= first + hidden_n
-    let focus_j: Option<u64> = if show_hidden { hidden_focus(s, world, look) } else { .None }
+    let row = s.gem_row(world.room, look.now_ns, n)
+    let at = v.spring("gem_row_${world.room}", row.to_f32(), ui.motion.GLIDE)
+    let sliding = std.f32.abs(at - row.to_f32()) > 0.002
+    if !sliding {
+        at = row.to_f32()
+    }
+    let focus_j: Option<u64> = .None
+    if show_hidden && hidden_focus(s, world, look) is .Some(j) && (first + j) / GEMS_IN_ROW == row {
+        focus_j = .Some(j)
+    }
     let scale = gem_scale(n)
-    v.stack("gems", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fixed { pt: GEMS_H } }) { v =>
+    let shell = v.style(ui.Style { clip_children: sliding })
+    v.stack("gems", ui.Box { w: .Fixed { pt: JUDGE_W }, h: .Fixed { pt: GEMS_H }, style: shell }) { v =>
         v.col("rail_gems", ui.Box { w: .Fill, h: .Fill }) { v =>
             rippope.rail(mut v, pal, 0.0, (GEMS_H - rippope.RAIL_W) * 0.5, JUDGE_W, false)
             let m = rippope.Mesh.new(1.0)
             for i in 0..n {
+                let slide = row_slide(i, at)
+                if std.f32.abs(slide) >= JUDGE_W {
+                    continue
+                }
                 let t = s.case_progress(world.room, look.now_ns, i)
                 let mark: Mark = .Plain
                 let heat: f32 = 0.0
@@ -135,22 +158,44 @@ priv fn draw_gems(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, l
                 } else if t > 0.0 {
                     heat = t / SEAL_AT
                 }
-                gem(mut m, pal, gem_x(i, n), GEMS_H * 0.5, scale, mark, heat, pop)
+                gem(mut m, pal, gem_x(i, n) + slide, GEMS_H * 0.5, scale, mark, heat, pop)
             }
             v.tris(m.tris)
         }
         if show_hidden {
-            draw_embedded_hand(mut v, s, world, look, n, focus_j)
+            draw_embedded_hand(mut v, s, world, look, n, focus_j, at)
         }
     }
     if show_hidden {
         v.on_input { move ev =>
-            let hit = hand_hit(ev.x, first, hidden_n, focus_j)
+            let hit = hand_hit(ev.x, first, hidden_n, row, focus_j)
             match move ev.kind {
                 .Move => if hit is .Some(j) { .Send(.Run { msg: .CardHover { i: first + j, x: 0.0, y: 0.0 } }) } else { .Send(.Run { msg: .CardLeave }) },
                 .Down { .. } => if hit is .Some(j) { .Send(.Run { msg: .CardPick { i: first + j } }) } else { .Pass },
                 .Leave => .Send(.Run { msg: .CardLeave }),
                 _ => .Pass,
+            }
+        }
+    }
+}
+
+/// Under the rail, which tests of `n` it shows. Once the fight is over, arrows turn to the other rows.
+priv fn draw_row_turner(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, n: u64) {
+    let row = s.gem_row(world.room, look.now_ns, n)
+    let from = row * GEMS_IN_ROW
+    let to = std.num.min(from + GEMS_IN_ROW, n)
+    let still = !s.is_testing(world.room, look.now_ns)
+    let ink = v.style(rippope.text_style(pal.text_secondary, 12.0, rippope.FACE_DISPLAY))
+    let arrow = v.style(ui.Style { color: .Some(pal.trim_lit), font: rippope.font(15.0, rippope.FACE_DISPLAY), pad: ui.Insets.all(0.0), text_align: .Some(ui.TextAlign.Center), ..rippope.button_ghost_style(pal) })
+    v.row("turner", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, gap: 6.0 }) { v =>
+        for (key, sign, shown, to_row) in [("back", "‹", still && row > 0, if row > 0 { row - 1 } else { 0u64 }), ("on", "›", still && to < n, row + 1)] {
+            if key == "on" {
+                v.text("where", if to == from + 1 { "${to} of ${n}" } else { "${from + 1}–${to} of ${n}" }, ink)
+            }
+            if shown {
+                v.button_box(key, sign, .Fixed { pt: 24.0 }, .Fixed { pt: 18.0 }, arrow, .Run { msg: .TurnRow { row: to_row } })
+            } else {
+                v.spacer(key, .Fixed { pt: 24.0 }, .Fixed { pt: 18.0 })
             }
         }
     }
@@ -168,6 +213,9 @@ priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
     }
     v.col("score", ui.Box { w: .Fill, h: .Hug }) { v =>
         draw_gems(mut v, s, world, look, pal, total)
+        if total > GEMS_IN_ROW {
+            draw_row_turner(mut v, s, world, look, pal, total)
+        }
     }
 }
 

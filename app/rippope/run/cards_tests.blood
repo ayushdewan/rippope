@@ -219,3 +219,51 @@ test "stopping a run brings back what was there, and its late answers are droppe
     app.judged(run, .Built { ms: 5 })
     assert app.run.reports[0].is_none()
 }
+
+test "gems come ten at a time, and the next ten follow when those are scored" {
+    let each: u64 = 100_000_000u64
+    // The tenth test holds its place while the next row slides in.
+    assert strike_at(0, each) == (0, 0.0) && strike_at(9 * each + 50_000_000u64, each) == (9, 0.5)
+    assert strike_at(10 * each + 1, each) == (9, 1.0) && strike_at(10 * each + ROW_TURN_NS, each) == (10, 0.0)
+    assert strike_start(20, each) == 20 * each + 2 * ROW_TURN_NS && fought_ns(0, each) == 0
+    assert fought_ns(10, each) == 10 * each && fought_ns(31, each) == 31 * each + 3 * ROW_TURN_NS
+
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let .Some(alchemy) = app.world.lib.find("cf/912A") else { assert false; return }
+    app.enter(alchemy)
+    app.look.now_ns = 1_000_000_000u64
+    let first = app.world.problem().samples.len()
+    let hidden = app.world.problem().hidden_cases.len()
+    let n = first + hidden
+    assert n == 31 && app.run.gem_row(alchemy, app.look.now_ns, n) == 0
+    let good: Vec<judge.Verdict> = []
+    for _ in 0..n {
+        good.push(.Accepted)
+    }
+    scored(mut app, good)
+    let pace = strike_ns(n)
+    let start = app.look.now_ns
+    let rows: Vec<u64> = []
+    for i in [0u64, 9, 10, 19, 20, 29, 30] {
+        rows.push(app.run.gem_row(alchemy, start + strike_start(i, pace) + pace / 2, n))
+    }
+    assert rows == [0, 0, 1, 1, 2, 2, 3]
+    assert app.run.gem_row(alchemy, start + fought_ns(10, pace) + 1, n) == 1
+    let _ = app.advance(start + 60_000_000_000u64)
+    assert app.run.gem_row(alchemy, app.look.now_ns, n) == 3
+    app.on(rippope.Msg.Run { msg: .TurnRow { row: 1 } }, mut ui.Cmds.new<rippope.Msg>())
+    assert app.run.gem_row(alchemy, app.look.now_ns, n) == 1
+
+    // Only the cards of the row that is shown can be hit.
+    for i in 10..20u64 {
+        assert hand_hit(gem_x(i, n), first, hidden, 1) == .Some(i - first)
+    }
+    assert gem_x(30, n) == JUDGE_W * 0.5 && hand_hit(gem_x(30, n), first, hidden, 3) == .Some(30 - first)
+
+    // After a loss, the row with the first failure is the one to look at.
+    good[13] = .WrongAnswer
+    app.run.deal(app.look.now_ns)
+    scored(mut app, good)
+    let _ = app.advance(app.look.now_ns + 60_000_000_000u64)
+    assert app.run.gem_row(alchemy, app.look.now_ns, n) == 1
+}

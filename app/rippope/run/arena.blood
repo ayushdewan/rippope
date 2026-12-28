@@ -27,6 +27,9 @@ const INTRO_NS: u64 = COMBAT_ENTER_NS
 const FINALE_NS: u64 = 1_800_000_000u64
 /// The single beat shown when nothing ran, as after a compile error.
 const FIZZLE_NS: u64 = 900_000_000u64
+/// How long the fight holds while the next row of gems slides in.
+const ROW_TURN_NS: u64 = 300_000_000u64
+
 /// What the arena is showing.
 @derive(Copy, Eq, Show)
 pub enum Phase {
@@ -56,6 +59,24 @@ pub fn strike_ns(cases: u64) -> u64 {
     if each < 160_000_000u64 { 160_000_000u64 } else if each > 850_000_000u64 { 850_000_000u64 } else { each }
 }
 
+/// When the exchange for test `i` begins, counted from the start of the first one.
+fn strike_start(i: u64, each: u64) -> u64 {
+    each * i + ROW_TURN_NS * (i / GEMS_IN_ROW)
+}
+
+/// How long the exchanges of the first `ran` tests take.
+fn fought_ns(ran: u64, each: u64) -> u64 {
+    if ran == 0 { 0u64 } else { strike_start(ran - 1, each) + each }
+}
+
+/// The exchange under way after `age` and how far it is. The last one of a row stays at its end while the next row comes.
+priv fn strike_at(age: u64, each: u64) -> (u64, f32) {
+    let row = age / strike_start(GEMS_IN_ROW, each)
+    let spent = age - strike_start(row * GEMS_IN_ROW, each)
+    let k = std.num.min(spent / each, GEMS_IN_ROW - 1)
+    (row * GEMS_IN_ROW + k, std.num.min((spent - k * each).to_f32() / each.to_f32(), 1.0))
+}
+
 priv fn resting(landed: u64, total: u64) -> Beat {
     Beat { phase: .Rest, t: 0.0, landed, total }
 }
@@ -64,7 +85,7 @@ priv fn replay_timing(rep: judge.Report) -> (u64, u64, u64) {
     let ran = rep.cases.len()
     let total: u64 = if ran == 0 { 0 } else { rep.total }
     let each = strike_ns(total)
-    (total, each, each * std.num.max(ran, 1))
+    (total, each, fought_ns(std.num.max(ran, 1), each))
 }
 
 /// Where the duel for `room` stands at `now_ns`.
@@ -83,7 +104,7 @@ pub fn State.beat(s: State, room: u64, now_ns: u64) -> Beat {
     }
     let age = now_ns - s.replay_ns
     if age < fought {
-        let case_no = age / each
+        let (case_no, t) = strike_at(age, each)
         let landed: u64 = 0
         for i in 0..case_no {
             if i < ran && rep.cases[i].verdict == .Accepted {
@@ -92,7 +113,6 @@ pub fn State.beat(s: State, room: u64, now_ns: u64) -> Beat {
         }
         let verdict = if case_no < ran { rep.cases[case_no].verdict } else { rep.overall }
         let passed = verdict == .Accepted
-        let t = (age - case_no * each).to_f32() / each.to_f32()
         // The hit registers halfway through the exchange.
         if passed && t >= 0.5 {
             landed += 1
@@ -121,7 +141,35 @@ pub fn State.case_progress(s: State, room: u64, now_ns: u64, i: u64) -> f32 {
     }
     let each = strike_ns(rep.total)
     let age = now_ns - s.replay_ns
-    if age <= each * i { 0.0 } else { (age - each * i).to_f32() / each.to_f32() }
+    let start = strike_start(i, each)
+    if age <= start { 0.0 } else { (age - start).to_f32() / each.to_f32() }
+}
+
+/// Which row of gems shows the tests of `room`, `total` in all: the one being scored. At rest it is the one turned to, else
+/// the one with the first failure, else the last.
+pub fn State.gem_row(s: State, room: u64, now_ns: u64, total: u64) -> u64 {
+    if total == 0 {
+        return 0
+    }
+    let last = (total - 1) / GEMS_IN_ROW
+    let b = s.beat(room, now_ns)
+    let ran = if s.reports[room] is .Some(rep) { rep.cases.len() } else { 0u64 }
+    let i = match b.phase {
+        .Strike { case_no, .. } => if b.t >= 1.0 { case_no + 1 } else { case_no },
+        .Casting => ran,
+        .Finale { .. } | .Rest => if s.turned_row is .Some(row) { row * GEMS_IN_ROW } else { s.first_failure(room) ?? ran },
+    }
+    std.num.min(i / GEMS_IN_ROW, last)
+}
+
+priv fn State.first_failure(s: State, room: u64) -> Option<u64> {
+    let .Some(rep) = s.reports[room] else { return .None }
+    for i in 0..rep.cases.len() {
+        if rep.cases[i].verdict != .Accepted {
+            return .Some(i)
+        }
+    }
+    .None
 }
 
 /// Normalized progress in `[0, 1]` while stepping back out of combat after Stop/cancel.

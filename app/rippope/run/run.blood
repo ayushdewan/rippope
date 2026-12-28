@@ -51,6 +51,8 @@ pub struct State {
     /// Test card under the pointer, and the hidden test clicked open.
     pub card_hover: Option<(u64, f32, f32)>,
     pub picked_card: Option<u64>,
+    /// The row of gems the player turned to after a run.
+    turned_row: Option<u64>,
     /// When the open problem's cards were dealt.
     pub dealt_ns: u64,
     /// Inline composer for authoring a custom test case.
@@ -65,6 +67,7 @@ pub enum Msg {
     CardHover { i: u64, x: f32, y: f32 },
     CardLeave,
     CardPick { i: u64 },
+    TurnRow { row: u64 },
     /// Gives up the run under way.
     Stop,
     ToggleComposer,
@@ -108,7 +111,7 @@ pub fn State.new(rooms: u64) -> State {
     State {
         run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0,
         exit_start_ns: .None, exit_room: 0, exit_from_u: 1.0, exit_from_hurt: false, won: false, strikes_heard: 0, numbers_heard: 0,
-        finale_due: false, verdict: "", card_hover: .None, picked_card: .None, dealt_ns: 0,
+        finale_due: false, verdict: "", card_hover: .None, picked_card: .None, turned_row: .None, dealt_ns: 0,
         composer_open: false, custom_in: rippope.TextBox.new(), custom_out: rippope.TextBox.new(),
     }
 }
@@ -189,6 +192,11 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
             }
             out.play(.UiClick, 0.55, 1.1)
         },
+        .TurnRow { row } => {
+            s.turned_row = .Some(row)
+            s.card_hover = .None
+            out.play(.UiClick, 0.55, 1.06)
+        },
         .Stop => {
             if s.is_testing(room, now_ns) {
                 s.stop_testing(room, now_ns, mut out)
@@ -239,6 +247,7 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
 pub fn State.deal(mut s: State, now_ns: u64) {
     s.dealt_ns = now_ns
     s.picked_card = .None
+    s.turned_row = .None
     s.card_hover = .None
 }
 
@@ -288,6 +297,7 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
     s.exit_start_ns = .None
     s.exit_from_hurt = false
     s.picked_card = .None
+    s.turned_row = .None
     s.finale_due = false
     let what = if kind == .Custom { "custom " } else { "" }
     out.say("Compiling & running ${l.label()} against ${total} ${what}${if total == 1 { "test" } else { "tests" }}…")
@@ -425,7 +435,7 @@ pub fn State.step(mut s: State, w: rippope.World, char_w: f32, now_ns: u64, mut 
     // The replay waits for tests that are still running.
     if s.is_running(s.replay_room) && s.replay_ns > 0 {
         if s.reports[s.replay_room] is .Some(rep) {
-            let played = strike_ns(rep.total) * rep.cases.len()
+            let played = fought_ns(rep.cases.len(), strike_ns(rep.total))
             if now_ns > s.replay_ns + played {
                 s.replay_ns = now_ns - played
             }
