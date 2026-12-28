@@ -209,47 +209,6 @@ pub fn district_short_name(world: rippope.World, chapter: u64) -> str {
     }
 }
 
-/// Elevation subtitle powered by `campaign.ZoneKind`.
-pub fn floor_elevation_label(f: campaign.Floor) -> str {
-    match f.zone() {
-        .TrainingFloor => "Z=0 · Weaving Floor · No Demons",
-        .DemonBasement => if f.chapter == 0 {
-            "Z=${f.z_level()} · Demon Basement ${f.depth}"
-        } else if f.depth == 0 {
-            "Z=0 · Entry Hall"
-        } else {
-            "Z=${f.z_level()} · Undercroft ${f.depth}"
-        },
-        .DeepVault => if f.chapter == 0 {
-            "Z=${f.z_level()} · Abyssal Boiler Vault"
-        } else {
-            "Z=${f.z_level()} · Deep Vault ${f.depth}"
-        },
-    }
-}
-
-/// Short badge label for elevator stops and plaques.
-pub fn floor_short_label(f: campaign.Floor) -> str {
-    match f.zone() {
-        .TrainingFloor => "Z=0 Looms",
-        .DemonBasement => if f.chapter == 0 {
-            "Z=${f.z_level()} Basement"
-        } else {
-            "Z=${f.z_level()} Floor ${f.depth + 1}"
-        },
-        .DeepVault => "Z=${f.z_level()} Vault",
-    }
-}
-
-/// Compact zone pill tag for the floating Victorian Problem Folio.
-pub fn floor_zone_badge(f: campaign.Floor) -> str {
-    match f.zone() {
-        .TrainingFloor => "Z=0 Loom",
-        .DemonBasement => "Z=${f.z_level()} Demon",
-        .DeepVault => "Z=${f.z_level()} Vault",
-    }
-}
-
 priv fn push_beam(mut m: rippope.Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, half_w: f32, col: ui.Color) {
     let dx = b.x - a.x
     let dy = b.y - a.y
@@ -759,7 +718,7 @@ fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect) -> rippop
     m
 }
 
-/// Paints the elevation tags beside the floors of a building seen at `plate`.
+/// Paints the names of the floors beside the floors of a building seen at `plate`.
 fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, mut v: ui.View<rippope.Msg>) {
     let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
     let vis = cutaway_visible_floors(world.campaign, s.view_floor)
@@ -780,7 +739,6 @@ fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, mut v: ui.Vi
         let open = world.campaign.floor_open(fi)
         let (tu, tv) = cutaway_floor_tab_uv(si)
         let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
-        let z_txt = "Z=${f.z_level()}"
         let tw: f32 = 50.0 * k
         let th: f32 = 20.0 * k
         if ty - th * 0.5 < 90.0 {
@@ -798,7 +756,7 @@ fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, mut v: ui.Vi
         let edge = if is_cur { crimson } else if is_hov { brass_edge } else if open { sepia_mid } else { ui.Color.with_alpha(sepia_mid, 0.55) }
         let ink = if is_cur { crimson } else if open { sepia_ink } else { ui.Color.with_alpha(sepia_ink, 0.58) }
         let dot = if is_cur { crimson } else if open { brass_edge } else { ui.Color.with_alpha(sepia_mid, 0.45) }
-        paint_parchment_tag(mut v, tag_font, tag_cx, ty - th * 0.5, tw, th, fill, edge, dot, z_txt, ink)
+        paint_parchment_tag(mut v, tag_font, tag_cx, ty - th * 0.5, tw, th, fill, edge, dot, f.lift_name(), ink)
     }
 }
 
@@ -829,7 +787,7 @@ pub fn hit_test_cutaway_plate(c: campaign.State, view_floor: u64, x: f32, y: f32
         return .Some((fi, .Some(k)))
     }
 
-    // Check architectural Z-floor elevation tabs and cutaway floor bands
+    // The names of the floors beside the building, and the floors themselves.
     let best_floor: Option<u64> = .None
     let best_fd: f32 = 1_000_000.0
     let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
@@ -1109,7 +1067,7 @@ pub fn paint_cutaway_plates(s: State, world: rippope.World, pal: rippope.Palette
         let tab = cutaway_floor_tab_xy(s.cutaway_cam, si, vis.len(), w, h)
         let done = world.campaign.cleared_on(f)
         let stratum = world.campaign.floor_stratum(fi, world.lib)
-        let label = "Z=${f.z_level()} · ${stratum}  ${done}/${f.count}"
+        let label = "${f.lift_name()} · ${stratum}  ${done}/${f.count}"
         let edge = if is_cur { pal.trim_lit } else if open { pal.trim } else { pal.border_subtle }
         let fill = if is_cur { rippope.tint(pal.bg_panel, pal.accent, 0.22) } else { pal.bg_panel }
         let ink = if is_cur { pal.trim_lit } else if open { pal.text_primary } else { pal.text_muted }

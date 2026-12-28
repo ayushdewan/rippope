@@ -33,6 +33,8 @@ pub struct Look {
     /// Code face without ligatures, so program output is shown exactly as printed.
     pub output_face: u8,
     pub math_faces: MathFaces,
+    /// The same for what is printed on paper.
+    pub paper_faces: MathFaces,
     /// Width of one character of code.
     pub char_w: f32,
     pub now_ns: u64,
@@ -46,7 +48,7 @@ pub struct Look {
 pub fn Look.new(code_face: u8, char_w: f32) -> Look {
     Look {
         pal: palette_for(.LanternVault), hero_art: HeroArt.none(), foe_art: FoeArt.none(), props: PropArt.none(),
-        code_face, output_face: code_face, math_faces: MathFaces {}, char_w, now_ns: 0, still: false, covered: false, dev: false,
+        code_face, output_face: code_face, math_faces: MathFaces {}, paper_faces: MathFaces {}, char_w, now_ns: 0, still: false, covered: false, dev: false,
     }
 }
 

@@ -1,8 +1,8 @@
 /// Draws the map: a building of Victorian London cut open, or the city itself, with the panels floating over it.
 namespace rippope.map
 
-pub const MAP_SIDEBAR_W: f32 = 196.0
-const MAP_FOLIO_W: f32 = 396.0
+/// From 16 points off the left edge on, the lift board and the finger post take this much of the map.
+pub const MAP_SIDEBAR_W: f32 = 206.0
 
 fn paint_plaque(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, font: ui.Font, cx: f32, y: f32, pw: f32, ph: f32, fill: ui.Color, edge: ui.Color, label: str, ink: ui.Color) {
     let half = pw * 0.5
@@ -61,16 +61,7 @@ priv fn paint_cutaway_blueprint_strokes(mut c: ui.canvas.Ctx, pal: rippope.Palet
     }
 }
 
-/// Accent color matching the active floor's `campaign.ZoneKind`.
-priv fn zone_accent(pal: rippope.Palette, hue: ui.Color, zone: campaign.ZoneKind) -> ui.Color {
-    match zone {
-        .TrainingFloor => pal.warning,
-        .DemonBasement => hue,
-        .DeepVault => rippope.rgb(0xC278FFu32),
-    }
-}
-
-/// Up to 4 unlocked London districts for the bottom-left quick-hop card.
+/// Up to 4 open districts for the finger post at the lower left.
 priv fn rail_district_hops(world: rippope.World, chapter: u64, include_active: bool) -> Vec<u64> {
     let unlocked = world.campaign.unlocked_chapters()
     let out: Vec<u64> = []
@@ -99,400 +90,9 @@ priv fn rail_district_hops(world: rippope.World, chapter: u64, include_active: b
     out
 }
 
-/// Top-left floating smoked-glass Victorian crest (title + stratum/ZoneKind subtitle + open problems badge).
-priv fn draw_floating_crest(s: State, world: rippope.World, pal: rippope.Palette, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
-    let glass = v.style(ui.Style { blocks_input: true, ..rippope.floating_glass_style(pal, ui.Insets.xy(15.0, 10.0)) })
-    let title_st = v.style(rippope.text_style(pal.brass_glow, 21.0, rippope.FACE_DISPLAY))
-    let zone = floor.zone()
-    let hue = world.hue(floor.chapter)
-    let sub_col = if s.lens == .London { pal.text_secondary } else { zone_accent(pal, hue, zone) }
-    let sub_st = v.style(rippope.small_text(sub_col))
-    let badge_st = v.style(rippope.badge_style(pal, pal.trim_lit))
-    // In a building it is this floor that counts; in the city, all of it.
-    let (cleared, open_here, rooms_here) = world.campaign.floor_status_summary(s.view_floor)
-    let state_txt = if s.lens == .London {
-        "${world.campaign.open_problem_count()} open"
-    } else if !world.campaign.floor_open(s.view_floor) {
-        "Sealed"
-    } else if open_here > 0 {
-        "${open_here} open"
-    } else {
-        "${cleared}/${rooms_here} cleared"
-    }
-    let stratum = world.campaign.floor_stratum(s.view_floor, world.lib)
-
-    let title_txt = if s.lens == .London {
-        "Victorian London Atlas"
-    } else {
-        district_title(world, floor.chapter)
-    }
-    let sub_txt = match s.lens {
-        .London => "${district_title(world, floor.chapter)} · ${london_district_rating_band(floor.chapter)} · Drag to look around",
-        .Cutaway => if floor.is_training_floor() {
-            "Z=0 · ${stratum} · No Demons"
-        } else {
-            "Z=${floor.z_level()} · ${stratum}"
-        },
-    }
-
-    v.col("hud_crest_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: 16.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { v =>
-        v.col("map_hdr", ui.Box { w: .Hug, h: .Hug, max_w: 440.0, gap: 4.0, style: glass }) { v =>
-            rippope.ornate_corners(mut v, pal)
-            v.row("crest_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
-                v.text("realm", title_txt, title_st)
-                v.text("open_badge", state_txt, badge_st)
-            }
-            v.text("topic", sub_txt, sub_st)
-        }
-    }
-}
-
-/// The one button in the top right corner: back to London from a building, and back to all of London from a part of it.
-priv fn draw_back_button(s: State, pal: rippope.Palette, mut v: ui.View<rippope.Msg>) {
-    if s.lens == .London && !s.close {
-        return
-    }
-    let tray = v.style(ui.Style { blocks_input: true, ..rippope.floating_glass_style(pal, ui.Insets.xy(7.0, 6.0)) })
-    let pill = v.style(rippope.pill_tab_style(pal, true))
-    v.col("hud_back_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets { left: 0.0, top: 14.0, right: 16.0, bottom: 0.0 } }) { v =>
-        v.row("back_tray", ui.Box { w: .Hug, h: .Hug, align: .Center, style: tray }) { v =>
-            if s.lens == .London {
-                v.button_styled("back_out", "← All of London", pill, .Map { msg: .ZoomOut })
-            } else {
-                v.button_styled("back_london", "← Back to London", pill, .Map { msg: .SetLens { lens: .London } })
-            }
-        }
-    }
-}
-
-/// Compact tactile stratum-jump row button style inside the left elevator rail.
-priv fn stratum_chip_style(pal: rippope.Palette, active: bool, open: bool, accent: ui.Color) -> ui.Style {
-    if active {
-        ui.Style {
-            bg: .Some(render.made_of(rippope.tint(pal.bg_panel_elev, accent, 0.28), .Plaque)),
-            hover_bg: .Some(render.made_of(rippope.tint(pal.bg_panel_elev, accent, 0.36), .Plaque)),
-            border: .Some(pal.trim_lit),
-            border_w: 1.0,
-            radius: 4.0,
-            pad: ui.Insets.xy(7.0, 4.0),
-        }
-    } else if open {
-        ui.Style {
-            bg: .Some(ui.Color.with_alpha(rippope.tint(pal.bg_well, accent, 0.07), 0.70)),
-            hover_bg: .Some(render.made_of(rippope.tint(pal.bg_panel_elev, accent, 0.20), .Plaque)),
-            border: .Some(ui.Color.with_alpha(pal.trim, 0.65)),
-            hover_border: .Some(pal.trim_lit),
-            border_w: 1.0,
-            radius: 4.0,
-            pad: ui.Insets.xy(7.0, 4.0),
-        }
-    } else {
-        ui.Style {
-            bg: .Some(ui.Color.with_alpha(pal.ink, 0.46)),
-            hover_bg: .Some(ui.Color.with_alpha(pal.bg_panel, 0.66)),
-            border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.55)),
-            hover_border: .Some(pal.trim_dark),
-            border_w: 1.0,
-            radius: 4.0,
-            pad: ui.Insets.xy(7.0, 4.0),
-        }
-    }
-}
-
 /// What the wheel does over a building and the panels in front of it. A swipe across is not meant for the floors.
 priv fn ride(dx: f32, dy: f32, precise: bool, at: u64) -> ui.Reply<rippope.Msg> {
     if std.f32.abs(dx) > std.f32.abs(dy) { .Take } else { .Send(.Map { msg: .Ride { dy, precise, at } }) }
-}
-
-/// Left-edge slim floating brass Z-Elevator rail (`~196px`, floating over the dark cutaway edge).
-/// In `.London` atlas mode, hides building-specific Z-stops and tucks a compact unlocked-districts
-/// quick-hop card into the open bottom-left corner so western London landmarks stay 100% unobstructed.
-priv fn draw_floating_elevator_rail(s: State, world: rippope.World, pal: rippope.Palette, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
-    let housing = v.style(ui.Style { blocks_input: true, ..rippope.floating_glass_style(pal, ui.Insets.xy(10.0, 9.0)) })
-    let head_st = v.style(rippope.text_style(pal.trim_lit, 13.0, rippope.FACE_DISPLAY))
-    let z_cur_st = v.style(rippope.badge_style(pal, pal.brass_glow))
-    let sect_st = v.style(rippope.small_text(pal.trim_lit))
-    let ch = floor.chapter
-    let inner_w = MAP_SIDEBAR_W - 22.0
-
-    if s.lens == .London {
-        let hops = rail_district_hops(world, ch, true)
-        if hops.is_empty() {
-            return
-        }
-        v.col("hud_rail_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 16.0 } }) { v =>
-            v.col("realms", ui.Box { w: .Fixed { pt: MAP_SIDEBAR_W }, h: .Hug, gap: 5.0, style: housing }) { v =>
-                rippope.ornate_corners(mut v, pal)
-                v.text("routes_hdr", "LONDON DISTRICTS", head_st)
-                rippope.brass_divider(mut v, pal, inner_w, "rail_div_bot")
-                for ci in hops {
-                    let cavail = world.campaign.chapter_available_count(ci)
-                    let nhue = world.hue(ci)
-                    let is_active = ci == ch
-                    let hop_st = v.style(stratum_chip_style(pal, is_active, true, nhue))
-                    let name_st = v.style(rippope.text_style(if is_active { pal.brass_glow } else { pal.text_primary }, 12.2, rippope.FACE_DISPLAY))
-                    let cnt_st = v.style(rippope.small_text(nhue))
-                    let topic_st = v.style(rippope.text_style(pal.text_secondary, 10.2, ui.FACE_MEDIUM))
-                    v.col_at("route", ci, ui.Box { w: .Fill, h: .Hug, gap: 1.0, style: hop_st }) { v =>
-                        v.on_click(.Map { msg: .SelectChapter { chapter: ci, enter: false } })
-                        v.row("r_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                            v.text("r_name", district_short_name(world, ci), name_st)
-                            v.text("r_cnt", "${cavail}", cnt_st)
-                        }
-                        v.text("r_band", london_district_rating_band(ci), topic_st)
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    let floors = cutaway_visible_floors(world.campaign, s.view_floor)
-    let strata = world.campaign.chapter_strata(ch, world.lib)
-    let tall = strata.len() > floors.len()
-    let cur_fam = world.campaign.floor_stratum_family(s.view_floor, world.lib)
-
-    v.col("hud_rail_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: 16.0, top: 106.0, right: 0.0, bottom: 16.0 } }) { v =>
-        v.col("realms", ui.Box { w: .Fixed { pt: MAP_SIDEBAR_W }, h: .Hug, gap: 5.0, style: housing }) { v =>
-            rippope.ornate_corners(mut v, pal)
-            v.row("shaft_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                v.text("shaft_lbl", "Z-ELEVATOR", head_st)
-                v.text("shaft_z", "Z=${floor.z_level()}", z_cur_st)
-            }
-            rippope.brass_divider(mut v, pal, inner_w, "rail_div_top")
-
-            // 3 visible Z-window floors centered on `view_floor`, each with its stratum label & progress gauge
-            for fi in floors {
-                let fl = world.campaign.floors[fi]
-                let open = world.campaign.floor_open(fi)
-                let here = fi == s.view_floor
-                let (solved, avail, total) = world.campaign.floor_status_summary(fi)
-                let accent = if open { zone_accent(pal, world.hue(ch), fl.zone()) } else { pal.border_subtle }
-                let stop_st = v.style(ui.Style { pad: ui.Insets.xy(9.0, 5.5), ..rippope.elevator_stop_style(pal, here, open, accent) })
-                let z_name_st = v.style(rippope.text_style(if here { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 12.8, rippope.FACE_DISPLAY))
-                let z_cnt_st = v.style(rippope.small_text(if here { pal.trim_lit } else if open { pal.text_secondary } else { pal.text_muted }))
-                let z_stratum_st = v.style(rippope.text_style(if here { pal.text_primary } else if open { pal.text_secondary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
-                let marker = if here { "◆ " } else if open { "◇ " } else { "· " }
-                let stratum = world.campaign.floor_stratum(fi, world.lib)
-
-                v.col_at("z_floor", fi, ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: stop_st }) { v =>
-                    v.on_click(.Map { msg: .View { floor: fi } })
-                    v.row("z_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                        v.text("z_lbl", "${marker}Z=${fl.z_level()}", z_name_st)
-                        let cnt_txt = if open {
-                            if avail > 0 { "${avail} open" } else { "${solved}/${total} ✓" }
-                        } else {
-                            "Sealed"
-                        }
-                        v.text("z_cnt", cnt_txt, z_cnt_st)
-                    }
-                    v.text("z_stratum", stratum, z_stratum_st)
-                    let share = if total > 0 { solved.to_f32() / total.to_f32() } else { 0.0 }
-                    v.col("z_bar", ui.Box { w: .Fill, h: .Fixed { pt: 4.5 } }) { v =>
-                        rippope.gauge(mut v, pal, ui.Rect { x: 0.0, y: 0.0, w: MAP_SIDEBAR_W - 42.0, h: 4.5 }, share, if solved >= fl.quota() { pal.success } else { accent }, total)
-                    }
-                }
-            }
-
-            // The other buildings have no floors but the three above.
-            if tall {
-                rippope.brass_divider(mut v, pal, inner_w, "rail_div_strata")
-                v.row("strata_head", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
-                    v.text("strata_hdr", "ALL FLOORS", sect_st)
-                    v.text("strata_cnt", "${strata.len()}", v.style(rippope.small_text(pal.text_muted)))
-                }
-                let list_h: f32 = std.num.min(206.0, strata.len().to_f32() * 26.0)
-                v.col("strata_view", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { v =>
-                    v.scroll("strata_scroll", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { v =>
-                        for si in 0..strata.len() {
-                            let (fam, target_floor) = strata[si]
-                            let is_cur = fam == cur_fam
-                            let open = world.campaign.floor_open(target_floor)
-                            let tf = world.campaign.floors[target_floor]
-                            let accent = if open { zone_accent(pal, world.hue(ch), tf.zone()) } else { pal.border_subtle }
-                            let chip_st = v.style(stratum_chip_style(pal, is_cur, open, accent))
-                            let lbl_st = v.style(rippope.text_style(if is_cur { pal.brass_glow } else if open { pal.text_primary } else { pal.text_muted }, 11.0, ui.FACE_SEMIBOLD))
-                            let z_st = v.style(rippope.text_style(if is_cur { pal.text_primary } else { pal.text_muted }, 10.0, ui.FACE_MEDIUM))
-                            let dot = if is_cur { "◆ " } else if open { "◇ " } else { "· " }
-                            let jump_lbl = if ch == 0 && tf.depth >= 1 {
-                                world.campaign.floor_stratum(target_floor, world.lib)
-                            } else {
-                                fam
-                            }
-                            v.row_at("stratum", target_floor, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 4.0, style: chip_st }) { v =>
-                                v.on_click(.Map { msg: .View { floor: target_floor } })
-                                v.text("st_name", "${dot}${jump_lbl}", lbl_st)
-                                v.text("st_z", "Z=${tf.z_level()}", z_st)
-                            }
-                        }
-                    }
-                }
-                // Without this the building behind would take the wheel, and the list would never scroll.
-                v.on_input { move ev =>
-                    let _ = move ev
-                    .Pass
-                }
-            }
-
-            // Compact unlocked London district-hop pills at bottom of the elevator rail
-            let hops = rail_district_hops(world, ch, false)
-            if !hops.is_empty() {
-                rippope.brass_divider(mut v, pal, inner_w, "rail_div_bot")
-                v.text("routes_hdr", "London Districts", sect_st)
-                let max_hops: u64 = if tall { 3 } else { 4 }
-                let lim = std.num.min(hops.len(), max_hops)
-                for hi in 0..lim {
-                    let ci = hops[hi]
-                    let cavail = world.campaign.chapter_available_count(ci)
-                    let nhue = world.hue(ci)
-                    let hop_st = v.style(stratum_chip_style(pal, false, true, nhue))
-                    let name_st = v.style(rippope.text_style(pal.text_primary, 11.8, rippope.FACE_DISPLAY))
-                    let cnt_st = v.style(rippope.small_text(nhue))
-                    v.row_at("route", ci, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: hop_st }) { v =>
-                        v.on_click(.Map { msg: .SelectChapter { chapter: ci, enter: false } })
-                        v.text("r_name", district_short_name(world, ci), name_st)
-                        v.text("r_cnt", "${cavail}", cnt_st)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Bottom-right floating Victorian Problem / District Folio (~396px wide) pinned cleanly over the corner.
-priv fn draw_floating_folio(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
-    let folio = v.style(ui.Style { blocks_input: true, ..rippope.folio_card_style(pal, ui.Insets.xy(16.0, 13.0)) })
-    let title_st = v.style(rippope.text_style(pal.text_primary, 19.0, rippope.FACE_DISPLAY))
-    let ghost = v.style(ui.Style { pad: ui.Insets.xy(8.0, 5.0), ..rippope.button_ghost_style(pal) })
-    let primary = v.style(rippope.button_primary_style(pal))
-    let inner_w = MAP_FOLIO_W - 34.0
-    let hue = world.hue(floor.chapter)
-    let chapter = world.lib.chapters[floor.chapter]
-
-    v.col("hud_folio_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 16.0, bottom: 16.0 } }) { v =>
-        v.col("map_footer", ui.Box { w: .Fixed { pt: MAP_FOLIO_W }, h: .Hug, gap: 7.0, style: folio }) { v =>
-            rippope.ornate_corners(mut v, pal)
-            if s.lens == .London {
-                let (cdone, ctot) = world.campaign.chapter_progress(floor.chapter)
-                let cavail = world.campaign.chapter_available_count(floor.chapter)
-                let copen = world.campaign.chapter_open(floor.chapter)
-                let cfloors = world.campaign.chapter_floors(floor.chapter).len()
-                let tag_st = v.style(rippope.badge_style(pal, if copen { hue } else { pal.text_muted }))
-                let band_st = v.style(rippope.badge_style(pal, pal.trim_lit))
-                let meta_st = v.style(rippope.small_text(pal.text_secondary))
-                let lock_st = v.style(rippope.small_text(pal.warning))
-
-                v.row("foot_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
-                    v.text("f_title", district_title(world, floor.chapter), title_st)
-                    v.text("f_badge", if copen { "${cavail} open" } else { "Sealed" }, tag_st)
-                }
-                v.row("foot_meta", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { v =>
-                    v.text("f_state", "${cdone}/${ctot} cleared · ${cfloors} floors", meta_st)
-                    v.text("f_band", london_district_rating_band(floor.chapter), band_st)
-                }
-                rippope.brass_divider(mut v, pal, inner_w, "folio_div")
-                let lore = if !chapter.lore.is_empty() {
-                    chapter.lore.clone()
-                } else {
-                    london_district_lore(floor.chapter)
-                }
-                rippope.draw_math_text(mut v, "f_summary", lore, inner_w, 13.0, pal.text_secondary, look.math_faces)
-                if !copen {
-                    if world.campaign.chapter_after(floor.chapter) is .Some(req) {
-                        v.text("f_unlock", "Unlocks after Floor 1 of ${district_title(world, req)}", lock_st)
-                    }
-                }
-                v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .End, gap: 8.0 }) { v =>
-                    v.button_styled("inspect_cut_btn", "Go inside ↵", primary, .Map { msg: .SetLens { lens: .Cutaway } })
-                }
-            } else {
-                let idx = s.selected
-                let p = world.lib.problems[idx]
-                let st = world.campaign.status(idx)
-                let zone = floor.zone()
-                let z_tone = zone_accent(pal, hue, zone)
-                let stratum = world.campaign.floor_stratum(s.view_floor, world.lib)
-                let zone_badge_st = v.style(rippope.stratum_pill_style(pal, z_tone))
-                let st_col = match st {
-                    .Solved => pal.success,
-                    .Available => pal.trim_lit,
-                    .Locked => pal.text_muted,
-                }
-                let st_lbl = match st {
-                    .Solved => "Cleared",
-                    .Available => if zone == .TrainingFloor { "Loom Ready" } else { "Ready" },
-                    .Locked => "Sealed",
-                }
-                let st_badge_st = v.style(rippope.badge_style(pal, st_col))
-                let chip_st = v.style(rippope.tag_pill_style(pal))
-
-                v.row("foot_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
-                    v.text("f_title", p.title, title_st)
-                    v.row("foot_badges", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { v =>
-                        if p.rating > 0 {
-                            let rat_st = v.style(rippope.rating_badge_style(pal, p.rating))
-                            v.text("f_rating", "CF ${p.rating}", rat_st)
-                        } else {
-                            v.text("f_rating", "Unrated", v.style(rippope.badge_style(pal, pal.text_secondary)))
-                        }
-                        v.text("f_state", st_lbl, st_badge_st)
-                    }
-                }
-                v.row("foot_tags", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 5.0 }) { v =>
-                    let zone_txt = "Z=${floor.z_level()} · ${stratum}"
-                    v.text("f_zone", zone_txt, zone_badge_st)
-                    // As many topics as fit beside it, or each would break into two lines.
-                    let free = inner_w - v.measure_text(zone_txt, rippope.font(10.5, ui.FACE_SEMIBOLD)) - 16.0
-                    let topics = topics_of(p)
-                    for ti in 0..topics.len() {
-                        let topic = short_topic(topics[ti])
-                        free -= v.measure_text(topic, rippope.font(10.5, ui.FACE_MEDIUM)) + 19.0
-                        if free < 0.0 {
-                            break
-                        }
-                        v.text("f_tag_${ti}", topic, chip_st)
-                    }
-                }
-                rippope.brass_divider(mut v, pal, inner_w, "folio_div")
-                let way_in = world.campaign.way_in(s.view_floor)
-                let hint = if st == .Locked {
-                    if way_in is .Some((gate, more)) {
-                        let g = world.campaign.floors[gate]
-                        "This floor is sealed. The way here starts in ${district_short_name(world, g.chapter)}, Z=${g.z_level()}: clear ${more} more there."
-                    } else {
-                        "Clear one of the two problems before this one at the same machine to open it."
-                    }
-                } else if p.summary.is_empty() {
-                    "Read the full problem statement on ${world.site(idx)}."
-                } else {
-                    p.summary
-                }
-                rippope.draw_math_text(mut v, "f_summary", hint, inner_w, 13.0, pal.text_secondary, look.math_faces)
-                v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
-                    v.row("foot_utils", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
-                        if !p.id.starts_with("redhook/") {
-                            v.button_styled("cses_btn", "Statement", ghost, .OpenStatement { idx })
-                        }
-                        v.button_styled("toggle_solved_btn", if st == .Solved { "Unmark" } else { "Mark cleared" }, ghost, .MarkCleared { idx })
-                    }
-                    if st != .Locked {
-                        let go_lbl = if st == .Solved {
-                            "Revisit ↵"
-                        } else if zone == .TrainingFloor {
-                            "Weave Trial ↵"
-                        } else {
-                            "Enter Battle ↵"
-                        }
-                        v.button_styled("open_node_btn", go_lbl, primary, .Enter { idx })
-                    } else {
-                        // Showing the floor that is on show steps away from it, so stay with a problem instead.
-                        let msg: Msg = if way_in is .Some((gate, _)) { .View { floor: gate } } else { .PickRoom { idx: world.campaign.next_room(s.view_floor) } }
-                        v.button_styled("find_open_btn", "Go to open problems", primary, .Map { msg })
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// The city, with `plate` where the camera sees it. `pins` fades what is written over it.
@@ -513,12 +113,8 @@ priv fn draw_london_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope.
                     let marks = build_district_marks(s, world, look, plates, plate)
                     v.tris(marks.tris)
                 }
-                v.col("london_plates", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    paint_district_plates(s, world, plates, false, w, mut v)
-                }
-                v.col("london_top_plate", ui.Box { w: .Fill, h: .Fill }) { v =>
-                    paint_district_plates(s, world, plates, true, w, mut v)
-                }
+                draw_district_plates(mut v, s, world, look, plates, false, w)
+                draw_district_plates(mut v, s, world, look, plates, true, w)
             }
         }
     } else if alpha >= 1.0 {
@@ -766,10 +362,22 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
             }
         }
 
-        // Layer 1..4: Floating Victorian Diegetic Game HUD (zero boxy website chrome!)
-        draw_floating_crest(s, world, pal, floor, mut v)
-        draw_back_button(s, pal, mut v)
-        draw_floating_elevator_rail(s, world, pal, floor, mut v)
-        draw_floating_folio(s, world, look, pal, floor, mut v)
+        // What stands over it
+        draw_floating_crest(s, world, look, floor, mut v)
+        draw_back_button(s, look, mut v)
+        if s.lens == .London {
+            draw_finger_post(world, look, rail_district_hops(world, floor.chapter, true), floor.chapter, canvas_h, mut v)
+        } else {
+            draw_lift_board(s, world, look, canvas_h, mut v)
+            let boards = lift_board(world.campaign.chapter_floors(floor.chapter).len(), canvas_h).boards
+            let near: Vec<u64> = []
+            for ci in rail_district_hops(world, floor.chapter, false) {
+                if near.len() < boards {
+                    near.push(ci)
+                }
+            }
+            draw_finger_post(world, look, near, floor.chapter, canvas_h, mut v)
+        }
+        draw_playbill(s, world, look, floor, mut v)
     }
 }

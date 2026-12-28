@@ -1,0 +1,328 @@
+/// The signs that stand in for panels on the map: the lift board of a building, the finger post to other districts, and
+/// the ticket that one clicks on. `tools/blender/render_lift_board.py` makes their pictures; what is written on them is
+/// written here.
+namespace rippope.map
+
+const PAPER: u32 = 0xF3EAD7u32
+const SEPIA: u32 = 0x2A1D14u32
+const FADED: u32 = 0x64482Fu32
+const BRASS: u32 = 0xA6752Au32
+const GILT: u32 = 0xEFC268u32
+const LEAF: u32 = 0x2E6242u32
+
+// Where things are
+
+const LIFT_X: f32 = 6.0
+const LIFT_TOP: f32 = 88.0
+const LIFT_W: f32 = 220.0
+/// Heights of its crown and its plinth, and what is free above and below the floors between them.
+const CROWN_H: f32 = 128.0
+const PLINTH_H: f32 = 48.0
+const SHAFT_PAD: f32 = 6.0
+
+/// Middle of the finger post, and how far apart its boards are.
+const POST_X: f32 = 119.0
+const BOARD_STEP: f32 = 40.0
+/// From the top of its lamp to the first board, and from the last one to the edge of the canvas.
+const POST_LAMP_H: f32 = 84.0
+const POST_FOOT_H: f32 = 14.0
+const POST_BOARDS: u64 = 4
+
+/// The lift board of a building.
+@derive(Copy)
+pub struct LiftBoard {
+    pub floors: u64,
+    /// Height of a floor on it.
+    pub step: f32,
+    /// How many boards of the finger post find room under it.
+    pub boards: u64,
+}
+
+pub fn lift_board(floors: u64, h: f32) -> LiftBoard {
+    let around = CROWN_H + PLINTH_H + SHAFT_PAD * 2.0
+    let most: f32 = if floors > 5 { 26.0 } else { 48.0 }
+    let step = std.num.clamp((h - LIFT_TOP - 8.0 - around) / std.num.max(floors, 1).to_f32(), 18.0, most)
+    let free = h - LIFT_TOP - around - step * floors.to_f32() - 6.0
+    let boards: u64 = 0
+    while boards < POST_BOARDS && post_height(boards + 1) <= free {
+        boards += 1
+    }
+    LiftBoard { floors, step, boards }
+}
+
+/// The plate of the `i`-th floor from the top, on the canvas.
+pub fn LiftBoard.floor_at(b: LiftBoard, i: u64) -> ui.Rect {
+    ui.Rect { x: LIFT_X + 61.0, y: LIFT_TOP + CROWN_H + SHAFT_PAD + i.to_f32() * b.step + 1.5, w: 142.0, h: b.step - 3.0 }
+}
+
+priv fn post_height(boards: u64) -> f32 {
+    POST_LAMP_H + boards.to_f32() * BOARD_STEP + POST_FOOT_H
+}
+
+/// The `i`-th board of a finger post with `boards` of them. `tip` is 1 if it points to the right, -1 to the left.
+priv fn board_at(boards: u64, i: u64, tip: i64, h: f32) -> ui.Rect {
+    let top = h - POST_FOOT_H - boards.to_f32() * BOARD_STEP
+    ui.Rect { x: POST_X - 100.0 + tip.to_f32() * 7.0, y: top + i.to_f32() * BOARD_STEP, w: 200.0, h: 40.0 }
+}
+
+/// What a finger post with `boards` boards covers of a canvas `h` high.
+fn post_rects(boards: u64, h: f32) -> Vec<ui.Rect> {
+    if boards == 0 {
+        return []
+    }
+    let boards_h = boards.to_f32() * BOARD_STEP + POST_FOOT_H
+    [
+        ui.Rect { x: 12.0, y: h - boards_h, w: 212.0, h: boards_h },
+        ui.Rect { x: POST_X - 25.0, y: h - boards_h - POST_LAMP_H, w: 50.0, h: POST_LAMP_H },
+    ]
+}
+
+// How they look
+
+/// Does `msg` on a click anywhere in `at`, in front of whatever else its parent holds.
+priv fn press_at(mut v: ui.View<rippope.Msg>, key: str, ix: u64, at: ui.Rect, style: ui.StyleId, move msg: rippope.Msg) {
+    v.col_at(key, ix, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) { v =>
+        v.col("press", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style }) { v =>
+            v.on_click(move msg)
+        }
+    }
+}
+
+/// The look of `press_at`: nothing but a light on what is under it.
+priv fn press_style(mut v: ui.View<rippope.Msg>, radius: f32) -> ui.StyleId {
+    let light = rippope.rgb(0xFFF3C4u32)
+    v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(light, 0.0)),
+        hover_bg: .Some(ui.Color.with_alpha(light, 0.34)),
+        pressed_bg: .Some(ui.Color.with_alpha(rippope.rgb(GILT), 0.55)),
+        radius,
+    })
+}
+
+/// Writes `text` with its middle at `(x, y)`.
+priv fn write_at(mut v: ui.View<rippope.Msg>, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    let font = ui.Font { align: .Center, ..rippope.font(size, face) }
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect { x: x - 30.0, y: y - size * 0.75, w: 60.0, h: size * 1.5 }, color: ink, font })
+}
+
+/// Writes `text` from `x` on around the height `mid`, in the first of `sizes` that fits it into `wide`, or cut short.
+priv fn write_in(mut v: ui.View<rippope.Msg>, text: str, x: f32, mid: f32, wide: f32, sizes: Vec<f32>, face: u8, ink: ui.Color) {
+    let font = rippope.font(sizes[0], face)
+    for size in sizes {
+        font = rippope.font(size, face)
+        if v.measure_text(text, font) <= wide {
+            break
+        }
+    }
+    let _ = v.paint_text(fitted(mut v, text, font, wide), ui.PaintText {
+        at: ui.Rect { x, y: mid - font.size_pt * 0.75, w: wide + 6.0, h: font.size_pt * 1.5 }, color: ink, font,
+    })
+}
+
+/// A ticket `wide` points wide with `label` on it, which does `msg` when clicked.
+fn ticket(mut v: ui.View<rippope.Msg>, look: rippope.Look, key: str, label: str, wide: f32, move msg: rippope.Msg) {
+    // The picture is 156 by 42.
+    let tall = wide * 42.0 / 156.0
+    let light = rippope.rgb(0xFFF6D2u32)
+    let face = v.style(ui.Style {
+        bg: .Some(if look.props.has("ticket") { ui.Color.with_alpha(light, 0.0) } else { rippope.rgb(GILT) }),
+        hover_bg: .Some(ui.Color.with_alpha(light, 0.42)),
+        pressed_bg: .Some(ui.Color.with_alpha(rippope.rgb(BRASS), 0.36)),
+        color: .Some(rippope.rgb(SEPIA)),
+        font: ui.Font { align: .Center, ..rippope.font(16.0, rippope.FACE_DISPLAY) },
+        text_align: .Some(.Center),
+        radius: 7.0,
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: tall } }) { v =>
+        rippope.draw_prop(mut v, "ticket_paper", 0, look.props, "ticket", ui.Rect { x: 0.0, y: 0.0, w: wide, h: tall })
+        v.col("ticket_face", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(4.0, 4.0) }) { v =>
+            v.button_box("press", label, .Fill, .Fill, face, move msg)
+        }
+    }
+}
+
+/// The lift board: the dial over the shaft shows the floor that the lift is at, the cage rides beside the floors, and a
+/// click on a floor calls it there.
+fn draw_lift_board(s: State, world: rippope.World, look: rippope.Look, h: f32, mut v: ui.View<rippope.Msg>) {
+    let c = world.campaign
+    let all = c.chapter_floors(c.floors[s.view_floor].chapter)
+    let board = lift_board(all.len(), h)
+    let ride = v.spring("lift_ride", cutaway_active_slot(all, s.view_floor).to_f32(), travel())
+    let shaft_h = all.len().to_f32() * board.step + SHAFT_PAD * 2.0
+    let shaft_top = LIFT_TOP + CROWN_H
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("lift_board", ui.Box { w: .Fill, h: .Fill }) { v =>
+        if !look.props.has("lift_shaft") {
+            // Only headless tests have no pictures.
+            v.col("lift_bare", ui.Box { w: .Fill, h: .Fill }) { v =>
+                rippope.slab(mut v, LIFT_X, LIFT_TOP, LIFT_W, CROWN_H + shaft_h + PLINTH_H, rippope.rgb(0x5E4330u32), 6.0)
+            }
+        }
+        // It reaches a little behind the crown and the plinth.
+        v.col("lift_shaft", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: LIFT_X, top: shaft_top - 4.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.stack("lift_view", ui.Box { w: .Fixed { pt: LIFT_W }, h: .Fixed { pt: shaft_h + 12.0 }, style: clip }) { v =>
+                rippope.draw_prop(mut v, "lift_bricks", 0, look.props, "lift_shaft", ui.Rect { x: 0.0, y: 0.0, w: LIFT_W, h: 640.0 })
+            }
+        }
+        let k: f32 = if board.step > 30.0 { 1.0 } else { 0.86 }
+        let car_y = shaft_top + SHAFT_PAD + (ride + 0.5) * board.step
+        rippope.draw_prop(mut v, "lift_car", 0, look.props, "lift_car", ui.Rect { x: LIFT_X + 39.5 - 20.0 * k, y: car_y - 27.0 * k, w: 40.0 * k, h: 54.0 * k })
+        rippope.draw_prop(mut v, "lift_crown", 0, look.props, "lift_crown", ui.Rect { x: LIFT_X, y: LIFT_TOP, w: LIFT_W, h: CROWN_H })
+        rippope.draw_prop(mut v, "lift_base", 0, look.props, "lift_base", ui.Rect { x: LIFT_X, y: shaft_top + shaft_h - 4.0, w: LIFT_W, h: PLINTH_H })
+        v.col("lift_needle", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = rippope.Mesh.new(1.0)
+            push_needle(mut m, dial_angle(ride, all.len()) + if look.still { 0.0 } else { rippope.wave(look.now_ns, 1300, 0.0) * 0.008 })
+            v.tris(m.tris)
+        }
+        v.col("lift_writing", ui.Box { w: .Fill, h: .Fill }) { v =>
+            for i in 0..all.len() {
+                paint_lift_floor(s, world, all[i], board.floor_at(i), mut v)
+                let a = dial_angle(i.to_f32(), all.len())
+                let here = all[i] == s.view_floor
+                let spot = around(LIFT_X + 110.0, LIFT_TOP + 97.0, 53.0, a)
+                write_at(mut v, if i == 0 { "G" } else { "${c.floors[all[i]].depth}" }, spot.x, spot.y,
+                    if here { 13.0 } else { 11.0 }, if here { rippope.FACE_DISPLAY } else { rippope.FACE_LABEL }, rippope.rgb(if here { 0x9E3A24u32 } else { FADED }))
+            }
+        }
+        let press = press_style(mut v, 5.0)
+        for i in 0..all.len() {
+            press_at(mut v, "lift_floor", all[i], board.floor_at(i), press, .Map { msg: .View { floor: all[i] } })
+        }
+    }
+}
+
+/// Where on the dial, in radians, floor `i` of `floors` is: the ground floor on the left, the deepest on the right.
+priv fn dial_angle(i: f32, floors: u64) -> f32 {
+    let along = if floors > 1 { i / (floors - 1).to_f32() } else { 0.5 }
+    2.83 - 2.52 * along
+}
+
+/// `r` away from `(x, y)` in the direction `a`, which turns against the clock.
+priv fn around(x: f32, y: f32, r: f32, a: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(x + r * std.f32.cos(a), y - r * std.f32.sin(a))
+}
+
+/// The hand of the dial, with a ring near its end like that of an old watch.
+priv fn push_needle(mut m: rippope.Mesh, angle: f32) {
+    let ink = rippope.rgb(SEPIA)
+    let brass = rippope.rgb(0xE6B04Fu32)
+    let (x, y) = (LIFT_X + 110.0, LIFT_TOP + 96.0)
+    let hub = ui.canvas.Pt.new(x, y)
+    let ring = around(x, y, 31.0, angle)
+    push_beam(mut m, hub, around(x, y, 28.0, angle), 1.3, ink)
+    push_beam(mut m, around(x, y, 34.4, angle), around(x, y, 43.0, angle), 0.9, ink)
+    let turns: u64 = 14
+    for i in 0..turns {
+        let a = i.to_f32() * 6.2832 / turns.to_f32()
+        let b = (i + 1).to_f32() * 6.2832 / turns.to_f32()
+        push_beam(mut m, around(ring.x, ring.y, 3.4, a), around(ring.x, ring.y, 3.4, b), 0.8, ink)
+        m.wedge(hub, around(x, y, 4.6, a), around(x, y, 4.6, b), ink, ink, ink)
+    }
+    for i in 0..turns {
+        let a = i.to_f32() * 6.2832 / turns.to_f32()
+        let b = (i + 1).to_f32() * 6.2832 / turns.to_f32()
+        m.wedge(hub, around(x, y, 3.0, a), around(x, y, 3.0, b), brass, brass, brass)
+    }
+}
+
+/// The enamel plate of a floor with its button. Where there is room, it also says how much is open there.
+priv fn paint_lift_floor(s: State, world: rippope.World, fi: u64, at: ui.Rect, mut v: ui.View<rippope.Msg>) {
+    let c = world.campaign
+    let f = c.floors[fi]
+    let here = fi == s.view_floor
+    let open = c.floor_open(fi)
+    let (solved, avail, total) = c.floor_status_summary(fi)
+    let sepia = rippope.rgb(SEPIA)
+    let ink = if open { sepia } else { rippope.rgb(0x7B6A55u32) }
+    let mid = at.y + at.h * 0.5
+    let tall = at.h > 34.0
+
+    rippope.slab(mut v, at.x + 0.5, at.y + 1.8, at.w, at.h, ui.Color.with_alpha(sepia, 0.55), 5.0)
+    let _ = v.paint_rect(ui.PaintRect {
+        at, fill: rippope.rgb(if here { GILT } else if !open { 0xD5C9B1u32 } else if s.hovered_floor == .Some(fi) { 0xFFF8E6u32 } else { PAPER }), radius: 5.0,
+        border_w: if here { 1.8 } else { 1.2 }, border_color: rippope.rgb(if here { 0x6E3A1Bu32 } else { BRASS }),
+    })
+    // The button
+    let r = if tall { 14.0 } else { std.num.min(at.h * 0.5 - 1.5, 10.0) }
+    let bx = at.x + r + 3.5
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: bx - r, y: mid - r, w: r * 2.0, h: r * 2.0 }, fill: rippope.rgb(if here { 0x9E3A24u32 } else { 0x3B2A20u32 }), radius: r,
+        border_w: if tall { 2.0 } else { 1.4 }, border_color: rippope.rgb(0xD9A548u32),
+    })
+    write_at(mut v, f.lift_name(), bx, mid, if tall { 13.5 } else { 10.6 }, rippope.FACE_DISPLAY, rippope.rgb(0xFFF1CFu32))
+
+    let x = bx + r + 6.0
+    let wide = at.x + at.w - 6.0 - x
+    let name = c.floor_stratum_family(fi, world.lib)
+    if name.is_empty() {
+        name = f.lift_name()
+    }
+    if !tall {
+        write_in(mut v, name, x, mid, wide, [13.0, 12.0, 11.0, 10.2], rippope.FACE_DISPLAY, ink)
+    } else {
+        write_in(mut v, name, x, at.y + 14.0, wide, [15.0, 13.5, 12.0], rippope.FACE_DISPLAY, ink)
+        let state = if !open { "Sealed" } else if avail > 0 { "${avail} open" } else { "All cleared" }
+        write_in(mut v, state, x, at.y + 30.5, wide, [13.0], rippope.FACE_LABEL_ITALIC, rippope.rgb(if here { 0x5A3A14u32 } else { FADED }))
+    }
+    if solved > 0 && total > 0 {
+        // What is cleared, along the lower edge
+        let share = solved.to_f32() / total.to_f32()
+        rippope.slab(mut v, x, at.y + at.h - 4.2, wide * share, 2.0, rippope.rgb(LEAF), 1.0)
+    }
+}
+
+/// The finger post at the lower left, with a board for each of `districts`. The one that is `chosen` points nowhere, the
+/// others to the side of it that they are on.
+fn draw_finger_post(world: rippope.World, look: rippope.Look, districts: Vec<u64>, chosen: u64, h: f32, mut v: ui.View<rippope.Msg>) {
+    let n = districts.len()
+    if n == 0 {
+        return
+    }
+    let top = h - post_height(n)
+    let (from, _) = london_plate_uv(chosen)
+    let tips: Vec<i64> = []
+    for ci in districts {
+        let (u, _) = london_plate_uv(ci)
+        tips.push(if ci == chosen { 0i64 } else if u < from { -1i64 } else { 1i64 })
+    }
+    v.stack("finger_post", ui.Box { w: .Fill, h: .Fill }) { v =>
+        rippope.draw_prop(mut v, "post_lamp", 0, look.props, "sign_lamp", ui.Rect { x: POST_X - 36.0, y: top, w: 72.0, h: 420.0 })
+        for i in 0..n {
+            let at = board_at(n, i, tips[i], h)
+            let art = if tips[i] == 0 { "sign_here" } else if tips[i] < 0 { "sign_left" } else { "sign_right" }
+            rippope.draw_prop(mut v, "post_board", i, look.props, art, at)
+            rippope.draw_prop(mut v, "post_badge", i, look.props, rippope.badge_name(districts[i]), ui.Rect { x: board_text_x(at, tips[i]) - 33.0, y: at.y + 5.5, w: 29.0, h: 29.0 })
+        }
+        v.col("post_light", ui.Box { w: .Fill, h: .Fill }) { v =>
+            let m = rippope.Mesh.new(1.0)
+            let flicker = if look.still { 0.0 } else { rippope.wave(look.now_ns, 2300, 0.0) * 0.03 + rippope.wave(look.now_ns, 710, 0.4) * 0.015 }
+            m.glow(POST_X, top + 40.0, 46.0, rippope.rgb(0xFFC24Au32), 0.34 + flicker)
+            v.tris(m.tris)
+        }
+        v.col("post_writing", ui.Box { w: .Fill, h: .Fill }) { v =>
+            for i in 0..n {
+                let ci = districts[i]
+                let at = board_at(n, i, tips[i], h)
+                if !look.props.has("sign_right") {
+                    rippope.slab(mut v, at.x + 3.0, at.y + 3.0, at.w - 6.0, at.h - 6.0, rippope.rgb(PAPER), 3.0)
+                }
+                let x = board_text_x(at, tips[i])
+                let open = world.campaign.chapter_available_count(ci)
+                let band = london_district_rating_band(ci)
+                write_in(mut v, district_short_name(world, ci), x, at.y + 12.9, 136.0, [14.0, 12.8], rippope.FACE_DISPLAY, rippope.rgb(SEPIA))
+                write_in(mut v, if open > 0 { "${open} open · ${band}" } else { band }, x, at.y + 26.0, 136.0, [12.0, 11.2], rippope.FACE_LABEL_ITALIC, rippope.rgb(FADED))
+            }
+        }
+        let press = press_style(mut v, 3.0)
+        for i in 0..n {
+            let at = board_at(n, i, tips[i], h)
+            let face = ui.Rect { x: at.x + if tips[i] < 0 { 18.0 } else { 8.0 }, y: at.y + 6.0, w: at.w - 26.0, h: at.h - 13.0 }
+            press_at(mut v, "post_route", districts[i], face, press, .Map { msg: .SelectChapter { chapter: districts[i], enter: false } })
+        }
+    }
+}
+
+/// Where the writing on a board begins. The emblem is to the left of it, clear of the board's point.
+priv fn board_text_x(at: ui.Rect, tip: i64) -> f32 {
+    at.x + if tip < 0 { 52.0 } else { 46.0 }
+}

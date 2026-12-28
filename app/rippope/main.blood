@@ -20,10 +20,12 @@ priv fn use_font(mut sh: ui.Window, face: u8, spec: str) -> bool needs { ui.Wind
 /// Registers the bundled faces and measures the code font.
 priv fn setup_fonts(mut sh: ui.Window) -> (u8, u8, f32) needs { ui.WindowHost, render.Host } {
     // Headings fall back to the system face if this is missing.
-    let _ = use_font(mut sh, FACE_DISPLAY, "resources/fonts/Grenze-SemiBold.ttf")
-    // Its default figures are old-style, which turns "C++20" into "C++2o".
-    let _ = sh.font_features(FACE_DISPLAY, "lnum=1")
-    render.font_features(FACE_DISPLAY, "lnum=1")
+    for (face, file) in [(FACE_DISPLAY, "Grenze-SemiBold"), (FACE_LABEL, "Grenze-Medium"), (FACE_LABEL_ITALIC, "Grenze-MediumItalic")] {
+        let _ = use_font(mut sh, face, "resources/fonts/${file}.ttf")
+        // Its default figures are old-style, which turns "C++20" into "C++2o".
+        let _ = sh.font_features(face, "lnum=1")
+        render.font_features(face, "lnum=1")
+    }
     let face = ui.FACE_MONO
     if use_font(mut sh, ui.FACE_USER, "resources/fonts/FiraCode-Regular.ttf") {
         face = ui.FACE_USER
@@ -121,6 +123,7 @@ priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { 
     let app = AppState.new(face, char_w)
     app.look.output_face = output_face
     app.look.math_faces = setup_math_faces(mut sh)
+    app.look.paper_faces = MathFaces { prose: FACE_LABEL, line: 1.28, prose_rise: baseline_rise(sh, FACE_LABEL), ..app.look.math_faces }
     app.look.hero_art = load_hero_art(mut sh, mut r)
     app.look.foe_art = load_foe_art(mut sh, mut r)
     app.look.props = load_prop_art(mut sh, mut r)

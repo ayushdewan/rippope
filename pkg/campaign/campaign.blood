@@ -74,6 +74,11 @@ pub fn Floor.z_level(f: Floor) -> i64 {
     0i64 - f.depth.to_i64()
 }
 
+/// What the buttons of the lift call the floor: `"G"` for the ground floor, `"B2"` two floors below it.
+pub fn Floor.lift_name(f: Floor) -> str {
+    if f.depth == 0 { "G" } else { "B${f.depth}" }
+}
+
 /// True on the Red Hook Factory Floor (`Z = 0` of the opening chapter): training ground with looms, no demons.
 pub fn Floor.is_training_floor(f: Floor) -> bool {
     f.chapter == 0 && f.depth == 0
@@ -433,6 +438,23 @@ pub fn State.floor_stratum(s: State, floor: u64, lib: content.Library) -> str {
         return s.strata[floor].clone()
     }
     compute_floor_stratum(s.floors[floor], lib)
+}
+
+/// What `floor` is called in full, e.g. `"B9: Subterranean Viaduct"` or `"Ground floor · CF 800–1100"`.
+pub fn State.floor_title(s: State, floor: u64, lib: content.Library) -> str {
+    if floor >= s.floors.len() {
+        return ""
+    }
+    let f = s.floors[floor]
+    let called = s.floor_stratum(floor, lib)
+    let level = if f.depth == 0 { "Ground floor" } else { f.lift_name() }
+    if called.is_empty() {
+        level
+    } else if f.depth > 0 && called.starts_with("${level}:") {
+        called
+    } else {
+        "${level} · ${called}"
+    }
 }
 
 /// Normalized stratum family for `floor` (e.g. `"Syntax Looms"`, `"CSES Introductory"`, `"CF 800–1100"`).

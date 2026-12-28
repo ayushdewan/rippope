@@ -13,8 +13,8 @@ pub struct DistrictPlate {
 const PLATE_H: f32 = 37.0
 /// Between a marker and the plate over it.
 const PLATE_LIFT: f32 = 14.0
-/// The sign of the district's state on the left of a plate, and the margins.
-const PLATE_AROUND: f32 = 38.0
+/// The district's emblem on the left of a plate, and the cleft end on the right.
+const PLATE_AROUND: f32 = 54.0
 
 /// What kind of problems a district holds, in a word or two.
 pub fn district_topic(chapter: u64) -> str {
@@ -91,13 +91,12 @@ priv fn rects_touch(a: ui.Rect, b: ui.Rect, gap: f32) -> bool {
 /// What the panels over the city cover: the title, the open districts, the folio and the way back.
 priv fn city_panels(s: State, world: rippope.World, w: f32, h: f32) -> Vec<ui.Rect> {
     let hops = rail_district_hops(world, world.campaign.floors[s.view_floor].chapter, true).len()
-    let list_h = 52.0 + hops.to_f32() * 44.5
     let out: Vec<ui.Rect> = [ui.Rect { x: 16.0, y: 14.0, w: 418.0, h: 70.0 }, ui.Rect { x: w - MAP_FOLIO_W - 16.0, y: h - 238.0, w: MAP_FOLIO_W, h: 222.0 }]
-    if hops > 0 {
-        out.push(ui.Rect { x: 16.0, y: h - 16.0 - list_h, w: MAP_SIDEBAR_W, h: list_h })
+    for post in post_rects(hops, h) {
+        out.push(post)
     }
     if s.close {
-        out.push(ui.Rect { x: w - 144.0, y: 14.0, w: 128.0, h: 42.0 })
+        out.push(ui.Rect { x: w - 172.0, y: 14.0, w: 156.0, h: 42.0 })
     }
     out
 }
@@ -226,11 +225,11 @@ pub fn plate_at(plates: Vec<DistrictPlate>, x: f32, y: f32) -> Option<u64> {
 // How they look
 
 priv fn plate_name_font() -> ui.Font {
-    rippope.font(14.0, rippope.FACE_DISPLAY)
+    rippope.font(14.5, rippope.FACE_DISPLAY)
 }
 
 priv fn plate_line_font() -> ui.Font {
-    rippope.font(11.2, ui.FACE_SEMIBOLD)
+    rippope.font(12.6, rippope.FACE_LABEL_ITALIC)
 }
 
 /// The second line of a plate; `more` adds how hard the problems are.
@@ -263,67 +262,76 @@ fn shown_plates(s: State, world: rippope.World, seen: ui.Rect, w: f32, h: f32, m
     district_plates(wide, slim, seen, city_panels(s, world, w, h), w, h)
 }
 
-/// Paints either all plates but the one of the district under the pointer or, `on_top`, only that one. It goes on a layer
-/// of its own, or the writing on the plates beneath would show through.
-fn paint_district_plates(s: State, world: rippope.World, plates: Vec<DistrictPlate>, on_top: bool, w: f32, mut v: ui.View<rippope.Msg>) {
-    let chosen = world.campaign.floors[s.view_floor].chapter
+/// Draws either all plates but the one of the district under the pointer or, `on_top`, only that one: ribbons of paper that
+/// the city shows through, each with the district's emblem at one end. What is under the pointer or chosen is solid.
+fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, plates: Vec<DistrictPlate>, on_top: bool, w: f32) {
+    let c = world.campaign
+    let chosen = c.floors[s.view_floor].chapter
+    let layer: u64 = if on_top { 1 } else { 0 }
+    let shown: Vec<DistrictPlate> = []
     for p in plates {
         if (s.hovered_chapter == .Some(p.chapter)) == on_top {
-            paint_district_plate(world, p, p.chapter == chosen, on_top, w, mut v)
+            let at = p.at
+            if on_top && p.chapter != chosen {
+                // It has more to say now.
+                let need = plate_width(world, p.chapter, true, mut v)
+                at = ui.Rect { x: std.num.clamp(at.x - (need - at.w) * 0.5, 12.0, std.num.max(w - need - 12.0, 12.0)), y: at.y, w: need, h: at.h }
+            }
+            shown.push(DistrictPlate { at, ..p })
+        }
+    }
+    v.col_at("plate_ribbons", layer, ui.Box { w: .Fill, h: .Fill }) { v =>
+        let m = rippope.Mesh.new(1.0)
+        for p in shown {
+            let open = c.chapter_open(p.chapter)
+            let paper = rippope.rgb(if p.chapter == chosen { GILT } else if !open { 0xD5C9B1u32 } else if c.chapter_cleared(p.chapter) { 0xDCEBCDu32 } else { PAPER })
+            let solid = on_top || p.chapter == chosen
+            push_ribbon(mut m, p.at, ui.Color.with_alpha(paper, if solid { 0.95 } else { 0.70 }), solid)
+        }
+        v.tris(m.tris)
+    }
+    for p in shown {
+        let at = ui.Rect { x: p.at.x, y: p.at.y, w: PLATE_H, h: PLATE_H }
+        rippope.draw_prop_tinted(mut v, if on_top { "plate_badge_top" } else { "plate_badge" }, p.chapter, look.props, rippope.badge_name(p.chapter), at, if c.chapter_open(p.chapter) { 1.0 } else { 0.6 })
+    }
+    v.col_at("plate_writing", layer, ui.Box { w: .Fill, h: .Fill }) { v =>
+        for p in shown {
+            let (at, x) = (p.at, p.at.x + PLATE_H + 4.0)
+            if !c.chapter_open(p.chapter) {
+                paint_padlock(mut v, at.x + PLATE_H - 11.0, at.y + PLATE_H - 13.0, rippope.rgb(SEPIA))
+            }
+            let _ = v.paint_text(district_crest_name(world, p.chapter), ui.PaintText {
+                at: ui.Rect { x, y: at.y + 1.6, w: at.w - PLATE_H, h: 19.0 }, color: rippope.rgb(SEPIA), font: plate_name_font(),
+            })
+            let line = fitted(mut v, plate_line(world, p.chapter, on_top || p.chapter == chosen), plate_line_font(), at.w - PLATE_AROUND + 3.0)
+            let _ = v.paint_text(line, ui.PaintText {
+                at: ui.Rect { x, y: at.y + 17.2, w: at.w - PLATE_H, h: 17.0 }, color: rippope.rgb(0x4F3521u32), font: plate_line_font(),
+            })
         }
     }
 }
 
-priv fn paint_district_plate(world: rippope.World, plate: DistrictPlate, chosen: bool, hovered: bool, w: f32, mut v: ui.View<rippope.Msg>) {
-    let ci = plate.chapter
-    let open = world.campaign.chapter_open(ci)
-    let passed = open && world.campaign.chapter_cleared(ci)
-    let gold = rippope.rgb(0xF0C878u32)
-    let shade = rippope.rgb(0x120C0Au32)
-
-    let at = plate.at
-    if hovered && !chosen {
-        let need = plate_width(world, ci, true, mut v)
-        at = ui.Rect { x: std.num.clamp(at.x - (need - at.w) * 0.5, 12.0, std.num.max(w - need - 12.0, 12.0)), y: at.y, w: need, h: at.h }
-    }
-    let (fill, edge, name_ink, line_ink) = if passed {
-        (rippope.rgb(0x1D4433u32), rippope.rgb(0x9BD3AEu32), rippope.rgb(0xF4FBEFu32), rippope.rgb(0xB9E2C5u32))
-    } else if open {
-        (rippope.rgb(0x7A2A1Cu32), gold, rippope.rgb(0xFFF4DEu32), rippope.rgb(0xFFD98Fu32))
-    } else {
-        (rippope.rgb(0x1B1520u32), rippope.rgb(0xA08A68u32), rippope.rgb(0xF3E8D2u32), rippope.rgb(0xCDBFA6u32))
-    }
-
-    rippope.slab(mut v, at.x - 1.0, at.y + 2.5, at.w + 2.0, at.h + 1.5, ui.Color.with_alpha(shade, 0.42), 6.0)
-    if chosen || hovered {
-        rippope.slab(mut v, at.x - 3.0, at.y - 3.0, at.w + 6.0, at.h + 6.0, shade, 7.0)
-    }
-    let _ = v.paint_rect(ui.PaintRect {
-        at, fill, radius: 5.0,
-        border_w: if chosen || hovered { 2.2 } else { 1.5 },
-        border_color: if chosen || hovered { gold } else { edge },
-    })
-    let _ = v.paint_rect(ui.PaintRect {
-        at: ui.Rect { x: at.x + 3.5, y: at.y + 3.5, w: at.w - 7.0, h: at.h - 7.0 },
-        fill: ui.Color.with_alpha(fill, 0.0), radius: 2.5, border_w: 0.7, border_color: ui.Color.with_alpha(edge, 0.34),
-    })
-
-    let mid = at.y + at.h * 0.5
-    if passed {
-        let _ = v.paint_text("✓", ui.PaintText { at: ui.Rect { x: at.x + 9.0, y: mid - 9.0, w: 14.0, h: 18.0 }, color: edge, font: rippope.font(13.5, ui.FACE_BOLD) })
-    } else if open {
-        let _ = v.paint_text("◆", ui.PaintText { at: ui.Rect { x: at.x + 9.0, y: mid - 8.5, w: 14.0, h: 17.0 }, color: gold, font: rippope.font(12.5, ui.FACE_BOLD) })
-    } else {
-        paint_padlock(mut v, at.x + 10.5, mid - 6.0, edge)
-    }
-    let x = at.x + 27.0
-    let _ = v.paint_text(district_crest_name(world, ci), ui.PaintText {
-        at: ui.Rect { x, y: at.y + 2.0, w: at.w - 28.0, h: 18.0 }, color: name_ink, font: plate_name_font(),
-    })
-    let line = fitted(mut v, plate_line(world, ci, chosen || hovered), plate_line_font(), at.w - PLATE_AROUND + 3.0)
-    let _ = v.paint_text(line, ui.PaintText {
-        at: ui.Rect { x, y: at.y + 18.5, w: at.w - 28.0, h: 15.0 }, color: line_ink, font: plate_line_font(),
-    })
+/// A ribbon of `paper` that comes out from behind the emblem at the left of `at` and ends in a cleft.
+priv fn push_ribbon(mut m: rippope.Mesh, at: ui.Rect, paper: ui.Color, bold: bool) {
+    let (x0, x1) = (at.x + PLATE_H * 0.5, at.x + at.w)
+    let (y0, y1) = (at.y + 2.5, at.y + at.h - 2.5)
+    let mid = (y0 + y1) * 0.5
+    let cleft = x1 - 7.0
+    let shade = ui.Color.with_alpha(rippope.rgb(0x120C0Au32), if bold { 0.42 } else { 0.26 })
+    m.soft_quad(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(cleft, y1), ui.canvas.Pt.new(cleft + 1.0, y1 + 3.0), ui.canvas.Pt.new(x0, y1 + 3.0), shade, shade, ui.Color.with_alpha(shade, 0.0), ui.Color.with_alpha(shade, 0.0))
+    m.soft_quad(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(cleft, y0), ui.canvas.Pt.new(cleft, y1), ui.canvas.Pt.new(x0, y1), paper, paper, paper, paper)
+    m.soft_tri(ui.canvas.Pt.new(cleft, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(cleft, mid), paper, paper, paper)
+    m.soft_tri(ui.canvas.Pt.new(cleft, mid), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(cleft, y1), paper, paper, paper)
+    let ink = rippope.rgb(if bold { SEPIA } else { 0x4A3524u32 })
+    let half: f32 = if bold { 1.1 } else { 0.8 }
+    push_beam(mut m, ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1 + half, y0), half, ink)
+    push_beam(mut m, ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(cleft, mid), half, ink)
+    push_beam(mut m, ui.canvas.Pt.new(cleft, mid), ui.canvas.Pt.new(x1, y1), half, ink)
+    push_beam(mut m, ui.canvas.Pt.new(x1 + half, y1), ui.canvas.Pt.new(x0, y1), half, ink)
+    // A gold thread along both hems
+    let thread = ui.Color.with_alpha(rippope.rgb(BRASS), if bold { 0.95 } else { 0.70 })
+    push_beam(mut m, ui.canvas.Pt.new(x0, y0 + 2.6), ui.canvas.Pt.new(x1 - 4.4, y0 + 2.6), 0.45, thread)
+    push_beam(mut m, ui.canvas.Pt.new(x0, y1 - 2.6), ui.canvas.Pt.new(x1 - 4.4, y1 - 2.6), 0.45, thread)
 }
 
 /// The markers on the districts, and what joins each to its plate.
@@ -344,7 +352,7 @@ fn build_district_marks(s: State, world: rippope.World, look: rippope.Look, plat
         let core = if open && world.campaign.chapter_cleared(ci) {
             rippope.rgb(0x4FA777u32)
         } else if open {
-            rippope.rgb(0xD0432Bu32)
+            rippope.rgb(0xFFF1CFu32)
         } else {
             rippope.rgb(0x8C7C68u32)
         }

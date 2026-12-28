@@ -737,7 +737,7 @@ priv fn let_settle(mut app: AppState, mut sh: ui.Window, mut w: ui.Scene<Msg>, f
     }
 }
 
-test "in the window, the wheel rides through the floors over the building and the stops of its rail" {
+test "in the window, the wheel rides through the floors over the building and its lift board" {
     provide { std.sys.Host, ui.WindowHost } {
         let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
         let app = AppState.new(ui.FACE_MONO, 9.0)
@@ -754,34 +754,31 @@ test "in the window, the wheel rides through the floors over the building and th
         let_settle(mut app, mut sh, mut w, 30)
         assert app.map.view_floor == 1
 
-        // Over a stop of the rail it does the same, and a click there still goes to that floor.
-        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 225.0, dy: 40.0 })
+        // Over a floor of the lift board it does the same, and a click there still calls the lift to that floor.
+        let lift = rippope.map.lift_board(11, 840.0 - TOP_BAR_H - LINTEL_H)
+        let first = lift.floor_at(1)
+        let (x, y) = (first.x + 60.0, first.y + 10.0 + TOP_BAR_H + LINTEL_H)
+        w.input(mut app, ui.Input.Wheel { x, y, dy: 40.0 })
         let_settle(mut app, mut sh, mut w, 60)
         assert app.map.view_floor == 2 && !app.map.close
-        w.input(mut app, ui.Input.Down { x: 110.0, y: 225.0 })
-        w.input(mut app, ui.Input.Up { x: 110.0, y: 225.0 })
+        w.input(mut app, ui.Input.Down { x, y })
+        w.input(mut app, ui.Input.Up { x, y })
         let_settle(mut app, mut sh, mut w, 60)
         assert app.map.view_floor == 1 && app.map.close
-
-        // The list of all floors scrolls instead, so that another one than the first is at its top.
-        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 440.0, dy: 60.0 })
-        let_settle(mut app, mut sh, mut w, 30)
-        assert app.map.view_floor == 1
-        w.input(mut app, ui.Input.Down { x: 110.0, y: 412.0 })
-        w.input(mut app, ui.Input.Up { x: 110.0, y: 412.0 })
-        let_settle(mut app, mut sh, mut w, 30)
-        assert app.map.view_floor >= 2
-        // Down to its end, where the deepest floor is.
-        w.input(mut app, ui.Input.Wheel { x: 110.0, y: 440.0, dy: 900.0 })
-        let_settle(mut app, mut sh, mut w, 30)
-        w.input(mut app, ui.Input.Down { x: 110.0, y: 572.0 })
-        w.input(mut app, ui.Input.Up { x: 110.0, y: 572.0 })
+        // The deepest floor is on it too, without any scrolling.
+        w.input(mut app, ui.Input.Down { x, y: y + lift.step * 9.0 })
+        w.input(mut app, ui.Input.Up { x, y: y + lift.step * 9.0 })
         let_settle(mut app, mut sh, mut w, 60)
         assert app.map.view_floor == 10 && app.map.close
         // The folio lets the wheel through to the building behind it.
         w.input(mut app, ui.Input.Wheel { x: 1100.0, y: 700.0, dy: -40.0 })
         let_settle(mut app, mut sh, mut w, 60)
         assert app.map.view_floor == 9 && app.map.close
+        // The lowest board of the finger post leads to another building.
+        w.input(mut app, ui.Input.Down { x: 119.0, y: 806.0 })
+        w.input(mut app, ui.Input.Up { x: 119.0, y: 806.0 })
+        let_settle(mut app, mut sh, mut w, 90)
+        assert app.world.campaign.floors[app.map.view_floor].chapter != 0 && app.map.lens == .Cutaway
         sh.close()
     }
 }

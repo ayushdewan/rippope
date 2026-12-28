@@ -411,8 +411,8 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ho
     let brass = rippope.rgb(0xA6752Au32)
 
     let name_font = rippope.font(if card.at.w > 160.0 { 13.2 } else { 12.0 }, rippope.FACE_DISPLAY)
-    let grade_font = rippope.font(11.0, ui.FACE_BOLD)
-    let kind_font = rippope.font(if card.at.w > 160.0 { 10.8 } else { 10.4 }, ui.FACE_MEDIUM)
+    let grade_font = rippope.font(12.4, rippope.FACE_DISPLAY)
+    let kind_font = rippope.font(if card.at.w > 160.0 { 12.6 } else { 12.2 }, rippope.FACE_LABEL_ITALIC)
     let kinds: Vec<str> = []
     for kind in c.machine_kinds(card.floor, card.machine) {
         kinds.push(spelled(kind))
@@ -501,9 +501,9 @@ fn paint_machine_list(s: State, world: rippope.World, list: MachineList, mut v: 
     rippope.slab(mut v, at.x + 1.5, at.y + 3.0, at.w, at.h, ui.Color.with_alpha(sepia, 0.42), 5.0)
     let _ = v.paint_rect(ui.PaintRect { at, fill: paper, radius: 5.0, border_w: 2.0, border_color: crimson })
 
-    let name_font = rippope.font(12.0, ui.FACE_SEMIBOLD)
-    let grade_font = rippope.font(11.0, ui.FACE_BOLD)
-    let kind_font = rippope.font(10.4, ui.FACE_MEDIUM)
+    let name_font = rippope.font(13.4, rippope.FACE_DISPLAY)
+    let grade_font = rippope.font(12.4, rippope.FACE_DISPLAY)
+    let kind_font = rippope.font(12.2, rippope.FACE_LABEL_ITALIC)
     for i in 0..list.count {
         let idx = list.first + i
         let p = world.lib.problems[idx]

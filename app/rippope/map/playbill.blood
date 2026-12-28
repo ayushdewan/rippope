@@ -1,0 +1,260 @@
+/// What is printed on paper over the map: the title in the upper left corner and the bill of the chosen district or
+/// problem in the lower right one, with the ticket that lets one in.
+namespace rippope.map
+
+const MAP_FOLIO_W: f32 = 396.0
+const STAMP_SIZE: f32 = 12.8
+/// Room for writing between the rules at both sides of the bill.
+const BILL_TEXT_W: f32 = MAP_FOLIO_W - 48.0
+
+/// `text` stamped onto the paper in `ink`.
+priv fn stamp(mut v: ui.View<rippope.Msg>, ix: u64, text: str, ink: ui.Color) {
+    let rim = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(ink, 0.08)), border: .Some(ui.Color.with_alpha(ink, 0.70)), border_w: 1.2, radius: 4.0, pad: ui.Insets.xy(7.0, 1.0),
+    })
+    v.row_at("stamp", ix, ui.Box { w: .Hug, h: .Hug, align: .Center, style: rim }) { v =>
+        v.text("stamped", text, v.style(rippope.text_style(ink, STAMP_SIZE, rippope.FACE_DISPLAY)))
+    }
+}
+
+/// A button for something one might do besides going in.
+priv fn aside_style() -> ui.Style {
+    ui.Style {
+        color: .Some(rippope.rgb(FADED)),
+        hover_color: .Some(rippope.rgb(SEPIA)),
+        font: rippope.font(14.5, rippope.FACE_LABEL),
+        bg: .Some(ui.Color.with_alpha(rippope.rgb(GILT), 0.0)),
+        hover_bg: .Some(ui.Color.with_alpha(rippope.rgb(GILT), 0.42)),
+        pressed_bg: .Some(ui.Color.with_alpha(rippope.rgb(GILT), 0.75)),
+        border: .Some(ui.Color.with_alpha(rippope.rgb(BRASS), 0.72)),
+        hover_border: .Some(rippope.rgb(BRASS)),
+        border_w: 1.2,
+        radius: 5.0,
+        pad: ui.Insets.xy(10.0, 4.5),
+    }
+}
+
+/// Which building or part of London this is, on a plate in the upper left corner.
+priv fn draw_floating_crest(s: State, world: rippope.World, look: rippope.Look, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
+    let c = world.campaign
+    let sepia = rippope.rgb(SEPIA)
+    let plate = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(rippope.rgb(PAPER), 0.90)),
+        border: .Some(rippope.rgb(BRASS)),
+        border_w: 1.8,
+        radius: 6.0,
+        shadow_blur: 10.0,
+        shadow_dy: 3.0,
+        shadow_alpha: 0.30,
+        pad: ui.Insets.xy(12.0, 7.0),
+    })
+    let title_st = v.style(rippope.text_style(sepia, 22.0, rippope.FACE_DISPLAY))
+    let sub_st = v.style(rippope.text_style(rippope.rgb(FADED), 14.5, rippope.FACE_LABEL_ITALIC))
+    // In a building it is this floor that counts; in the city, all of it.
+    let (cleared, open_here, rooms_here) = c.floor_status_summary(s.view_floor)
+    let state = if s.lens == .London {
+        "${c.open_problem_count()} open"
+    } else if !c.floor_open(s.view_floor) {
+        "Sealed"
+    } else if open_here > 0 {
+        "${open_here} open"
+    } else {
+        "${cleared}/${rooms_here} cleared"
+    }
+    let (title, sub) = if s.lens == .London {
+        ("Victorian London Atlas", "${district_title(world, floor.chapter)} · Drag to look around")
+    } else {
+        let at = c.floor_title(s.view_floor, world.lib)
+        (district_title(world, floor.chapter), if floor.is_training_floor() { "${at} · No demons" } else { at })
+    }
+
+    v.col("hud_crest_slot", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: 16.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { v =>
+        v.row("map_hdr", ui.Box { w: .Hug, h: .Hug, max_w: 440.0, align: .Center, gap: 11.0, style: plate }) { v =>
+            if s.lens != .London {
+                if look.props.images.lookup(rippope.badge_name(floor.chapter)) is .Some(emblem) {
+                    v.image("crest_badge", ui.Size { w: 44.0, h: 44.0 }, emblem)
+                }
+            }
+            v.col("crest_words", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { v =>
+                v.row("crest_top", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
+                    v.text("realm", title, title_st)
+                    stamp(mut v, 0, state, rippope.rgb(LEAF))
+                }
+                v.text("topic", sub, sub_st)
+            }
+        }
+    }
+}
+
+/// The one button in the top right corner: back to London from a building, and back to all of London from a part of it.
+priv fn draw_back_button(s: State, look: rippope.Look, mut v: ui.View<rippope.Msg>) {
+    if s.lens == .London && !s.close {
+        return
+    }
+    v.col("hud_back_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets { left: 0.0, top: 14.0, right: 16.0, bottom: 0.0 } }) { v =>
+        if s.lens == .London {
+            ticket(mut v, look, "back_out", "← All of London", 156.0, .Map { msg: .ZoomOut })
+        } else {
+            ticket(mut v, look, "back_london", "← Back to London", 156.0, .Map { msg: .SetLens { lens: .London } })
+        }
+    }
+}
+
+/// The bill in the lower right corner: what there is in the chosen district, or what the chosen problem is about.
+priv fn draw_playbill(s: State, world: rippope.World, look: rippope.Look, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
+    let clip = v.style(ui.Style { clip_children: true })
+    let paper = v.style(ui.Style { opacity: 0.95 })
+    let bare = v.style(if look.props.has("bill_sheet") { ui.Style {} } else { ui.Style { bg: .Some(rippope.rgb(PAPER)), radius: 8.0 } })
+    v.col("hud_folio_slot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 16.0, bottom: 12.0 } }) { v =>
+        v.stack("map_footer", ui.Box { w: .Fixed { pt: MAP_FOLIO_W }, h: .Hug, style: bare }) { v =>
+            v.stack("bill_paper", ui.Box { w: .Fill, h: .Fill, style: paper }) { v =>
+                // The top edge is 56 high. Under it, as much of the sheet as the writing needs shows from below.
+                v.col("bill_rest", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 55.5, right: 0.0, bottom: 0.0 } }) { v =>
+                    v.col("bill_view", ui.Box { w: .Fill, h: .Fill, justify: .End, style: clip }) { v =>
+                        if look.props.images.lookup("bill_sheet") is .Some(sheet) {
+                            // It hangs up out of a box without height, or the bill would grow to hold all of it.
+                            v.col("bill_hem", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 }, justify: .End }) { v =>
+                                v.image("sheet", ui.Size { w: MAP_FOLIO_W, h: 330.0 }, sheet)
+                            }
+                        }
+                    }
+                }
+                rippope.draw_prop(mut v, "bill_top", 0, look.props, "bill_top", ui.Rect { x: 0.0, y: 0.0, w: MAP_FOLIO_W, h: 56.0 })
+            }
+            v.col("bill_writing", ui.Box { w: .Fill, h: .Hug, gap: 7.0, pad: ui.Insets { left: 24.0, top: 31.0, right: 24.0, bottom: 18.0 } }) { v =>
+                if s.lens == .London {
+                    write_district_bill(world, look, floor.chapter, mut v)
+                } else {
+                    write_problem_bill(s, world, look, floor, mut v)
+                }
+            }
+        }
+    }
+}
+
+/// The emblem of `chapter` with a title and a line under it, and up to two stamps on the right.
+priv fn write_bill_head(look: rippope.Look, chapter: u64, title: str, line: str, stamps: Vec<(str, ui.Color)>, mut v: ui.View<rippope.Msg>) {
+    let free = BILL_TEXT_W - 54.0
+    for (text, _) in stamps {
+        free -= v.measure_text(text, rippope.font(STAMP_SIZE, rippope.FACE_DISPLAY)) + 22.0
+    }
+    let font = rippope.font(21.0, rippope.FACE_DISPLAY)
+    for size in [21.0f32, 19.0, 17.0] {
+        font = rippope.font(size, rippope.FACE_DISPLAY)
+        if v.measure_text(title, font) <= free {
+            break
+        }
+    }
+    let title_st = v.style(ui.Style { color: .Some(rippope.rgb(SEPIA)), font })
+    let line_font = rippope.font(14.0, rippope.FACE_LABEL_ITALIC)
+    let line_st = v.style(ui.Style { color: .Some(rippope.rgb(FADED)), font: line_font })
+    v.row("bill_head", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { v =>
+        if look.props.images.lookup(rippope.badge_name(chapter)) is .Some(emblem) {
+            v.image("bill_badge", ui.Size { w: 44.0, h: 44.0 }, emblem)
+        }
+        v.col("bill_names", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { v =>
+            v.row("bill_first", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                v.text("f_title", fitted(mut v, title, font, free), title_st)
+                v.row("bill_stamps", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                    for i in 0..stamps.len() {
+                        let (text, ink) = stamps[i]
+                        stamp(mut v, i, text, ink)
+                    }
+                }
+            }
+            v.text("f_line", fitted(mut v, line, line_font, BILL_TEXT_W - 56.0), line_st)
+        }
+    }
+}
+
+priv fn write_district_bill(world: rippope.World, look: rippope.Look, chapter: u64, mut v: ui.View<rippope.Msg>) {
+    let c = world.campaign
+    let open = c.chapter_open(chapter)
+    let (done, total) = c.chapter_progress(chapter)
+    let floors = c.chapter_floors(chapter).len()
+    let state = if open { ("${c.chapter_available_count(chapter)} open", rippope.rgb(LEAF)) } else { ("Sealed", rippope.rgb(FADED)) }
+    let band = london_district_rating_band(chapter)
+    // Red Hook's says what it is about already.
+    let about = if chapter == 0 { band } else { "${district_topic(chapter)} · ${band}" }
+    write_bill_head(look, chapter, district_title(world, chapter), about, [state], mut v)
+
+    let own = world.lib.chapters[chapter].lore
+    let lore = if own.is_empty() { london_district_lore(chapter) } else { own.clone() }
+    rippope.draw_math_text(mut v, "f_summary", lore, BILL_TEXT_W, 15.0, rippope.rgb(0x3D2C1Fu32), look.paper_faces)
+    if !open {
+        if c.chapter_after(chapter) is .Some(req) {
+            v.text("f_unlock", "Unlocks after Floor 1 of ${district_title(world, req)}", v.style(rippope.text_style(rippope.rgb(0x8E3126u32), 13.5, rippope.FACE_LABEL)))
+        }
+    }
+    v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0 }) { v =>
+        v.col("f_progress", ui.Box { w: .Fixed { pt: 176.0 }, h: .Hug, gap: 4.0 }) { v =>
+            v.text("f_state", "${done} of ${total} cleared · ${floors} floors", v.style(rippope.text_style(rippope.rgb(FADED), 14.0, rippope.FACE_LABEL)))
+            v.col("f_track", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 } }) { v =>
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect { x: 0.0, y: 0.0, w: 176.0, h: 6.0 }, fill: rippope.rgb(0xE3D3B1u32), radius: 3.0, border_w: 1.0, border_color: ui.Color.with_alpha(rippope.rgb(BRASS), 0.8),
+                })
+                if done > 0 {
+                    rippope.slab(mut v, 1.0, 1.0, std.num.max(174.0 * done.to_f32() / total.to_f32(), 4.0), 4.0, rippope.rgb(LEAF), 2.0)
+                }
+            }
+        }
+        ticket(mut v, look, "inspect_cut_btn", "Go inside ↵", 146.0, .Map { msg: .SetLens { lens: .Cutaway } })
+    }
+}
+
+priv fn write_problem_bill(s: State, world: rippope.World, look: rippope.Look, floor: campaign.Floor, mut v: ui.View<rippope.Msg>) {
+    let c = world.campaign
+    let idx = s.selected
+    let p = world.lib.problems[idx]
+    let st = c.status(idx)
+    let trains = floor.is_training_floor()
+    let state = match st {
+        .Solved => ("Cleared", rippope.rgb(LEAF)),
+        .Available => (if trains { "Loom ready" } else { "Ready" }, rippope.rgb(0x8A5A14u32)),
+        .Locked => ("Sealed", rippope.rgb(FADED)),
+    }
+    let rating = if p.rating > 0 { ("CF ${p.rating}", grade_ink(p.rating)) } else { ("Unrated", rippope.rgb(FADED)) }
+    // Where it is, and what it is about
+    let where_: Vec<str> = [if floor.depth == 0 { "Ground floor" } else { floor.lift_name() }]
+    let machine = machine_name(floor.chapter, floor.depth, floor.machine_of(idx))
+    if !machine.is_empty() {
+        where_.push(machine)
+    }
+    let about = std.text.join(topics_of(p), ", ")
+    if !about.is_empty() {
+        where_.push(about)
+    }
+    write_bill_head(look, floor.chapter, p.title, std.text.join(where_, " · "), [rating, state], mut v)
+
+    let way_in = c.way_in(s.view_floor)
+    let hint = if st == .Locked {
+        if way_in is .Some((gate, more)) {
+            let g = c.floors[gate]
+            "This floor is sealed. The way here starts in ${district_short_name(world, g.chapter)}, on ${if g.depth == 0 { "the ground floor" } else { "floor ${g.lift_name()}" }}: clear ${more} more there."
+        } else {
+            "Clear one of the two problems before this one at the same machine to open it."
+        }
+    } else if p.summary.is_empty() {
+        "Read the full problem statement on ${world.site(idx)}."
+    } else {
+        p.summary
+    }
+    rippope.draw_math_text(mut v, "f_summary", hint, BILL_TEXT_W, 15.0, rippope.rgb(0x3D2C1Fu32), look.paper_faces)
+    v.row("foot_actions", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { v =>
+        v.row("foot_utils", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0 }) { v =>
+            let aside = v.style(aside_style())
+            if !p.id.starts_with("redhook/") {
+                v.button_styled("cses_btn", "Statement", aside, .OpenStatement { idx })
+            }
+            v.button_styled("toggle_solved_btn", if st == .Solved { "Unmark" } else { "Mark cleared" }, aside, .MarkCleared { idx })
+        }
+        if st != .Locked {
+            let label = if st == .Solved { "Revisit ↵" } else if trains { "Weave Trial ↵" } else { "Enter Battle ↵" }
+            ticket(mut v, look, "open_node_btn", label, 146.0, .Enter { idx })
+        } else {
+            // Showing the floor that is on show steps away from it, so stay with a problem instead.
+            let msg: Msg = if way_in is .Some((gate, _)) { .View { floor: gate } } else { .PickRoom { idx: c.next_room(s.view_floor) } }
+            ticket(mut v, look, "find_open_btn", "To what is open", 146.0, .Map { msg })
+        }
+    }
+}

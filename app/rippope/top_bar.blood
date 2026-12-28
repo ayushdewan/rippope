@@ -86,90 +86,40 @@ priv fn rail_district_name(s: AppState, chapter: u64) -> str {
     }
 }
 
-/// Active district + stratum/Z-elevation telemetry label and accent color for a floor in Map view.
+/// The district and floor `fi`, and the color that goes with them.
 priv fn floor_telemetry(s: AppState, fi: u64, pal: Palette) -> (str, ui.Color) {
     if s.world.campaign.floors.is_empty() {
-        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
+        return ("Red Hook · Syntax Looms", pal.trim_lit)
     }
     let idx = if fi < s.world.campaign.floors.len() { fi } else { 0u64 }
     let f = s.world.campaign.floors[idx]
-    let district = rail_district_name(s, f.chapter)
-    let stratum = s.world.campaign.floor_stratum(idx, s.world.lib)
-    let family = s.world.campaign.floor_stratum_family(idx, s.world.lib)
-    let (elev, tone) = match f.zone() {
-        .TrainingFloor => (
-            if !stratum.is_empty() { "Z=0 · ${stratum}" } else { "Z=0 · Syntax Looms" },
-            pal.trim_lit,
-        ),
-        .DeepVault => (
-            if f.chapter == 0 {
-                if !stratum.is_empty() {
-                    "Z=${f.z_level()} · ${stratum}"
-                } else {
-                    "Z=${f.z_level()} · B${f.depth}"
-                }
-            } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                "Z=${f.z_level()} · ${family}"
-            } else {
-                "Z=${f.z_level()}"
-            },
-            if f.chapter == 0 { rgb(0xC084FCu32) } else { s.world.hue(f.chapter) },
-        ),
-        .DemonBasement => (
-            if f.chapter == 0 {
-                if !stratum.is_empty() {
-                    "Z=${f.z_level()} · ${stratum}"
-                } else {
-                    "Z=${f.z_level()} · B${f.depth}"
-                }
-            } else if f.depth == 0 {
-                if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                    "Z=0 · ${family}"
-                } else {
-                    "Z=0"
-                }
-            } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
-                "Z=${f.z_level()} · ${family}"
-            } else {
-                "Z=${f.z_level()}"
-            },
-            if f.chapter == 0 { pal.accent } else { s.world.hue(f.chapter) },
-        ),
+    let tone = if f.is_training_floor() {
+        pal.trim_lit
+    } else if f.chapter != 0 {
+        s.world.hue(f.chapter)
+    } else if f.zone() == .DeepVault {
+        rgb(0xC084FCu32)
+    } else {
+        pal.accent
     }
-    ("${district} · ${elev}", tone)
+    ("${rail_district_name(s, f.chapter)} · ${s.world.campaign.floor_title(idx, s.world.lib)}", tone)
 }
 
-/// Compact district + stratum/Z-elevation telemetry for the active problem in Editor view.
+/// The same for the floor of the open problem, in fewer words.
 priv fn editor_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
-    if s.world.campaign.floors.is_empty() {
-        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
-    }
     let fi = s.world.campaign.floor_of(s.world.room)
-    let f = s.world.campaign.floors[fi]
-    let district = rail_district_name(s, f.chapter)
-    if f.is_training_floor() {
-        let stratum = s.world.campaign.floor_stratum(fi, s.world.lib)
-        let lbl = if !stratum.is_empty() { "Z=0 · ${stratum}" } else { "Z=0 · Syntax Looms" }
-        return ("${district} · ${lbl}", pal.trim_lit)
+    let (label, tone) = floor_telemetry(s, fi, pal)
+    if !s.world.campaign.floors.is_empty() && s.world.campaign.floors[fi].chapter != 0 {
+        let f = s.world.campaign.floors[fi]
+        return ("${rail_district_name(s, f.chapter)} · ${if f.depth == 0 { "Ground floor" } else { f.lift_name() }}", tone)
     }
-    if f.chapter == 0 {
-        let stratum = s.world.campaign.floor_stratum(fi, s.world.lib)
-        let tone = if f.zone() == .DeepVault { rgb(0xC084FCu32) } else { pal.accent }
-        let lbl = if !stratum.is_empty() {
-            "Z=${f.z_level()} · ${stratum}"
-        } else {
-            "Z=${f.z_level()} · B${f.depth}"
-        }
-        return ("${district} · ${lbl}", tone)
-    }
-    let elev = if f.depth == 0 { "Z=0" } else { "Z=${f.z_level()}" }
-    ("${district} · ${elev}", s.world.hue(f.chapter))
+    (label, tone)
 }
 
-/// Active district + Z-elevation telemetry label and accent color for Map view.
+/// The district and floor on the map, and the color that goes with them.
 priv fn map_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
     if s.world.campaign.floors.is_empty() {
-        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
+        return ("Red Hook · Syntax Looms", pal.trim_lit)
     }
     let fi = if s.map.view_floor < s.world.campaign.floors.len() { s.map.view_floor } else { 0u64 }
     let f = s.world.campaign.floors[fi]
@@ -181,7 +131,7 @@ priv fn map_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
     floor_telemetry(s, fi, pal)
 }
 
-/// Diegetic brass-rimmed telemetry readout showing active district and Z-elevation on the rail.
+/// Diegetic brass-rimmed telemetry readout of the district and floor on show.
 priv fn draw_map_telemetry(mut v: ui.View<Msg>, pal: Palette, label: str, tone: ui.Color) {
     let shell = v.style(ui.Style {
         bg: .Some(ui.Color.with_alpha(tint(pal.bg_glass, tone, 0.10), 0.72)),

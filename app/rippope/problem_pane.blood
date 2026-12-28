@@ -44,14 +44,14 @@ priv fn problem_stratum_pill(w: World, pal: Palette) -> (str, ui.Color) {
     let p = w.problem()
     let district = problem_district_name(w, p.chapter)
     if w.campaign.floors.is_empty() {
-        let lbl = if p.stratum.is_empty() { "${district} · Z=0 Loom" } else { "${district} · ${p.stratum}" }
+        let lbl = if p.stratum.is_empty() { "${district} · Syntax Looms" } else { "${district} · ${p.stratum}" }
         return (lbl, pal.trim_lit)
     }
     let fi = w.campaign.floor_of(w.room)
     let f = w.campaign.floors[fi]
     if f.is_training_floor() {
         let stratum = w.campaign.floor_stratum(fi, w.lib)
-        let lbl = if stratum.is_empty() { "${district} · Z=0 Loom" } else { "${district} · Z=0 ${stratum}" }
+        let lbl = if stratum.is_empty() { "${district} · Syntax Looms" } else { "${district} · ${stratum}" }
         return (lbl, pal.trim_lit)
     }
     if p.chapter == 0 {
@@ -73,7 +73,7 @@ priv fn problem_stratum_pill(w: World, pal: Palette) -> (str, ui.Color) {
     if !p.stratum.is_empty() {
         return ("${district} · ${p.stratum}", hue)
     }
-    ("${district} · Z=${f.z_level()}", hue)
+    ("${district} · ${f.lift_name()}", hue)
 }
 
 /// Rating badge + stratum/elevation pill, wrapping onto two rows if `text_w` is tight.

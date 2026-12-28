@@ -138,15 +138,17 @@ test "every district has a plate in the whole city, clear of the others and of t
         let slim: Vec<f32> = []
         for ch in 0..13u64 {
             let line = "148 open · ${district_topic(ch)}"
-            let name = district_crest_name(world, ch).len().to_f32() * 6.9
-            wide.push(std.num.max(name, line.len().to_f32() * 5.3) + PLATE_AROUND)
+            let name = district_crest_name(world, ch).len().to_f32() * 6.45
+            wide.push(std.num.max(name, line.len().to_f32() * 5.1) + PLATE_AROUND)
             slim.push(name + PLATE_AROUND)
         }
         let panels: Vec<ui.Rect> = [
             ui.Rect { x: 16.0, y: 14.0, w: 418.0, h: 70.0 },
             ui.Rect { x: w - MAP_FOLIO_W - 16.0, y: h - 238.0, w: MAP_FOLIO_W, h: 222.0 },
-            ui.Rect { x: 16.0, y: h - 246.0, w: MAP_SIDEBAR_W, h: 230.0 },
         ]
+        for post in post_rects(POST_BOARDS, h) {
+            panels.push(post)
+        }
         let plates = district_plates(wide, slim, london_plate_rect(w, h), panels, w, h)
         assert plates.len() == 13
         for i in 0..plates.len() {
@@ -161,6 +163,28 @@ test "every district has a plate in the whole city, clear of the others and of t
             }
         }
     }
+}
+
+test "the lift board shows every floor of a building at once, with the finger post clear of it" {
+    for (w, h) in canvas_sizes() {
+        for floors in [3u64, 11] {
+            let b = lift_board(floors, h)
+            assert b.floors == floors && b.step >= 24.0
+            let below = LIFT_TOP + CROWN_H
+            for i in 0..floors {
+                let at = b.floor_at(i)
+                // High enough for a line of writing, under the floor above, and clear of the machines' cards.
+                assert at.h >= 21.0 && at.y >= below && at.x + at.w <= MAP_SIDEBAR_W + 16.0 && at.x + at.w < w
+                below = at.y + at.h
+            }
+            assert below + PLINTH_H <= h
+            for post in post_rects(b.boards, h) {
+                assert post.y >= below + PLINTH_H && post.x + post.w <= MAP_SIDEBAR_W + 24.0
+            }
+        }
+    }
+    // The dial runs from the ground floor on the left to the deepest one on the right.
+    assert std.f32.cos(dial_angle(0.0, 11)) < -0.9 && std.f32.cos(dial_angle(10.0, 11)) > 0.9 && std.f32.abs(std.f32.cos(dial_angle(1.0, 3))) < 0.01
 }
 
 /// Samples the inside of the triangles of a district's outline.

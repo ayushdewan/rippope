@@ -9,11 +9,13 @@ pub const FACE_MATH_ITALIC: u8 = 18u8
 /// Math letters are drawn slightly larger so they match the height of the interface font.
 pub const MATH_SCALE: f32 = 1.09
 const SCRIPT_SCALE: f32 = 0.72
-const LINE_RATIO: f32 = 1.5
 
 /// Faces for mathematics. `*_rise` is how far a baseline sits below a line's center, per point.
 @derive(Copy)
 pub struct MathFaces {
+    pub prose: u8 = ui.FACE_REGULAR,
+    /// Height of a line, per point of size.
+    pub line: f32 = 1.5,
     pub upright: u8 = ui.FACE_REGULAR,
     pub italic: u8 = ui.FACE_REGULAR,
     pub scale: f32 = 1.0,
@@ -364,7 +366,7 @@ priv struct PlacedRun {
 
 priv fn run_font(faces: MathFaces, ink: Ink, level: Level, size: f32) -> ui.Font {
     let face = match ink {
-        .Prose => ui.FACE_REGULAR,
+        .Prose => faces.prose,
         .Upright => faces.upright,
         .Italic => faces.italic,
     }
@@ -428,7 +430,7 @@ pub fn draw_math_text(mut v: ui.View<Msg>, key: str, text: str, width: f32, size
         }
     }
 
-    let line_h = std.f32.round(size * LINE_RATIO)
+    let line_h = std.f32.round(size * faces.line)
     v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: line_h * (line + 1).to_f32() } }) { v =>
         for p in placed {
             let font = run_font(faces, p.ink, p.level, size)
