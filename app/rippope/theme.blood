@@ -42,9 +42,17 @@ fn ThemeId.numbered(n: u64) -> ThemeId {
 pub struct Palette {
     /// Near-black plum of the characters' outlines.
     pub ink: ui.Color,
-    /// Brass edging, dull and catching the light.
+    /// Brass edging: recessed bronze, burnished brass, lit gold, and gaslamp highlight.
+    pub trim_dark: ui.Color,
     pub trim: ui.Color,
     pub trim_lit: ui.Color,
+    pub brass_glow: ui.Color,
+    /// Smoked obsidian-plum glass, riveted slate dossier, cast iron, and archival parchment.
+    pub bg_glass: ui.Color,
+    pub bg_folio: ui.Color,
+    pub iron: ui.Color,
+    pub parchment: ui.Color,
+    pub ember_deep: ui.Color,
     /// Recesses that hold program text.
     pub bg_well: ui.Color,
     pub bg_codex: ui.Color,
@@ -86,17 +94,24 @@ pub struct Palette {
     pub syn_property: ui.Color,
 }
 
-/// Lantern Vault, and the interface colors every theme shares: parchment, ember, teal, plum and brass.
+/// Lantern Vault, and the interface colors every theme shares: obsidian smoked-glass, parchment, ember, teal, plum and brass.
 priv fn lantern() -> Palette {
     Palette {
-        ink: ui.Color.from_rgb(0x120D17u32, 1.0),
-        trim: ui.Color.from_rgb(0x7A5F37u32, 1.0),
-        trim_lit: ui.Color.from_rgb(0xE0B566u32, 1.0),
-        bg_well: ui.Color.from_rgb(0x141019u32, 1.0),
-        bg_codex: ui.Color.from_rgb(0x17131Eu32, 1.0),
-        bg_app: ui.Color.from_rgb(0x0F0C14u32, 1.0),
-        bg_panel: ui.Color.from_rgb(0x1D1823u32, 1.0),
-        bg_panel_elev: ui.Color.from_rgb(0x2B2431u32, 1.0),
+        ink: ui.Color.from_rgb(0x100B16u32, 1.0),
+        trim_dark: ui.Color.from_rgb(0x4E3A21u32, 1.0),
+        trim: ui.Color.from_rgb(0x8C6E3Fu32, 1.0),
+        trim_lit: ui.Color.from_rgb(0xE6BC6Eu32, 1.0),
+        brass_glow: ui.Color.from_rgb(0xF8D384u32, 1.0),
+        bg_glass: ui.Color.from_rgb(0x130E1Cu32, 0.82),
+        bg_folio: ui.Color.from_rgb(0x191422u32, 1.0),
+        iron: ui.Color.from_rgb(0x231D2Cu32, 1.0),
+        parchment: ui.Color.from_rgb(0xE8D8BAu32, 1.0),
+        ember_deep: ui.Color.from_rgb(0xB9443Eu32, 1.0),
+        bg_well: ui.Color.from_rgb(0x130F19u32, 1.0),
+        bg_codex: ui.Color.from_rgb(0x16121Du32, 1.0),
+        bg_app: ui.Color.from_rgb(0x0E0B14u32, 1.0),
+        bg_panel: ui.Color.from_rgb(0x1C1723u32, 1.0),
+        bg_panel_elev: ui.Color.from_rgb(0x2A2331u32, 1.0),
         bg_editor: ui.Color.from_rgb(0x15111Au32, 1.0),
         bg_gutter: ui.Color.from_rgb(0x07050Au32, 0.45),
         bg_active_line: ui.Color.from_rgb(0x3A2F40u32, 0.65),
@@ -133,8 +148,13 @@ priv fn lantern() -> Palette {
 pub fn palette_for(id: ThemeId) -> Palette {
     let p = colors_for(id)
     Palette {
+        trim_dark: render.made_of(p.trim_dark, .Brass),
         trim: render.made_of(p.trim, .Brass),
         trim_lit: render.made_of(p.trim_lit, .Brass),
+        brass_glow: render.made_of(p.brass_glow, .Brass),
+        bg_folio: render.made_of(p.bg_folio, .Plaque),
+        iron: render.made_of(p.iron, .Plaque),
+        parchment: render.made_of(p.parchment, .Paper),
         bg_well: render.made_of(p.bg_well, .Slate),
         bg_app: render.made_of(p.bg_app, .Stone),
         bg_panel: render.made_of(p.bg_panel, .Stone),

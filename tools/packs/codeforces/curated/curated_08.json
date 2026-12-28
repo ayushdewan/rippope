@@ -1,0 +1,3545 @@
+{
+  "shard": 8,
+  "count": 100,
+  "district_counts": {
+    "1": 1,
+    "8": 97,
+    "10": 1,
+    "12": 1
+  },
+  "tier_counts": {
+    "Journeyman 1200–1500": 20,
+    "Artificer 1600–1900": 30,
+    "Master 2000+": 50
+  },
+  "problems": [
+    {
+      "id": "621B",
+      "contest_id": "621",
+      "index": "B",
+      "title": "Wet Shark and Bishops",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "implementation"
+      ],
+      "brief": "Count pairs of bishops on a 1000×1000 board that share the same diagonal.",
+      "story": "Today, Wet Shark is given n bishops on a 1000 by 1000 grid. Both rows and columns of the grid are numbered from 1 to 1000. Rows are numbered from top to bottom, while columns are numbered from left to right.\n\nWet Shark thinks that two bishops attack each other if they share the same diagonal. Note, that this is the only criteria, so two bishops may attack each other (according to Wet Shark) even if there is another bishop located between them. Now Wet Shark wants to count the number of pairs of bishops that attack each other.",
+      "input": "The first line of the input contains n (1 ≤ n ≤ 200 000) — the number of bishops.\n\nEach of next n lines contains two space separated integers xi and yi (1 ≤ xi, yi ≤ 1000) — the number of row and the number of column where i-th bishop is positioned. It's guaranteed that no two bishops share the same position.",
+      "output": "Output one integer — the number of pairs of bishops which attack each other.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n1 1\n1 5\n3 3\n5 1\n5 5",
+          "6"
+        ],
+        [
+          "3\n1 1\n2 3\n3 5",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/621/B"
+    },
+    {
+      "id": "844B",
+      "contest_id": "844",
+      "index": "B",
+      "title": "Rectangles",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count non-empty monochromatic cell sets whose cells all share a row or column.",
+      "story": "You are given n × m table. Each cell of the table is colored white or black. Find the number of non-empty sets of cells such that:\n\n1. All cells in a set have the same color.\n2. Every two cells in a set share row or column.",
+      "input": "The first line of input contains integers n and m (1 ≤ n, m ≤ 50) — the number of rows and the number of columns correspondingly.\n\nThe next n lines of input contain descriptions of rows. There are m integers, separated by spaces, in each line. The number equals 0 if the corresponding cell is colored white and equals 1 if the corresponding cell is colored black.",
+      "output": "Output single integer — the number of non-empty sets from the problem description.",
+      "samples": 2,
+      "tests": [
+        [
+          "1 1\n0",
+          "1"
+        ],
+        [
+          "2 3\n1 0 1\n0 1 0",
+          "8"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/844/B"
+    },
+    {
+      "id": "1007A",
+      "contest_id": "1007",
+      "index": "A",
+      "title": "Reorder the Array",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 1,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "math",
+        "sortings"
+      ],
+      "brief": "Reorder an array to maximize indices where the new value exceeds the original.",
+      "story": "You are given an array of integers. Vasya can permute (change order) its integers. He wants to do it so that as many as possible integers will become on a place where a smaller integer used to stand. Help Vasya find the maximal number of such integers.\n\nFor instance, if we are given an array [10, 20, 30, 40], we can permute it so that it becomes [20, 40, 10, 30]. Then on the first and the second positions the integers became larger (20>10, 40>20) and did not on the third and the fourth, so for this permutation, the number that Vasya wants to maximize equals 2. Read the note for the first example, there is one more demonstrative test case.\n\nHelp Vasya to permute integers in such way that the number of positions in a new array, where integers are greater than in the original one, is maximal.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the length of the array.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹) — the elements of the array.",
+      "output": "Print a single integer — the maximal number of the array's elements which after a permutation will stand on the position where a smaller element stood in the initial array.",
+      "samples": 2,
+      "tests": [
+        [
+          "7\n10 1 1 1 5 5 3",
+          "4"
+        ],
+        [
+          "5\n1 1 1 1 1",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1007/A"
+    },
+    {
+      "id": "1178C",
+      "contest_id": "1178",
+      "index": "C",
+      "title": "Tiles",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "greedy",
+        "math"
+      ],
+      "brief": "Count valid rotations of w×h diagonally split tiles with opposite colors on shared edges (mod 998244353).",
+      "story": "Bob is decorating his kitchen, more precisely, the floor. He has found a prime candidate for the tiles he will use. They come in a simple form factor — a square tile that is diagonally split into white and black part as depicted in the figure below.\n\nThe dimension of this tile is perfect for this kitchen, as he will need exactly w × h tiles without any scraps. That is, the width of the kitchen is w tiles, and the height is h tiles. As each tile can be rotated in one of four ways, he still needs to decide on how exactly he will tile the floor. There is a single aesthetic criterion that he wants to fulfil: two adjacent tiles must not share a colour on the edge — i.e. one of the tiles must have a white colour on the shared border, and the second one must be black.…",
+      "input": "The only line contains two space separated integers w, h (1 ≤ w,h ≤ 1 000) — the width and height of the kitchen, measured in tiles.",
+      "output": "Output a single integer n — the remainder of the number of tilings when divided by 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2",
+          "16"
+        ],
+        [
+          "2 4",
+          "64"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1178/C"
+    },
+    {
+      "id": "1326C",
+      "contest_id": "1326",
+      "index": "C",
+      "title": "Permutation Partitions",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "greedy",
+        "math"
+      ],
+      "brief": "Partition a permutation into k segments to maximize the sum of maxima, and count optimal ways.",
+      "story": "You are given a permutation p_1, p_2, …, p_n of integers from 1 to n and an integer k, such that 1 ≤ k ≤ n. A permutation means that every number from 1 to n is contained in p exactly once.\n\nLet's consider all partitions of this permutation into k disjoint segments. Formally, a partition is a set of segments {[l_1, r_1], [l_2, r_2], …, [l_k, r_k]}, such that:\n\n- 1 ≤ l_i ≤ r_i ≤ n for all 1 ≤ i ≤ k;\n- For all 1 ≤ j ≤ n there exists exactly one segment [l_i, r_i], such that l_i ≤ j ≤ r_i.\n\nTwo partitions are different if there exists a segment that lies in one partition but not the other.…",
+      "input": "The first line contains two integers, n and k (1 ≤ k ≤ n ≤ 200 000) — the size of the given permutation and the number of segments in a partition.\n\nThe second line contains n different integers p_1, p_2, …, p_n (1 ≤ p_i ≤ n) — the given permutation.",
+      "output": "Print two integers — the maximum possible partition value over all partitions of the permutation into k disjoint segments and the number of such partitions for which the partition value is equal to the maximum possible value, modulo 998 244 353.…",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n2 1 3",
+          "5 2"
+        ],
+        [
+          "5 5\n2 1 5 3 4",
+          "15 1"
+        ],
+        [
+          "7 3\n2 7 3 1 5 4 6",
+          "18 6"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1326/C"
+    },
+    {
+      "id": "1433E",
+      "contest_id": "1433",
+      "index": "E",
+      "title": "Two Round Dances",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count ways to split n (even) people into two indistinguishable round dances of size n/2.",
+      "story": "One day, n people (n is an even number) met on a plaza and made two round dances, each round dance consists of exactly (n)/(2) people. Your task is to find the number of ways n people can make two round dances if each round dance consists of exactly (n)/(2) people. Each person should belong to exactly one of these two round dances.\n\nRound dance is a dance circle consisting of 1 or more people. Two round dances are indistinguishable (equal) if one can be transformed to another by choosing the first participant. For example, round dances [1, 3, 4, 2], [4, 2, 1, 3] and [2, 1, 3, 4] are indistinguishable.\n\nFor example, if n=2 then the number of ways is 1: one round dance consists of the first person and the second one of the second person.\n\nFor example, if n=4 then the number of ways is 3. Possible options:…",
+      "input": "The input contains one integer n (2 ≤ n ≤ 20), n is an even number.",
+      "output": "Print one integer — the number of ways to make two round dances. It is guaranteed that the answer fits in the 64-bit integer data type.",
+      "samples": 3,
+      "tests": [
+        [
+          "2",
+          "1"
+        ],
+        [
+          "4",
+          "3"
+        ],
+        [
+          "8",
+          "1260"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1433/E"
+    },
+    {
+      "id": "1594E1",
+      "contest_id": "1594",
+      "index": "E1",
+      "title": "Rubik's Cube Coloring (easy version)",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count colorings of a k-level perfect binary tree using 6 Rubik's cube colors with adjacent sides on edges.",
+      "story": "It is the easy version of the problem. The difference is that in this version, there are no nodes with already chosen colors.\n\nTheofanis is starving, and he wants to eat his favorite food, sheftalia. However, he should first finish his homework. Can you help him with this problem?\n\nYou have a perfect binary tree of 2^k - 1 nodes — a binary tree where all vertices i from 1 to 2^(k−1) - 1 have exactly two children: vertices 2i and 2i + 1. Vertices from 2^(k−1) to 2^k - 1 don't have any children. You want to color its vertices with the 6 Rubik's cube colors (White, Green, Red, Blue, Orange and Yellow).\n\nLet's call a coloring good when all edges connect nodes with colors that are neighboring sides in the Rubik's cube.\n\nA picture of Rubik's cube and its 2D map.\n\nMore formally:…",
+      "input": "The first and only line contains the integers k (1 ≤ k ≤ 60) — the number of levels in the perfect binary tree you need to color.",
+      "output": "Print one integer — the number of the different colorings modulo 10⁹+7.",
+      "samples": 2,
+      "tests": [
+        [
+          "3",
+          "24576"
+        ],
+        [
+          "14",
+          "934234"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1594/E1"
+    },
+    {
+      "id": "124B",
+      "contest_id": "124",
+      "index": "B",
+      "title": "Permutations",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "implementation"
+      ],
+      "brief": "Apply one digit permutation to all n k-digit numbers to minimize max minus min.",
+      "story": "You are given n k-digit integers. You have to rearrange the digits in the integers so that the difference between the largest and the smallest number was minimum. Digits should be rearranged by the same rule in all integers.",
+      "input": "The first line contains integers n and k — the number and digit capacity of numbers correspondingly (1 ≤ n, k ≤ 8). Next n lines contain k-digit positive integers. Leading zeroes are allowed both in the initial integers and the integers resulting from the rearranging of digits.",
+      "output": "Print a single number: the minimally possible difference between the largest and the smallest number after the digits are rearranged in all integers by the same rule.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 4\n5237\n2753\n7523\n5723\n5327\n2537",
+          "2700"
+        ],
+        [
+          "3 3\n010\n909\n012",
+          "3"
+        ],
+        [
+          "7 5\n50808\n36603\n37198\n44911\n29994\n42543\n50156",
+          "20522"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/124/B"
+    },
+    {
+      "id": "152C",
+      "contest_id": "152",
+      "index": "C",
+      "title": "Pocket Book",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics"
+      ],
+      "brief": "Count distinct strings reachable at position 1 by repeatedly swapping same-length prefixes (mod 10⁹+7).",
+      "story": "One day little Vasya found mom's pocket book. The book had n names of her friends and unusually enough, each name was exactly m letters long. Let's number the names from 1 to n in the order in which they are written.\n\nAs mom wasn't home, Vasya decided to play with names: he chose three integers i, j, k (1 ≤ i < j ≤ n, 1 ≤ k ≤ m), then he took names number i and j and swapped their prefixes of length k. For example, if we take names \"CBDAD\" and \"AABRD\" and swap their prefixes with the length of 3, the result will be names \"AABAD\" and \"CBDRD\".…",
+      "input": "The first input line contains two integers n and m (1 ≤ n, m ≤ 100) — the number of names and the length of each name, correspondingly. Then n lines contain names, each name consists of exactly m uppercase Latin letters.",
+      "output": "Print the single number — the number of different names that could end up in position number 1 in the pocket book after the applying the procedures described above. Print the number modulo 1000000007 (10⁹ + 7).",
+      "samples": 2,
+      "tests": [
+        [
+          "2 3\nAAB\nBAA",
+          "4"
+        ],
+        [
+          "4 5\nABABA\nBCGDG\nAAAAA\nYABSA",
+          "216"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/152/C"
+    },
+    {
+      "id": "414B",
+      "contest_id": "414",
+      "index": "B",
+      "title": "Mashmokh and ACM",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "number theory"
+      ],
+      "brief": "Count length-k sequences in [1, n] where each term divides the next (mod 10⁹+7).",
+      "story": "Mashmokh's boss, Bimokh, didn't like Mashmokh. So he fired him. Mashmokh decided to go to university and participate in ACM instead of finding a new job. He wants to become a member of Bamokh's team. In order to join he was given some programming tasks and one week to solve them. Mashmokh is not a very experienced programmer. Actually he is not a programmer at all. So he wasn't able to solve them. That's why he asked you to help him with these tasks. One of these tasks is the following.\n\nA sequence of l integers b1, b2, ..., bl (1 ≤ b1 ≤ b2 ≤ ... ≤ bl ≤ n) is called good if each number divides (without a remainder) by the next number in the sequence. More formally b_i | b[i+1] for all i (1 ≤ i ≤ l - 1).\n\nGiven n and k find the number of good sequences of length k. As the answer can be rather large print it modulo 1000000007 (10⁹ + 7).",
+      "input": "The first line of input contains two space-separated integers n, k (1 ≤ n, k ≤ 2000).",
+      "output": "Output a single integer — the number of good sequences of length k modulo 1000000007 (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2",
+          "5"
+        ],
+        [
+          "6 4",
+          "39"
+        ],
+        [
+          "2 1",
+          "2"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/414/B"
+    },
+    {
+      "id": "804B",
+      "contest_id": "804",
+      "index": "B",
+      "title": "Minimum number of steps",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "greedy",
+        "implementation",
+        "math"
+      ],
+      "brief": "Count steps to turn a string of 'a'/'b' into one with no \"ab\" by replacing \"ab\" with \"bba\" (mod 10⁹+7).",
+      "story": "We have a string of letters 'a' and 'b'. We want to perform some operations on it. On each step we choose one of substrings \"ab\" in the string and replace it with the string \"bba\". If we have no \"ab\" as a substring, our job is done. Print the minimum number of steps we should perform to make our job done modulo 10⁹ + 7.\n\nThe string \"ab\" appears as a substring if there is a letter 'b' right after the letter 'a' somewhere in the string.",
+      "input": "The first line contains the initial string consisting of letters 'a' and 'b' only with length from 1 to 10⁶.",
+      "output": "Print the minimum number of steps modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "ab",
+          "1"
+        ],
+        [
+          "aab",
+          "3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/804/B"
+    },
+    {
+      "id": "1284B",
+      "contest_id": "1284",
+      "index": "B",
+      "title": "New Year and Ascent Sequence",
+      "ms": 2000,
+      "mb": 1024,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "combinatorics",
+        "data structures",
+        "dp"
+      ],
+      "brief": "Count ordered pairs of sequences whose concatenation contains a strictly increasing pair (i < j, aᵢ < aⱼ).",
+      "story": "A sequence a = [a_1, a_2, …, a_l] of length l has an ascent if there exists a pair of indices (i, j) such that 1 ≤ i < j ≤ l and a_i < a_j. For example, the sequence [0, 2, 0, 2, 0] has an ascent because of the pair (1, 4), but the sequence [4, 3, 3, 3, 1] doesn't have an ascent.\n\nLet's call a concatenation of sequences p and q the sequence that is obtained by writing down sequences p and q one right after another without changing the order. For example, the concatenation of the [0, 2, 0, 2, 0] and [4, 3, 3, 3, 1] is the sequence [0, 2, 0, 2, 0, 4, 3, 3, 3, 1]. The concatenation of sequences p and q is denoted as p+q.\n\nGyeonggeun thinks that sequences with ascents bring luck. Therefore, he wants to make many such sequences for the new year. Gyeonggeun has n sequences s_1, s_2, …, s_n which may have different lengths.…",
+      "input": "The first line contains the number n (1 ≤ n ≤ 100 000) denoting the number of sequences.\n\nThe next n lines contain the number l_i (1 ≤ l_i) denoting the length of s_i, followed by l_i integers s[i, 1], s[i, 2], …, s[i, lᵢ] (0 ≤ s[i, j] ≤ 10⁶) denoting the sequence s_i.\n\nIt is guaranteed that the sum of all l_i does not exceed 100 000.",
+      "output": "Print a single integer, the number of pairs of sequences whose concatenation has an ascent.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 1\n1 1\n1 2\n1 4\n1 3",
+          "9"
+        ],
+        [
+          "3\n4 2 0 2 0\n6 9 9 8 8 7 7\n1 6",
+          "7"
+        ],
+        [
+          "10\n3 62 24 39\n1 17\n1 99\n1 60\n1 64\n1 30\n2 79 29\n2 20 73\n2 85 37\n1 100",
+          "72"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1284/B"
+    },
+    {
+      "id": "1866B",
+      "contest_id": "1866",
+      "index": "B",
+      "title": "Battling with Numbers",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math",
+        "number theory"
+      ],
+      "brief": "Given prime factorizations of X and Y, count pairs (p, q) with LCM(p, q) = X and GCD(p, q) = Y.",
+      "story": "On the trip to campus during the mid semester exam period, Chaneka thinks of two positive integers X and Y. Since the two integers can be very big, both are represented using their prime factorisations, such that:\n\n- X=A_1^B_1× A_2^B_2×…× A_N^B_N (each A_i is prime, each B_i is positive, and A_1<A_2<…<A_N)\n- Y=C_1^D_1× C_2^D_2×…× C_M^D_M (each C_j is prime, each D_j is positive, and C_1<C_2<…<C_M)\n\nChaneka ponders about these two integers for too long throughout the trip, so Chaneka's friend commands her \"Gece, deh!\" (move fast) in order to not be late for the exam.\n\nBecause of that command, Chaneka comes up with a problem, how many pairs of positive integers p and q such that LCM(p, q) = X and GCD(p, q) = Y. Since the answer can be very big, output the answer modulo 998 244 353.\n\nNotes:…",
+      "input": "The first line contains a single integer N (1 ≤ N ≤ 10⁵) — the number of distinct primes in the prime factorisation of X.\n\nThe second line contains N integers A_1, A_2, A_3, …, A_N (2 ≤ A_1 < A_2 < … < A_N ≤ 2 · 10⁶; each A_i is prime) — the primes in the prime factorisation of X.\n\nThe third line contains N integers B_1, B_2, B_3, …, B_N (1 ≤ B_i ≤ 10⁵) — the exponents in the prime factorisation of X.…",
+      "output": "An integer representing the number of pairs of positive integers p and q such that LCM(p, q) = X and GCD(p, q) = Y, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n2 3 5 7\n2 1 1 2\n2\n3 7\n1 1",
+          "8"
+        ],
+        [
+          "2\n1299721 1999993\n100000 265\n2\n1299721 1999993\n100000 265",
+          "1"
+        ],
+        [
+          "2\n2 5\n1 1\n2\n2 3\n1 1",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1866/B"
+    },
+    {
+      "id": "1974C",
+      "contest_id": "1974",
+      "index": "C",
+      "title": "Beautiful Triple Pairs",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "data structures"
+      ],
+      "brief": "Count pairs of consecutive triples [aⱼ, aⱼ₊₁, aⱼ₊₂] that differ in exactly one position.",
+      "story": "Polycarp was given an array a of n integers. He really likes triples of numbers, so for each j (1 ≤ j ≤ n - 2) he wrote down a triple of elements [a_j, a[j + 1], a[j + 2]].\n\nPolycarp considers a pair of triples b and c beautiful if they differ in exactly one position, that is, one of the following conditions is satisfied:\n\n- b_1 ≠ c_1 and b_2 = c_2 and b_3 = c_3;\n- b_1 = c_1 and b_2 ≠ c_2 and b_3 = c_3;\n- b_1 = c_1 and b_2 = c_2 and b_3 ≠ c_3.\n\nFind the number of beautiful pairs of triples among the written triples [a_j, a[j + 1], a[j + 2]].",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 10⁴) — the number of test cases.\n\nThe first line of each test case contains a single integer n (3 ≤ n ≤ 2 · 10⁵) — the length of the array a.\n\nThe second line of each test case contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁶) — the elements of the array.\n\nIt is guaranteed that the sum of the values of n for all test cases in the test does not exceed 2 · 10⁵.",
+      "output": "For each test case, output a single integer — the number of beautiful pairs of triples among the pairs of the form [a_j, a[j + 1], a[j + 2]].\n\nNote that the answer may not fit into 32-bit data types.",
+      "samples": 1,
+      "tests": [
+        [
+          "8\n5\n3 2 2 2 3\n5\n1 2 1 2 1\n8\n1 2 3 2 2 3 4 2\n4\n2 1 1 1\n8\n2 1 1 2 1 1 1 1\n7\n2 1 1 1 1 1 1\n6\n2 1 1 1 1 1\n5\n2 1 1 1 1",
+          "2\n0\n3\n1\n8\n4\n3\n2"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1974/C"
+    },
+    {
+      "id": "817B",
+      "contest_id": "817",
+      "index": "B",
+      "title": "Makes And The Product",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "implementation",
+        "math",
+        "sortings"
+      ],
+      "brief": "Count index triples (i < j < k) achieving the minimum possible product aᵢ·aⱼ·aₖ.",
+      "story": "After returning from the army Makes received a gift — an array a consisting of n positive integer numbers. He hadn't been solving problems for a long time, so he became interested to answer a particular question: how many triples of indices (i, j, k) (i < j < k), such that ai·aj·ak is minimum possible, are there in the array? Help him with it!",
+      "input": "The first line of input contains a positive integer number n (3 ≤ n ≤ 10⁵) — the number of elements in array a. The second line contains n positive integer numbers ai (1 ≤ ai ≤ 10⁹) — the elements of a given array.",
+      "output": "Print one number — the quantity of triples (i, j, k) such that i, j and k are pairwise distinct and ai·aj·ak is minimum possible.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n1 1 1 1",
+          "4"
+        ],
+        [
+          "5\n1 3 2 3 4",
+          "2"
+        ],
+        [
+          "6\n1 3 3 1 3 2",
+          "1"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/817/B"
+    },
+    {
+      "id": "1081C",
+      "contest_id": "1081",
+      "index": "C",
+      "title": "Colorful Bricks",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count ways to paint n bricks in m colors with exactly k adjacent color changes (mod 998244353).",
+      "story": "On his free time, Chouti likes doing some housework. He has got one new task, paint some bricks in the yard.\n\nThere are n bricks lined in a row on the ground. Chouti has got m paint buckets of different colors at hand, so he painted each brick in one of those m colors.\n\nHaving finished painting all bricks, Chouti was satisfied. He stood back and decided to find something fun with these bricks. After some counting, he found there are k bricks with a color different from the color of the brick on its left (the first brick is not counted, for sure).\n\nSo as usual, he needs your help in counting how many ways could he paint the bricks. Two ways of painting bricks are different if there is at least one brick painted in different colors in these two ways. Because the answer might be quite big, you only need to output the number of ways modulo 998 244 353.",
+      "input": "The first and only line contains three integers n, m and k (1 ≤ n,m ≤ 2000, 0 ≤ k ≤ n-1) — the number of bricks, the number of colors, and the number of bricks, such that its color differs from the color of brick to the left of it.",
+      "output": "Print one integer — the number of ways to color bricks modulo 998 244 353.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 3 0",
+          "3"
+        ],
+        [
+          "3 2 1",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1081/C"
+    },
+    {
+      "id": "1084C",
+      "contest_id": "1084",
+      "index": "C",
+      "title": "The Fair Nut and String",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "implementation"
+      ],
+      "brief": "Count strictly increasing index lists of 'a's where every consecutive pair has a 'b' between them (mod 10⁹+7).",
+      "story": "The Fair Nut found a string s. The string consists of lowercase Latin letters. The Nut is a curious guy, so he wants to find the number of strictly increasing sequences p_1, p_2, …, p_k, such that:\n\n1. For each i (1 ≤ i ≤ k), s_p_i = 'a'.\n2. For each i (1 ≤ i < k), there is such j that p_i < j < p[i + 1] and s_j = 'b'.\n\nThe Nut is upset because he doesn't know how to find the number. Help him.\n\nThis number should be calculated modulo 10⁹ + 7.",
+      "input": "The first line contains the string s (1 ≤ |s| ≤ 10⁵) consisting of lowercase Latin letters.",
+      "output": "In a single line print the answer to the problem — the number of such sequences p_1, p_2, …, p_k modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "abbaa",
+          "5"
+        ],
+        [
+          "baaaa",
+          "4"
+        ],
+        [
+          "agaa",
+          "3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1084/C"
+    },
+    {
+      "id": "1105C",
+      "contest_id": "1105",
+      "index": "C",
+      "title": "Ayoub and Lost Array",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count length-n arrays with entries in [l, r] whose sum is divisible by 3 (mod 10⁹+7).",
+      "story": "Ayoub had an array a of integers of size n and this array had two interesting properties:\n\n- All the integers in the array were between l and r (inclusive).\n- The sum of all the elements was divisible by 3.\n\nUnfortunately, Ayoub has lost his array, but he remembers the size of the array n and the numbers l and r, so he asked you to find the number of ways to restore the array.\n\nSince the answer could be very large, print it modulo 10⁹ + 7 (i.e. the remainder when dividing by 10⁹ + 7). In case there are no satisfying arrays (Ayoub has a wrong memory), print 0.",
+      "input": "The first and only line contains three integers n, l and r (1 ≤ n ≤ 2 · 10⁵ , 1 ≤ l ≤ r ≤ 10⁹) — the size of the lost array and the range of numbers in the array.",
+      "output": "Print the remainder when dividing by 10⁹ + 7 the number of ways to restore the array.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 1 3",
+          "3"
+        ],
+        [
+          "3 2 2",
+          "1"
+        ],
+        [
+          "9 9 99",
+          "711426616"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1105/C"
+    },
+    {
+      "id": "1767D",
+      "contest_id": "1767",
+      "index": "D",
+      "title": "Playoff",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "constructive algorithms",
+        "dp",
+        "greedy"
+      ],
+      "brief": "Find all team ranks among 2ⁿ that can win a knockout bracket governed by phase string s.",
+      "story": "2^n teams participate in a playoff tournament. The tournament consists of 2^n - 1 games. They are held as follows: in the first phase of the tournament, the teams are split into pairs: team 1 plays against team 2, team 3 plays against team 4, and so on (so, 2ⁿ⁻¹ games are played in that phase). When a team loses a game, it is eliminated, and each game results in elimination of one team (there are no ties). After that, only 2ⁿ⁻¹ teams remain. If only one team remains, it is declared the champion; otherwise, the second phase begins, where 2ⁿ⁻² games are played: in the first one of them, the winner of the game \"1 vs 2\" plays against the winner of the game \"3 vs 4\", then the winner of the game \"5 vs 6\" plays against the winner of the game \"7 vs 8\", and so on. This process repeats until only one team remains.…",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 18).\n\nThe second line contains the string s of length n consisting of the characters 0 and/or 1.",
+      "output": "Print all the winning integers x in ascending order.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n101",
+          "4 5 6 7"
+        ],
+        [
+          "1\n1",
+          "2"
+        ],
+        [
+          "2\n01",
+          "2 3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1767/D"
+    },
+    {
+      "id": "1876B",
+      "contest_id": "1876",
+      "index": "B",
+      "title": "Effects of Anti Pimples",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "number theory",
+        "sortings"
+      ],
+      "brief": "Sum the max value over all colored indices (chosen black plus multiple indices) across 2ⁿ−1 subsets.",
+      "story": "Chaneka has an array [a_1,a_2,…,a_n]. Initially, all elements are white. Chaneka will choose one or more different indices and colour the elements at those chosen indices black. Then, she will choose all white elements whose indices are multiples of the index of at least one black element and colour those elements green. After that, her score is the maximum value of a_i out of all black and green elements.\n\nThere are 2^n-1 ways for Chaneka to choose the black indices. Find the sum of scores for all possible ways Chaneka can choose the black indices. Since the answer can be very big, print the answer modulo 998 244 353.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the size of array a.\n\nThe second line contains n integers a_1,a_2,a_3,…,a_n (0≤ a_i≤10⁵).",
+      "output": "An integer representing the sum of scores for all possible ways Chaneka can choose the black indices, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n19 14 19 9",
+          "265"
+        ],
+        [
+          "1\n0",
+          "0"
+        ],
+        [
+          "15\n90000 9000 99000 900 90900 9900 99900 90 90090 9090 99090 990 90990 9990 99990",
+          "266012571"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1876/B"
+    },
+    {
+      "id": "322B",
+      "contest_id": "322",
+      "index": "B",
+      "title": "Ciel and Flowers",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Maximize total 3-flower bouquets from r red, g green, and b blue flowers (mono or mixed).",
+      "story": "Fox Ciel has some flowers: r red flowers, g green flowers and b blue flowers. She wants to use these flowers to make several bouquets. There are 4 types of bouquets:\n\n- To make a \"red bouquet\", it needs 3 red flowers.\n- To make a \"green bouquet\", it needs 3 green flowers.\n- To make a \"blue bouquet\", it needs 3 blue flowers.\n- To make a \"mixing bouquet\", it needs 1 red, 1 green and 1 blue flower.\n\nHelp Fox Ciel to find the maximal number of bouquets she can make.",
+      "input": "The first line contains three integers r, g and b (0 ≤ r, g, b ≤ 10⁹) — the number of red, green and blue flowers.",
+      "output": "Print the maximal number of bouquets Fox Ciel can make.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 6 9",
+          "6"
+        ],
+        [
+          "4 4 4",
+          "4"
+        ],
+        [
+          "0 0 0",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/322/B"
+    },
+    {
+      "id": "735C",
+      "contest_id": "735",
+      "index": "C",
+      "title": "Tennis Championship",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "constructive algorithms",
+        "greedy",
+        "math"
+      ],
+      "brief": "Find the maximum games a knockout winner can play among n players if opponents differ by ≤ 1 game played.",
+      "story": "Famous Brazil city Rio de Janeiro holds a tennis tournament and Ostap Bender doesn't want to miss this event. There will be n players participating, and the tournament will follow knockout rules from the very first game. That means, that if someone loses a game he leaves the tournament immediately.\n\nOrganizers are still arranging tournament grid (i.e. the order games will happen and who is going to play with whom) but they have already fixed one rule: two players can play against each other only if the number of games one of them has already played differs by no more than one from the number of games the other one has already played. Of course, both players had to win all their games in order to continue participating in the tournament.…",
+      "input": "The only line of the input contains a single integer n (2 ≤ n ≤ 10¹⁸) — the number of players to participate in the tournament.",
+      "output": "Print the maximum number of games in which the winner of the tournament can take part.",
+      "samples": 3,
+      "tests": [
+        [
+          "2",
+          "1"
+        ],
+        [
+          "3",
+          "2"
+        ],
+        [
+          "4",
+          "2"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/735/C"
+    },
+    {
+      "id": "888D",
+      "contest_id": "888",
+      "index": "D",
+      "title": "Almost Identity Permutations",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count permutations of size n with at least n−k fixed points (almost identity permutations).",
+      "story": "A permutation p of size n is an array such that every integer from 1 to n occurs exactly once in this array.\n\nLet's call a permutation an almost identity permutation iff there exist at least n - k indices i (1 ≤ i ≤ n) such that pi = i.\n\nYour task is to count the number of almost identity permutations for given numbers n and k.",
+      "input": "The first line contains two integers n and k (4 ≤ n ≤ 1000, 1 ≤ k ≤ 4).",
+      "output": "Print the number of almost identity permutations for given n and k.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 1",
+          "1"
+        ],
+        [
+          "4 2",
+          "7"
+        ],
+        [
+          "5 3",
+          "31"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/888/D"
+    },
+    {
+      "id": "1284C",
+      "contest_id": "1284",
+      "index": "C",
+      "title": "New Year and Permutation",
+      "ms": 1000,
+      "mb": 1024,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Sum the number of contiguous value-interval subsegments across all n! permutations (mod prime m).",
+      "story": "Recall that the permutation is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, [2,3,1,5,4] is a permutation, but [1,2,2] is not a permutation (2 appears twice in the array) and [1,3,4] is also not a permutation (n=3 but there is 4 in the array).\n\nA sequence a is a subsegment of a sequence b if a can be obtained from b by deletion of several (possibly, zero or all) elements from the beginning and several (possibly, zero or all) elements from the end. We will denote the subsegments as [l, r], where l, r are two integers with 1 ≤ l ≤ r ≤ n. This indicates the subsegment where l-1 elements from the beginning and n-r elements from the end are deleted from the sequence.…",
+      "input": "The only line contains two integers n and m (1 ≤ n ≤ 250 000, 10⁸ ≤ m ≤ 10⁹, m is prime).",
+      "output": "Print r (0 ≤ r < m), the sum of happiness for all permutations of length n, modulo a prime number m.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 993244853",
+          "1"
+        ],
+        [
+          "2 993244853",
+          "6"
+        ],
+        [
+          "3 993244853",
+          "32"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1284/C"
+    },
+    {
+      "id": "1288C",
+      "contest_id": "1288",
+      "index": "C",
+      "title": "Two Arrays",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count length-m array pairs (a, b) in [1, n] with a non-decreasing, b non-ascending, and aᵢ ≤ bᵢ.",
+      "story": "You are given two integers n and m. Calculate the number of pairs of arrays (a, b) such that:\n\n- the length of both arrays is equal to m;\n- each element of each array is an integer between 1 and n (inclusive);\n- a_i ≤ b_i for any index i from 1 to m;\n- array a is sorted in non-descending order;\n- array b is sorted in non-ascending order.\n\nAs the result can be very large, you should print it modulo 10⁹+7.",
+      "input": "The only line contains two integers n and m (1 ≤ n ≤ 1000, 1 ≤ m ≤ 10).",
+      "output": "Print one integer – the number of arrays a and b satisfying the conditions described above modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2",
+          "5"
+        ],
+        [
+          "10 1",
+          "55"
+        ],
+        [
+          "723 9",
+          "157557417"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1288/C"
+    },
+    {
+      "id": "1305C",
+      "contest_id": "1305",
+      "index": "C",
+      "title": "Kuroni and Impossible Calculation",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "math",
+        "number theory"
+      ],
+      "brief": "Compute the product of |aᵢ − aⱼ| over all 1 ≤ i < j ≤ n modulo m.",
+      "story": "To become the king of Codeforces, Kuroni has to solve the following problem.\n\nHe is given n numbers a_1, a_2, …, a_n. Help Kuroni to calculate ∏(1 ≤ i < j ≤ n) |a_i - a_j|. As result can be very big, output it modulo m.\n\nIf you are not familiar with short notation, ∏(1 ≤ i < j ≤ n) |a_i - a_j| is equal to |a_1 - a_2|·|a_1 - a_3|· … ·|a_1 - a_n|·|a_2 - a_3|·|a_2 - a_4|· … ·|a_2 - a_n| · … · |a[n-1] - a_n|. In other words, this is the product of |a_i - a_j| for all 1≤ i < j ≤ n.",
+      "input": "The first line contains two integers n, m (2≤ n ≤ 2· 10⁵, 1≤ m ≤ 1000) — number of numbers and modulo.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁹).",
+      "output": "Output the single number — ∏(1 ≤ i < j ≤ n) |a_i - a_j| mod m.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 10\n8 5",
+          "3"
+        ],
+        [
+          "3 12\n1 4 5",
+          "0"
+        ],
+        [
+          "3 7\n1 4 9",
+          "1"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1305/C"
+    },
+    {
+      "id": "1452D",
+      "contest_id": "1452",
+      "index": "D",
+      "title": "Radio Towers",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Find the probability that independent random towers on 1..n can cover 1..n uniquely (mod 998244353).",
+      "story": "There are n + 2 towns located on a coordinate line, numbered from 0 to n + 1. The i-th town is located at the point i.\n\nYou build a radio tower in each of the towns 1, 2, …, n with probability (1)/(2) (these events are independent). After that, you want to set the signal power on each tower to some integer from 1 to n (signal powers are not necessarily the same, but also not necessarily different). The signal from a tower located in a town i with signal power p reaches every city c such that |c - i| < p.\n\nAfter building the towers, you want to choose signal powers in such a way that:\n\n- towns 0 and n + 1 don't get any signal from the radio towers;\n- towns 1, 2, …, n get signal from exactly one radio tower each.…",
+      "input": "The first (and only) line of the input contains one integer n (1 ≤ n ≤ 2 · 10⁵).",
+      "output": "Print one integer — the probability that there will be a way to set signal powers so that all constraints are met, taken modulo 998244353.\n\nFormally, the probability can be expressed as an irreducible fraction (x)/(y).…",
+      "samples": 3,
+      "tests": [
+        [
+          "2",
+          "748683265"
+        ],
+        [
+          "3",
+          "748683265"
+        ],
+        [
+          "5",
+          "842268673"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1452/D"
+    },
+    {
+      "id": "1795D",
+      "contest_id": "1795",
+      "index": "D",
+      "title": "Triangle Coloring",
+      "ms": 3000,
+      "mb": 512,
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count balanced red/blue colorings of n/3 weighted triangles maximizing cross-edge weight (mod 998244353).",
+      "story": "You are given an undirected graph consisting of n vertices and n edges, where n is divisible by 6. Each edge has a weight, which is a positive (greater than zero) integer.\n\nThe graph has the following structure: it is split into (n)/(3) triples of vertices, the first triple consisting of vertices 1, 2, 3, the second triple consisting of vertices 4, 5, 6, and so on. Every pair of vertices from the same triple is connected by an edge. There are no edges between vertices from different triples.\n\nYou have to paint the vertices of this graph into two colors, red and blue. Each vertex should have exactly one color, there should be exactly (n)/(2) red vertices and (n)/(2) blue vertices. The coloring is called valid if it meets these constraints.\n\nThe weight of the coloring is the sum of weights of edges connecting two vertices with different colors.…",
+      "input": "The first line contains one integer n (6 ≤ n ≤ 3 · 10⁵, n is divisible by 6).\n\nThe second line contains n integers w_1, w_2, …, w_n (1 ≤ w_i ≤ 1000) — the weights of the edges. Edge 1 connects vertices 1 and 2, edge 2 connects vertices 1 and 3, edge 3 connects vertices 2 and 3, edge 4 connects vertices 4 and 5, edge 5 connects vertices 4 and 6, edge 6 connects vertices 5 and 6, and so on.",
+      "output": "Print one integer — the number of valid colorings with maximum possible weight, taken modulo 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "12\n1 3 3 7 8 5 2 2 2 2 4 2",
+          "36"
+        ],
+        [
+          "6\n4 2 6 6 6 4",
+          "2"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1795/D"
+    },
+    {
+      "id": "1091D",
+      "contest_id": "1091",
+      "index": "D",
+      "title": "New Year and the Permutation Concatenation",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "In the concatenation of all n! permutations, count length-n subarrays summing to n(n+1)/2 (mod 998244353).",
+      "story": "Let n be an integer. Consider all permutations on integers 1 to n in lexicographic order, and concatenate them into one big sequence p. For example, if n = 3, then p = [1, 2, 3, 1, 3, 2, 2, 1, 3, 2, 3, 1, 3, 1, 2, 3, 2, 1]. The length of this sequence will be n · n!.\n\nLet 1 ≤ i ≤ j ≤ n · n! be a pair of indices. We call the sequence (p_i, p[i+1], …, p[j-1], p_j) a subarray of p. Its length is defined as the number of its elements, i.e., j - i + 1. Its sum is the sum of all its elements, i.e., ∑(k = i..j) p_k.\n\nYou are given n. Find the number of subarrays of p of length n having sum (n(n+1))/(2). Since this number may be large, output it modulo 998244353 (a prime number).",
+      "input": "The only line contains one integer n (1 ≤ n ≤ 10⁶), as described in the problem statement.",
+      "output": "Output a single integer — the number of subarrays of length n having sum (n(n+1))/(2), modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3",
+          "9"
+        ],
+        [
+          "4",
+          "56"
+        ],
+        [
+          "10",
+          "30052700"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1091/D"
+    },
+    {
+      "id": "1102E",
+      "contest_id": "1102",
+      "index": "E",
+      "title": "Monotonic Renumeration",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "sortings"
+      ],
+      "brief": "Count arrays b starting at 0, jumping by 0 or +1, and agreeing wherever aᵢ = aⱼ (mod 998244353).",
+      "story": "You are given an array a consisting of n integers. Let's denote monotonic renumeration of array a as an array b consisting of n integers such that all of the following conditions are met:\n\n- b_1 = 0;\n- for every pair of indices i and j such that 1 ≤ i, j ≤ n, if a_i = a_j, then b_i = b_j (note that if a_i ≠ a_j, it is still possible that b_i = b_j);\n- for every index i ∈ [1, n - 1] either b_i = b[i + 1] or b_i + 1 = b[i + 1].\n\nFor example, if a = [1, 2, 1, 2, 3], then two possible monotonic renumerations of a are b = [0, 0, 0, 0, 0] and b = [0, 0, 0, 0, 1].\n\nYour task is to calculate the number of different monotonic renumerations of a. The answer may be large, so print it modulo 998244353.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 2 · 10⁵) — the number of elements in a.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹).",
+      "output": "Print one integer — the number of different monotonic renumerations of a, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 2 1 2 3",
+          "2"
+        ],
+        [
+          "2\n100 1",
+          "2"
+        ],
+        [
+          "4\n1 3 3 7",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1102/E"
+    },
+    {
+      "id": "1312D",
+      "contest_id": "1312",
+      "index": "D",
+      "title": "Count the Arrays",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count unimodal length-n arrays in [1, m] containing exactly one pair of equal elements (mod 998244353).",
+      "story": "Your task is to calculate the number of arrays such that:\n\n- each array contains n elements;\n- each element is an integer from 1 to m;\n- for each array, there is exactly one pair of equal elements;\n- for each array a, there exists an index i such that the array is strictly ascending before the i-th element and strictly descending after it (formally, it means that a_j < a[j + 1], if j < i, and a_j > a[j + 1], if j ≥ i).",
+      "input": "The first line contains two integers n and m (2 ≤ n ≤ m ≤ 2 · 10⁵).",
+      "output": "Print one integer — the number of arrays that meet all of the aforementioned conditions, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4",
+          "6"
+        ],
+        [
+          "3 5",
+          "10"
+        ],
+        [
+          "42 1337",
+          "806066790"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1312/D"
+    },
+    {
+      "id": "1422C",
+      "contest_id": "1422",
+      "index": "C",
+      "title": "Bargain",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Sum all numbers formed by deleting one non-empty contiguous digit substring from n (mod 10⁹+7).",
+      "story": "Sometimes it is not easy to come to an agreement in a bargain. Right now Sasha and Vova can't come to an agreement: Sasha names a price as high as possible, then Vova wants to remove as many digits from the price as possible. In more details, Sasha names some integer price n, Vova removes a non-empty substring of (consecutive) digits from the price, the remaining digits close the gap, and the resulting integer is the price.\n\nFor example, is Sasha names 1213121, Vova can remove the substring 1312, and the result is 121.\n\nIt is allowed for result to contain leading zeros. If Vova removes all digits, the price is considered to be 0.\n\nSasha wants to come up with some constraints so that Vova can't just remove all digits, but he needs some arguments supporting the constraints. To start with, he wants to compute the sum of all possible resulting prices after Vova's move.…",
+      "input": "The first and only line contains a single integer n (1 ≤ n < 10^(10⁵)).",
+      "output": "In the only line print the required sum modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "107",
+          "42"
+        ],
+        [
+          "100500100500",
+          "428101984"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1422/C"
+    },
+    {
+      "id": "1528B",
+      "contest_id": "1528",
+      "index": "B",
+      "title": "Kavi on Pairing Duty",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count pairings of 2n points on a line where every pair of chords is nested or equal in length.",
+      "story": "Kavi has 2n points lying on the OX axis, i-th of which is located at x = i.\n\nKavi considers all ways to split these 2n points into n pairs. Among those, he is interested in good pairings, which are defined as follows:\n\nConsider n segments with ends at the points in correspondent pairs. The pairing is called good, if for every 2 different segments A and B among those, at least one of the following holds:\n\n- One of the segments A and B lies completely inside the other.\n- A and B have the same length.\n\nConsider the following example:\n\nA is a good pairing since the red segment lies completely inside the blue segment.\n\nB is a good pairing since the red and the blue segment have the same length.\n\nC is not a good pairing since none of the red or blue segments lies inside the other, neither do they have the same size.…",
+      "input": "The single line of the input contains a single integer n (1≤ n ≤ 10⁶).",
+      "output": "Print the number of good pairings modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "1"
+        ],
+        [
+          "2",
+          "3"
+        ],
+        [
+          "3",
+          "6"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1528/B"
+    },
+    {
+      "id": "1735D",
+      "contest_id": "1735",
+      "index": "D",
+      "title": "Meta-set",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "data structures",
+        "hashing"
+      ],
+      "brief": "Count 5-card meta-sets containing strictly more than one valid Set among n k-feature cards.",
+      "story": "You like the card board game \"Set\". Each card contains k features, each of which is equal to a value from the set {0, 1, 2}. The deck contains all possible variants of cards, that is, there are 3^k different cards in total.\n\nA feature for three cards is called good if it is the same for these cards or pairwise distinct. Three cards are called a set if all k features are good for them.\n\nFor example, the cards (0, 0, 0), (0, 2, 1), and (0, 1, 2) form a set, but the cards (0, 2, 2), (2, 1, 2), and (1, 2, 0) do not, as, for example, the last feature is not good.\n\nA group of five cards is called a meta-set, if there is strictly more than one set among them. How many meta-sets there are among given n distinct cards?",
+      "input": "The first line of the input contains two integers n and k (1 ≤ n ≤ 10³, 1 ≤ k ≤ 20) — the number of cards on a table and the number of card features. The description of the cards follows in the next n lines.\n\nEach line describing a card contains k integers c[i, 1], c[i, 2], …, c[i, k] (0 ≤ c[i, j] ≤ 2) — card features. It is guaranteed that all cards are distinct.",
+      "output": "Output one integer — the number of meta-sets.",
+      "samples": 3,
+      "tests": [
+        [
+          "8 4\n0 0 0 0\n0 0 0 1\n0 0 0 2\n0 0 1 0\n0 0 2 0\n0 1 0 0\n1 0 0 0\n2 2 0 0",
+          "1"
+        ],
+        [
+          "7 4\n0 0 0 0\n0 0 0 1\n0 0 0 2\n0 0 1 0\n0 0 2 0\n0 1 0 0\n0 2 0 0",
+          "3"
+        ],
+        [
+          "9 2\n0 0\n0 1\n0 2\n1 0\n1 1\n1 2\n2 0\n2 1\n2 2",
+          "54"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1735/D"
+    },
+    {
+      "id": "1743D",
+      "contest_id": "1743",
+      "index": "D",
+      "title": "Problem with Random Tests",
+      "ms": 4000,
+      "mb": 512,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 10,
+      "tags": [
+        "brute force",
+        "dp",
+        "greedy",
+        "probabilities"
+      ],
+      "brief": "Choose two substrings of binary string s to maximize the bitwise OR of their values.",
+      "story": "You are given a string s consisting of n characters. Each character of s is either 0 or 1.\n\nA substring of s is a contiguous subsequence of its characters.\n\nYou have to choose two substrings of s (possibly intersecting, possibly the same, possibly non-intersecting — just any two substrings). After choosing them, you calculate the value of the chosen pair of substrings as follows:\n\n- let s_1 be the first substring, s_2 be the second chosen substring, and f(s_i) be the integer such that s_i is its binary representation (for example, if s_i is 11010, f(s_i) = 26);\n- the value is the bitwise OR of f(s_1) and f(s_2).\n\nCalculate the maximum possible value you can get, and print it in binary representation without leading zeroes.",
+      "input": "The first line contains one integer n — the number of characters in s.\n\nThe second line contains s itself, consisting of exactly n characters 0 and/or 1.\n\nAll non-example tests in this problem are generated randomly: every character of s is chosen independently of other characters; for each character, the probability of it being 1 is exactly (1)/(2).…",
+      "output": "Print the maximum possible value you can get in binary representation without leading zeroes.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n11010",
+          "11111"
+        ],
+        [
+          "7\n1110010",
+          "1111110"
+        ],
+        [
+          "4\n0000",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1743/D"
+    },
+    {
+      "id": "1879D",
+      "contest_id": "1879",
+      "index": "D",
+      "title": "Sum of XOR Functions",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "divide and conquer",
+        "dp"
+      ],
+      "brief": "Sum XOR(l, r) × (r − l + 1) over all subarrays of array a modulo 998244353.",
+      "story": "You are given an array a of length n consisting of non-negative integers.\n\nYou have to calculate the value of ∑(l = 1..n) ∑(r = l..n) f(l, r) · (r - l + 1), where f(l, r) is a_l ⊕ a[l+1] ⊕ … ⊕ a[r-1] ⊕ a_r (the character ⊕ denotes bitwise XOR).\n\nSince the answer can be very large, print it modulo 998244353.",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 3 · 10⁵) — the length of the array a.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁹).",
+      "output": "Print the one integer — the value of ∑(l = 1..n) ∑(r = l..n) f(l, r) · (r - l + 1), taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 3 2",
+          "12"
+        ],
+        [
+          "4\n39 68 31 80",
+          "1337"
+        ],
+        [
+          "7\n313539461 779847196 221612534 488613315 633203958 394620685 761188160",
+          "257421502"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1879/D"
+    },
+    {
+      "id": "894B",
+      "contest_id": "894",
+      "index": "B",
+      "title": "Ralph And His Magic Field",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "constructive algorithms",
+        "math",
+        "number theory"
+      ],
+      "brief": "Count ways to fill an n×m grid with integers so every row and column product equals k ∈ {1, −1}.",
+      "story": "Ralph has a magic field which is divided into n × m blocks. That is to say, there are n rows and m columns on the field. Ralph can put an integer in each block. However, the magic field doesn't always work properly. It works only if the product of integers in each row and each column equals to k, where k is either 1 or -1.\n\nNow Ralph wants you to figure out the number of ways to put numbers in each block in such a way that the magic field works properly. Two ways are considered different if and only if there exists at least one block where the numbers in the first way and in the second way are different. You are asked to output the answer modulo 1000000007 = 10⁹ + 7.\n\nNote that there is no range of the numbers to put in the blocks, but we can prove that the answer is not infinity.",
+      "input": "The only line contains three integers n, m and k (1 ≤ n, m ≤ 10¹⁸, k is either 1 or -1).",
+      "output": "Print a single number denoting the answer modulo 1000000007.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 1 -1",
+          "1"
+        ],
+        [
+          "1 3 1",
+          "1"
+        ],
+        [
+          "3 3 -1",
+          "16"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/894/B"
+    },
+    {
+      "id": "914C",
+      "contest_id": "914",
+      "index": "C",
+      "title": "Travelling Salesman and Special Numbers",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count integers in [1, n] taking exactly k popcount operations to reach 1 (mod 10⁹+7).",
+      "story": "The Travelling Salesman spends a lot of time travelling so he tends to get bored. To pass time, he likes to perform operations on numbers. One such operation is to take a positive integer x and reduce it to the number of bits set to 1 in the binary representation of x. For example for number 13 it's true that 13₁₀ = 1101₂, so it has 3 bits set and 13 will be reduced to 3 in one operation.\n\nHe calls a number special if the minimum number of operations to reduce it to 1 is k.\n\nHe wants to find out how many special numbers exist which are not greater than n. Please help the Travelling Salesman, as he is about to reach his destination!\n\nSince the answer can be large, output it modulo 10⁹ + 7.",
+      "input": "The first line contains integer n (1 ≤ n < 2¹⁰⁰⁰).\n\nThe second line contains integer k (0 ≤ k ≤ 1000).\n\nNote that n is given in its binary representation without any leading zeros.",
+      "output": "Output a single integer — the number of special numbers not greater than n, modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "110\n2",
+          "3"
+        ],
+        [
+          "111111011\n2",
+          "169"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/914/C"
+    },
+    {
+      "id": "991E",
+      "contest_id": "991",
+      "index": "E",
+      "title": "Bus Number",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count possible true bus numbers whose multiset of digits covers every distinct digit seen in n.",
+      "story": "This night wasn't easy on Vasya. His favorite team lost, and he didn't find himself victorious either — although he played perfectly, his teammates let him down every time. He had to win at least one more time, but the losestreak only grew longer and longer... It's no wonder he didn't get any sleep this night at all.\n\nIn the morning, Vasya was waiting the bus to the university on the bus stop. Vasya's thoughts were hazy and so he couldn't remember the right bus' number quite right and got onto the bus with the number n.…",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 10¹⁸) — the number of the bus that was seen by Vasya. It is guaranteed that this number does not start with 0.",
+      "output": "Output a single integer — the amount of possible variants of the real bus number.",
+      "samples": 2,
+      "tests": [
+        [
+          "97",
+          "2"
+        ],
+        [
+          "2028",
+          "13"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/991/E"
+    },
+    {
+      "id": "1207D",
+      "contest_id": "1207",
+      "index": "D",
+      "title": "Number Of Permutations",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics"
+      ],
+      "brief": "Count permutations of n pairs leaving neither first nor second elements sorted (mod 998244353).",
+      "story": "You are given a sequence of n pairs of integers: (a_1, b_1), (a_2, b_2), … , (a_n, b_n). This sequence is called bad if it is sorted in non-descending order by first elements or if it is sorted in non-descending order by second elements. Otherwise the sequence is good. There are examples of good and bad sequences:\n\n- s = [(1, 2), (3, 2), (3, 1)] is bad because the sequence of first elements is sorted: [1, 3, 3];\n- s = [(1, 2), (3, 2), (1, 2)] is bad because the sequence of second elements is sorted: [2, 2, 2];\n- s = [(1, 1), (2, 2), (3, 3)] is bad because both sequences (the sequence of first elements and the sequence of second elements) are sorted;\n- s = [(1, 3), (3, 3), (2, 2)] is good because neither the sequence of first elements ([1, 3, 2]) nor the sequence of second elements ([3, 3, 2]) is sorted.…",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 3 · 10⁵).\n\nThe next n lines contains description of sequence s. The i-th line contains two integers a_i and b_i (1 ≤ a_i, b_i ≤ n) — the first and second elements of i-th pair in the sequence.\n\nThe sequence s may contain equal elements.",
+      "output": "Print the number of permutations of size n such that after applying this permutation to the sequence s it turns into a good sequence. Print the answer modulo 998244353 (a prime number).",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 1\n2 2\n3 1",
+          "3"
+        ],
+        [
+          "4\n2 3\n2 2\n2 1\n2 4",
+          "0"
+        ],
+        [
+          "3\n1 1\n1 1\n2 3",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1207/D"
+    },
+    {
+      "id": "1327E",
+      "contest_id": "1327",
+      "index": "E",
+      "title": "Count The Blocks",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Across all n-digit zero-padded numbers, count maximal equal-digit blocks of each length 1..n.",
+      "story": "You wrote down all integers from 0 to 10^n - 1, padding them with leading zeroes so their lengths are exactly n. For example, if n = 3 then you wrote out 000, 001, ..., 998, 999.\n\nA block in an integer x is a consecutive segment of equal digits that cannot be extended to the left or to the right.\n\nFor example, in the integer 00027734000 there are three blocks of length 1, one block of length 2 and two blocks of length 3.\n\nFor all integers i from 1 to n count the number of blocks of length i among the written down integers.\n\nSince these integers may be too large, print them modulo 998244353.",
+      "input": "The only line contains one integer n (1 ≤ n ≤ 2 · 10⁵).",
+      "output": "In the only line print n integers. The i-th integer is equal to the number of blocks of length i.\n\nSince these integers may be too large, print them modulo 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "1",
+          "10"
+        ],
+        [
+          "2",
+          "180 10"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1327/E"
+    },
+    {
+      "id": "1420D",
+      "contest_id": "1420",
+      "index": "D",
+      "title": "Rescue Nibel!",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "sortings"
+      ],
+      "brief": "Count ways to pick k lamps from n intervals that are all simultaneously lit at some time (mod 998244353).",
+      "story": "Ori and Sein have overcome many difficult challenges. They finally lit the Shrouded Lantern and found Gumon Seal, the key to the Forlorn Ruins. When they tried to open the door to the ruins... nothing happened.\n\nOri was very surprised, but Sein gave the explanation quickly: clever Gumon decided to make an additional defence for the door.\n\nThere are n lamps with Spirit Tree's light. Sein knows the time of turning on and off for the i-th lamp — l_i and r_i respectively. To open the door you have to choose k lamps in such a way that there will be a moment of time when they all will be turned on.\n\nWhile Sein decides which of the k lamps to pick, Ori is interested: how many ways there are to pick such k lamps that the door will open? It may happen that Sein may be wrong and there are no such k lamps. The answer might be large, so print it modulo 998 244 353.",
+      "input": "First line contains two integers n and k (1 ≤ n ≤ 3 · 10⁵, 1 ≤ k ≤ n) — total number of lamps and the number of lamps that must be turned on simultaneously.\n\nNext n lines contain two integers l_i ans r_i (1 ≤ l_i ≤ r_i ≤ 10⁹) — period of time when i-th lamp is turned on.",
+      "output": "Print one integer — the answer to the task modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "7 3\n1 7\n3 8\n4 5\n6 7\n1 3\n5 10\n8 9",
+          "9"
+        ],
+        [
+          "3 1\n1 1\n2 2\n3 3",
+          "3"
+        ],
+        [
+          "3 2\n1 1\n2 2\n3 3",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1420/D"
+    },
+    {
+      "id": "1954D",
+      "contest_id": "1954",
+      "index": "D",
+      "title": "Colored Balls",
+      "ms": 2000,
+      "mb": 1024,
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "sortings"
+      ],
+      "brief": "Sum the minimum number of size-≤2 distinct-color groups over all 2ⁿ color subsets (mod 998244353).",
+      "story": "There are balls of n different colors; the number of balls of the i-th color is a_i.\n\nThe balls can be combined into groups. Each group should contain at most 2 balls, and no more than 1 ball of each color.\n\nConsider all 2^n sets of colors. For a set of colors, let's denote its value as the minimum number of groups the balls of those colors can be distributed into. For example, if there are three colors with 3, 1 and 7 balls respectively, they can be combined into 7 groups (and not less than 7), so the value of that set of colors is 7.\n\nYour task is to calculate the sum of values over all 2^n possible sets of colors. Since the answer may be too large, print it modulo 998 244 353.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 5000) — the number of colors.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 5000) — the number of balls of the i-th color.\n\nAdditional constraint on input: the total number of balls doesn't exceed 5000.",
+      "output": "Print a single integer — the sum of values of all 2^n sets of colors, taken modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 1 2",
+          "11"
+        ],
+        [
+          "1\n5",
+          "5"
+        ],
+        [
+          "4\n1 3 3 7",
+          "76"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1954/D"
+    },
+    {
+      "id": "577B",
+      "contest_id": "577",
+      "index": "B",
+      "title": "Modulo Sum",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "dp",
+        "two pointers"
+      ],
+      "brief": "Determine whether a non-empty subsequence of n integers has a sum divisible by m.",
+      "story": "You are given a sequence of numbers a1, a2, ..., an, and a number m.\n\nCheck if it is possible to choose a non-empty subsequence aij such that the sum of numbers in this subsequence is divisible by m.",
+      "input": "The first line contains two numbers, n and m (1 ≤ n ≤ 10⁶, 2 ≤ m ≤ 10³) — the size of the original sequence and the number such that sum should be divisible by it.\n\nThe second line contains n integers a1, a2, ..., an (0 ≤ ai ≤ 10⁹).",
+      "output": "In the single line print either \"YES\" (without the quotes) if there exists the sought subsequence, or \"NO\" (without the quotes), if such subsequence doesn't exist.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 5\n1 2 3",
+          "YES"
+        ],
+        [
+          "1 6\n5",
+          "NO"
+        ],
+        [
+          "4 6\n3 1 1 3",
+          "YES"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/577/B"
+    },
+    {
+      "id": "1000D",
+      "contest_id": "1000",
+      "index": "D",
+      "title": "Yet Another Problem On a Subsequence",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count subsequences partitionable into blocks starting with their remaining length a₁ > 0 (mod 998244353).",
+      "story": "The sequence of integers a_1, a_2, …, a_k is called a good array if a_1 = k - 1 and a_1 > 0. For example, the sequences [3, -1, 44, 0], [1, -99] are good arrays, and the sequences [3, 7, 8], [2, 5, 4, 1], [0] — are not.\n\nA sequence of integers is called good if it can be divided into a positive number of good arrays. Each good array should be a subsegment of sequence and each element of the sequence should belong to exactly one array. For example, the sequences [2, -3, 0, 1, 4], [1, 2, 3, -3, -9, 4] are good, and the sequences [2, -3, 0, 1], [1, 2, 3, -3 -9, 4, 1] — are not.\n\nFor a given sequence of numbers, count the number of its subsequences that are good sequences, and print the number of such subsequences modulo 998244353.",
+      "input": "The first line contains the number n (1 ≤ n ≤ 10³) — the length of the initial sequence. The following line contains n integers a_1, a_2, …, a_n (-10⁹ ≤ a_i ≤ 10⁹) — the sequence itself.",
+      "output": "In the single line output one integer — the number of subsequences of the original sequence that are good sequences, taken modulo 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n2 1 1",
+          "2"
+        ],
+        [
+          "4\n1 1 1 1",
+          "7"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1000/D"
+    },
+    {
+      "id": "1371E1",
+      "contest_id": "1371",
+      "index": "E1",
+      "title": "Asterism (Easy Version)",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "brute force",
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Find all starting candy counts x where valid duel permutations exist and are not divisible by prime p.",
+      "story": "This is the easy version of the problem. The difference between versions is the constraints on n and a_i. You can make hacks only if all versions of the problem are solved.\n\nFirst, Aoi came up with the following idea for the competitive programming problem:\n\nYuzu is a girl who collecting candies. Originally, she has x candies. There are also n enemies numbered with integers from 1 to n. Enemy i has a_i candies.\n\nYuzu is going to determine a permutation P. A permutation is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, {2,3,1,5,4} is a permutation, but {1,2,2} is not a permutation (2 appears twice in the array) and {1,3,4} is also not a permutation (because n=3 but there is the number 4 in the array).\n\nAfter that, she will do n duels with the enemies with the following rules:…",
+      "input": "The first line contains two integers n, p (2 ≤ p ≤ n ≤ 2000). It is guaranteed, that the number p is prime (it has exactly two divisors 1 and p).\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 2000).",
+      "output": "In the first line, print the number of good integers x.\n\nIn the second line, output all good integers x in the ascending order.\n\nIt is guaranteed that the number of good integers x does not exceed 10⁵.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n3 4 5",
+          "1\n3"
+        ],
+        [
+          "4 3\n2 3 5 6",
+          "2\n3 4"
+        ],
+        [
+          "4 3\n9 1 1 1",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1371/E1"
+    },
+    {
+      "id": "1444B",
+      "contest_id": "1444",
+      "index": "B",
+      "title": "Divide and Sum",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math",
+        "sortings"
+      ],
+      "brief": "Sum |xᵢ − yᵢ| over all splits of 2n numbers into sorted ascending x and descending y (mod 998244353).",
+      "story": "You are given an array a of length 2n. Consider a partition of array a into two subsequences p and q of length n each (each element of array a should be in exactly one subsequence: either in p or in q).\n\nLet's sort p in non-decreasing order, and q in non-increasing order, we can denote the sorted versions by x and y, respectively. Then the cost of a partition is defined as f(p, q) = ∑(i = 1..n) |x_i - y_i|.\n\nFind the sum of f(p, q) over all correct partitions of array a. Since the answer might be too big, print its remainder modulo 998244353.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 150 000).\n\nThe second line contains 2n integers a_1, a_2, …, a[2n] (1 ≤ a_i ≤ 10⁹) — elements of array a.",
+      "output": "Print one integer — the answer to the problem, modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n1 4",
+          "6"
+        ],
+        [
+          "2\n2 1 2 1",
+          "12"
+        ],
+        [
+          "3\n2 2 2 2 2 2",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1444/B"
+    },
+    {
+      "id": "1648C",
+      "contest_id": "1648",
+      "index": "C",
+      "title": "Tyler and Strings",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "implementation"
+      ],
+      "brief": "Count distinct rearrangements of string s that are lexicographically smaller than string t (mod 998244353).",
+      "story": "While looking at the kitchen fridge, the little boy Tyler noticed magnets with symbols, that can be aligned into a string s.\n\nTyler likes strings, and especially those that are lexicographically smaller than another string, t. After playing with magnets on the fridge, he is wondering, how many distinct strings can be composed out of letters of string s by rearranging them, so that the resulting string is lexicographically smaller than the string t? Tyler is too young, so he can't answer this question. The alphabet Tyler uses is very large, so for your convenience he has already replaced the same letters in s and t to the same integers, keeping that different letters have been replaced to different integers.\n\nWe call a string x lexicographically smaller than a string y if one of the followings conditions is fulfilled:…",
+      "input": "The first line contains two integers n and m (1 ≤ n, m ≤ 200 000) — the lengths of strings s and t respectively.\n\nThe second line contains n integers s_1, s_2, s_3, …, s_n (1 ≤ s_i ≤ 200 000) — letters of the string s.\n\nThe third line contains m integers t_1, t_2, t_3, …, t_m (1 ≤ t_i ≤ 200 000) — letters of the string t.",
+      "output": "Print a single number — the number of strings lexicographically smaller than t that can be obtained by rearranging the letters in s, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4\n1 2 2\n2 1 2 1",
+          "2"
+        ],
+        [
+          "4 4\n1 2 3 4\n4 3 2 1",
+          "23"
+        ],
+        [
+          "4 3\n1 1 1 2\n1 1 2",
+          "1"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1648/C"
+    },
+    {
+      "id": "1749D",
+      "contest_id": "1749",
+      "index": "D",
+      "title": "Counting Arrays",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "number theory"
+      ],
+      "brief": "Count arrays of length 1..n in [1, m] admitting more than one valid coprime-index removal sequence.",
+      "story": "Consider an array a of length n with elements numbered from 1 to n. It is possible to remove the i-th element of a if gcd(a_i, i) = 1, where gcd denotes the greatest common divisor. After an element is removed, the elements to the right are shifted to the left by one position.\n\nAn array b with n integers such that 1 ≤ b_i ≤ n - i + 1 is a removal sequence for the array a if it is possible to remove all elements of a, if you remove the b_1-th element, then the b_2-th, ..., then the b_n-th element. For example, let a = [42, 314]:…",
+      "input": "The only line of the input contains two integers n and m (2 ≤ n ≤ 3 · 10⁵; 1 ≤ m ≤ 10¹²).",
+      "output": "Print one integer — the number of ambiguous arrays a such that the length of a is from 1 to n and each a_i is an integer from 1 to m. Since the answer can be very large, print it modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 3",
+          "6"
+        ],
+        [
+          "4 2",
+          "26"
+        ],
+        [
+          "4 6",
+          "1494"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1749/D"
+    },
+    {
+      "id": "1794D",
+      "contest_id": "1794",
+      "index": "D",
+      "title": "Counting Factorizations",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "divide and conquer",
+        "dp",
+        "math"
+      ],
+      "brief": "Count integers m whose prime factorization multiset {pᵢ, eᵢ} matches the given 2n integers (mod 998244353).",
+      "story": "The prime factorization of a positive integer m is the unique way to write it as m=p_1^e_1· p_2^e_2· … · p_k^e_k, where p_1, p_2, …, p_k are prime numbers, p_1 < p_2 < … < p_k and e_1, e_2, …, e_k are positive integers.\n\nFor each positive integer m, f(m) is defined as the multiset of all numbers in its prime factorization, that is f(m)={p_1,e_1,p_2,e_2,…,p_k,e_k}.\n\nFor example, f(24)={2,3,3,1}, f(5)={1,5} and f(1)={}.\n\nYou are given a list consisting of 2n integers a_1, a_2, …, a[2n]. Count how many positive integers m satisfy that f(m)={a_1, a_2, …, a[2n]}. Since this value may be large, print it modulo 998 244 353.",
+      "input": "The first line contains one integer n (1≤ n ≤ 2022).\n\nThe second line contains 2n integers a_1, a_2, …, a[2n] (1≤ a_i≤ 10⁶) — the given list.",
+      "output": "Print one integer, the number of positive integers m satisfying f(m)={a_1, a_2, …, a[2n]} modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 3 2 3",
+          "2"
+        ],
+        [
+          "2\n2 2 3 5",
+          "5"
+        ],
+        [
+          "1\n1 4",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1794/D"
+    },
+    {
+      "id": "803F",
+      "contest_id": "803",
+      "index": "F",
+      "title": "Coprime Subsequences",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "number theory"
+      ],
+      "brief": "Count non-empty subsequences of array a whose overall GCD equals 1 (mod 10⁹+7).",
+      "story": "Let's call a non-empty sequence of positive integers a1, a2... ak coprime if the greatest common divisor of all elements of this sequence is equal to 1.\n\nGiven an array a consisting of n positive integers, find the number of its coprime subsequences. Since the answer may be very large, print it modulo 10⁹ + 7.\n\nNote that two subsequences are considered different if chosen indices are different. For example, in the array [1, 1] there are 3 different subsequences: [1], [1] and [1, 1].",
+      "input": "The first line contains one integer number n (1 ≤ n ≤ 100000).\n\nThe second line contains n integer numbers a1, a2... an (1 ≤ ai ≤ 100000).",
+      "output": "Print the number of coprime subsequences of a modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2 3",
+          "5"
+        ],
+        [
+          "4\n1 1 1 1",
+          "15"
+        ],
+        [
+          "7\n1 3 5 15 3 105 35",
+          "100"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/803/F"
+    },
+    {
+      "id": "895C",
+      "contest_id": "895",
+      "index": "C",
+      "title": "Square Subsets",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count non-empty subsets of array a (aᵢ ≤ 70) whose product is a perfect square (mod 10⁹+7).",
+      "story": "Petya was late for the lesson too. The teacher gave him an additional task. For some array a Petya should find the number of different ways to select non-empty subset of elements from it in such a way that their product is equal to a square of some integer.\n\nTwo ways are considered different if sets of indexes of elements chosen by these ways are different.\n\nSince the answer can be very large, you should find the answer modulo 10⁹ + 7.",
+      "input": "First line contains one integer n (1 ≤ n ≤ 10⁵) — the number of elements in the array.\n\nSecond line contains n integers ai (1 ≤ ai ≤ 70) — the elements of the array.",
+      "output": "Print one integer — the number of different ways to choose some elements so that their product is a square of a certain integer modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n1 1 1 1",
+          "15"
+        ],
+        [
+          "4\n2 2 2 2",
+          "7"
+        ],
+        [
+          "5\n1 2 4 5 8",
+          "7"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/895/C"
+    },
+    {
+      "id": "997B",
+      "contest_id": "997",
+      "index": "B",
+      "title": "Roman Digits",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp",
+        "greedy"
+      ],
+      "brief": "Count distinct sums formed by exactly n Roman digits from {1, 5, 10, 50} with order ignored.",
+      "story": "Let's introduce a number system which is based on a roman digits. There are digits I, V, X, L which correspond to the numbers 1, 5, 10 and 50 respectively. The use of other roman digits is not allowed.\n\nNumbers in this system are written as a sequence of one or more digits. We define the value of the sequence simply as the sum of digits in it.\n\nFor example, the number XXXV evaluates to 35 and the number IXI — to 12.\n\nPay attention to the difference to the traditional roman system — in our system any sequence of digits is valid, moreover the order of digits doesn't matter, for example IX means 11, not 9.\n\nOne can notice that this system is ambiguous, and some numbers can be written in many different ways. Your goal is to determine how many distinct integers can be represented by exactly n roman digits I, V, X, L.",
+      "input": "The only line of the input file contains a single integer n (1 ≤ n ≤ 10⁹) — the number of roman digits to use.",
+      "output": "Output a single integer — the number of distinct integers which can be represented using n roman digits exactly.",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "4"
+        ],
+        [
+          "2",
+          "10"
+        ],
+        [
+          "10",
+          "244"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/997/B"
+    },
+    {
+      "id": "1359E",
+      "contest_id": "1359",
+      "index": "E",
+      "title": "Modular Stability",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math",
+        "number theory"
+      ],
+      "brief": "Count k-element subsets of [1, n] whose chained remainder is invariant under reordering (mod 998244353).",
+      "story": "We define x mod y as the remainder of division of x by y (% operator in C++ or Java, mod operator in Pascal).\n\nLet's call an array of positive integers [a_1, a_2, …, a_k] stable if for every permutation p of integers from 1 to k, and for every non-negative integer x, the following condition is met:\n\n(((x mod a_1) mod a_2) … mod a[k - 1]) mod a_k = (((x mod a_p_1) mod a_p_2) … mod a[p[k−1]]) mod a_p_k\n\nThat is, for each non-negative integer x, the value of (((x mod a_1) mod a_2) … mod a[k - 1]) mod a_k does not change if we reorder the elements of the array a.\n\nFor two given integers n and k, calculate the number of stable arrays [a_1, a_2, …, a_k] such that 1 ≤ a_1 < a_2 < … < a_k ≤ n.",
+      "input": "The only line contains two integers n and k (1 ≤ n, k ≤ 5 · 10⁵).",
+      "output": "Print one integer — the number of stable arrays [a_1, a_2, …, a_k] such that 1 ≤ a_1 < a_2 < … < a_k ≤ n. Since the answer may be large, print it modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "7 3",
+          "16"
+        ],
+        [
+          "3 7",
+          "0"
+        ],
+        [
+          "1337 42",
+          "95147305"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1359/E"
+    },
+    {
+      "id": "1610D",
+      "contest_id": "1610",
+      "index": "D",
+      "title": "Not Quite Lee",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "number theory"
+      ],
+      "brief": "Count non-empty subsequences b whose elements can be lengths of consecutive-int runs summing to 0.",
+      "story": "Lee couldn't sleep lately, because he had nightmares. In one of his nightmares (which was about an unbalanced global round), he decided to fight back and propose a problem below (which you should solve) to balance the round, hopefully setting him free from the nightmares.\n\nA non-empty array b_1, b_2, …, b_m is called good, if there exist m integer sequences which satisfy the following properties:\n\n- The i-th sequence consists of b_i consecutive integers (for example if b_i = 3 then the i-th sequence can be (-1, 0, 1) or (-5, -4, -3) but not (0, -1, 1) or (1, 2, 3, 4)).\n- Assuming the sum of integers in the i-th sequence is sum_i, we want sum_1 + sum_2 + … + sum_m to be equal to 0.\n\nYou are given an array a_1, a_2, …, a_n. It has 2^n - 1 nonempty subsequences. Find how many of them are good.\n\nAs this number can be very large, output it modulo 10⁹ + 7.…",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 2 · 10⁵) — the size of array a.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹) — elements of the array.",
+      "output": "Print a single integer — the number of nonempty good subsequences of a, modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "4\n2 2 4 7",
+          "10"
+        ],
+        [
+          "10\n12391240 103904 1000000000 4142834 12039 142035823 1032840 49932183 230194823 984293123",
+          "996"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1610/D"
+    },
+    {
+      "id": "1622D",
+      "contest_id": "1622",
+      "index": "D",
+      "title": "Shuffle",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math",
+        "two pointers"
+      ],
+      "brief": "Count distinct binary strings reachable by shuffling one substring containing exactly k ones (mod 998244353).",
+      "story": "You are given a binary string (i. e. a string consisting of characters 0 and/or 1) s of length n. You can perform the following operation with the string s at most once: choose a substring (a contiguous subsequence) of s having exactly k characters 1 in it, and shuffle it (reorder the characters in the substring as you wish).\n\nCalculate the number of different strings which can be obtained from s by performing this operation at most once.",
+      "input": "The first line contains two integers n and k (2 ≤ n ≤ 5000; 0 ≤ k ≤ n).\n\nThe second line contains the string s of length n, consisting of characters 0 and/or 1.",
+      "output": "Print one integer — the number of different strings which can be obtained from s by performing the described operation at most once. Since the answer can be large, output it modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "7 2\n1100110",
+          "16"
+        ],
+        [
+          "5 0\n10010",
+          "1"
+        ],
+        [
+          "8 1\n10001000",
+          "10"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1622/D"
+    },
+    {
+      "id": "1696E",
+      "contest_id": "1696",
+      "index": "E",
+      "title": "Placing Jinas",
+      "ms": 2000,
+      "mb": 512,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count operations to clear dolls from the white Young diagram region under (x,y)→(x+1,y)+(x,y+1).",
+      "story": "We say an infinite sequence a_0, a_1, a_2, … is non-increasing if and only if for all i≥ 0, a_i ≥ a[i+1].\n\nThere is an infinite right and down grid. The upper-left cell has coordinates (0,0). Rows are numbered 0 to infinity from top to bottom, columns are numbered from 0 to infinity from left to right.\n\nThere is also a non-increasing infinite sequence a_0, a_1, a_2, …. You are given a_0, a_1, …, a_n; for all i>n, a_i=0. For every pair of x, y, the cell with coordinates (x,y) (which is located at the intersection of x-th row and y-th column) is white if y<a_x and black otherwise.\n\nInitially there is one doll named Jina on (0,0). You can do the following operation.\n\n- Select one doll on (x,y). Remove it and place a doll on (x,y+1) and place a doll on (x+1,y).…",
+      "input": "The first line of input contains one integer n (1≤ n≤ 2· 10⁵).\n\nThe second line of input contains n+1 integers a_0,a_1,…,a_n (0≤ a_i≤ 2· 10⁵).\n\nIt is guaranteed that the sequence a is non-increasing.",
+      "output": "Print one integer — the answer to the problem, modulo 10⁹+7.",
+      "samples": 2,
+      "tests": [
+        [
+          "2\n2 2 0",
+          "5"
+        ],
+        [
+          "10\n12 11 8 8 6 6 6 5 3 2 1",
+          "2596"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1696/E"
+    },
+    {
+      "id": "1764D",
+      "contest_id": "1764",
+      "index": "D",
+      "title": "Doremy's Pegging Game",
+      "ms": 1500,
+      "mb": 512,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count peg-removal orders on a regular n-gon before the rubber band hits the center peg (mod prime p).",
+      "story": "Doremy has n+1 pegs. There are n red pegs arranged as vertices of a regular n-sided polygon, numbered from 1 to n in anti-clockwise order. There is also a blue peg of slightly smaller diameter in the middle of the polygon. A rubber band is stretched around the red pegs.\n\nDoremy is very bored today and has decided to play a game. Initially, she has an empty array a. While the rubber band does not touch the blue peg, she will:\n\n1. choose i (1 ≤ i ≤ n) such that the red peg i has not been removed;\n2. remove the red peg i;\n3. append i to the back of a.\n\nDoremy wonders how many possible different arrays a can be produced by the following process. Since the answer can be big, you are only required to output it modulo p. p is guaranteed to be a prime number.\n\ngame with n=9 and a=[7,5,2,8,3,9,4] and another game with n=8 and a=[3,4,7,1,8,5,2]",
+      "input": "The first line contains two integers n and p (3 ≤ n ≤ 5000, 10⁸ ≤ p ≤ 10⁹) — the number of red pegs and the modulo respectively.\n\np is guaranteed to be a prime number.",
+      "output": "Output a single integer, the number of different arrays a that can be produced by the process described above modulo p.",
+      "samples": 2,
+      "tests": [
+        [
+          "4 100000007",
+          "16"
+        ],
+        [
+          "1145 141919831",
+          "105242108"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1764/D"
+    },
+    {
+      "id": "1788D",
+      "contest_id": "1788",
+      "index": "D",
+      "title": "Moving Dots",
+      "ms": 1500,
+      "mb": 1024,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "brute force",
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Sum final stopping cluster counts across all subsets of size ≥ 2 as dots move toward their nearest neighbor.",
+      "story": "We play a game with n dots on a number line.\n\nThe initial coordinate of the i-th dot is x_i. These coordinates are distinct. Every dot starts moving simultaneously with the same constant speed.\n\nEach dot moves in the direction of the closest dot (different from itself) until it meets another dot. In the case of a tie, it goes to the left. Two dots meet if they are in the same coordinate, after that, they stop moving.\n\nAfter enough time, every dot stops moving. The result of a game is the number of distinct coordinates where the dots stop.\n\nBecause this game is too easy, calculate the sum of results when we play the game for every subset of the given n dots that has at least two dots. As the result can be very large, print the sum modulo 10⁹+7.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 3000).\n\nThe next line contains n integers x_1, x_2, …, x_n (1 ≤ x_1 < x_2 < … < x_n ≤ 10⁹), where x_i represents the initial coordinate of i-th dot.",
+      "output": "Print the sum of results modulo 10⁹+7.",
+      "samples": 2,
+      "tests": [
+        [
+          "4\n1 2 4 6",
+          "11"
+        ],
+        [
+          "5\n1 3 5 11 15",
+          "30"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1788/D"
+    },
+    {
+      "id": "1958F",
+      "contest_id": "1958",
+      "index": "F",
+      "title": "Narrow Paths",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics"
+      ],
+      "brief": "For each i ∈ [0, n], count ways to block k cells in a 2×n grid leaving exactly i down-right paths.",
+      "story": "Monocarp is wandering through a matrix consisting of 2 rows and n columns. Let's denote the cell in the i-th row and j-th column as (i, j). Monocarp starts at cell (1, 1) and wants to reach cell (2, n).\n\nIn one move, Monocarp can move in one of two directions:\n\n- right — from cell (i, j) to cell (i, j + 1);\n- down — from cell (i, j) to cell (i + 1, j).\n\nMonocarp can't go outside the matrix.\n\nPolycarp wants to prevent Monocarp from freely wandering through the matrix. To do this, he wants to choose exactly k different cells in the matrix and block them. He cannot choose cells (1, 1) and (2, n).\n\nFor each i from 0 to n, Polycarp wants to know how many ways he can block exactly k cells, so that Monocarp has exactly i different paths from (1, 1) to (2, n). Two paths are considered different if there exists a cell that Monocarp visits in one path but not in the other.…",
+      "input": "The only line contains two integers n and k (2 ≤ n ≤ 2 · 10⁵; 2 ≤ k ≤ 2 · n - 2) — the number of columns in the matrix and the number of cells Polycarp wants to block.",
+      "output": "Output n + 1 integers: for each i from 0 to n, the number of ways to block exactly k cells, so that Monocarp has exactly i different paths from (1, 1) to (2, n). Output all answers modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2",
+          "1 0 0"
+        ],
+        [
+          "10 2",
+          "45 24 21 18 15 12 9 6 3 0 0"
+        ],
+        [
+          "10 5",
+          "7812 420 210 90 30 6 0 0 0 0 0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1958/F"
+    },
+    {
+      "id": "1027E",
+      "contest_id": "1027",
+      "index": "E",
+      "title": "Inverse Coloring",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count n×n grids with uniform/opposite adjacent lines and no single-color rectangle of area ≥ k.",
+      "story": "You are given a square board, consisting of n rows and n columns. Each tile in it should be colored either white or black.\n\nLet's call some coloring beautiful if each pair of adjacent rows are either the same or different in every position. The same condition should be held for the columns as well.\n\nLet's call some coloring suitable if it is beautiful and there is no rectangle of the single color, consisting of at least k tiles.\n\nYour task is to count the number of suitable colorings of the board of the given size.\n\nSince the answer can be very large, print it modulo 998244353.",
+      "input": "A single line contains two integers n and k (1 ≤ n ≤ 500, 1 ≤ k ≤ n^2) — the number of rows and columns of the board and the maximum number of tiles inside the rectangle of the single color, respectively.",
+      "output": "Print a single integer — the number of suitable colorings of the board of the given size modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 1",
+          "0"
+        ],
+        [
+          "2 3",
+          "6"
+        ],
+        [
+          "49 1808",
+          "359087121"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1027/E"
+    },
+    {
+      "id": "1151E",
+      "contest_id": "1151",
+      "index": "E",
+      "title": "Number of Components",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "dp",
+        "math"
+      ],
+      "brief": "Sum the connected components of a value-labeled path graph restricted to vertex values in [l, r].",
+      "story": "The Kingdom of Kremland is a tree (a connected undirected graph without cycles) consisting of n vertices. Each vertex i has its own value a_i. All vertices are connected in series by edges. Formally, for every 1 ≤ i < n there is an edge between the vertices of i and i+1.\n\nDenote the function f(l, r), which takes two integers l and r (l ≤ r):\n\n- We leave in the tree only vertices whose values range from l to r.\n- The value of the function will be the number of connected components in the new graph.\n\nYour task is to calculate the following sum: ∑(l = 1..n) ∑(r = l..n) f(l, r)",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of vertices in the tree.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ n) — the values of the vertices.",
+      "output": "Print one number — the answer to the problem.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n2 1 3",
+          "7"
+        ],
+        [
+          "4\n2 1 1 3",
+          "11"
+        ],
+        [
+          "10\n1 5 2 5 5 3 10 6 5 1",
+          "104"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1151/E"
+    },
+    {
+      "id": "1167E",
+      "contest_id": "1167",
+      "index": "E",
+      "title": "Range Deleting",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "combinatorics",
+        "data structures",
+        "two pointers"
+      ],
+      "brief": "Count value ranges [l, r] ⊆ [1, x] whose deletion leaves the remaining array non-decreasing.",
+      "story": "You are given an array consisting of n integers a_1, a_2, … , a_n and an integer x. It is guaranteed that for every i, 1 ≤ a_i ≤ x.\n\nLet's denote a function f(l, r) which erases all values such that l ≤ a_i ≤ r from the array a and returns the resulting array. For example, if a = [4, 1, 1, 4, 5, 2, 4, 3], then f(2, 4) = [1, 1, 5].\n\nYour task is to calculate the number of pairs (l, r) such that 1 ≤ l ≤ r ≤ x and f(l, r) is sorted in non-descending order. Note that the empty array is also considered sorted.",
+      "input": "The first line contains two integers n and x (1 ≤ n, x ≤ 10⁶) — the length of array a and the upper limit for its elements, respectively.\n\nThe second line contains n integers a_1, a_2, … a_n (1 ≤ a_i ≤ x).",
+      "output": "Print the number of pairs 1 ≤ l ≤ r ≤ x such that f(l, r) is sorted in non-descending order.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 3\n2 3 1",
+          "4"
+        ],
+        [
+          "7 4\n1 3 1 2 2 4 3",
+          "6"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1167/E"
+    },
+    {
+      "id": "1265E",
+      "contest_id": "1265",
+      "index": "E",
+      "title": "Beautiful Mirrors",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "data structures",
+        "dp",
+        "math",
+        "probabilities"
+      ],
+      "brief": "Compute expected days to pass n mirrors in order when failing mirror i resets to mirror 1 (mod 998244353).",
+      "story": "Creatnx has n mirrors, numbered from 1 to n. Every day, Creatnx asks exactly one mirror \"Am I beautiful?\". The i-th mirror will tell Creatnx that he is beautiful with probability (p_i)/(100) for all 1 ≤ i ≤ n.\n\nCreatnx asks the mirrors one by one, starting from the 1-st mirror. Every day, if he asks i-th mirror, there are two possibilities:\n\n- The i-th mirror tells Creatnx that he is beautiful. In this case, if i = n Creatnx will stop and become happy, otherwise he will continue asking the i+1-th mirror next day;\n- In the other case, Creatnx will feel upset. The next day, Creatnx will start asking from the 1-st mirror again.\n\nYou need to calculate the expected number of days until Creatnx becomes happy.…",
+      "input": "The first line contains one integer n (1≤ n≤ 2· 10⁵) — the number of mirrors.\n\nThe second line contains n integers p_1, p_2, …, p_n (1 ≤ p_i ≤ 100).",
+      "output": "Print the answer modulo 998244353 in a single line.",
+      "samples": 2,
+      "tests": [
+        [
+          "1\n50",
+          "2"
+        ],
+        [
+          "3\n10 20 50",
+          "112"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1265/E"
+    },
+    {
+      "id": "1366E",
+      "contest_id": "1366",
+      "index": "E",
+      "title": "Two Arrays",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "brute force",
+        "combinatorics",
+        "constructive algorithms"
+      ],
+      "brief": "Count partitions of array a into m contiguous segments whose minima match strictly increasing b.",
+      "story": "You are given two arrays a_1, a_2, … , a_n and b_1, b_2, … , b_m. Array b is sorted in ascending order (b_i < b[i + 1] for each i from 1 to m - 1).\n\nYou have to divide the array a into m consecutive subarrays so that, for each i from 1 to m, the minimum on the i-th subarray is equal to b_i. Note that each element belongs to exactly one subarray, and they are formed in such a way: the first several elements of a compose the first subarray, the next several elements of a compose the second subarray, and so on.\n\nFor example, if a = [12, 10, 20, 20, 25, 30] and b = [10, 20, 30] then there are two good partitions of array a:\n\n1. [12, 10, 20], [20, 25], [30];\n2. [12, 10], [20, 20, 25], [30].\n\nYou have to calculate the number of ways to divide the array a. Since the number can be pretty large print it modulo 998244353.",
+      "input": "The first line contains two integers n and m (1 ≤ n, m ≤ 2 · 10⁵) — the length of arrays a and b respectively.\n\nThe second line contains n integers a_1, a_2, … , a_n (1 ≤ a_i ≤ 10⁹) — the array a.\n\nThe third line contains m integers b_1, b_2, … , b_m (1 ≤ b_i ≤ 10⁹; b_i < b[i+1]) — the array b.",
+      "output": "In only line print one integer — the number of ways to divide the array a modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 3\n12 10 20 20 25 30\n10 20 30",
+          "2"
+        ],
+        [
+          "4 2\n1 3 3 7\n3 7",
+          "0"
+        ],
+        [
+          "8 2\n1 2 2 2 2 2 2 2\n1 2",
+          "7"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1366/E"
+    },
+    {
+      "id": "1511E",
+      "contest_id": "1511",
+      "index": "E",
+      "title": "Colorings and Dominoes",
+      "ms": 3000,
+      "mb": 512,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "greedy",
+        "math"
+      ],
+      "brief": "Sum max horizontal-red and vertical-blue dominoes over all 2ʷ red/blue colorings of white cells.",
+      "story": "You have a large rectangular board which is divided into n × m cells (the board has n rows and m columns). Each cell is either white or black.\n\nYou paint each white cell either red or blue. Obviously, the number of different ways to paint them is 2^w, where w is the number of white cells.\n\nAfter painting the white cells of the board, you want to place the maximum number of dominoes on it, according to the following rules:\n\n- each domino covers two adjacent cells;\n- each cell is covered by at most one domino;\n- if a domino is placed horizontally (it covers two adjacent cells in one of the rows), it should cover only red cells;\n- if a domino is placed vertically (it covers two adjacent cells in one of the columns), it should cover only blue cells.…",
+      "input": "The first line contains two integers n and m (1 ≤ n, m ≤ 3 · 10⁵; nm ≤ 3 · 10⁵) — the number of rows and columns, respectively.\n\nThen n lines follow, each line contains a string of m characters. The j-th character in the i-th string is * if the j-th cell in the i-th row is black; otherwise, that character is o.",
+      "output": "Print one integer — the sum of values of the board over all 2^w possible ways to paint it, taken modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4\n**oo\noo*o\n**oo",
+          "144"
+        ],
+        [
+          "3 4\n**oo\noo**\n**oo",
+          "48"
+        ],
+        [
+          "2 2\noo\no*",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1511/E"
+    },
+    {
+      "id": "1606E",
+      "contest_id": "1606",
+      "index": "E",
+      "title": "Arena",
+      "ms": 3000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count initial health arrays in [1, x]ⁿ where simultaneous 1-damage arena rounds leave no sole survivor.",
+      "story": "There are n heroes fighting in the arena. Initially, the i-th hero has a_i health points.\n\nThe fight in the arena takes place in several rounds. At the beginning of each round, each alive hero deals 1 damage to all other heroes. Hits of all heroes occur simultaneously. Heroes whose health is less than 1 at the end of the round are considered killed.\n\nIf exactly 1 hero remains alive after a certain round, then he is declared the winner. Otherwise, there is no winner.\n\nYour task is to calculate the number of ways to choose the initial health points for each hero a_i, where 1 ≤ a_i ≤ x, so that there is no winner of the fight. The number of ways can be very large, so print it modulo 998244353. Two ways are considered different if at least one hero has a different amount of health. For example, [1, 2, 1] and [2, 1, 1] are different.",
+      "input": "The only line contains two integers n and x (2 ≤ n ≤ 500; 1 ≤ x ≤ 500).",
+      "output": "Print one integer — the number of ways to choose the initial health points for each hero a_i, where 1 ≤ a_i ≤ x, so that there is no winner of the fight, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 5",
+          "5"
+        ],
+        [
+          "3 3",
+          "15"
+        ],
+        [
+          "5 4",
+          "1024"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1606/E"
+    },
+    {
+      "id": "1761D",
+      "contest_id": "1761",
+      "index": "D",
+      "title": "Carry Bit",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count ordered pairs (a, b) with 0 ≤ a, b < 2ⁿ whose binary addition produces exactly k carries.",
+      "story": "Let f(x,y) be the number of carries of x+y in binary (i. e. f(x,y)=g(x)+g(y)-g(x+y), where g(x) is the number of ones in the binary representation of x).\n\nGiven two integers n and k, find the number of ordered pairs (a,b) such that 0 ≤ a,b < 2^n, and f(a,b) equals k. Note that for a≠ b, (a,b) and (b,a) are considered as two different pairs.\n\nAs this number may be large, output it modulo 10⁹+7.",
+      "input": "The only line of each test contains two integers n and k (0≤ k<n≤ 10⁶).",
+      "output": "Output a single integer — the answer modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1",
+          "15"
+        ],
+        [
+          "3 0",
+          "27"
+        ],
+        [
+          "998 244",
+          "573035660"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1761/D"
+    },
+    {
+      "id": "1866H",
+      "contest_id": "1866",
+      "index": "H",
+      "title": "Happy Sets",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics"
+      ],
+      "brief": "Count length-N arrays of subsets of [1, K] reorderable into a +1 shifted child chain (mod 998244353).",
+      "story": "Define a set A as a child of set B if and only if for each element of value x that is in A, there exists an element of value x+1 that is in B.\n\nGiven integers N and K. In order to make Chaneka happy, you must find the number of different arrays containing N sets [S_1, S_2, S_3, …, S_N] such that: - Each set can only contain zero or more different integers from 1 to K. - There exists a way to rearrange the order of the array of sets into [S'_1, S'_2, S'_3, …, S'_N] such that S'_i is a child of S'_i+1 for each 1≤ i≤ N-1.\n\nPrint the answer modulo 998 244 353.\n\nTwo sets are considered different if and only if there is at least one value that only occurs in one of the two sets.\n\nTwo arrays of sets are considered different if and only if there is at least one index i such that the sets at index i in the two arrays are different.",
+      "input": "The only line contains two integers N and K (1 ≤ N,K ≤ 2·10⁵) — the number of sets in the array and the maximum limit for the values in the sets.",
+      "output": "An integer representing the number of different arrays of sets that satisfy the problem condition, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2",
+          "11"
+        ],
+        [
+          "1 3",
+          "8"
+        ],
+        [
+          "3 1",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1866/H"
+    },
+    {
+      "id": "305D",
+      "contest_id": "305",
+      "index": "D",
+      "title": "Olya and Graph",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count valid edge additions to a forward DAG keeping shortest distances j−i for all j−i ≤ k (mod 10⁹+7).",
+      "story": "Olya has got a directed non-weighted graph, consisting of n vertexes and m edges. We will consider that the graph vertexes are indexed from 1 to n in some manner. Then for any graph edge that goes from vertex v to vertex u the following inequation holds: v < u.\n\nNow Olya wonders, how many ways there are to add an arbitrary (possibly zero) number of edges to the graph so as the following conditions were met:\n\n1. You can reach vertexes number i + 1, i + 2, ..., n from any vertex number i (i < n).\n2. For any graph edge going from vertex v to vertex u the following inequation fulfills: v < u.\n3. There is at most one edge between any two vertexes.\n4. The shortest distance between the pair of vertexes i, j (i < j), for which j - i ≤ k holds, equals j - i edges.\n5.…",
+      "input": "The first line contains three space-separated integers n, m, k (2 ≤ n ≤ 10⁶, 0 ≤ m ≤ 10⁵, 1 ≤ k ≤ 10⁶).\n\nThe next m lines contain the description of the edges of the initial graph. The i-th line contains a pair of space-separated integers ui, vi (1 ≤ ui < vi ≤ n) — the numbers of vertexes that have a directed edge from ui to vi between them.…",
+      "output": "Print a single integer — the answer to the problem modulo 1000000007 (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "7 8 2\n1 2\n2 3\n3 4\n3 6\n4 5\n4 7\n5 6\n6 7",
+          "2"
+        ],
+        [
+          "7 0 2",
+          "12"
+        ],
+        [
+          "7 2 1\n1 3\n3 5",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/305/D"
+    },
+    {
+      "id": "1906H",
+      "contest_id": "1906",
+      "index": "H",
+      "title": "Twin Friends",
+      "ms": 1000,
+      "mb": 1024,
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count nickname pairs (A', B') from permutations of A and B with B'ᵢ ∈ {A'ᵢ, A'ᵢ+1} (mod 998244353).",
+      "story": "You meet two new friends who are twins. The name of the elder twin is A, which consists of N characters. While the name of the younger twin is B, which consists of M characters. It is known that N ≤ M.\n\nYou want to call each of them with a nickname. For the elder twin, you want to pick any permutation of A as the nickname. For the younger twin, you want to remove exactly M - N characters from any permutation of B. Denote the nicknames of the elder twin and the younger twin as A' and B', respectively.\n\nYou want the nicknames to satisfy the following requirement. For each i that satisfies 1 ≤ i ≤ N, B'_i must be equal to either A'_i or the next letter that follows alphabetically after A'_i (if such a next letter exists).…",
+      "input": "The first line consists of two integers N M (1 ≤ N ≤ M ≤ 200 000).\n\nThe second line consists of a string A of length N.\n\nThe third line consists of a string B of length M.\n\nAll strings consist of only upper-case letters.",
+      "output": "Output a single integer representing number of different pairs (A', B') that satisfy the requirement, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4\nAMA\nANAB",
+          "9"
+        ],
+        [
+          "5 8\nBINUS\nBINANUSA",
+          "120"
+        ],
+        [
+          "15 30\nBINUSUNIVERSITY\nBINANUSANTARAUNIVERSITYJAKARTA",
+          "151362308"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1906/H"
+    },
+    {
+      "id": "44I",
+      "contest_id": "44",
+      "index": "I",
+      "title": "Toys",
+      "ms": 5000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "brute force",
+        "combinatorics"
+      ],
+      "brief": "Output all Bell(n) set partitions of n toys so each consecutive pair differs by moving one toy.",
+      "story": "Little Masha loves arranging her toys into piles on the floor. And she also hates it when somebody touches her toys. One day Masha arranged all her n toys into several piles and then her elder brother Sasha came and gathered all the piles into one. Having seen it, Masha got very upset and started crying. Sasha still can't calm Masha down and mom is going to come home soon and punish Sasha for having made Masha crying. That's why he decides to restore the piles' arrangement. However, he doesn't remember at all the way the toys used to lie. Of course, Masha remembers it, but she can't talk yet and can only help Sasha by shouting happily when he arranges the toys in the way they used to lie. That means that Sasha will have to arrange the toys in every possible way until Masha recognizes the needed arrangement.…",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 10) — the number of toys.",
+      "output": "In the first line print the number of different variants of arrangement of toys into piles. Then print all the ways of arranging toys into piles in the order in which Sasha should try them (i.e. every next way must result from the previous one through the operation described in the statement).…",
+      "samples": 1,
+      "tests": [
+        [
+          "3",
+          "5\n{1,2,3}\n{1,2},{3}\n{1},{2,3}\n{1},{2},{3}\n{1,3},{2}"
+        ]
+      ],
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/44/I"
+    },
+    {
+      "id": "111D",
+      "contest_id": "111",
+      "index": "D",
+      "title": "Petya and Coloring",
+      "ms": 5000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count k-colorings of an n×m grid where every vertical cut leaves equal distinct colors on both sides.",
+      "story": "Little Petya loves counting. He wants to count the number of ways to paint a rectangular checkered board of size n × m (n rows, m columns) in k colors. Besides, the coloring should have the following property: for any vertical line that passes along the grid lines and divides the board in two non-empty parts the number of distinct colors in both these parts should be the same. Help Petya to count these colorings.",
+      "input": "The first line contains space-separated integers n, m and k (1 ≤ n, m ≤ 1000, 1 ≤ k ≤ 10⁶) — the board's vertical and horizontal sizes and the number of colors respectively.",
+      "output": "Print the answer to the problem. As the answer can be quite a large number, you should print it modulo 10⁹ + 7 (1000000007).",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2 1",
+          "1"
+        ],
+        [
+          "2 2 2",
+          "8"
+        ],
+        [
+          "3 2 2",
+          "40"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/111/D"
+    },
+    {
+      "id": "403D",
+      "contest_id": "403",
+      "index": "D",
+      "title": "Beautiful Pairs of Numbers",
+      "ms": 3000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count k disjoint integer intervals inside [1, n] whose lengths are all pairwise distinct (mod 10⁹+7).",
+      "story": "The sequence of integer pairs (a1, b1), (a2, b2), ..., (ak, bk) is beautiful, if the following statements are fulfilled:\n\n- 1 ≤ a1 ≤ b1 < a2 ≤ b2 < ... < ak ≤ bk ≤ n, where n is a given positive integer;\n- all numbers b1 - a1, b2 - a2, ..., bk - ak are distinct.\n\nFor the given number n find the number of beautiful sequences of length k. As the answer can be rather large, print the remainder after dividing it by 1000000007 (10⁹ + 7).",
+      "input": "The first line contains integer t (1 ≤ t ≤ 2·10⁵) — the number of the test data.\n\nEach of the next t lines contains two integers n and k (1 ≤ k ≤ n ≤ 1000).",
+      "output": "For each test from the input print the answer to the problem modulo 1000000007 (10⁹ + 7). Print the answers to the tests in the order in which the tests are given in the input.",
+      "samples": 1,
+      "tests": [
+        [
+          "6\n1 1\n2 1\n2 2\n3 1\n3 2\n3 3",
+          "1\n3\n0\n6\n2\n0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/403/D"
+    },
+    {
+      "id": "444B",
+      "contest_id": "444",
+      "index": "B",
+      "title": "DZY Loves FFT",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "probabilities"
+      ],
+      "brief": "Compute max-convolution cᵢ = max(aⱼ·bᵢ₋ⱼ) of a generated permutation a and binary array b.",
+      "story": "DZY loves Fast Fourier Transformation, and he enjoys using it.\n\nFast Fourier Transformation is an algorithm used to calculate convolution. Specifically, if a, b and c are sequences with length n, which are indexed from 0 to n - 1, and\n\nc_i = ∑(j = 0..i) a_j b[i-j-1]\n\nWe can calculate c fast using Fast Fourier Transformation.\n\nDZY made a little change on this formula. Now\n\nc_i = max(j = 0..i) a_j b[i-j]\n\nTo make things easier, a is a permutation of integers from 1 to n, and b is a sequence only containing 0 and 1. Given a and b, DZY needs your help to calculate c.\n\nBecause he is naughty, DZY provides a special way to get a and b. What you need is only three integers n, d, x. After getting them, use the code below to generate a and b.\n\nOperation x % y denotes remainder after division x by y. Function swap(x, y) swaps two values x and y.",
+      "input": "The only line of input contains three space-separated integers n, d, x (1 ≤ d ≤ n ≤ 100000; 0 ≤ x ≤ 1000000006). Because DZY is naughty, x can't be equal to 27777500.",
+      "output": "Output n lines, the i-th line should contain an integer ci - 1.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1 1",
+          "1\n3\n2"
+        ],
+        [
+          "5 4 2",
+          "2\n2\n4\n5\n5"
+        ],
+        [
+          "5 4 3",
+          "5\n5\n5\n5\n4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/444/B"
+    },
+    {
+      "id": "570E",
+      "contest_id": "570",
+      "index": "E",
+      "title": "Pig and Palindromes",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count down-right paths from (1, 1) to (n, m) in a letter grid forming palindromes (mod 10⁹+7).",
+      "story": "Peppa the Pig was walking and walked into the forest. What a strange coincidence! The forest has the shape of a rectangle, consisting of n rows and m columns. We enumerate the rows of the rectangle from top to bottom with numbers from 1 to n, and the columns — from left to right with numbers from 1 to m. Let's denote the cell at the intersection of the r-th row and the c-th column as (r, c).\n\nInitially the pig stands in cell (1, 1), and in the end she wants to be in cell (n, m). Since the pig is in a hurry to get home, she can go from cell (r, c), only to either cell (r + 1, c) or (r, c + 1). She cannot leave the forest.…",
+      "input": "The first line contains two integers n, m (1 ≤ n, m ≤ 500) — the height and width of the field.\n\nEach of the following n lines contains m lowercase English letters identifying the types of cells of the forest. Identical cells are represented by identical letters, different cells are represented by different letters.",
+      "output": "Print a single integer — the number of beautiful paths modulo 10⁹ + 7.",
+      "samples": 1,
+      "tests": [
+        [
+          "3 4\naaab\nbaaa\nabba",
+          "3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/570/E"
+    },
+    {
+      "id": "660E",
+      "contest_id": "660",
+      "index": "E",
+      "title": "Different Subsets For All Tuples",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Sum the count of distinct subsequences over all mⁿ sequences of length n in [1, m] (mod 10⁹+7).",
+      "story": "For a sequence a of n integers between 1 and m, inclusive, denote f(a) as the number of distinct subsequences of a (including the empty subsequence).\n\nYou are given two positive integers n and m. Let S be the set of all sequences of length n consisting of numbers from 1 to m. Compute the sum f(a) over all a in S modulo 10⁹ + 7.",
+      "input": "The only line contains two integers n and m (1 ≤ n, m ≤ 10⁶) — the number of elements in arrays and the upper bound for elements.",
+      "output": "Print the only integer c — the desired sum modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 3",
+          "6"
+        ],
+        [
+          "2 2",
+          "14"
+        ],
+        [
+          "3 3",
+          "174"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/660/E"
+    },
+    {
+      "id": "895E",
+      "contest_id": "895",
+      "index": "E",
+      "title": "Eyes Closed",
+      "ms": 2500,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "data structures",
+        "probabilities"
+      ],
+      "brief": "Support random segment-element swaps and query expected subarray sums over an array of length n.",
+      "story": "Vasya and Petya were tired of studying so they decided to play a game. Before the game begins Vasya looks at array a consisting of n integers. As soon as he remembers all elements of a the game begins. Vasya closes his eyes and Petya does q actions of one of two types:\n\n1) Petya says 4 integers l1, r1, l2, r2 — boundaries of two non-intersecting segments. After that he swaps one random element from the [l1, r1] segment with another random element from the [l2, r2] segment.\n\n2) Petya asks Vasya the sum of the elements of a in the [l, r] segment.\n\nVasya is a mathematician so he answers Petya the mathematical expectation of the sum of the elements in the segment.…",
+      "input": "The first line contains two integers n, q (2 ≤ n ≤ 10⁵, 1 ≤ q ≤ 10⁵) — the number of elements in the array and the number of queries you need to handle.\n\nThe second line contains n integers ai (1 ≤ ai ≤ 10⁹) — elements of the array.\n\nThe next q lines contain Petya's actions of type 1 or 2.\n\nIf it is a type 1 action then the line contains 5 integers 1, l1, r1, l2, r2 (1 ≤ l1 ≤ r1 ≤ n, 1 ≤ l2 ≤ r2 ≤ n).…",
+      "output": "For each type 2 query print one real number — the mathematical expectation of the sum of elements in the segment.\n\nYour answer is accepted if its absolute or relative error does not exceed 10⁻⁴: min(|x − y|, |x − y| / x) ≤ 10⁻⁴.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 4\n1 1 2 2\n1 2 2 3 3\n2 1 2\n1 1 2 3 4\n2 1 2",
+          "3.0000000\n3.0000000"
+        ],
+        [
+          "10 5\n1 1 1 1 1 2 2 2 2 2\n1 1 5 6 10\n2 1 5\n1 1 5 6 10\n1 1 5 6 10\n2 6 10",
+          "6.0000000\n8.0400000"
+        ],
+        [
+          "10 10\n1 2 3 4 5 6 7 8 9 10\n1 1 5 6 10\n1 1 5 6 10\n2 1 5\n1 1 3 6 9\n2 1 3\n1 5 7 8 10\n1 1 1 10 10\n2 1 5\n2 7 10\n2 1 10",
+          "23.0000000\n14.0000000\n28.0133333\n21.5733333\n55.0000000"
+        ]
+      ],
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/895/E"
+    },
+    {
+      "id": "938E",
+      "contest_id": "938",
+      "index": "E",
+      "title": "Max History",
+      "ms": 3000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Sum the running-maximum history score over all n! permutations of array a modulo 10⁹+7.",
+      "story": "You are given an array a of length n. We define fa the following way:\n\n- Initially fa = 0, M = 1;\n- for every 2 ≤ i ≤ n if aM < ai then we set fa = fa + aM and then set M = i.\n\nCalculate the sum of fa over all n! permutations of the array a modulo 10⁹ + 7.\n\nNote: two elements are considered different if their indices differ, so for every array a there are exactly n! permutations.",
+      "input": "The first line contains integer n (1 ≤ n ≤ 1 000 000) — the size of array a.\n\nSecond line contains n integers a1, a2, ..., an (1 ≤ ai ≤ 10⁹).",
+      "output": "Print the only integer, the sum of fa over all n! permutations of the array a modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "2\n1 3",
+          "1"
+        ],
+        [
+          "3\n1 1 2",
+          "4"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/938/E"
+    },
+    {
+      "id": "1172C1",
+      "contest_id": "1172",
+      "index": "C1",
+      "title": "Nauuo and Pictures (easy version)",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "dp",
+        "probabilities"
+      ],
+      "brief": "Compute expected final weights after m proportional-weight draws that increment liked or decrement disliked.",
+      "story": "The only difference between easy and hard versions is constraints.\n\nNauuo is a girl who loves random picture websites.\n\nOne day she made a random picture website by herself which includes n pictures.\n\nWhen Nauuo visits the website, she sees exactly one picture. The website does not display each picture with equal probability. The i-th picture has a non-negative weight w_i, and the probability of the i-th picture being displayed is wᵢ / (∑ wⱼ). That is to say, the probability of a picture to be displayed is proportional to its weight.\n\nHowever, Nauuo discovered that some pictures she does not like were displayed too often.\n\nTo solve this problem, she came up with a great idea: when she saw a picture she likes, she would add 1 to its weight; otherwise, she would subtract 1 from its weight.…",
+      "input": "The first line contains two integers n and m (1≤ n≤ 50, 1≤ m≤ 50) — the number of pictures and the number of visits to the website.\n\nThe second line contains n integers a_1,a_2,…,a_n (a_i is either 0 or 1) — if a_i=0 , Nauuo does not like the i-th picture; otherwise Nauuo likes the i-th picture. It is guaranteed that there is at least one picture which Nauuo likes.…",
+      "output": "The output contains n integers r_1,r_2,…,r_n — the expected weights modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 1\n0 1\n2 1",
+          "332748119\n332748119"
+        ],
+        [
+          "1 2\n1\n1",
+          "3"
+        ],
+        [
+          "3 3\n0 1 1\n4 3 5",
+          "160955686\n185138929\n974061117"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1172/C1"
+    },
+    {
+      "id": "295D",
+      "contest_id": "295",
+      "index": "D",
+      "title": "Greg and Caves",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count unimodal two-pixel-per-row cave silhouettes inside an n×m grid (mod 10⁹+7).",
+      "story": "Greg has a pad. The pad's screen is an n × m rectangle, each cell can be either black or white. We'll consider the pad rows to be numbered with integers from 1 to n from top to bottom. Similarly, the pad's columns are numbered with integers from 1 to m from left to right.\n\nGreg thinks that the pad's screen displays a cave if the following conditions hold:\n\n- There is a segment [l, r] (1 ≤ l ≤ r ≤ n), such that each of the rows l, l + 1, ..., r has exactly two black cells and all other rows have only white cells.\n- There is a row number t (l ≤ t ≤ r), such that for all pairs of rows with numbers i and j (l ≤ i ≤ j ≤ t) the set of columns between the black cells in row i (with the columns where is these black cells) is the subset of the set of columns between the black cells in row j (with the columns where is these black cells).…",
+      "input": "The first line contains two integers n, m — the pad's screen size (1 ≤ n, m ≤ 2000).",
+      "output": "In the single line print the remainder after dividing the answer to the problem by 1000000007 (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "1 1",
+          "0"
+        ],
+        [
+          "4 4",
+          "485"
+        ],
+        [
+          "3 5",
+          "451"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/295/D"
+    },
+    {
+      "id": "749E",
+      "contest_id": "749",
+      "index": "E",
+      "title": "Inversions After Shuffle",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "data structures",
+        "probabilities"
+      ],
+      "brief": "Compute expected inversion count after uniformly picking and shuffling one contiguous subarray.",
+      "story": "You are given a permutation of integers from 1 to n. Exactly once you apply the following operation to this permutation: pick a random segment and shuffle its elements. Formally:\n\n1. Pick a random segment (continuous subsequence) from l to r. All (n(n+1))/(2) segments are equiprobable.\n2. Let k = r - l + 1, i.e. the length of the chosen segment. Pick a random permutation of integers from 1 to k, p1, p2, ..., pk. All k! permutation are equiprobable.\n3. This permutation is applied to elements of the chosen segment, i.e. permutation a1, a2, ..., al - 1, al, al + 1, ..., ar - 1, ar, ar + 1, ..., an is transformed to a1, a2, ..., al - 1, al - 1 + p1, al - 1 + p2, ..., al - 1 + pk - 1, al - 1 + pk, ar + 1, ..., an.…",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 100 000) — the length of the permutation.\n\nThe second line contains n distinct integers from 1 to n — elements of the permutation.",
+      "output": "Print one real value — the expected number of inversions. Your answer will be considered correct if its absolute or relative error does not exceed 10⁻⁹.\n\nNamely: let's assume that your answer is a, and the answer of the jury is b.…",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n2 3 1",
+          "1.916666666666666666666666666667"
+        ]
+      ],
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/749/E"
+    },
+    {
+      "id": "1227F2",
+      "contest_id": "1227",
+      "index": "F2",
+      "title": "Wrong Answer on test 233 (Hard Version)",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count answer vectors scoring strictly higher after a cyclic shift than before (mod 998244353).",
+      "story": "This is the harder version of the problem. In this version, 1 ≤ n ≤ 2·10⁵. You can hack this problem if you locked it. But you can hack the previous problem only if you locked both problems.\n\nThe problem is to finish n one-choice-questions. Each of the questions contains k options, and only one of them is correct. The answer to the i-th question is h_i, and if your answer of the question i is h_i, you earn 1 point, otherwise, you earn 0 points for this question. The values h_1, h_2, …, h_n are known to you in this problem.\n\nHowever, you have a mistake in your program. It moves the answer clockwise! Consider all the n answers are written in a circle. Due to the mistake in your program, they are shifted by one cyclically.…",
+      "input": "The first line contains two integers n, k (1 ≤ n ≤ 2·10⁵, 1 ≤ k ≤ 10⁹) — the number of questions and the number of possible answers to each question.\n\nThe following line contains n integers h_1, h_2, …, h_n, (1 ≤ h_i ≤ k) — answers to the questions.",
+      "output": "Output one integer: the number of answers suits satisfying the given condition, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3\n1 3 1",
+          "9"
+        ],
+        [
+          "5 5\n1 1 4 2 2",
+          "1000"
+        ],
+        [
+          "6 2\n1 1 2 2 1 1",
+          "16"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1227/F2"
+    },
+    {
+      "id": "1264C",
+      "contest_id": "1264",
+      "index": "C",
+      "title": "Beautiful Mirrors with queries",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "data structures",
+        "probabilities"
+      ],
+      "brief": "Maintain toggleable mirror checkpoints and output expected days to clear all n mirrors after each query.",
+      "story": "Creatnx has n mirrors, numbered from 1 to n. Every day, Creatnx asks exactly one mirror \"Am I beautiful?\". The i-th mirror will tell Creatnx that he is beautiful with probability (p_i)/(100) for all 1 ≤ i ≤ n.\n\nSome mirrors are called checkpoints. Initially, only the 1st mirror is a checkpoint. It remains a checkpoint all the time.\n\nCreatnx asks the mirrors one by one, starting from the 1-st mirror. Every day, if he asks i-th mirror, there are two possibilities:\n\n- The i-th mirror tells Creatnx that he is beautiful. In this case, if i = n Creatnx will stop and become happy, otherwise he will continue asking the i+1-th mirror next day;\n- In the other case, Creatnx will feel upset. The next day, Creatnx will start asking from the checkpoint with a maximal number that is less or equal to i.…",
+      "input": "The first line contains two integers n, q (2 ≤ n, q ≤ 2 · 10⁵) — the number of mirrors and queries.\n\nThe second line contains n integers: p_1, p_2, …, p_n (1 ≤ p_i ≤ 100).\n\nEach of q following lines contains a single integer u (2 ≤ u ≤ n) — next query.",
+      "output": "Print q numbers – the answers after each query by modulo 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n50 50\n2\n2",
+          "4\n6"
+        ],
+        [
+          "5 5\n10 20 30 40 50\n2\n3\n4\n5\n3",
+          "117\n665496274\n332748143\n831870317\n499122211"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1264/C"
+    },
+    {
+      "id": "1526E",
+      "contest_id": "1526",
+      "index": "E",
+      "title": "Oolimry and Suffix Array",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "constructive algorithms",
+        "math"
+      ],
+      "brief": "Count strings of length n over alphabet size k that produce the given suffix array (mod 998244353).",
+      "story": "Once upon a time, Oolimry saw a suffix array. He wondered how many strings can produce this suffix array.\n\nMore formally, given a suffix array of length n and having an alphabet size k, count the number of strings that produce such a suffix array.\n\nLet s be a string of length n. Then the i-th suffix of s is the substring s[i … n-1]. A suffix array is the array of integers that represent the starting indexes of all the suffixes of a given string, after the suffixes are sorted in the lexicographic order. For example, the suffix array of oolimry is [3,2,4,1,0,5,6] as the array of sorted suffixes is [imry,limry,mry,olimry,oolimry,ry,y].\n\nA string x is lexicographically smaller than string y, if either x is a prefix of y (and x≠ y), or there exists such i that x_i < y_i, and for any 1≤ j < i , x_j = y_j.",
+      "input": "The first line contain 2 integers n and k (1 ≤ n ≤ 200000,1 ≤ k ≤ 200000) — the length of the suffix array and the alphabet size respectively.\n\nThe second line contains n integers s_0, s_1, s_2, …, s[n-1] (0 ≤ s_i ≤ n-1) where s_i is the i-th element of the suffix array i.e. the starting position of the i-th lexicographically smallest suffix. It is guaranteed that for all 0 ≤ i< j ≤ n-1, s_i ≠ s_j.",
+      "output": "Print how many strings produce such a suffix array. Since the number can be very large, print the answer modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n0 2 1",
+          "1"
+        ],
+        [
+          "5 1\n0 1 2 3 4",
+          "0"
+        ],
+        [
+          "6 200000\n0 1 2 3 4 5",
+          "822243495"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1526/E"
+    },
+    {
+      "id": "1585F",
+      "contest_id": "1585",
+      "index": "F",
+      "title": "Non-equal Neighbours",
+      "ms": 3000,
+      "mb": 512,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Count arrays b with 1 ≤ bᵢ ≤ aᵢ and all adjacent elements distinct (mod 998244353).",
+      "story": "You are given an array of n positive integers a_1, a_2, …, a_n. Your task is to calculate the number of arrays of n positive integers b_1, b_2, …, b_n such that:\n\n- 1 ≤ b_i ≤ a_i for every i (1 ≤ i ≤ n), and\n- b_i ≠ b[i+1] for every i (1 ≤ i ≤ n - 1).\n\nThe number of such arrays can be very large, so print it modulo 998 244 353.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 2 · 10⁵) — the length of the array a.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹).",
+      "output": "Print the answer modulo 998 244 353 in a single line.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n2 2 2",
+          "2"
+        ],
+        [
+          "2\n2 3",
+          "4"
+        ],
+        [
+          "3\n1 1 1",
+          "0"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1585/F"
+    },
+    {
+      "id": "1608D",
+      "contest_id": "1608",
+      "index": "D",
+      "title": "Dominoes",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "fft",
+        "graphs",
+        "math"
+      ],
+      "brief": "Count black/white colorings of uncolored domino ends admitting a valid alternating cyclic ordering.",
+      "story": "You are given n dominoes. Each domino has a left and a right cell. Each cell can be colored either black or white. Some cells are already colored, while some aren't yet.\n\nThe coloring is said to be valid if and only if it is possible to rearrange the dominoes in some order such that for each 1 ≤ i ≤ n the color of the right cell of the i-th domino is different from the color of the left cell of the ((i mod n)+1)-st domino.\n\nNote that you can't rotate the dominoes, so the left cell always remains the left cell, and the right cell always remains the right cell.\n\nCount the number of valid ways to color the yet uncolored cells of dominoes. Two ways are considered different if there is a cell that is colored white in one way and black in the other. In particular, colorings BW WB and WB BW different (and both invalid).\n\nAs this number can be very big, output it modulo 998 244 353.",
+      "input": "The first line of the input contains a single integer n (1 ≤ n ≤ 10⁵) — the number of dominoes.\n\nThe next n lines describe dominoes. Each line contains two characters which represent the left and the right cell. Character B means that the corresponding cell is black, character W means that the corresponding cell is white, and ? means that the cell is yet to be colored.",
+      "output": "Print a single integer — the answer to the problem.",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n?W",
+          "1"
+        ],
+        [
+          "2\n??\nW?",
+          "2"
+        ],
+        [
+          "4\nBB\n??\nW?\n??",
+          "10"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1608/D"
+    },
+    {
+      "id": "1620G",
+      "contest_id": "1620",
+      "index": "G",
+      "title": "Subsequences Galore",
+      "ms": 10000,
+      "mb": 1024,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count distinct subsequences appearing in at least one string across all 2ⁿ subsets of sorted strings.",
+      "story": "For a sequence of strings [t_1, t_2, …, t_m], let's define the function f([t_1, t_2, …, t_m]) as the number of different strings (including the empty string) that are subsequences of at least one string t_i. f([]) = 0 (i. e. the number of such strings for an empty sequence is 0).\n\nYou are given a sequence of strings [s_1, s_2, …, s_n]. Every string in this sequence consists of lowercase Latin letters and is sorted (i. e., each string begins with several (maybe zero) characters a, then several (maybe zero) characters b, ..., ends with several (maybe zero) characters z).\n\nFor each of 2^n subsequences of [s_1, s_2, …, s_n], calculate the value of the function f modulo 998244353.",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 23) — the number of strings.\n\nThen n lines follow. The i-th line contains the string s_i (1 ≤ |s_i| ≤ 2 · 10⁴), consisting of lowercase Latin letters. Each string s_i is sorted.",
+      "output": "Since printing up to 2²³ integers would be really slow, you should do the following:\n\nFor each of the 2^n subsequences (which we denote as [s_i_1, s_i_2, …, s_i_k]), calculate f([s_i_1, s_i_2, …, s_i_k]), take it modulo 998244353, then multiply it by k · (i_1 + i_2 + … + i_k).…",
+      "samples": 3,
+      "tests": [
+        [
+          "3\na\nb\nc",
+          "92"
+        ],
+        [
+          "2\naa\na",
+          "21"
+        ],
+        [
+          "2\na\na",
+          "10"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1620/G"
+    },
+    {
+      "id": "1784D",
+      "contest_id": "1784",
+      "index": "D",
+      "title": "Wooden Spoon",
+      "ms": 4000,
+      "mb": 512,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "For each player 1..2ⁿ, count knockout brackets awarding them the Wooden Spoon (mod 998244353).",
+      "story": "2^n people, numbered with distinct integers from 1 to 2^n, are playing in a single elimination tournament. The bracket of the tournament is a full binary tree of height n with 2^n leaves.\n\nWhen two players meet each other in a match, a player with the smaller number always wins. The winner of the tournament is the player who wins all n their matches.\n\nA virtual consolation prize \"Wooden Spoon\" is awarded to a player who satisfies the following n conditions:\n\n- they lost their first match;\n- the player who beat them lost their second match;\n- the player who beat that player lost their third match;\n- …;\n- the player who beat the player from the previous condition lost the final match of the tournament.\n\nIt can be shown that there is always exactly one player who satisfies these conditions.…",
+      "input": "The only line contains a single integer n (1 ≤ n ≤ 20) — the size of the tournament.\n\nThere are 20 tests in the problem: in the first test, n = 1; in the second test, n = 2; …; in the 20-th test, n = 20.",
+      "output": "Print 2^n integers — the number of arrangements in which the \"Wooden Spoon\" is awarded to players 1, 2, …, 2^n, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "0\n2"
+        ],
+        [
+          "2",
+          "0\n0\n8\n16"
+        ],
+        [
+          "3",
+          "0\n0\n0\n1536\n4224\n7680\n11520\n15360"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1784/D"
+    },
+    {
+      "id": "1817C",
+      "contest_id": "1817",
+      "index": "C",
+      "title": "Similar Polynomials",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Given degree-d polynomials A, B at x = 0..d mod 10⁹+7, find shift s with B(x) ≡ A(x+s).",
+      "story": "A polynomial A(x) of degree d is an expression A(x) = a₀ + a₁x + a₂x² + … + a_dxᵈ where aᵢ are integers and a_d ≠ 0. Two polynomials A(x) and B(x) are called similar if there is an integer s such that B(x) ≡ A(x + s) (mod 10⁹+7) for all integers x.\n\nFor two similar polynomials A(x) and B(x) of degree d, you are given their values at x = 0, 1, …, d modulo 10⁹+7. Find a value s such that B(x) ≡ A(x + s) (mod 10⁹+7) for all x.",
+      "input": "The first line contains a single integer d (1 ≤ d ≤ 2 500 000).\n\nThe second line contains d+1 integers A(0), A(1), …, A(d) (0 ≤ A(i) < 10⁹+7) — the values of the polynomial A(x).\n\nThe third line contains d+1 integers B(0), B(1), …, B(d) (0 ≤ B(i) < 10⁹+7) — the values of the polynomial B(x).…",
+      "output": "Print a single integer s (0 ≤ s < 10⁹+7) such that B(x) ≡ A(x+s) (mod 10⁹+7) for all integers x.\n\nIf there are multiple solutions, print any.",
+      "samples": 2,
+      "tests": [
+        [
+          "1\n1000000006 0\n2 3",
+          "3"
+        ],
+        [
+          "2\n1 4 9\n100 121 144",
+          "9"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1817/C"
+    },
+    {
+      "id": "40E",
+      "contest_id": "40",
+      "index": "E",
+      "title": "Number Table",
+      "ms": 2000,
+      "mb": 216,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics"
+      ],
+      "brief": "Count ±1 fillings of an n×m table with all row/column products −1 matching k known cells (mod p).",
+      "story": "As it has been found out recently, all the Berland's current economical state can be described using a simple table n × m in size. n — the number of days in each Berland month, m — the number of months. Thus, a table cell corresponds to a day and a month of the Berland's year. Each cell will contain either 1, or -1, which means the state's gains in a particular month, on a particular day. 1 corresponds to profits, -1 corresponds to losses. It turned out important for successful development to analyze the data on the state of the economy of the previous year, however when the treasurers referred to the archives to retrieve the data, it turned out that the table had been substantially damaged. In some table cells the number values had faded and were impossible to be deciphered. It is known that the number of cells in which the data had been preserved is strictly less than max(n, m).…",
+      "input": "The first line contains integers n and m (1 ≤ n, m ≤ 1000). The second line contains the integer k (0 ≤ k < max(n, m)) — the number of cells in which the data had been preserved. The next k lines contain the data on the state of the table in the preserved cells.…",
+      "output": "Print the number of different tables that could conform to the preserved data modulo p.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n0\n100",
+          "2"
+        ],
+        [
+          "2 2\n1\n1 1 -1\n100",
+          "1"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/40/E"
+    },
+    {
+      "id": "156D",
+      "contest_id": "156",
+      "index": "D",
+      "title": "Clues",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "graphs"
+      ],
+      "brief": "Count ways to add minimum edges linking all connected components of an n-vertex graph (mod k).",
+      "story": "As Sherlock Holmes was investigating another crime, he found a certain number of clues. Also, he has already found direct links between some of those clues. The direct links between the clues are mutual. That is, the direct link between clues A and B and the direct link between clues B and A is the same thing. No more than one direct link can exist between two clues.\n\nOf course Sherlock is able to find direct links between all clues. But it will take too much time and the criminals can use this extra time to hide. To solve the crime, Sherlock needs each clue to be linked to all other clues (maybe not directly, via some other clues). Clues A and B are considered linked either if there is a direct link between them or if there is a direct link between A and some other clue C which is linked to B.…",
+      "input": "The first line contains three space-separated integers n, m, k (1 ≤ n ≤ 10⁵, 0 ≤ m ≤ 10⁵, 1 ≤ k ≤ 10⁹) — the number of clues, the number of direct clue links that Holmes has already found and the divisor for the modulo operation.\n\nEach of next m lines contains two integers a and b (1 ≤ a, b ≤ n, a ≠ b), that represent a direct link between clues.…",
+      "output": "Print the single number — the answer to the problem modulo k.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 0 1000000000",
+          "1"
+        ],
+        [
+          "3 0 100",
+          "3"
+        ],
+        [
+          "4 1 1000000000\n1 4",
+          "8"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/156/D"
+    },
+    {
+      "id": "360C",
+      "contest_id": "360",
+      "index": "C",
+      "title": "Levko and Strings",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count length-n lowercase strings having exactly k substrings lexicographically greater than s (mod 10⁹+7).",
+      "story": "Levko loves strings of length n, consisting of lowercase English letters, very much. He has one such string s. For each string t of length n, Levko defines its beauty relative to s as the number of pairs of indexes i, j (1 ≤ i ≤ j ≤ n), such that substring t[i..j] is lexicographically larger than substring s[i..j].\n\nThe boy wondered how many strings t are there, such that their beauty relative to s equals exactly k. Help him, find the remainder after division this number by 1000000007 (10⁹ + 7).\n\nA substring s[i..j] of string s = s1s2... sn is string sisi + 1... sj.\n\nString x = x1x2... xp is lexicographically larger than string y = y1y2... yp, if there is such number r (r < p), that x1 = y1, x2 = y2, ... , xr = yr and xr + 1 > yr + 1. The string characters are compared by their ASCII codes.",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 2000, 0 ≤ k ≤ 2000).\n\nThe second line contains a non-empty string s of length n. String s consists only of lowercase English letters.",
+      "output": "Print a single number — the answer to the problem modulo 1000000007 (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2\nyz",
+          "26"
+        ],
+        [
+          "2 3\nyx",
+          "2"
+        ],
+        [
+          "4 7\nabcd",
+          "21962"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/360/C"
+    },
+    {
+      "id": "380D",
+      "contest_id": "380",
+      "index": "D",
+      "title": "Sereja and Cinema",
+      "ms": 1000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count valid arrival orders for n cinema seats with partial constraints when guests take adjacent slots.",
+      "story": "The cinema theater hall in Sereja's city is n seats lined up in front of one large screen. There are slots for personal possessions to the left and to the right of each seat. Any two adjacent seats have exactly one shared slot. The figure below shows the arrangement of seats and slots for n = 4.\n\nToday it's the premiere of a movie called \"Dry Hard\". The tickets for all the seats have been sold. There is a very strict controller at the entrance to the theater, so all n people will come into the hall one by one. As soon as a person enters a cinema hall, he immediately (momentarily) takes his seat and occupies all empty slots to the left and to the right from him. If there are no empty slots, the man gets really upset and leaves.…",
+      "input": "The first line contains integer n (1 ≤ n ≤ 10⁵). The second line contains n integers, the i-th integer shows either the index of the person (index in the entering queue) with the ticket for the i-th seat or a 0, if his index is not known. It is guaranteed that all positive numbers in the second line are distinct.…",
+      "output": "In a single line print the remainder after dividing the answer by number 1000000007 (10⁹ + 7).",
+      "samples": 2,
+      "tests": [
+        [
+          "11\n0 0 0 0 0 0 0 0 0 0 0",
+          "1024"
+        ],
+        [
+          "6\n0 3 1 0 0 0",
+          "3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/380/D"
+    },
+    {
+      "id": "840C",
+      "contest_id": "840",
+      "index": "C",
+      "title": "On the Bench",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp"
+      ],
+      "brief": "Count permutations of array a where no adjacent product is a perfect square (mod 10⁹+7).",
+      "story": "A year ago on the bench in public park Leha found an array of n numbers. Leha believes that permutation p is right if for all 1 ≤ i < n condition, that api·api + 1 is not perfect square, holds. Leha wants to find number of right permutations modulo 10⁹ + 7.",
+      "input": "First line of input data contains single integer n (1 ≤ n ≤ 300) — length of the array.\n\nNext line contains n integers a1, a2, ... , an (1 ≤ ai ≤ 10⁹) — found array.",
+      "output": "Output single integer — number of right permutations modulo 10⁹ + 7.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n1 2 4",
+          "2"
+        ],
+        [
+          "7\n5 2 4 2 4 1 1",
+          "144"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/840/C"
+    },
+    {
+      "id": "997C",
+      "contest_id": "997",
+      "index": "C",
+      "title": "Sky Full of Stars",
+      "ms": 4000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math"
+      ],
+      "brief": "Count 3-colorings of an n×n grid with at least one monochromatic row or column (mod 998244353).",
+      "story": "On one of the planets of Solar system, in Atmosphere University, many students are fans of bingo game.\n\nIt is well known that one month on this planet consists of n^2 days, so calendars, represented as square matrix n by n are extremely popular.\n\nWeather conditions are even more unusual. Due to the unique composition of the atmosphere, when interacting with sunlight, every day sky takes one of three colors: blue, green or red.\n\nTo play the bingo, you need to observe the sky for one month — after each day, its cell is painted with the color of the sky in that day, that is, blue, green or red.\n\nAt the end of the month, students examine the calendar. If at least one row or column contains only cells of one color, that month is called lucky.…",
+      "input": "The first and only line of input contains a single integer n (1 ≤ n ≤ 1000 000) — the number of rows and columns in the calendar.",
+      "output": "Print one number — number of lucky colorings of the calendar modulo 998244353",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "3"
+        ],
+        [
+          "2",
+          "63"
+        ],
+        [
+          "3",
+          "9933"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/997/C"
+    },
+    {
+      "id": "1043F",
+      "contest_id": "1043",
+      "index": "F",
+      "title": "Make It One",
+      "ms": 3000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "brief": "Find the minimum subset size from array a whose greatest common divisor equals 1 (or −1).",
+      "story": "Janusz is a businessman. He owns a company \"Januszex\", which produces games for teenagers. Last hit of Januszex was a cool one-person game \"Make it one\". The player is given a sequence of n integers a_i.\n\nIt is allowed to select any subset of them, and the score is equal to the greatest common divisor of selected elements. The goal is to take as little elements as it is possible, getting the score 1. Now Janusz wonders, for given sequence, how much elements should the player choose?",
+      "input": "The first line contains an only integer n (1 ≤ n ≤ 300 000) — the number of integers in the sequence.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 300 000).",
+      "output": "If there is no subset of the given sequence with gcd equal to 1, output -1.\n\nOtherwise, output exactly one integer — the size of the smallest subset with gcd equal to 1.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n10 6 15",
+          "3"
+        ],
+        [
+          "3\n2 4 6",
+          "-1"
+        ],
+        [
+          "7\n30 60 21 42 70 15 30",
+          "3"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1043/F"
+    },
+    {
+      "id": "1174E",
+      "contest_id": "1174",
+      "index": "E",
+      "title": "Ehab and the Expected GCD Problem",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "number theory"
+      ],
+      "brief": "Count permutations of 1..n maximizing the number of distinct prefix GCD values (mod 10⁹+7).",
+      "story": "Let's define a function f(p) on a permutation p as follows. Let g_i be the greatest common divisor (GCD) of elements p_1, p_2, ..., p_i (in other words, it is the GCD of the prefix of length i). Then f(p) is the number of distinct elements among g_1, g_2, ..., g_n.\n\nLet f[max](n) be the maximum value of f(p) among all permutations p of integers 1, 2, ..., n.\n\nGiven an integers n, count the number of permutations p of integers 1, 2, ..., n, such that f(p) is equal to f[max](n). Since the answer may be large, print the remainder of its division by 1000 000 007 = 10⁹ + 7.",
+      "input": "The only line contains the integer n (2 ≤ n ≤ 10⁶) — the length of the permutations.",
+      "output": "The only line should contain your answer modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "2",
+          "1"
+        ],
+        [
+          "3",
+          "4"
+        ],
+        [
+          "6",
+          "120"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1174/E"
+    },
+    {
+      "id": "1251F",
+      "contest_id": "1251",
+      "index": "F",
+      "title": "Red-White Fence",
+      "ms": 5000,
+      "mb": 512,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "fft"
+      ],
+      "brief": "For each perimeter query Qᵢ, count unimodal fences using one red board and shorter white boards.",
+      "story": "Polycarp wants to build a fence near his house. He has n white boards and k red boards he can use to build it. Each board is characterised by its length, which is an integer.\n\nA good fence should consist of exactly one red board and several (possibly zero) white boards. The red board should be the longest one in the fence (every white board used in the fence should be strictly shorter), and the sequence of lengths of boards should be ascending before the red board and descending after it. Formally, if m boards are used, and their lengths are l_1, l_2, ..., l_m in the order they are placed in the fence, from left to right (let's call this array [l_1, l_2, …, l_m] the array of lengths), the following conditions should hold:\n\n- there should be exactly one red board in the fence (let its index be j);\n- for every i ∈ [1, j - 1] l_i < l[i + 1];\n- for every i ∈ [j, m - 1] l_i > l[i + 1].…",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 3 · 10⁵, 1 ≤ k ≤ 5) — the number of white and red boards Polycarp has.\n\nThe second line contains n integers a_1, a_2, ..., a_n (1 ≤ a_i ≤ 3 · 10⁵) — the lengths of white boards Polycarp has.\n\nThe third line contains k integers b_1, b_2, ..., b_k (1 ≤ b_i ≤ 3 · 10⁵) — the lengths of red boards Polycarp has. All b_i are distinct.…",
+      "output": "For each Q_i, print one integer — the number of good fences with perimeter Q_i Polycarp can build, taken modulo 998244353.",
+      "samples": 2,
+      "tests": [
+        [
+          "5 2\n3 3 1 1 1\n2 4\n7\n6 8 10 12 14 16 18",
+          "1\n2\n2\n4\n6\n4\n1"
+        ],
+        [
+          "5 5\n1 2 3 4 5\n1 2 3 4 5\n4\n4 8 10 14",
+          "1\n3\n5\n20"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1251/F"
+    },
+    {
+      "id": "1948F",
+      "contest_id": "1948",
+      "index": "F",
+      "title": "Rare Coins",
+      "ms": 2000,
+      "mb": 256,
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "math",
+        "probabilities"
+      ],
+      "brief": "For q range queries on gold/random-silver coin bags, find probability range sum beats complement.",
+      "story": "There are n bags numbered from 1 to n, the i-th bag contains a_i golden coins and b_i silver coins.\n\nThe value of a gold coin is 1. The value of a silver coin is either 0 or 1, determined for each silver coin independently (0 with probability (1)/(2), 1 with probability (1)/(2)).\n\nYou have to answer q independent queries. Each query is the following:\n\n- l r — calculate the probability that the total value of coins in bags from l to r is strictly greater than the total value in all other bags.",
+      "input": "The first line contains two integers n and q (1 ≤ n, q ≤ 3 · 10⁵) — the number of bags and the number of queries, respectively.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁶) — the number of gold coins in the i-th bag.\n\nThe third line contains n integers b_1, b_2, …, b_n (0 ≤ b_i ≤ 10⁶) — the number of silver coins in the i-th bag.…",
+      "output": "For each query, print one integer — the probability that the total value of coins in bags from l to r is strictly greater than the total value in all other bags, taken modulo 998244353.…",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n1 0\n0 2\n2 2\n1 1",
+          "748683265 748683265"
+        ],
+        [
+          "4 3\n2 3 4 5\n1 0 7 3\n3 3\n2 3\n1 4",
+          "997756929 273932289 1"
+        ]
+      ],
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1948/F"
+    }
+  ]
+}

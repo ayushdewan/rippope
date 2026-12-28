@@ -1,14 +1,29 @@
-/// The dungeon map: which floor is on show and where Ca++erine stands on it.
+/// The map state: full-bleed Blender 3D Building Z-Cutaway (default), Isometric Floor Rooms,
+/// and 3D Victorian London X-Y District Atlas, plus camera orbit, Z-elevator, and X-Ray toggle.
 namespace rippope.map
 
 pub struct State {
+    pub lens: MapLens,
     /// Floor on show, whichever room is open.
     pub view_floor: u64,
     pub hovered: Option<u64>,
     pub hovered_stairs: bool,
     pub hovered_entrance: bool,
-    /// Room she stands in.
+    pub hovered_chapter: Option<u64>,
+    pub hovered_floor: Option<u64>,
+    /// Room the hero stands in / currently inspected in the floating Problem Folio.
     pub selected: u64,
+    /// When true, all 3 Z-floors shine at full brightness in the cutaway; when false, the focused floor pops.
+    pub xray_all_z: bool,
+    pub london_cam: Cam3D,
+    pub cutaway_cam: Cam3D,
+    pub orbit_drag: Option<(f32, f32)>,
+    pub orbit_moved: bool,
+    /// Whether the camera has moved in on the floor or district on show.
+    pub close: bool,
+    /// How many times the map has gone from one place to another, and the lens it last came from. See `draw_lenses`.
+    pub trip: u64,
+    pub came_from: MapLens,
 }
 
 @derive(Eq)
@@ -17,89 +32,312 @@ pub enum Msg {
     Hover { x: f32, y: f32, w: f32, h: f32 },
     Leave,
     Click { x: f32, y: f32, w: f32, h: f32 },
+    OrbitDown { x: f32, y: f32, w: f32, h: f32 },
+    OrbitMove { x: f32, y: f32, w: f32, h: f32 },
+    OrbitUp { x: f32, y: f32, w: f32, h: f32 },
+    SetLens { lens: MapLens },
+    ToggleXRay,
+    SelectChapter { chapter: u64, enter: bool },
+    ResetCam,
+    /// Steps back from a floor or district to all of the building or city.
+    ZoomOut,
     View { floor: u64 },
+    SelectWing { floor: u64, wing: u64 },
     Step { forward: bool },
+    StepFloor { down: bool },
 }
 
 pub fn State.new() -> State {
-    State { view_floor: 0, hovered: .None, hovered_stairs: false, hovered_entrance: false, selected: 0 }
+    State {
+        lens: .Cutaway,
+        view_floor: 0,
+        hovered: .None,
+        hovered_stairs: false,
+        hovered_entrance: false,
+        hovered_chapter: .None,
+        hovered_floor: .None,
+        selected: 0,
+        xray_all_z: false,
+        london_cam: Cam3D.london_default(),
+        cutaway_cam: Cam3D.cutaway_default(),
+        orbit_drag: .None,
+        orbit_moved: false,
+        close: false,
+        trip: 0,
+        came_from: .Cutaway,
+    }
 }
 
-/// Puts Ca++erine in room `idx` and shows its floor.
+/// Puts the hero in room `idx` and shows its floor.
 pub fn State.show(mut s: State, idx: u64, c: campaign.State) {
+    clear_hover(mut s)
+    s.orbit_drag = .None
+    s.orbit_moved = false
+    // Coming back out of a room leaves the camera where it went in.
+    s.close = s.close && c.floor_of(idx) == s.view_floor
+    s.selected = idx
+    s.view_floor = c.floor_of(idx)
+}
+
+priv fn clear_hover(mut s: State) {
     s.hovered = .None
     s.hovered_stairs = false
     s.hovered_entrance = false
-    s.selected = idx
-    s.view_floor = c.floor_of(idx)
+    s.hovered_chapter = .None
+    s.hovered_floor = .None
+}
+
+/// Active 8-room wing (`0..f.wing_count()-1`) on `f` derived from the currently selected problem.
+pub fn floor_active_wing(s: State, f: campaign.Floor) -> u64 {
+    if s.selected >= f.first && s.selected < f.first + f.count {
+        f.wing_of(s.selected)
+    } else {
+        0
+    }
+}
+
+/// Returns a floor slice (`<= 8` rooms) representing `wing` of `f`, preserving `chapter` and `depth`.
+pub fn floor_wing_view(f: campaign.Floor, wing: u64) -> campaign.Floor {
+    let (w_first, w_count) = f.wing_slice(wing)
+    campaign.Floor { chapter: f.chapter, depth: f.depth, first: w_first, count: w_count }
 }
 
 /// Returns the room to enter, if the message asks for that.
 pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox) -> Option<u64> {
     match msg {
-        .Hover { x, y, w, h } => {
-            let f = c.floors[s.view_floor]
-            if hit_test_map_room(f, x, y, w, h) is .Some(idx) {
-                s.hovered = .Some(idx)
-                s.hovered_stairs = false
-                s.hovered_entrance = false
-            } else if hit_test_map_stairs(f, x, y, w, h) {
-                s.hovered = .None
-                s.hovered_stairs = true
-                s.hovered_entrance = false
+        .SetLens { lens } => {
+            if lens == s.lens {
+                s.look_closer(false)
             } else {
-                s.hovered = .None
-                s.hovered_stairs = false
-                s.hovered_entrance = c.entrance_target(s.view_floor).is_some() && hit_test_map_entrance(f, x, y, w, h)
+                s.go(lens)
+            }
+            clear_hover(mut s)
+            s.orbit_drag = .None
+            s.orbit_moved = false
+            out.play(.UiClick, 0.58, 1.05)
+        },
+        .ToggleXRay => {
+            s.xray_all_z = !s.xray_all_z
+            out.play(.UiClick, 0.52, if s.xray_all_z { 1.10 } else { 0.96 })
+        },
+        .ResetCam => {
+            if s.lens == .London {
+                s.london_cam = Cam3D.london_default()
+            } else {
+                s.cutaway_cam = Cam3D.cutaway_default()
+            }
+            s.look_closer(false)
+            out.play(.UiClick, 0.50, 1.0)
+        },
+        .ZoomOut => {
+            s.look_closer(false)
+            clear_hover(mut s)
+            out.play(.UiClick, 0.50, 0.92)
+        },
+        .SelectChapter { chapter, enter } => {
+            if c.chapter_first_floor(chapter) is .Some(fi) {
+                let elsewhere = chapter != c.floors[s.view_floor].chapter
+                s.view_floor = fi
+                s.selected = c.next_room(fi)
+                s.cutaway_cam = Cam3D.cutaway_default()
+                clear_hover(mut s)
+                if enter {
+                    s.go(if s.lens == .London { .Cutaway } else { .Floor })
+                } else if s.lens == .London {
+                    s.look_closer(true)
+                } else if elsewhere {
+                    // Another building takes this one's place.
+                    let lens = s.lens
+                    s.go(lens)
+                    s.close = false
+                }
+                out.play(.UiClick, 0.62, 1.08)
+            }
+        },
+        .Hover { x, y, w, h } => {
+            match s.lens {
+                .Floor => {
+                    s.hovered_chapter = .None
+                    s.hovered_floor = .None
+                    let f = c.floors[s.view_floor]
+                    let vf = floor_wing_view(f, floor_active_wing(s, f))
+                    if hit_test_map_room(vf, x, y, w, h) is .Some(idx) {
+                        s.hovered = .Some(idx)
+                        s.hovered_stairs = false
+                        s.hovered_entrance = false
+                    } else if hit_test_map_stairs(vf, x, y, w, h) {
+                        s.hovered = .None
+                        s.hovered_stairs = true
+                        s.hovered_entrance = false
+                    } else {
+                        s.hovered = .None
+                        s.hovered_stairs = false
+                        s.hovered_entrance = c.entrance_target(s.view_floor).is_some() && hit_test_map_entrance(vf, x, y, w, h)
+                    }
+                },
+                .London => {
+                    s.hovered = .None
+                    s.hovered_floor = .None
+                    s.hovered_chapter = hit_test_london(s.london_cam, c, x, y, w, h)
+                },
+                .Cutaway => {
+                    s.hovered_chapter = .None
+                    let f = c.floors[s.view_floor]
+                    let wing = floor_active_wing(s, f)
+                    if hit_test_cutaway_wing(s.cutaway_cam, c, s.view_floor, wing, x, y, w, h) is .Some((fi, room_opt)) {
+                        s.hovered_floor = .Some(fi)
+                        s.hovered = room_opt
+                    } else {
+                        s.hovered_floor = .None
+                        s.hovered = .None
+                    }
+                },
             }
         },
         .Leave => {
-            s.hovered = .None
-            s.hovered_stairs = false
-            s.hovered_entrance = false
+            clear_hover(mut s)
+            s.orbit_drag = .None
+            s.orbit_moved = false
+        },
+        .OrbitDown { x, y, .. } => {
+            s.orbit_drag = .Some((x, y))
+            s.orbit_moved = false
+        },
+        .OrbitMove { x, y, w, h } => {
+            if s.orbit_drag is .Some((lx, ly)) {
+                let dx = x - lx
+                let dy = y - ly
+                if std.f32.abs(dx) + std.f32.abs(dy) > 1.5 {
+                    s.orbit_moved = true
+                }
+                if s.lens == .London && !s.close {
+                    s.london_cam.yaw += dx * 0.0085
+                    s.london_cam.pitch = std.num.clamp(s.london_cam.pitch + dy * 0.006, 0.24, 1.12)
+                }
+                s.orbit_drag = .Some((x, y))
+            } else {
+                return update(mut s, .Hover { x, y, w, h }, c, mut out)
+            }
+        },
+        .OrbitUp { x, y, w, h } => {
+            let dragged = s.orbit_moved
+            s.orbit_drag = .None
+            s.orbit_moved = false
+            if !dragged {
+                return update(mut s, .Click { x, y, w, h }, c, mut out)
+            }
         },
         .Click { x, y, w, h } => {
-            let f = c.floors[s.view_floor]
-            if hit_test_map_room(f, x, y, w, h) is .Some(idx) {
-                // The first click walks her over; clicking her room again enters it.
-                let is_here = idx == s.selected
-                s.selected = idx
-                s.hovered_stairs = false
-                s.hovered_entrance = false
-                out.play(.UiClick, 0.55, 1.0)
-                if is_here && c.status(idx) != .Locked {
-                    return .Some(idx)
-                }
-            } else if hit_test_map_stairs(f, x, y, w, h) {
-                if c.stairs_target(s.view_floor) is .Some(next) {
-                    s.view_floor = next
-                    s.hovered = .None
-                    s.hovered_stairs = false
-                    s.hovered_entrance = false
-                    s.selected = c.next_room(next)
-                    out.play(.UiClick, 0.65, 1.15)
-                } else {
-                    out.play(.Backspace, 0.35, 0.85)
-                }
-            } else if hit_test_map_entrance(f, x, y, w, h) {
-                if c.entrance_target(s.view_floor) is .Some(prev) {
-                    s.view_floor = prev
-                    s.hovered = .None
-                    s.hovered_stairs = false
-                    s.hovered_entrance = false
-                    s.selected = c.next_room(prev)
-                    out.play(.UiClick, 0.65, 1.15)
-                }
+            match s.lens {
+                .Floor => {
+                    let f = c.floors[s.view_floor]
+                    let vf = floor_wing_view(f, floor_active_wing(s, f))
+                    if hit_test_map_room(vf, x, y, w, h) is .Some(idx) {
+                        // The first click walks over; clicking the selected room again enters it.
+                        let is_here = idx == s.selected
+                        s.selected = idx
+                        s.hovered_stairs = false
+                        s.hovered_entrance = false
+                        out.play(.UiClick, 0.55, 1.0)
+                        if is_here && c.status(idx) != .Locked {
+                            return .Some(idx)
+                        }
+                    } else if hit_test_map_stairs(vf, x, y, w, h) {
+                        if c.stairs_target(s.view_floor) is .Some(next) {
+                            s.view_floor = next
+                            clear_hover(mut s)
+                            s.selected = c.next_room(next)
+                            out.play(.UiClick, 0.65, 1.15)
+                        } else {
+                            out.play(.Backspace, 0.35, 0.85)
+                        }
+                    } else if hit_test_map_entrance(vf, x, y, w, h) {
+                        if c.entrance_target(s.view_floor) is .Some(prev) {
+                            s.view_floor = prev
+                            clear_hover(mut s)
+                            s.selected = c.next_room(prev)
+                            out.play(.UiClick, 0.65, 1.15)
+                        }
+                    }
+                },
+                .London => {
+                    if hit_test_london(s.london_cam, c, x, y, w, h) is .Some(ch) {
+                        let cur_ch = c.floors[s.view_floor].chapter
+                        if ch == cur_ch {
+                            s.go(.Cutaway)
+                            s.cutaway_cam = Cam3D.cutaway_default()
+                            clear_hover(mut s)
+                            out.play(.UiClick, 0.65, 1.12)
+                        } else if c.chapter_first_floor(ch) is .Some(fi) {
+                            s.view_floor = fi
+                            s.selected = c.next_room(fi)
+                            s.cutaway_cam = Cam3D.cutaway_default()
+                            s.look_closer(true)
+                            out.play(.UiClick, 0.55, 1.0)
+                        }
+                    } else if s.close {
+                        return update(mut s, .ZoomOut, c, mut out)
+                    }
+                },
+                .Cutaway => {
+                    let f = c.floors[s.view_floor]
+                    let wing = floor_active_wing(s, f)
+                    if hit_test_cutaway_wing(s.cutaway_cam, c, s.view_floor, wing, x, y, w, h) is .Some((fi, room_opt)) {
+                        if room_opt is .Some(idx) {
+                            // First click selects the room into the floating folio; second click launches it!
+                            let same = idx == s.selected && fi == s.view_floor
+                            if fi != s.view_floor {
+                                s.look_closer(true)
+                            }
+                            s.view_floor = fi
+                            s.selected = idx
+                            out.play(.UiClick, 0.58, 1.05)
+                            if same && c.status(idx) != .Locked {
+                                return .Some(idx)
+                            }
+                        } else {
+                            let same_floor = fi == s.view_floor
+                            s.view_floor = fi
+                            s.selected = c.next_room(fi)
+                            out.play(.UiClick, 0.60, 1.05)
+                            // The first click moves in on the floor, the next one goes through to its rooms.
+                            if same_floor && s.close {
+                                s.go(.Floor)
+                                clear_hover(mut s)
+                            } else {
+                                s.look_closer(true)
+                            }
+                        }
+                    } else if s.close {
+                        return update(mut s, .ZoomOut, c, mut out)
+                    }
+                },
             }
         },
         .View { floor } => {
             if floor < c.floors.len() {
                 s.view_floor = floor
-                s.hovered = .None
-                s.hovered_stairs = false
-                s.hovered_entrance = false
+                clear_hover(mut s)
                 s.selected = c.next_room(floor)
+                s.look_closer(true)
                 out.play(.UiClick, 0.60, 1.0)
+            }
+        },
+        .SelectWing { floor, wing } => {
+            if floor < c.floors.len() {
+                let f = c.floors[floor]
+                let (w_first, w_count) = f.wing_slice(wing)
+                s.view_floor = floor
+                clear_hover(mut s)
+                let pick = w_first
+                for idx in w_first..w_first + w_count {
+                    if c.status(idx) == .Available {
+                        pick = idx
+                        break
+                    }
+                }
+                s.selected = pick
+                out.play(.UiClick, 0.56, 1.04)
             }
         },
         .Step { forward } => {
@@ -110,6 +348,28 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
                 s.selected -= 1
             }
             out.play(.UiClick, 0.45, 1.0)
+        },
+        .StepFloor { down } => {
+            let ch = c.floors[s.view_floor].chapter
+            let all = c.chapter_floors(ch)
+            for i in 0..all.len() {
+                if all[i] == s.view_floor {
+                    if down && i + 1 < all.len() {
+                        s.view_floor = all[i + 1]
+                        s.look_closer(true)
+                        s.selected = c.next_room(s.view_floor)
+                        clear_hover(mut s)
+                        out.play(.UiClick, 0.55, 0.96)
+                    } else if !down && i > 0 {
+                        s.view_floor = all[i - 1]
+                        s.look_closer(true)
+                        s.selected = c.next_room(s.view_floor)
+                        clear_hover(mut s)
+                        out.play(.UiClick, 0.55, 1.08)
+                    }
+                    break
+                }
+            }
         },
     }
     .None

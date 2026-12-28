@@ -2,25 +2,63 @@ namespace content
 
 test "the packs that come with the app can be read, and every test has what it needs" {
     let lib = load()
-    assert lib.packs.len() == 1 && lib.problems.len() == 400 && lib.chapters.len() == 18
-    let with_trials: u64 = 0
+    assert lib.packs.len() == 3 && lib.problems.len() == 1608 && lib.chapters.len() == 13
+    assert lib.packs[0].id == "redhook" && lib.packs[1].id == "cses" && lib.packs[2].id == "cf"
+    for c in lib.chapters {
+        assert !c.title.is_empty() && !c.lore.is_empty()
+    }
+
+    let redhook_count: u64 = 0
+    let cses_count: u64 = 0
+    let cses_with_trials: u64 = 0
+    let cf_count: u64 = 0
     let checked: u64 = 0
+    let per_chapter: Vec<u64> = []
+    for _ in 0..lib.chapters.len() {
+        per_chapter.push(0)
+    }
     let seen = Set.new<str>()
     let chapter: u64 = 0
-    for p in lib.problems {
+    for i in 0..lib.problems.len() {
+        let p = lib.problems[i]
         assert seen.insert(p.id.clone())
-        assert p.id == "cses/${p.number}" && !p.title.is_empty()
+        assert !p.title.is_empty()
         // Chapters come in order, which the floors are cut from.
         assert p.chapter >= chapter
         chapter = p.chapter
-        with_trials += if p.has_trials() { 1u64 } else { 0u64 }
+        per_chapter[p.chapter] += 1
         checked += if p.checker != .Exact { 1u64 } else { 0u64 }
-        assert p.has_trials() == !p.input_desc.is_empty()
-        if p.has_trials() {
-            assert !p.samples.is_empty() && !p.hidden_cases.is_empty()
+
+        let pack_id = lib.packs[p.pack].id
+        assert p.id == "${pack_id}/${p.number}"
+        if pack_id == "redhook" {
+            assert i < 8 && p.chapter == 0
+            assert p.stratum == "Syntax Looms"
+            assert p.has_trials() && !p.samples.is_empty() && !p.hidden_cases.is_empty()
+            redhook_count += 1
+        } else if pack_id == "cses" {
+            assert i >= 8 && i < 408 && p.chapter == 0
+            assert !p.stratum.is_empty()
+            assert p.has_trials() == !p.input_desc.is_empty()
+            if p.has_trials() {
+                assert !p.samples.is_empty() && !p.hidden_cases.is_empty()
+                cses_with_trials += 1
+            }
+            cses_count += 1
+        } else {
+            assert pack_id == "cf" && p.chapter >= 1 && p.chapter <= 12
+            assert p.rating >= 800 && !p.tags.is_empty() && !p.stratum.is_empty()
+            assert p.has_trials() && !p.samples.is_empty()
+            assert lib.url(p).starts_with("https://codeforces.com/problemset/problem/")
+            cf_count += 1
         }
     }
-    assert with_trials == 203 && checked == 18
+    assert redhook_count == 8 && cses_count == 400 && cf_count == 1200
+    assert cses_with_trials == 203 && checked == 18
+    assert per_chapter[0] == 408
+    for ch in 1..13u64 {
+        assert per_chapter[ch] >= 80
+    }
 }
 
 test "stored answers pass their own checkers" {
@@ -36,12 +74,18 @@ test "stored answers pass their own checkers" {
 
 test "a problem has its own starter or one made for its language" {
     let lib = load()
+    let .Some(rh0) = lib.find("redhook/001") else { assert false; return }
+    assert rh0 == 0 && lib.starter(lib.problems[rh0], .Cpp).contains("Welcome to Red Hook")
     let .Some(first) = lib.find("cses/1068") else { assert false; return }
-    assert lib.starter(lib.problems[first], .Cpp).contains("long long n;")
+    assert first == 8 && lib.starter(lib.problems[first], .Cpp).contains("long long n;")
     let .Some(other) = lib.find("cses/1083") else { assert false; return }
     assert lib.starter(lib.problems[other], .Cpp).starts_with("// CSES #1083 — Missing Number\n")
     assert lib.url(lib.problems[other]) == "https://cses.fi/problemset/task/1083"
     assert lib.tag(lib.problems[other]) == "CSES 1083"
+    let .Some(cf_idx) = lib.find("cf/797B") else { assert false; return }
+    assert lib.url(lib.problems[cf_idx]) == "https://codeforces.com/problemset/problem/797/B"
+    assert lib.tag(lib.problems[cf_idx]) == "CF 797B"
+    assert lib.problems[cf_idx].rating == 1400 && lib.problems[cf_idx].tags.contains("dp")
 }
 
 test "a second pack follows the first with chapters and labels of its own" {

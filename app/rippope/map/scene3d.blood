@@ -1,0 +1,1469 @@
+/// 3D Victorian London district atlas (X, Y), Blender 3D Z-Cutaway compositing/lighting overlays,
+/// and procedural 3D cutaway fallback rendered onto `rippope.Mesh`.
+namespace rippope.map
+
+@derive(Copy, Eq, Show)
+pub enum MapLens {
+    London,
+    Cutaway,
+    Floor,
+}
+
+/// 3D camera over an X-Y ground plane with Z pointing up.
+@derive(Copy)
+pub struct Cam3D {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub cam_z: f32,
+}
+
+@derive(Copy)
+pub struct Pt3 {
+    pub sx: f32,
+    pub sy: f32,
+    pub depth: f32,
+    pub persp: f32,
+}
+
+@derive(Copy)
+pub struct Spot3D {
+    pub x: f32,
+    pub y: f32,
+    pub style: u64,
+}
+
+@derive(Copy)
+struct Face3D {
+    a: ui.canvas.Pt,
+    b: ui.canvas.Pt,
+    c: ui.canvas.Pt,
+    d: ui.canvas.Pt,
+    col_top: ui.Color,
+    col_bot: ui.Color,
+    edge: ui.Color,
+    has_edge: bool,
+    depth: f32,
+}
+
+pub fn Cam3D.london_default() -> Cam3D {
+    Cam3D { yaw: 0.52, pitch: 0.68, cam_z: 0.0 }
+}
+
+pub fn Cam3D.cutaway_default() -> Cam3D {
+    Cam3D { yaw: 0.62, pitch: 0.42, cam_z: 0.06 }
+}
+
+/// True when the cutaway camera sits at the hero Blender camera angle (not orbited away).
+pub fn cutaway_is_hero_angle(cam: Cam3D) -> bool {
+    let def = Cam3D.cutaway_default()
+    std.f32.abs(cam.yaw - def.yaw) < 0.015 && std.f32.abs(cam.pitch - def.pitch) < 0.015
+}
+
+/// True when the London camera sits at its default angle.
+pub fn london_is_default_angle(cam: Cam3D) -> bool {
+    let def = Cam3D.london_default()
+    std.f32.abs(cam.yaw - def.yaw) < 0.015 && std.f32.abs(cam.pitch - def.pitch) < 0.015
+}
+
+/// True when viewing Red Hook Textile Factory at the canonical Blender hero angle.
+pub fn cutaway_is_hero_redhook(cam: Cam3D, chapter: u64) -> bool {
+    chapter == 0 && cutaway_is_hero_angle(cam)
+}
+
+/// True when `props` holds the real orthographic Blender copperplate engraving plate for `chapter` (`0..12`).
+/// Guarantees ZERO procedural box geometry for all 13 districts whenever assets are loaded!
+pub fn cutaway_uses_plate(props: rippope.PropArt, chapter: u64) -> bool {
+    if chapter == 0 {
+        props.has("cutaway_shell") || props.has("cutaway_full")
+    } else {
+        props.has(cutaway_district_prop(chapter))
+    }
+}
+
+/// Full-bleed aspect-fitted Blender London city diorama plate rect for a canvas of size `(canvas_w, canvas_h)`.
+/// Covers edge-to-edge on standard desktop ratios (e.g. 16:10 / 16:9) without excessive crop,
+/// and falls back to `london_fit_rect` on extreme ultrawide or narrow ratios.
+pub fn london_plate_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    let cover = london_cover_rect(canvas_w, canvas_h)
+    if cover.h <= canvas_h * 1.08 && cover.w <= canvas_w * 1.08 {
+        cover
+    } else {
+        london_fit_rect(canvas_w, canvas_h)
+    }
+}
+
+/// Orthographic copperplate cutaway plate rect fitted cleanly inside `(canvas_w, canvas_h)` over
+/// the full-bleed warm parchment backdrop so tall spires, domes, and foundation plinths never clip.
+pub fn cutaway_plate_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    cutaway_fit_rect(canvas_w, canvas_h)
+}
+
+/// Screen coordinates of room `room` on Red Hook cutaway slot `slot` (`0..2`) for the Blender plate.
+pub fn cutaway_plate_room_xy(depth: u64, room: u64, w: f32, h: f32) -> (f32, f32) {
+    let plate = cutaway_plate_rect(w, h)
+    let (u, v) = cutaway_room_uv(depth, room)
+    cutaway_uv_to_xy(plate, u, v)
+}
+
+/// Visual slot index (`0..2`) of `view_floor` inside the 3-floor visible Z-cutaway window `vis`.
+pub fn cutaway_active_slot(vis: Vec<u64>, view_floor: u64) -> u64 {
+    for si in 0..vis.len() {
+        if vis[si] == view_floor {
+            return si
+        }
+    }
+    0
+}
+
+/// Projects world `(x, y, z)` (with Z vertical) into canvas coordinates.
+pub fn Cam3D.project(cam: Cam3D, x: f32, y: f32, z: f32, w: f32, h: f32, scale: f32) -> Pt3 {
+    let cy = std.f32.cos(cam.yaw)
+    let sy = std.f32.sin(cam.yaw)
+    let cp = std.f32.cos(cam.pitch)
+    let sp = std.f32.sin(cam.pitch)
+
+    let rx = x * cy - y * sy
+    let ry = x * sy + y * cy
+    let rz = z - cam.cam_z
+
+    let py = ry * cp - rz * sp
+    let pz = ry * sp + rz * cp
+
+    let denom = std.num.max(2.4, 7.6 + py * 0.62)
+    let persp = 7.6 / denom
+    Pt3 {
+        sx: w * 0.50 + rx * scale * persp,
+        sy: h * 0.50 - pz * scale * persp,
+        depth: py,
+        persp,
+    }
+}
+
+/// Victorian London `(X, Y)` coordinates and architectural style for each chapter,
+/// aligned to `tools/packs/london_districts.json` so orbit fallback matches the Blender skyline.
+pub fn district_spot(chapter: u64) -> Spot3D {
+    match chapter {
+        0 => Spot3D { x: -1.89, y: 0.73, style: 0 },
+        1 => Spot3D { x: -0.95, y: 1.08, style: 1 },
+        2 => Spot3D { x: 0.00, y: 1.57, style: 2 },
+        3 => Spot3D { x: 0.41, y: 0.62, style: 3 },
+        4 => Spot3D { x: -0.65, y: -1.19, style: 4 },
+        5 => Spot3D { x: 0.11, y: -1.94, style: 2 },
+        6 => Spot3D { x: 1.05, y: -1.13, style: 2 },
+        7 => Spot3D { x: -1.86, y: -1.27, style: 2 },
+        8 => Spot3D { x: -1.00, y: -2.16, style: 3 },
+        9 => Spot3D { x: 1.43, y: 1.16, style: 1 },
+        10 => Spot3D { x: -1.62, y: 1.78, style: 4 },
+        11 => Spot3D { x: 1.46, y: -2.05, style: 1 },
+        12 => Spot3D { x: 2.48, y: 0.73, style: 3 },
+        _ => {
+            let extra = chapter - 13
+            let ring_x = -2.0 + (extra % 5).to_f32() * 1.0
+            let ring_y = 2.0 + (extra / 5).to_f32() * 0.75
+            Spot3D { x: ring_x, y: ring_y, style: extra % 4 }
+        },
+    }
+}
+
+/// Victorian London landmark title for a chapter; Chapter 0 is the Red Hook Textile Factory.
+pub fn district_title(world: rippope.World, chapter: u64) -> str {
+    if chapter == 0 {
+        "Red Hook Textile Factory"
+    } else if chapter < world.lib.chapters.len() {
+        world.lib.chapters[chapter].realm.clone()
+    } else {
+        "London District"
+    }
+}
+
+/// Crisp skyline district name guaranteed to fit floating brass crests and rail chips with zero truncation.
+pub fn district_crest_name(world: rippope.World, chapter: u64) -> str {
+    match chapter {
+        0 => "Red Hook Factory",
+        1 => "Sorting Mills",
+        2 => "Shutterglass Exchange",
+        3 => "Big Ben Clockworks",
+        4 => "Thames Railworks",
+        5 => "Kew Conservatory",
+        6 => "Royal Ledger Vaults",
+        7 => "Greenwich Observatory",
+        8 => "Royal Mint",
+        9 => "Fleet Street Press",
+        10 => "Telegraph Switchboard",
+        11 => "Westminster Foundry",
+        12 => "Thames Citadel",
+        _ => if chapter < world.lib.chapters.len() {
+            let r = world.lib.chapters[chapter].realm.clone()
+            if !r.is_empty() { r } else { world.lib.chapters[chapter].title.clone() }
+        } else {
+            "London District"
+        },
+    }
+}
+
+/// Compact district name for floating rail quick-hop chips.
+pub fn district_short_name(world: rippope.World, chapter: u64) -> str {
+    if chapter == 0 {
+        "Red Hook"
+    } else {
+        district_crest_name(world, chapter)
+    }
+}
+
+/// Elevation subtitle powered by `campaign.ZoneKind`.
+pub fn floor_elevation_label(f: campaign.Floor) -> str {
+    match f.zone() {
+        .TrainingFloor => "Z=0 · Weaving Floor · No Demons",
+        .DemonBasement => if f.chapter == 0 {
+            "Z=${f.z_level()} · Demon Basement ${f.depth}"
+        } else if f.depth == 0 {
+            "Z=0 · Entry Hall"
+        } else {
+            "Z=${f.z_level()} · Undercroft ${f.depth}"
+        },
+        .DeepVault => if f.chapter == 0 {
+            "Z=${f.z_level()} · Abyssal Boiler Vault"
+        } else {
+            "Z=${f.z_level()} · Deep Vault ${f.depth}"
+        },
+    }
+}
+
+/// Short badge label for elevator stops and plaques.
+pub fn floor_short_label(f: campaign.Floor) -> str {
+    match f.zone() {
+        .TrainingFloor => "Z=0 Looms",
+        .DemonBasement => if f.chapter == 0 {
+            "Z=${f.z_level()} Basement"
+        } else {
+            "Z=${f.z_level()} Floor ${f.depth + 1}"
+        },
+        .DeepVault => "Z=${f.z_level()} Vault",
+    }
+}
+
+/// Compact zone pill tag for the floating Victorian Problem Folio.
+pub fn floor_zone_badge(f: campaign.Floor) -> str {
+    match f.zone() {
+        .TrainingFloor => "Z=0 Loom",
+        .DemonBasement => "Z=${f.z_level()} Demon",
+        .DeepVault => "Z=${f.z_level()} Vault",
+    }
+}
+
+priv fn push_beam(mut m: rippope.Mesh, a: ui.canvas.Pt, b: ui.canvas.Pt, half_w: f32, col: ui.Color) {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    if len < 0.5 {
+        return
+    }
+    let nx = (0.0 - dy) / len * half_w
+    let ny = dx / len * half_w
+    let p0 = ui.canvas.Pt.new(a.x + nx, a.y + ny)
+    let p1 = ui.canvas.Pt.new(b.x + nx, b.y + ny)
+    let p2 = ui.canvas.Pt.new(b.x - nx, b.y - ny)
+    let p3 = ui.canvas.Pt.new(a.x - nx, a.y - ny)
+    m.quad(p0, p1, p2, p3, col, col, col, col)
+}
+
+priv fn push_diamond_ring(mut m: rippope.Mesh, cx: f32, cy: f32, rx: f32, ry: f32, half_w: f32, col: ui.Color) {
+    let top = ui.canvas.Pt.new(cx, cy - ry)
+    let right = ui.canvas.Pt.new(cx + rx, cy)
+    let bot = ui.canvas.Pt.new(cx, cy + ry)
+    let left = ui.canvas.Pt.new(cx - rx, cy)
+    push_beam(mut m, top, right, half_w, col)
+    push_beam(mut m, right, bot, half_w, col)
+    push_beam(mut m, bot, left, half_w, col)
+    push_beam(mut m, left, top, half_w, col)
+}
+
+priv fn push_diamond_fill(mut m: rippope.Mesh, cx: f32, cy: f32, rx: f32, ry: f32, core: ui.Color, edge: ui.Color) {
+    let hub = ui.canvas.Pt.new(cx, cy)
+    let top = ui.canvas.Pt.new(cx, cy - ry)
+    let right = ui.canvas.Pt.new(cx + rx, cy)
+    let bot = ui.canvas.Pt.new(cx, cy + ry)
+    let left = ui.canvas.Pt.new(cx - rx, cy)
+    m.wedge(hub, top, right, core, edge, edge)
+    m.wedge(hub, right, bot, core, edge, edge)
+    m.wedge(hub, bot, left, core, edge, edge)
+    m.wedge(hub, left, top, core, edge, edge)
+}
+
+priv fn push_face(mut faces: Vec<Face3D>, cam: Cam3D, p0: (f32, f32, f32), p1: (f32, f32, f32), p2: (f32, f32, f32), p3: (f32, f32, f32), w: f32, h: f32, sc: f32, col_top: ui.Color, col_bot: ui.Color, edge: ui.Color, has_edge: bool) {
+    let q0 = cam.project(p0.0, p0.1, p0.2, w, h, sc)
+    let q1 = cam.project(p1.0, p1.1, p1.2, w, h, sc)
+    let q2 = cam.project(p2.0, p2.1, p2.2, w, h, sc)
+    let q3 = cam.project(p3.0, p3.1, p3.2, w, h, sc)
+    let depth = (q0.depth + q1.depth + q2.depth + q3.depth) * 0.25
+    faces.push(Face3D {
+        a: ui.canvas.Pt.new(q0.sx, q0.sy),
+        b: ui.canvas.Pt.new(q1.sx, q1.sy),
+        c: ui.canvas.Pt.new(q2.sx, q2.sy),
+        d: ui.canvas.Pt.new(q3.sx, q3.sy),
+        col_top,
+        col_bot,
+        edge,
+        has_edge,
+        depth,
+    })
+}
+
+priv fn add_box(mut faces: Vec<Face3D>, cam: Cam3D, cx: f32, cy: f32, z0: f32, sx: f32, sy: f32, sz: f32, w: f32, h: f32, sc: f32, top_col: ui.Color, side_a: ui.Color, side_b: ui.Color, edge: ui.Color, has_edge: bool) {
+    let hx = sx * 0.5
+    let hy = sy * 0.5
+    let z1 = z0 + sz
+    let top_hi = rippope.tint(top_col, rippope.rgb(0xFFF0D4u32), 0.14)
+    let side_a_lo = rippope.tint(side_a, rippope.rgb(0x0B080Eu32), 0.26)
+    let side_b_lo = rippope.tint(side_b, rippope.rgb(0x0B080Eu32), 0.30)
+
+    // Top face
+    push_face(mut faces, cam, (cx - hx, cy - hy, z1), (cx + hx, cy - hy, z1), (cx + hx, cy + hy, z1), (cx - hx, cy + hy, z1), w, h, sc, top_hi, top_col, edge, has_edge)
+    // Four vertical walls
+    push_face(mut faces, cam, (cx - hx, cy + hy, z1), (cx + hx, cy + hy, z1), (cx + hx, cy + hy, z0), (cx - hx, cy + hy, z0), w, h, sc, side_a, side_a_lo, edge, has_edge)
+    push_face(mut faces, cam, (cx + hx, cy - hy, z1), (cx + hx, cy + hy, z1), (cx + hx, cy + hy, z0), (cx + hx, cy - hy, z0), w, h, sc, side_b, side_b_lo, edge, has_edge)
+    push_face(mut faces, cam, (cx - hx, cy - hy, z1), (cx + hx, cy - hy, z1), (cx + hx, cy - hy, z0), (cx - hx, cy - hy, z0), w, h, sc, side_a, side_a_lo, edge, has_edge)
+    push_face(mut faces, cam, (cx - hx, cy - hy, z1), (cx - hx, cy + hy, z1), (cx - hx, cy + hy, z0), (cx - hx, cy - hy, z0), w, h, sc, side_b, side_b_lo, edge, has_edge)
+}
+
+priv fn flush_faces(mut m: rippope.Mesh, mut faces: Vec<Face3D>) {
+    // Painter's order: farthest depth first.
+    let n = faces.len()
+    for i in 1..n {
+        let cur = faces[i]
+        let j = i
+        while j > 0 && faces[j - 1].depth < cur.depth {
+            faces[j] = faces[j - 1]
+            j -= 1
+        }
+        faces[j] = cur
+    }
+    for f in faces {
+        m.quad(f.a, f.b, f.c, f.d, f.col_top, f.col_top, f.col_bot, f.col_bot)
+        if f.has_edge {
+            push_beam(mut m, f.a, f.b, 0.65, f.edge)
+            push_beam(mut m, f.b, f.c, 0.65, f.edge)
+            push_beam(mut m, f.c, f.d, 0.65, f.edge)
+            push_beam(mut m, f.d, f.a, 0.65, f.edge)
+        }
+    }
+}
+
+// ---------- 3D VICTORIAN LONDON X-Y DIORAMA ----------
+
+priv fn london_scale(w: f32, h: f32) -> f32 {
+    std.num.min(w * 0.138, h * 0.202)
+}
+
+/// Screen anchor of a chapter's 3D London landmark beacon.
+pub fn london_marker_xy(cam: Cam3D, chapter: u64, w: f32, h: f32) -> Pt3 {
+    let sp = district_spot(chapter)
+    let lift: f32 = if chapter == 0 { 0.86 } else if sp.style == 3 { 0.88 } else { 0.68 }
+    cam.project(sp.x, sp.y, lift, w, h, london_scale(w, h))
+}
+
+/// Hit-tests the Blender 3D Victorian London diorama plate using exact `london_plate_xy` beacon
+/// and `london_plate_base_xy` street-plinth anchors plus the floating brass district crest.
+pub fn hit_test_london_plate(c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    let plate = london_plate_rect(w, h)
+    let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
+    let best: Option<u64> = .None
+    let best_d2: f32 = (44.0 * k) * (44.0 * k)
+    for ci in 0..c.chapter_count() {
+        let (px, py) = london_plate_xy(plate, ci)
+        let (bx, by) = london_plate_base_xy(plate, ci)
+        let dx = x - px
+        let dy = y - py
+        let d2 = dx * dx + dy * dy
+        let bdx = x - bx
+        let bdy = y - by
+        let bd2 = bdx * bdx + bdy * bdy
+        // Also accept clicks on the floating brass district crest right above the beacon.
+        let cdx = (x - px) * 0.52
+        let cdy = y - (py - 30.0 * k)
+        let cd2 = cdx * cdx + cdy * cdy
+        let hit_d2 = std.num.min(std.num.min(d2, bd2), cd2)
+        if hit_d2 < best_d2 {
+            best_d2 = hit_d2
+            best = .Some(ci)
+        }
+    }
+    best
+}
+
+/// Hit-tests the procedural 3D Victorian London mesh (used when the user drags to orbit off the hero angle).
+pub fn hit_test_london_mesh(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_d2: f32 = 34.0 * 34.0
+    for ci in 0..c.chapter_count() {
+        let pt = london_marker_xy(cam, ci, w, h)
+        let dx = x - pt.sx
+        let dy = y - pt.sy
+        let d2 = dx * dx + dy * dy
+        // Also accept clicks on the building footprint slightly below the beacon.
+        let bdx = x - pt.sx
+        let bdy = y - (pt.sy + 26.0 * pt.persp)
+        let bd2 = bdx * bdx + bdy * bdy
+        let hit_d2 = std.num.min(d2, bd2)
+        if hit_d2 < best_d2 {
+            best_d2 = hit_d2
+            best = .Some(ci)
+        }
+    }
+    best
+}
+
+/// Hit-tests the 3D Victorian London map: uses the Blender anchor plate at the default hero angle,
+/// and the procedural 3D projection when orbited away.
+pub fn hit_test_london(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    if london_is_default_angle(cam) {
+        hit_test_london_plate(c, x, y, w, h)
+    } else {
+        hit_test_london_mesh(cam, c, x, y, w, h)
+    }
+}
+
+/// Antique copperplate cartography progression routes and compass beacons pinned pixel-perfectly
+/// over `london_atlas.webp` (crisp sepia ink & burnished brass — no dark vignettes or heavy neon).
+/// `plate` is where the camera sees it.
+pub fn build_london_plate_overlay_mesh(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, plate: ui.Rect) -> rippope.Mesh {
+    let k = std.num.clamp(plate.w / 1320.0, 0.70, 1.30)
+    let m = rippope.Mesh.new(k)
+    let active_ch = world.campaign.floors[s.view_floor].chapter
+
+    let sepia_ink = rippope.rgb(0x231B14u32)
+    let sepia_mid = rippope.rgb(0x5A4632u32)
+    let brass_gold = rippope.rgb(0xB88232u32)
+    let brass_hi = rippope.rgb(0xE8BC68u32)
+    let crimson = rippope.rgb(0x9E392Du32)
+    let sage = rippope.rgb(0x336947u32)
+    let parchment = rippope.rgb(0xF6EFE0u32)
+
+    // 1. Delicate copperplate cartography route hairlines trimmed clear of building footprints
+    for ci in 0..world.lib.chapters.len() {
+        let ch = world.lib.chapters[ci]
+        if ch.after is .Some(prev) {
+            let (ax0, ay0) = london_plate_base_xy(plate, prev)
+            let (bx0, by0) = london_plate_base_xy(plate, ci)
+            let dx = bx0 - ax0
+            let dy = by0 - ay0
+            let dist = std.f32.sqrt(dx * dx + dy * dy)
+            let trim = std.num.min(34.0 * k, dist * 0.28)
+            if dist <= trim * 2.0 + 4.0 {
+                continue
+            }
+            let ux = dx / dist
+            let uy = dy / dist
+            let ax = ax0 + ux * trim
+            let ay = ay0 + uy * trim
+            let bx = bx0 - ux * trim
+            let by = by0 - uy * trim
+            let pa = ui.canvas.Pt.new(ax, ay)
+            let pb = ui.canvas.Pt.new(bx, by)
+            let open = world.campaign.chapter_open(ci)
+            let highlight = ci == active_ch || prev == active_ch || s.hovered_chapter == .Some(ci)
+            if open {
+                push_beam(mut m, pa, pb, (if highlight { 2.0 } else { 1.45 }) * k, ui.Color.with_alpha(sepia_ink, if highlight { 0.45 } else { 0.30 }))
+                push_beam(mut m, pa, pb, (if highlight { 1.05 } else { 0.78 }) * k, ui.Color.with_alpha(if highlight { brass_hi } else { brass_gold }, if highlight { 0.78 } else { 0.58 }))
+            } else {
+                push_beam(mut m, pa, pb, 0.75 * k, ui.Color.with_alpha(sepia_mid, 0.24))
+            }
+        }
+    }
+
+    // 2. Engraved compass-rose district pins pinned pixel-perfectly to every London landmark
+    for ci in 0..world.lib.chapters.len() {
+        let (px, py) = london_plate_xy(plate, ci)
+        let open = world.campaign.chapter_open(ci)
+        let passed = world.campaign.chapter_passed(ci)
+        let selected = ci == active_ch
+        let hovered = s.hovered_chapter == .Some(ci)
+        let pulse = rippope.wave(look.now_ns, 2600, ci.to_f32() * 0.19)
+        let rx = 9.0 * k
+        let ry = 5.6 * k
+
+        if selected {
+            let orx = (15.0 + pulse * 1.4) * k
+            let ory = (9.2 + pulse * 0.8) * k
+            push_diamond_fill(mut m, px, py, rx * 0.85, ry * 0.85, parchment, crimson)
+            push_diamond_ring(mut m, px, py, orx, ory, 2.4 * k, ui.Color.with_alpha(sepia_ink, 0.90))
+            push_diamond_ring(mut m, px, py, orx, ory, 1.35 * k, brass_hi)
+            push_diamond_ring(mut m, px, py, rx * 0.85, ry * 0.85, 1.15 * k, sepia_ink)
+            push_beam(mut m, ui.canvas.Pt.new(px, py - ory), ui.canvas.Pt.new(px, py - 24.0 * k), 1.4 * k, sepia_ink)
+            push_beam(mut m, ui.canvas.Pt.new(px, py - ory), ui.canvas.Pt.new(px, py - 24.0 * k), 0.75 * k, brass_hi)
+        } else if hovered {
+            push_diamond_fill(mut m, px, py, rx * 0.80, ry * 0.80, parchment, brass_gold)
+            push_diamond_ring(mut m, px, py, rx * 1.32, ry * 1.32, 2.0 * k, ui.Color.with_alpha(sepia_ink, 0.85))
+            push_diamond_ring(mut m, px, py, rx * 1.32, ry * 1.32, 1.1 * k, crimson)
+            push_beam(mut m, ui.canvas.Pt.new(px, py - ry * 1.32), ui.canvas.Pt.new(px, py - 22.0 * k), 1.1 * k, sepia_ink)
+        } else if open {
+            let accent = if passed { sage } else if ci == 0 { crimson } else { brass_gold }
+            push_diamond_fill(mut m, px, py, rx * 0.65, ry * 0.65, parchment, accent)
+            push_diamond_ring(mut m, px, py, rx * 0.92, ry * 0.92, 1.65 * k, ui.Color.with_alpha(sepia_ink, 0.86))
+            push_diamond_ring(mut m, px, py, rx * 0.92, ry * 0.92, 0.90 * k, accent)
+        } else {
+            push_diamond_fill(mut m, px, py, rx * 0.48, ry * 0.48, ui.Color.with_alpha(parchment, 0.84), ui.Color.with_alpha(sepia_mid, 0.72))
+            push_diamond_ring(mut m, px, py, rx * 0.68, ry * 0.68, 1.1 * k, ui.Color.with_alpha(sepia_ink, 0.68))
+        }
+    }
+
+    m
+}
+
+/// Paints a compact single-line antique parchment copperplate label tag (no heavy dark box!).
+priv fn paint_parchment_tag(mut v: ui.View<rippope.Msg>, font: ui.Font, cx: f32, y: f32, pw: f32, ph: f32, fill: ui.Color, edge: ui.Color, dot_col: ui.Color, label: str, ink: ui.Color) {
+    let half = pw * 0.5
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: cx - half + 1.0, y: y + 1.5, w: pw, h: ph },
+        fill: ui.Color.with_alpha(rippope.rgb(0x231B14u32), 0.22),
+        radius: 3.0,
+    })
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: cx - half, y, w: pw, h: ph },
+        fill,
+        radius: 3.0,
+        border_w: 1.0,
+        border_color: edge,
+    })
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: cx - half + 4.5, y: y + (ph - 4.0) * 0.5, w: 4.0, h: 4.0 },
+        fill: dot_col,
+        radius: 2.0,
+    })
+    let _ = v.paint_text(label, ui.PaintText {
+        at: ui.Rect { x: cx - half + 9.0, y: y + 2.0, w: pw - 13.0, h: ph - 3.0 },
+        color: ink,
+        font,
+    })
+}
+
+/// Paints a two-line engraved parchment-and-brass cartographic ribbon (`name` + `solved/total · rating_band`).
+priv fn paint_district_crest(mut v: ui.View<rippope.Msg>, pal: rippope.Palette, title_font: ui.Font, sub_font: ui.Font, cx: f32, y: f32, pw: f32, ph: f32, fill: ui.Color, edge: ui.Color, title: str, title_ink: ui.Color, sub: str, sub_ink: ui.Color) {
+    let half = pw * 0.5
+    rippope.slab(mut v, cx - half + 1.5, y + 2.0, pw, ph, ui.Color.with_alpha(rippope.rgb(0x231B14u32), 0.34), 4.0)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: cx - half, y, w: pw, h: ph },
+        fill,
+        radius: 4.0,
+        border_w: 1.4,
+        border_color: edge,
+    })
+    for px in [cx - half + 4.0, cx + half - 7.0] {
+        rippope.slab(mut v, px, y + (ph - 3.0) * 0.5, 3.0, 3.0, edge, 1.5)
+    }
+    let _ = v.paint_text(title, ui.PaintText {
+        at: ui.Rect { x: cx - half + 7.0, y: y + 2.5, w: pw - 14.0, h: 16.0 },
+        color: title_ink,
+        font: title_font,
+    })
+    let _ = v.paint_text(sub, ui.PaintText {
+        at: ui.Rect { x: cx - half + 7.0, y: y + 17.0, w: pw - 14.0, h: 14.0 },
+        color: sub_ink,
+        font: sub_font,
+    })
+}
+
+/// Paints antique copperplate cartographic tags & focused brass-parchment ribbons pinned to
+/// `london_plate_xy(plate, ci)` over `london_atlas.webp`, keeping the panoramic skyline breathable.
+pub fn paint_london_plate_crests(s: State, world: rippope.World, pal: rippope.Palette, plate: ui.Rect, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
+    let k = std.num.clamp(plate.w / 1320.0, 0.74, 1.20)
+    let active_ch = world.campaign.floors[s.view_floor].chapter
+    let tag_font = ui.Font { align: .Center, ..rippope.font(11.4, rippope.FACE_DISPLAY) }
+    let title_font = ui.Font { align: .Center, ..rippope.font(12.4, rippope.FACE_DISPLAY) }
+    let sub_font = ui.Font { align: .Center, ..rippope.font(10.0, ui.FACE_SEMIBOLD) }
+
+    let parchment = rippope.rgb(0xEFE6D4u32)
+    let parchment_hi = rippope.rgb(0xF8F2E4u32)
+    let sepia_ink = rippope.rgb(0x231B14u32)
+    let sepia_mid = rippope.rgb(0x5B4735u32)
+    let brass_edge = rippope.rgb(0xA6752Au32)
+    let crimson = rippope.rgb(0x8E3126u32)
+    let sage = rippope.rgb(0x2E6242u32)
+
+    // Draw delicate unselected parchment hairline tags first, then hovered, then selected ribbon on top.
+    for pass in 0..3u64 {
+        for ci in 0..world.lib.chapters.len() {
+            let selected = ci == active_ch
+            let hovered = s.hovered_chapter == .Some(ci)
+            let tier: u64 = if selected { 2 } else if hovered { 1 } else { 0 }
+            if tier != pass {
+                continue
+            }
+            let open = world.campaign.chapter_open(ci)
+            let passed = world.campaign.chapter_passed(ci)
+            let (px, py) = london_plate_xy(plate, ci)
+            let title = district_crest_name(world, ci)
+
+            if selected || hovered {
+                let (done, total) = world.campaign.chapter_progress(ci)
+                let band = london_district_rating_band(ci)
+                let sub = if open {
+                    "${done}/${total} · ${band}"
+                } else {
+                    "Sealed · ${band}"
+                }
+                let pw: f32 = 172.0 * k
+                let ph: f32 = 33.0 * k
+                let cx = std.num.clamp(px, pw * 0.5 + 14.0, w - pw * 0.5 - 14.0)
+                let cy = std.num.clamp(py - 46.0 * k, 66.0, h - ph - 148.0)
+                let fill = ui.Color.with_alpha(parchment_hi, 0.96)
+                let edge = if selected { crimson } else { brass_edge }
+                let sub_ink = if open { if passed { sage } else { crimson } } else { sepia_mid }
+                paint_district_crest(mut v, pal, title_font, sub_font, cx, cy, pw, ph, fill, edge, title, sepia_ink, sub, sub_ink)
+            } else {
+                let pw: f32 = (if open { 142.0 } else { 136.0 }) * k
+                let ph: f32 = 19.5 * k
+                let cy = py - 29.0 * k
+                if px < 0.0 || px > w || cy < 66.0 || cy > h - ph - 148.0 {
+                    // Close up, most of the city is out of sight.
+                    continue
+                }
+                let cx = std.num.clamp(px, pw * 0.5 + 14.0, w - pw * 0.5 - 14.0)
+                let fill = ui.Color.with_alpha(parchment, if open { 0.90 } else { 0.80 })
+                let edge = if open { ui.Color.with_alpha(sepia_mid, 0.88) } else { ui.Color.with_alpha(sepia_mid, 0.56) }
+                let dot = if passed { sage } else if open { if ci == 0 { crimson } else { brass_edge } } else { ui.Color.with_alpha(sepia_mid, 0.52) }
+                let ink = if open { sepia_ink } else { ui.Color.with_alpha(sepia_ink, 0.72) }
+                paint_parchment_tag(mut v, tag_font, cx, cy, pw, ph, fill, edge, dot, title, ink)
+            }
+        }
+    }
+}
+
+/// Builds the 3D Victorian London X-Y diorama mesh.
+pub fn build_london_mesh(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, h: f32) -> rippope.Mesh {
+    let sc = london_scale(w, h)
+    let m = rippope.Mesh.new(1.0)
+    let faces: Vec<Face3D> = []
+    let cam = s.london_cam
+
+    // Base Victorian London ground slab with beveled stone sides
+    let ground_top = render.made_of(rippope.rgb(0x211A1Du32), .Stone)
+    let ground_a = render.made_of(rippope.rgb(0x161116u32), .Stone)
+    let ground_b = render.made_of(rippope.rgb(0x120E13u32), .Stone)
+    let brass_dim = render.made_of(rippope.tint(pal.trim, pal.ink, 0.35), .Brass)
+    add_box(mut faces, cam, 0.0, 0.0, -0.34, 5.9, 4.5, 0.34, w, h, sc, ground_top, ground_a, ground_b, brass_dim, true)
+    flush_faces(mut m, mut faces)
+
+    // Subtle gaslit London X-Y cobblestone grid
+    let grid_col = ui.Color.with_alpha(pal.trim, 0.14)
+    for gx in -2..3i64 {
+        let a = cam.project(gx.to_f32() * 1.05, -2.15, 0.01, w, h, sc)
+        let b = cam.project(gx.to_f32() * 1.05, 2.15, 0.01, w, h, sc)
+        push_beam(mut m, ui.canvas.Pt.new(a.sx, a.sy), ui.canvas.Pt.new(b.sx, b.sy), 0.65, grid_col)
+    }
+    for gy in -2..3i64 {
+        let a = cam.project(-2.85, gy.to_f32() * 0.92, 0.01, w, h, sc)
+        let b = cam.project(2.85, gy.to_f32() * 0.92, 0.01, w, h, sc)
+        push_beam(mut m, ui.canvas.Pt.new(a.sx, a.sy), ui.canvas.Pt.new(b.sx, b.sy), 0.65, grid_col)
+    }
+
+    // Winding River Thames cutting across London
+    let river_a = render.made_of(rippope.rgb(0x1D3546u32), .Slate)
+    let river_b = render.made_of(rippope.rgb(0x152836u32), .Slate)
+    let river_rim = ui.Color.with_alpha(rippope.rgb(0x6FA8B8u32), 0.35)
+    let river_pts: [(f32, f32); 6] = [(-2.90, -0.18), (-1.55, 0.12), (-0.25, -0.12), (0.95, 0.18), (1.95, -0.16), (2.90, 0.05)]
+    for i in 0..5u64 {
+        let (x0, y0) = river_pts[i]
+        let (x1, y1) = river_pts[i + 1]
+        let p0 = cam.project(x0, y0 - 0.19, 0.02, w, h, sc)
+        let p1 = cam.project(x1, y1 - 0.19, 0.02, w, h, sc)
+        let p2 = cam.project(x1, y1 + 0.19, 0.02, w, h, sc)
+        let p3 = cam.project(x0, y0 + 0.19, 0.02, w, h, sc)
+        m.quad(
+            ui.canvas.Pt.new(p0.sx, p0.sy), ui.canvas.Pt.new(p1.sx, p1.sy),
+            ui.canvas.Pt.new(p2.sx, p2.sy), ui.canvas.Pt.new(p3.sx, p3.sy),
+            river_a, river_a, river_b, river_b,
+        )
+        push_beam(mut m, ui.canvas.Pt.new(p0.sx, p0.sy), ui.canvas.Pt.new(p1.sx, p1.sy), 0.75, river_rim)
+        push_beam(mut m, ui.canvas.Pt.new(p3.sx, p3.sy), ui.canvas.Pt.new(p2.sx, p2.sy), 0.75, river_rim)
+    }
+
+    // Progression routes between prerequisite districts (`chapter.after` -> `chapter`)
+    for ci in 0..world.lib.chapters.len() {
+        let ch = world.lib.chapters[ci]
+        if ch.after is .Some(prev) {
+            let a = district_spot(prev)
+            let b = district_spot(ci)
+            let pa = cam.project(a.x, a.y, 0.06, w, h, sc)
+            let pb = cam.project(b.x, b.y, 0.06, w, h, sc)
+            let open = world.campaign.chapter_open(ci)
+            let col = if open {
+                ui.Color.with_alpha(pal.trim_lit, 0.75)
+            } else {
+                ui.Color.with_alpha(pal.border_subtle, 0.32)
+            }
+            push_beam(mut m, ui.canvas.Pt.new(pa.sx, pa.sy), ui.canvas.Pt.new(pb.sx, pb.sy), if open { 2.0 } else { 1.1 }, col)
+        }
+    }
+
+    // 3D District Landmarks (sorted back-to-front)
+    let bfaces: Vec<Face3D> = []
+    let active_ch = world.campaign.floors[s.view_floor].chapter
+    for ci in 0..world.lib.chapters.len() {
+        let sp = district_spot(ci)
+        let open = world.campaign.chapter_open(ci)
+        let passed = world.campaign.chapter_passed(ci)
+        let selected = ci == active_ch
+        let hovered = s.hovered_chapter == .Some(ci)
+        let hue = world.hue(ci)
+        let base_top = if passed {
+            render.made_of(rippope.tint(pal.success, pal.bg_panel, 0.35), .Brass)
+        } else if open {
+            render.made_of(rippope.tint(hue, rippope.rgb(0x402C22u32), 0.42), .Stone)
+        } else {
+            render.made_of(rippope.rgb(0x2B2531u32), .Stone)
+        }
+        let side_a = render.made_of(rippope.tint(base_top, pal.ink, 0.25), .Stone)
+        let side_b = render.made_of(rippope.tint(base_top, pal.ink, 0.40), .Stone)
+        let edge = if selected {
+            render.made_of(pal.trim_lit, .Brass)
+        } else if hovered {
+            render.made_of(pal.warning, .Brass)
+        } else if open {
+            render.made_of(pal.trim, .Brass)
+        } else {
+            ui.Color.with_alpha(pal.border_subtle, 0.55)
+        }
+
+        if ci == 0 {
+            // Red Hook Textile Factory: visible crimson Demon Basement (Z=-1) beneath warm brick Factory Floor (Z=0) + smokestack!
+            let cell_top = render.made_of(rippope.rgb(0x7A2424u32), .Ember)
+            let cell_a = render.made_of(rippope.rgb(0x5B1B1Cu32), .Ember)
+            let cell_b = render.made_of(rippope.rgb(0x421316u32), .Ember)
+            add_box(mut bfaces, cam, sp.x, sp.y, -0.44, 0.64, 0.50, 0.42, w, h, sc, cell_top, cell_a, cell_b, pal.accent, true)
+            let brick_top = render.made_of(rippope.rgb(0x9E5739u32), .Plaque)
+            let brick_a = render.made_of(rippope.rgb(0x7D422Bu32), .Stone)
+            let brick_b = render.made_of(rippope.rgb(0x5E301Fu32), .Stone)
+            add_box(mut bfaces, cam, sp.x, sp.y, 0.02, 0.68, 0.52, 0.36, w, h, sc, brick_top, brick_a, brick_b, edge, true)
+            add_box(mut bfaces, cam, sp.x - 0.10, sp.y, 0.38, 0.34, 0.44, 0.14, w, h, sc, render.made_of(pal.trim_lit, .Brass), brick_a, brick_b, edge, true)
+            add_box(mut bfaces, cam, sp.x + 0.22, sp.y - 0.14, 0.38, 0.12, 0.12, 0.42, w, h, sc, render.made_of(rippope.rgb(0x4C3D36u32), .Stone), side_a, side_b, edge, true)
+        } else {
+            let bw: f32 = if selected { 0.48 } else { 0.42 }
+            let bh: f32 = if sp.style == 3 { 0.50 } else if sp.style == 0 { 0.36 } else { 0.32 }
+            if open {
+                add_box(mut bfaces, cam, sp.x, sp.y, -0.22, bw * 0.88, bw * 0.78, 0.20, w, h, sc, render.made_of(rippope.tint(hue, pal.ink, 0.45), .Ember), side_a, side_b, edge, false)
+            }
+            add_box(mut bfaces, cam, sp.x, sp.y, 0.02, bw, bw * 0.84, bh, w, h, sc, base_top, side_a, side_b, edge, true)
+            if sp.style == 2 {
+                add_box(mut bfaces, cam, sp.x, sp.y, 0.02 + bh, bw * 0.55, bw * 0.55, 0.22, w, h, sc, render.made_of(pal.trim, .Brass), side_a, side_b, edge, true)
+            } else if sp.style == 3 {
+                add_box(mut bfaces, cam, sp.x, sp.y, 0.02 + bh, bw * 0.34, bw * 0.34, 0.30, w, h, sc, render.made_of(pal.trim_lit, .Brass), side_a, side_b, edge, true)
+            }
+        }
+    }
+    flush_faces(mut m, mut bfaces)
+
+    // Atmospheric gaslamp glows and beacons
+    for ci in 0..world.lib.chapters.len() {
+        let open = world.campaign.chapter_open(ci)
+        let selected = ci == active_ch
+        let hovered = s.hovered_chapter == .Some(ci)
+        if open || selected || hovered {
+            let pt = london_marker_xy(cam, ci, w, h)
+            let pulse = rippope.wave(look.now_ns, 2400, ci.to_f32() * 0.19) * 8.0
+            let glow_col = if ci == 0 { rippope.rgb(rippope.LAMP) } else { world.hue(ci) }
+            m.glow(pt.sx, pt.sy, (if selected { 44.0 } else { 28.0 } + pulse) * pt.persp, glow_col, if selected { 0.44 } else { 0.26 })
+        }
+    }
+
+    m.mist(w, h, rippope.rgb(rippope.LAMP), look.now_ns, 2)
+    rippope.recess(mut m, 0.0, 0.0, w, h, 46.0)
+    m
+}
+
+/// Paints crisp brass district nameplates over the procedural 3D Victorian London diorama (orbit fallback).
+pub fn paint_london_plates(s: State, world: rippope.World, pal: rippope.Palette, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
+    let active_ch = world.campaign.floors[s.view_floor].chapter
+    let title_font = ui.Font { align: .Center, ..rippope.font(12.2, rippope.FACE_DISPLAY) }
+    let sub_font = ui.Font { align: .Center, ..rippope.font(10.0, ui.FACE_SEMIBOLD) }
+    for ci in 0..world.lib.chapters.len() {
+        let open = world.campaign.chapter_open(ci)
+        let selected = ci == active_ch
+        let hovered = s.hovered_chapter == .Some(ci)
+        let pt = london_marker_xy(s.london_cam, ci, w, h)
+        let title = district_crest_name(world, ci)
+        let (done, total) = world.campaign.chapter_progress(ci)
+        let band = london_district_rating_band(ci)
+        let sub = if open { "${done}/${total} · ${band}" } else { "Sealed · ${band}" }
+        let pw: f32 = if selected || hovered { 170.0 } else if open { 158.0 } else { 150.0 }
+        let ph: f32 = 34.0
+        let edge = if selected {
+            pal.trim_lit
+        } else if hovered {
+            pal.warning
+        } else if open {
+            pal.trim
+        } else {
+            pal.border_subtle
+        }
+        let fill = if selected {
+            rippope.tint(pal.bg_panel, pal.accent, 0.24)
+        } else if open {
+            pal.bg_panel
+        } else {
+            ui.Color.with_alpha(pal.bg_well, 0.82)
+        }
+        let ink = if selected {
+            pal.trim_lit
+        } else if open {
+            pal.text_primary
+        } else {
+            pal.text_muted
+        }
+        let sub_ink = if selected || open { world.hue(ci) } else { pal.text_muted }
+        paint_district_crest(mut v, pal, title_font, sub_font, pt.sx, pt.sy - 38.0, pw, ph, fill, edge, title, ink, sub, sub_ink)
+    }
+}
+
+// ---------- BLENDER 3D Z-CUTAWAY COMPOSITING, LIGHTING & HIT-TESTING ----------
+
+/// Opacity for each Blender Z-floor plate (`slot` = 0, 1, 2) under Focus vs X-Ray (`All Z`) mode.
+pub fn cutaway_z_layer_opacity(s: State, depth: u64, active_depth: u64, open: bool) -> f32 {
+    if s.xray_all_z {
+        1.0
+    } else if depth == active_depth {
+        1.0
+    } else if open {
+        0.78
+    } else {
+        0.66
+    }
+}
+
+/// Warm aged-parchment architectural folio backdrop behind transparent copperplate cutaway plates
+/// (`#EFE6D4` -> `#DDD0B6`, matching the hand-colored engraving print paper with zero dark void).
+pub fn build_cutaway_backdrop_mesh(alpha: f32, w: f32, h: f32) -> rippope.Mesh {
+    let m = rippope.Mesh.new(1.0)
+    let paper_top = ui.Color.with_alpha(rippope.rgb(0xEFE6D4u32), alpha)
+    let paper_mid = ui.Color.with_alpha(rippope.rgb(0xE8DCC5u32), alpha)
+    let paper_bot = ui.Color.with_alpha(rippope.rgb(0xDCCEB2u32), alpha)
+    let horizon = h * 0.48
+
+    m.soft_quad(
+        ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, 0.0),
+        ui.canvas.Pt.new(w, horizon), ui.canvas.Pt.new(0.0, horizon),
+        paper_top, paper_top, paper_mid, paper_mid,
+    )
+    m.soft_quad(
+        ui.canvas.Pt.new(0.0, horizon), ui.canvas.Pt.new(w, horizon),
+        ui.canvas.Pt.new(w, h), ui.canvas.Pt.new(0.0, h),
+        paper_mid, paper_mid, paper_bot, paper_bot,
+    )
+    // Gentle warm sepia paper-edge aging along top/bottom margins (never heavy black vignette)
+    let edge_sepia = ui.Color.with_alpha(rippope.rgb(0x6E563Au32), 0.14 * alpha)
+    let clear_sepia = ui.Color.with_alpha(rippope.rgb(0x6E563Au32), 0.0)
+    m.soft_quad(
+        ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, 0.0),
+        ui.canvas.Pt.new(w, 28.0), ui.canvas.Pt.new(0.0, 28.0),
+        edge_sepia, edge_sepia, clear_sepia, clear_sepia,
+    )
+    m.soft_quad(
+        ui.canvas.Pt.new(0.0, h - 32.0), ui.canvas.Pt.new(w, h - 32.0),
+        ui.canvas.Pt.new(w, h), ui.canvas.Pt.new(0.0, h),
+        clear_sepia, clear_sepia, edge_sepia, edge_sepia,
+    )
+    m
+}
+
+/// Crisp sepia-ink & burnished-brass interactive room reticles, callout leaders, and wing-paginated
+/// station highlights aligned to the exact orthographic anchors in `cutaway_anchors.blood`.
+/// `plate` is where the camera sees it.
+pub fn build_cutaway_plate_light_mesh(s: State, world: rippope.World, look: rippope.Look, plate: ui.Rect) -> rippope.Mesh {
+    let k = std.num.clamp(plate.w / 1320.0, 0.65, 1.35)
+    let m = rippope.Mesh.new(k)
+    let vis = cutaway_visible_floors(world.campaign, s.view_floor)
+    let active_slot = cutaway_active_slot(vis, s.view_floor)
+
+    let sepia_ink = rippope.rgb(0x231B14u32)
+    let sepia_mid = rippope.rgb(0x5B4735u32)
+    let brass_gold = rippope.rgb(0xB88232u32)
+    let brass_hi = rippope.rgb(0xE8BC68u32)
+    let crimson = rippope.rgb(0x9E392Du32)
+    let sage = rippope.rgb(0x2E6B47u32)
+    let parchment = rippope.rgb(0xF7F1E3u32)
+
+    // Interactive room station reticles and sepia callout leaders on all visible Z-window floors
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = world.campaign.floors[fi]
+        let f_open = world.campaign.floor_open(fi)
+        let f_mul = cutaway_z_layer_opacity(s, si, active_slot, f_open)
+        let zone = f.zone()
+        let wing = if fi == s.view_floor { floor_active_wing(s, f) } else { 0 }
+        let (w_first, w_count) = f.wing_slice(wing)
+
+        // Crisp sepia-and-brass architectural leader from exterior Z-tag into cutaway edge
+        let (tu, tv) = cutaway_floor_tab_uv(si)
+        let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
+        let is_cur_floor = fi == s.view_floor
+        let is_hov_floor = s.hovered_floor == .Some(fi)
+        let rail_col = if is_cur_floor {
+            crimson
+        } else if is_hov_floor {
+            brass_gold
+        } else {
+            ui.Color.with_alpha(sepia_mid, 0.52 * f_mul)
+        }
+        if tx - 12.0 * k > MAP_SIDEBAR_W + 16.0 {
+            push_beam(mut m, ui.canvas.Pt.new(tx - 12.0 * k, ty), ui.canvas.Pt.new(tx + 8.0 * k, ty), if is_cur_floor { 1.4 * k } else { 0.9 * k }, rail_col)
+        }
+
+        for r in 0..w_count {
+            let idx = w_first + r
+            let (u, vv) = cutaway_room_uv(si, r)
+            let (px, py) = cutaway_uv_to_xy(plate, u, vv)
+            let st = world.campaign.status(idx)
+            let is_sel = idx == s.selected
+            let is_hov = s.hovered == .Some(idx)
+            let pulse = rippope.wave(look.now_ns, 2400, (idx % 12).to_f32() * 0.17)
+
+            let tone = match st {
+                .Solved => sage,
+                .Available => match zone {
+                    .TrainingFloor => brass_gold,
+                    .DemonBasement => crimson,
+                    .DeepVault => rippope.rgb(0x6C3E82u32),
+                },
+                .Locked => sepia_mid,
+            }
+
+            let base_rx = 15.0 * k
+            let base_ry = 7.5 * k
+            let ink_ring = ui.Color.with_alpha(sepia_ink, 0.86 * f_mul)
+            if st == .Solved {
+                push_diamond_ring(mut m, px, py, base_rx * 0.86, base_ry * 0.86, 2.3 * k, ink_ring)
+                push_diamond_ring(mut m, px, py, base_rx * 0.86, base_ry * 0.86, 1.25 * k, ui.Color.with_alpha(sage, 0.95 * f_mul))
+            } else if st == .Available {
+                push_diamond_ring(mut m, px, py, base_rx * 0.90, base_ry * 0.90, 2.3 * k, ink_ring)
+                push_diamond_ring(mut m, px, py, base_rx * 0.90, base_ry * 0.90, 1.25 * k, ui.Color.with_alpha(tone, 0.94 * f_mul))
+            } else {
+                push_diamond_ring(mut m, px, py, base_rx * 0.56, base_ry * 0.56, 0.85 * k, ui.Color.with_alpha(sepia_mid, 0.44 * f_mul))
+            }
+
+            if is_sel {
+                let outer_rx = (23.0 + pulse * 1.6) * k
+                let outer_ry = (11.5 + pulse * 0.8) * k
+                push_diamond_ring(mut m, px, py, outer_rx, outer_ry, 3.2 * k, ui.Color.with_alpha(sepia_ink, 0.92))
+                push_diamond_ring(mut m, px, py, outer_rx, outer_ry, 1.8 * k, brass_hi)
+                push_diamond_ring(mut m, px, py, outer_rx - 4.0 * k, outer_ry - 2.0 * k, 1.0 * k, crimson)
+                push_beam(mut m, ui.canvas.Pt.new(px, py - outer_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 1.9 * k, ui.Color.with_alpha(sepia_ink, 0.86))
+                push_beam(mut m, ui.canvas.Pt.new(px, py - outer_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 0.95 * k, parchment)
+            } else if is_hov {
+                let hov_rx = 21.0 * k
+                let hov_ry = 10.5 * k
+                push_diamond_ring(mut m, px, py, hov_rx, hov_ry, 2.6 * k, ui.Color.with_alpha(sepia_ink, 0.88))
+                push_diamond_ring(mut m, px, py, hov_rx, hov_ry, 1.45 * k, parchment)
+                push_beam(mut m, ui.canvas.Pt.new(px, py - hov_ry), ui.canvas.Pt.new(px, py - 34.0 * k), 1.6 * k, ui.Color.with_alpha(sepia_ink, 0.78))
+            }
+        }
+    }
+
+    m
+}
+
+/// Paints antique engraved parchment hover/selection room plaques and architectural Z-elevation ticks
+/// onto the orthographic copperplate cutaway plate for the active 3-floor Z-window `vis[si]`.
+pub fn paint_cutaway_plate_overlays(s: State, world: rippope.World, plate: ui.Rect, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
+    let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
+    let vis = cutaway_visible_floors(world.campaign, s.view_floor)
+    let tag_font = ui.Font { align: .Center, ..rippope.font(11.8, rippope.FACE_DISPLAY) }
+    let room_font = ui.Font { align: .Center, ..rippope.font(12.6, rippope.FACE_DISPLAY) }
+
+    let parchment = rippope.rgb(0xEFE6D4u32)
+    let parchment_hi = rippope.rgb(0xF8F2E4u32)
+    let sepia_ink = rippope.rgb(0x231B14u32)
+    let sepia_mid = rippope.rgb(0x5B4735u32)
+    let brass_edge = rippope.rgb(0xA6752Au32)
+    let crimson = rippope.rgb(0x8E3126u32)
+    let sage = rippope.rgb(0x2E6242u32)
+
+    // 1. Architectural Z-elevation tags sitting cleanly outside the left cutaway edge
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = world.campaign.floors[fi]
+        let is_cur = fi == s.view_floor
+        let is_hov = s.hovered_floor == .Some(fi)
+        let open = world.campaign.floor_open(fi)
+        let (tu, tv) = cutaway_floor_tab_uv(si)
+        let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
+        let z_txt = "Z=${f.z_level()}"
+        let tw: f32 = 50.0 * k
+        let th: f32 = 20.0 * k
+        if ty - th * 0.5 < 90.0 {
+            // Close up, a floor above can reach behind the title card.
+            continue
+        }
+        let tag_cx = std.num.max(MAP_SIDEBAR_W + 24.0 + tw * 0.5, tx - 28.0 * k)
+        let fill = if is_cur {
+            parchment_hi
+        } else if is_hov {
+            ui.Color.with_alpha(parchment_hi, 0.94)
+        } else {
+            ui.Color.with_alpha(parchment, 0.86)
+        }
+        let edge = if is_cur { crimson } else if is_hov { brass_edge } else if open { sepia_mid } else { ui.Color.with_alpha(sepia_mid, 0.55) }
+        let ink = if is_cur { crimson } else if open { sepia_ink } else { ui.Color.with_alpha(sepia_ink, 0.58) }
+        let dot = if is_cur { crimson } else if open { brass_edge } else { ui.Color.with_alpha(sepia_mid, 0.45) }
+        paint_parchment_tag(mut v, tag_font, tag_cx, ty - th * 0.5, tw, th, fill, edge, dot, z_txt, ink)
+    }
+
+    // 2. Engraved parchment nameplate floating above the active room (and hovered room if distinct)
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = world.campaign.floors[fi]
+        let wing = if fi == s.view_floor { floor_active_wing(s, f) } else { 0 }
+        let (w_first, w_count) = f.wing_slice(wing)
+        for r in 0..w_count {
+            let idx = w_first + r
+            let is_sel = idx == s.selected
+            let is_hov = s.hovered == .Some(idx)
+            if !is_sel && !is_hov {
+                continue
+            }
+            let (u, vv) = cutaway_room_uv(si, r)
+            let (px, py) = cutaway_uv_to_xy(plate, u, vv)
+            let st = world.campaign.status(idx)
+            let pw: f32 = 172.0 * k
+            let ph: f32 = 22.0 * k
+            let cx = std.num.clamp(px, MAP_SIDEBAR_W + 36.0 + pw * 0.5, w - 24.0 - pw * 0.5)
+            let cy = std.num.max(62.0, py - 56.0 * k)
+            let edge = if is_sel {
+                crimson
+            } else {
+                match st {
+                    .Solved => sage,
+                    .Available => brass_edge,
+                    .Locked => sepia_mid,
+                }
+            }
+            let fill = if is_sel { parchment_hi } else { ui.Color.with_alpha(parchment, 0.95) }
+            let ink = if st == .Locked { sepia_mid } else { sepia_ink }
+            let dot = match st {
+                .Solved => sage,
+                .Available => if is_sel { crimson } else { brass_edge },
+                .Locked => sepia_mid,
+            }
+            paint_parchment_tag(mut v, room_font, cx, cy, pw, ph, fill, edge, dot, world.lib.problems[idx].title, ink)
+        }
+    }
+}
+
+/// Hit-tests the orthographic Blender copperplate cutaway plate using exact `(u, v)` anchors
+/// from `cutaway_anchors.blood`, mapped cleanly to the 3-floor visible window `vis[si]` and
+/// active 8-room `wing` on `view_floor`.
+pub fn hit_test_cutaway_plate_wing(c: campaign.State, view_floor: u64, active_wing: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+    let plate = cutaway_plate_rect(w, h)
+    let vis = cutaway_visible_floors(c, view_floor)
+    let rx_lim = std.num.max(24.0, plate.w * 0.038)
+    let ry_lim = std.num.max(16.0, plate.h * 0.028)
+
+    // 1. Check every room station on all visible Z-window slots (`0..vis.len()`)
+    let best_room: Option<(u64, u64)> = .None
+    let best_norm: f32 = 1.0001
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = c.floors[fi]
+        let wing = if fi == view_floor { active_wing } else { 0 }
+        let (w_first, w_count) = f.wing_slice(wing)
+        for r in 0..w_count {
+            let (u, vv) = cutaway_room_uv(si, r)
+            let (px, py) = cutaway_uv_to_xy(plate, u, vv)
+            let nx = (x - px) / rx_lim
+            let ny = (y - py) / ry_lim
+            let nd2 = nx * nx + ny * ny
+            if nd2 < best_norm {
+                best_norm = nd2
+                best_room = .Some((fi, w_first + r))
+            }
+        }
+    }
+    if best_room is .Some((fi, idx)) {
+        return .Some((fi, .Some(idx)))
+    }
+
+    // 2. Check architectural Z-floor elevation tabs and cutaway floor bands
+    let best_floor: Option<u64> = .None
+    let best_fd: f32 = 1_000_000.0
+    let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
+    let rel_u = (x - plate.x) / std.num.max(plate.w, 1.0)
+    let in_building_x = rel_u >= 0.19 && rel_u <= 0.81
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let (tu, tv) = cutaway_floor_tab_uv(si)
+        let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
+        let tag_cx = std.num.max(MAP_SIDEBAR_W + 24.0 + 25.0 * k, tx - 28.0 * k)
+        let on_tab = std.f32.abs(x - tag_cx) <= 34.0 * k && std.f32.abs(y - ty) <= 18.0 * k
+        let dy = std.f32.abs(y - ty)
+        let on_band = in_building_x && dy <= plate.h * 0.095
+        if on_tab || on_band {
+            let score = if on_tab { dy * 0.25 } else { dy }
+            if score < best_fd {
+                best_fd = score
+                best_floor = .Some(fi)
+            }
+        }
+    }
+    if best_floor is .Some(fi) { .Some((fi, .None)) } else { .None }
+}
+
+/// Hit-tests the orthographic Blender cutaway plate on Wing 0 of `view_floor`.
+pub fn hit_test_cutaway_plate(c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+    hit_test_cutaway_plate_wing(c, view_floor, 0, x, y, w, h)
+}
+
+// ---------- PROCEDURAL 3D BUILDING VERTICAL Z-CUTAWAY (FALLBACK & ORBIT MODE) ----------
+
+priv fn cutaway_scale(w: f32, h: f32) -> f32 {
+    std.num.min(w * 0.155, h * 0.215)
+}
+
+/// Floors of the active building currently stacked in the Z-cutaway (3-floor window centered on `view_floor`).
+pub fn cutaway_visible_floors(c: campaign.State, view_floor: u64) -> Vec<u64> {
+    let ch = c.floors[view_floor].chapter
+    let all = c.chapter_floors(ch)
+    if all.len() <= 3 {
+        return all
+    }
+    let pos: u64 = 0
+    for i in 0..all.len() {
+        if all[i] == view_floor {
+            pos = i
+            break
+        }
+    }
+    let start = if pos > 1 { std.num.min(pos - 1, all.len() - 3) } else { 0 }
+    let out: Vec<u64> = []
+    for i in start..start + 3 {
+        out.push(all[i])
+    }
+    out
+}
+
+/// World Z height for slot `slot` (0 = topmost visible floor, descending along -Z).
+priv fn cutaway_slab_z(slot: u64, total: u64) -> f32 {
+    let top = (total.to_f32() - 1.0) * 0.5 * 1.12
+    top - slot.to_f32() * 1.12
+}
+
+/// World `(x, y)` of room `room` on a cutaway floor slab.
+priv fn cutaway_room_xy(f: campaign.Floor, room: u64) -> (f32, f32) {
+    let up = (f.count + 1) / 2
+    let lower = room >= up
+    let col = if lower { up - 1 - (room - up) } else { room }
+    let span: f32 = std.num.max(1.0, (up - 1).to_f32())
+    let x: f32 = if up <= 1 { 0.0 } else { -1.20 + col.to_f32() / span * 2.40 }
+    let y: f32 = if lower { 0.46 } else { -0.46 }
+    (x, y)
+}
+
+/// Screen anchor of a procedural cutaway floor slab's elevation tab.
+pub fn cutaway_floor_tab_xy(cam: Cam3D, slot: u64, total: u64, w: f32, h: f32) -> Pt3 {
+    let sc = cutaway_scale(w, h)
+    let edge = cam.project(1.66, -0.35, cutaway_slab_z(slot, total), w, h, sc)
+    let tx = std.num.min(w - 108.0, std.num.max(edge.sx + 104.0, w * 0.77))
+    Pt3 { sx: tx, sy: edge.sy, depth: edge.depth, persp: edge.persp }
+}
+
+/// Hit-tests the procedural 3D Z-cutaway mesh (used when orbited or viewing non-Red-Hook districts).
+pub fn hit_test_cutaway_mesh(cam: Cam3D, c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+    let vis = cutaway_visible_floors(c, view_floor)
+    let sc = cutaway_scale(w, h)
+    let best_room: Option<(u64, u64)> = .None
+    let best_d2: f32 = 26.0 * 26.0
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = c.floors[fi]
+        let z = cutaway_slab_z(si, vis.len())
+        for r in 0..f.count {
+            let (rx, ry) = cutaway_room_xy(f, r)
+            let pt = cam.project(rx, ry, z + 0.18, w, h, sc)
+            let dx = x - pt.sx
+            let dy = y - pt.sy
+            let d2 = dx * dx + dy * dy
+            if d2 < best_d2 {
+                best_d2 = d2
+                best_room = .Some((fi, f.first + r))
+            }
+        }
+    }
+    if best_room is .Some((fi, idx)) {
+        return .Some((fi, .Some(idx)))
+    }
+    let best_floor: Option<u64> = .None
+    let best_fd2: f32 = 88.0 * 88.0
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let z = cutaway_slab_z(si, vis.len())
+        let tab = cutaway_floor_tab_xy(cam, si, vis.len(), w, h)
+        let cen = cam.project(0.0, 0.0, z, w, h, sc)
+        let td2 = (x - tab.sx) * (x - tab.sx) + (y - tab.sy) * (y - tab.sy)
+        let cd2 = (x - cen.sx) * (x - cen.sx) + (y - cen.sy) * (y - cen.sy) * 2.2
+        let d2 = std.num.min(td2, cd2)
+        if d2 < best_fd2 {
+            best_fd2 = d2
+            best_floor = .Some(fi)
+        }
+    }
+    if best_floor is .Some(fi) { .Some((fi, .None)) } else { .None }
+}
+
+/// Hit-tests the orthographic Z-cutaway plate for ALL 13 Victorian London districts (`0..12`),
+/// respecting the active 8-room `active_wing` on `view_floor`.
+pub fn hit_test_cutaway_wing(cam: Cam3D, c: campaign.State, view_floor: u64, active_wing: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+    if cutaway_is_hero_angle(cam) {
+        hit_test_cutaway_plate_wing(c, view_floor, active_wing, x, y, w, h)
+    } else {
+        hit_test_cutaway_mesh(cam, c, view_floor, x, y, w, h)
+    }
+}
+
+/// Hit-tests the Z-cutaway on Wing 0 of `view_floor` across all 13 districts.
+pub fn hit_test_cutaway(cam: Cam3D, c: campaign.State, view_floor: u64, x: f32, y: f32, w: f32, h: f32) -> Option<(u64, Option<u64>)> {
+    hit_test_cutaway_wing(cam, c, view_floor, 0, x, y, w, h)
+}
+
+/// Builds the procedural 3D vertical Z-cutaway mesh (automatic fallback when Blender plates aren't
+/// loaded, when viewing other London districts, or when the user drags to orbit off the hero angle).
+pub fn build_cutaway_mesh(s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, h: f32) -> rippope.Mesh {
+    let sc = cutaway_scale(w, h)
+    let m = rippope.Mesh.new(1.0)
+    let cam = s.cutaway_cam
+    let vis = cutaway_visible_floors(world.campaign, s.view_floor)
+    let total = vis.len()
+    let active_ch = world.campaign.floors[s.view_floor].chapter
+    let hue = world.hue(active_ch)
+
+    let z_top = cutaway_slab_z(0, total) + 0.42
+    let z_bot = cutaway_slab_z(total - 1, total) - 0.16
+
+    // Vertical iron freight-elevator shaft along the back edge (connecting every Z-floor!)
+    let shaft_col = ui.Color.with_alpha(pal.trim_lit, 0.48)
+    let posts: [(f32, f32); 4] = [(-0.24, -1.24), (0.24, -1.24), (0.24, -0.94), (-0.24, -0.94)]
+    for (px, py) in posts {
+        let top = cam.project(px, py, z_top, w, h, sc)
+        let bot = cam.project(px, py, z_bot, w, h, sc)
+        push_beam(mut m, ui.canvas.Pt.new(top.sx, top.sy), ui.canvas.Pt.new(bot.sx, bot.sy), 1.45, shaft_col)
+    }
+
+    // Draw floors from deepest (-Z) up to highest (Z=0) so upper slabs overlap lower ones cleanly.
+    let active_slot: u64 = 0
+    for rev in 0..total {
+        let si = total - 1 - rev
+        let fi = vis[si]
+        let f = world.campaign.floors[fi]
+        let z = cutaway_slab_z(si, total)
+        let is_cur = fi == s.view_floor
+        if is_cur {
+            active_slot = si
+        }
+        let open = world.campaign.floor_open(fi)
+        let training = f.is_training_floor()
+
+        let slab_top = if training {
+            render.made_of(rippope.rgb(0x473524u32), .Plaque)
+        } else if open {
+            render.made_of(rippope.tint(rippope.rgb(0x2A1A1Du32), hue, 0.16), .Stone)
+        } else {
+            render.made_of(rippope.rgb(0x1D1924u32), .Stone)
+        }
+        let slab_a = render.made_of(rippope.tint(slab_top, pal.ink, 0.35), .Stone)
+        let slab_b = render.made_of(rippope.tint(slab_top, pal.ink, 0.48), .Stone)
+        let slab_edge = if is_cur {
+            render.made_of(pal.trim_lit, .Brass)
+        } else if training {
+            render.made_of(pal.warning, .Brass)
+        } else if open {
+            render.made_of(pal.accent, .Brass)
+        } else {
+            ui.Color.with_alpha(pal.border_subtle, 0.6)
+        }
+
+        let faces: Vec<Face3D> = []
+        add_box(mut faces, cam, 0.0, 0.0, z - 0.11, 3.25, 1.80, 0.11, w, h, sc, slab_top, slab_a, slab_b, slab_edge, true)
+
+        for r in 0..f.count {
+            let idx = f.first + r
+            let (rx, ry) = cutaway_room_xy(f, r)
+            let st = world.campaign.status(idx)
+            let is_sel = idx == s.selected
+            let is_hov = s.hovered == .Some(idx)
+
+            let ped_top = match st {
+                .Solved => render.made_of(pal.success, .Brass),
+                .Available => if training {
+                    render.made_of(pal.warning, .Brass)
+                } else {
+                    render.made_of(pal.accent, .Ember)
+                },
+                .Locked => render.made_of(rippope.rgb(0x322C3Bu32), .Stone),
+            }
+            let ped_a = render.made_of(rippope.tint(ped_top, pal.ink, 0.28), .Stone)
+            let ped_b = render.made_of(rippope.tint(ped_top, pal.ink, 0.42), .Stone)
+            let ped_edge = if is_sel {
+                pal.trim_lit
+            } else if is_hov {
+                pal.text_primary
+            } else {
+                slab_edge
+            }
+            let ph: f32 = if training { 0.22 } else if st == .Available { 0.26 } else { 0.16 }
+            add_box(mut faces, cam, rx, ry, z, 0.34, 0.30, ph, w, h, sc, ped_top, ped_a, ped_b, ped_edge, true)
+        }
+
+        if is_cur {
+            add_box(mut faces, cam, 0.0, -1.09, z, 0.40, 0.26, 0.36, w, h, sc, render.made_of(pal.trim_lit, .Brass), render.made_of(pal.trim, .Brass), render.made_of(rippope.tint(pal.trim, pal.ink, 0.3), .Brass), pal.trim_lit, true)
+        }
+
+        flush_faces(mut m, mut faces)
+
+        let slab_edge_pt = cam.project(1.64, -0.35, z, w, h, sc)
+        let tab_pt = cutaway_floor_tab_xy(cam, si, total, w, h)
+        let leader_col = if is_cur { pal.trim_lit } else { ui.Color.with_alpha(pal.trim, 0.55) }
+        push_beam(mut m, ui.canvas.Pt.new(slab_edge_pt.sx, slab_edge_pt.sy), ui.canvas.Pt.new(tab_pt.sx - 86.0, tab_pt.sy), if is_cur { 1.4 } else { 0.9 }, leader_col)
+
+        for r in 0..f.count {
+            let idx = f.first + r
+            let (rx, ry) = cutaway_room_xy(f, r)
+            let st = world.campaign.status(idx)
+            if training && st != .Locked {
+                let swing = rippope.wave(look.now_ns, 1900, r.to_f32() * 0.23) * 0.16
+                let a = cam.project(rx - 0.16, ry, z + 0.25, w, h, sc)
+                let b = cam.project(rx + 0.16, ry, z + 0.25, w, h, sc)
+                push_beam(mut m, ui.canvas.Pt.new(a.sx, a.sy), ui.canvas.Pt.new(b.sx, b.sy), 1.4, ui.Color.with_alpha(pal.warning, 0.85))
+                let sh = cam.project(rx + swing, ry, z + 0.26, w, h, sc)
+                m.glow(sh.sx, sh.sy, 16.0 * sh.persp, rippope.rgb(rippope.LAMP), 0.42)
+            } else if !training && st == .Available {
+                let pt = cam.project(rx, ry, z + 0.32, w, h, sc)
+                let flick = rippope.wave(look.now_ns, 1500, r.to_f32() * 0.31) * 5.0
+                m.glow(pt.sx, pt.sy, (22.0 + flick) * pt.persp, hue, 0.38)
+            } else if st == .Solved {
+                let pt = cam.project(rx, ry, z + 0.24, w, h, sc)
+                m.glow(pt.sx, pt.sy, 20.0 * pt.persp, pal.success, 0.26)
+            }
+        }
+
+        if si + 1 < total {
+            let next_z = cutaway_slab_z(si + 1, total)
+            let p_top = cam.project(-1.32, 0.62, z - 0.05, w, h, sc)
+            let p_bot = cam.project(-1.32, 0.62, next_z + 0.08, w, h, sc)
+            let unlocked = world.campaign.floor_open(vis[si + 1])
+            let link_col = if unlocked { pal.trim_lit } else { ui.Color.with_alpha(pal.border_subtle, 0.45) }
+            push_beam(mut m, ui.canvas.Pt.new(p_top.sx, p_top.sy), ui.canvas.Pt.new(p_bot.sx, p_bot.sy), if unlocked { 2.4 } else { 1.3 }, link_col)
+        }
+    }
+
+    let cage = cam.project(0.0, -1.09, cutaway_slab_z(active_slot, total) + 0.18, w, h, sc)
+    m.glow(cage.sx, cage.sy, 38.0 * cage.persp, rippope.rgb(rippope.LAMP), 0.36)
+
+    m.mist(w, h, hue, look.now_ns, 3)
+    rippope.recess(mut m, 0.0, 0.0, w, h, 46.0)
+    m
+}
+
+/// Paints Z-floor elevation plaques and hovered/selected room titles on the procedural 3D cutaway.
+pub fn paint_cutaway_plates(s: State, world: rippope.World, pal: rippope.Palette, w: f32, h: f32, mut v: ui.View<rippope.Msg>) {
+    let vis = cutaway_visible_floors(world.campaign, s.view_floor)
+    let sc = cutaway_scale(w, h)
+    let font = ui.Font { align: .Center, ..rippope.font(13.0, rippope.FACE_DISPLAY) }
+
+    for si in 0..vis.len() {
+        let fi = vis[si]
+        let f = world.campaign.floors[fi]
+        let is_cur = fi == s.view_floor
+        let open = world.campaign.floor_open(fi)
+        let tab = cutaway_floor_tab_xy(s.cutaway_cam, si, vis.len(), w, h)
+        let done = world.campaign.cleared_on(f)
+        let stratum = world.campaign.floor_stratum(fi, world.lib)
+        let label = "Z=${f.z_level()} · ${stratum}  ${done}/${f.count}"
+        let edge = if is_cur { pal.trim_lit } else if open { pal.trim } else { pal.border_subtle }
+        let fill = if is_cur { rippope.tint(pal.bg_panel, pal.accent, 0.22) } else { pal.bg_panel }
+        let ink = if is_cur { pal.trim_lit } else if open { pal.text_primary } else { pal.text_muted }
+        paint_plaque(mut v, pal, font, tab.sx, tab.sy - 11.0, 214.0, 22.0, fill, edge, label, ink)
+
+        let z = cutaway_slab_z(si, vis.len())
+        for r in 0..f.count {
+            let idx = f.first + r
+            if idx == s.selected || s.hovered == .Some(idx) {
+                let (rx, ry) = cutaway_room_xy(f, r)
+                let pt = s.cutaway_cam.project(rx, ry, z + 0.36, w, h, sc)
+                let st = world.campaign.status(idx)
+                let r_edge = match st {
+                    .Solved => pal.success,
+                    .Available => pal.trim_lit,
+                    .Locked => pal.border_subtle,
+                }
+                paint_plaque(mut v, pal, font, pt.sx, pt.sy - 26.0, 152.0, 22.0, rippope.tint(pal.bg_panel, pal.accent, 0.20), r_edge, world.lib.problems[idx].title, if st == .Locked { pal.text_muted } else { pal.text_primary })
+            }
+        }
+    }
+}
+
+/// Isometric Jacquard Loom drawn on open rooms of the Red Hook Factory Floor (`Z = 0`, no demons!).
+pub fn paint_loom_station(mut m: rippope.Mesh, pal: rippope.Palette, x: f32, foot: f32, k: f32, now_ns: u64, phase: f32) {
+    let oak = render.made_of(rippope.rgb(0x8A562Du32), .Plaque)
+    let oak_dark = render.made_of(rippope.rgb(0x4A2B16u32), .Stone)
+    let brass = render.made_of(pal.trim_lit, .Brass)
+    let brass_dark = render.made_of(pal.trim, .Brass)
+    let cloth_a = render.made_of(rippope.rgb(0xD8A85Cu32), .Paper)
+    let cloth_b = render.made_of(rippope.rgb(0x4E8E84u32), .Paper)
+    let card_col = render.made_of(rippope.rgb(0xE8D8B4u32), .Paper)
+
+    let lw = 25.0 * k
+    let lh = 44.0 * k
+    m.quad(
+        ui.canvas.Pt.new(x - lw - 4.0 * k, foot - 4.0 * k), ui.canvas.Pt.new(x + lw + 4.0 * k, foot - 4.0 * k),
+        ui.canvas.Pt.new(x + lw + 6.0 * k, foot + 3.0 * k), ui.canvas.Pt.new(x - lw - 6.0 * k, foot + 3.0 * k),
+        oak, oak, oak_dark, oak_dark,
+    )
+    m.quad(
+        ui.canvas.Pt.new(x - lw, foot - lh), ui.canvas.Pt.new(x - lw + 6.5 * k, foot - lh),
+        ui.canvas.Pt.new(x - lw + 6.5 * k, foot), ui.canvas.Pt.new(x - lw, foot),
+        oak, oak, oak_dark, oak_dark,
+    )
+    m.quad(
+        ui.canvas.Pt.new(x + lw - 6.5 * k, foot - lh), ui.canvas.Pt.new(x + lw, foot - lh),
+        ui.canvas.Pt.new(x + lw, foot), ui.canvas.Pt.new(x + lw - 6.5 * k, foot),
+        oak, oak, oak_dark, oak_dark,
+    )
+    m.quad(
+        ui.canvas.Pt.new(x - lw - 3.0 * k, foot - lh - 5.0 * k), ui.canvas.Pt.new(x + lw + 3.0 * k, foot - lh - 5.0 * k),
+        ui.canvas.Pt.new(x + lw + 3.0 * k, foot - lh + 3.0 * k), ui.canvas.Pt.new(x - lw - 3.0 * k, foot - lh + 3.0 * k),
+        brass, brass, brass_dark, brass_dark,
+    )
+    m.quad(
+        ui.canvas.Pt.new(x - 10.0 * k, foot - lh - 13.0 * k), ui.canvas.Pt.new(x + 10.0 * k, foot - lh - 13.0 * k),
+        ui.canvas.Pt.new(x + 12.0 * k, foot - lh - 5.0 * k), ui.canvas.Pt.new(x - 12.0 * k, foot - lh - 5.0 * k),
+        card_col, card_col, brass, brass,
+    )
+    let cloth_l = x - lw + 6.5 * k
+    let cloth_r = x + lw - 6.5 * k
+    m.quad(
+        ui.canvas.Pt.new(cloth_l, foot - lh + 4.0 * k), ui.canvas.Pt.new(cloth_r, foot - lh + 4.0 * k),
+        ui.canvas.Pt.new(cloth_r, foot - lh * 0.48), ui.canvas.Pt.new(cloth_l, foot - lh * 0.48),
+        cloth_a, cloth_b, cloth_b, cloth_a,
+    )
+    m.quad(
+        ui.canvas.Pt.new(cloth_l, foot - lh * 0.48), ui.canvas.Pt.new(cloth_r, foot - lh * 0.48),
+        ui.canvas.Pt.new(cloth_r, foot - 8.0 * k), ui.canvas.Pt.new(cloth_l, foot - 8.0 * k),
+        cloth_b, cloth_a, cloth_a, cloth_b,
+    )
+    let warp_col = ui.Color.with_alpha(pal.trim_lit, 0.55)
+    for wi in 0..5u64 {
+        let wx = cloth_l + (cloth_r - cloth_l) * (wi.to_f32() + 0.5) / 5.0
+        push_beam(mut m, ui.canvas.Pt.new(wx, foot - lh + 4.0 * k), ui.canvas.Pt.new(wx, foot - 8.0 * k), 0.55 * k, warp_col)
+    }
+    m.quad(
+        ui.canvas.Pt.new(cloth_l - 1.0 * k, foot - 10.0 * k), ui.canvas.Pt.new(cloth_r + 1.0 * k, foot - 10.0 * k),
+        ui.canvas.Pt.new(cloth_r + 1.0 * k, foot - 4.0 * k), ui.canvas.Pt.new(cloth_l - 1.0 * k, foot - 4.0 * k),
+        brass, brass, oak_dark, oak_dark,
+    )
+    let shuttle_x = x + rippope.wave(now_ns, 1700, phase) * (lw - 9.0 * k)
+    let shuttle_y = foot - lh * 0.48
+    push_beam(mut m, ui.canvas.Pt.new(cloth_l, shuttle_y), ui.canvas.Pt.new(cloth_r, shuttle_y), 1.5 * k, pal.trim_lit)
+    m.quad(
+        ui.canvas.Pt.new(shuttle_x - 5.0 * k, shuttle_y - 2.2 * k), ui.canvas.Pt.new(shuttle_x + 5.0 * k, shuttle_y - 2.2 * k),
+        ui.canvas.Pt.new(shuttle_x + 5.0 * k, shuttle_y + 2.2 * k), ui.canvas.Pt.new(shuttle_x - 5.0 * k, shuttle_y + 2.2 * k),
+        pal.warning, pal.warning, brass, brass,
+    )
+    m.glow(shuttle_x, shuttle_y, 20.0 * k, rippope.rgb(rippope.LAMP), 0.52)
+}

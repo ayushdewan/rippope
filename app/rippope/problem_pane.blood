@@ -28,6 +28,135 @@ priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, pa
     }
 }
 
+/// Short Victorian district name for problem metadata pills.
+priv fn problem_district_name(w: World, chapter: u64) -> str {
+    if chapter == 0 {
+        "Red Hook"
+    } else if chapter < w.lib.chapters.len() {
+        w.lib.chapters[chapter].realm.clone()
+    } else {
+        "London"
+    }
+}
+
+/// Stratum / elevation pill label and accent color for the open problem.
+priv fn problem_stratum_pill(w: World, pal: Palette) -> (str, ui.Color) {
+    let p = w.problem()
+    let district = problem_district_name(w, p.chapter)
+    if w.campaign.floors.is_empty() {
+        let lbl = if p.stratum.is_empty() { "${district} · Z=0 Loom" } else { "${district} · ${p.stratum}" }
+        return (lbl, pal.trim_lit)
+    }
+    let fi = w.campaign.floor_of(w.room)
+    let f = w.campaign.floors[fi]
+    if f.is_training_floor() {
+        let stratum = w.campaign.floor_stratum(fi, w.lib)
+        let lbl = if stratum.is_empty() { "${district} · Z=0 Loom" } else { "${district} · Z=0 ${stratum}" }
+        return (lbl, pal.trim_lit)
+    }
+    if p.chapter == 0 {
+        let tone = if f.zone() == .DeepVault { rgb(0xC084FCu32) } else { pal.accent }
+        let stratum = w.campaign.floor_stratum(fi, w.lib)
+        let lbl = if !stratum.is_empty() {
+            "${district} · ${stratum}"
+        } else if !p.stratum.is_empty() {
+            "${district} · ${p.stratum}"
+        } else {
+            "${district} · B${f.depth}"
+        }
+        return (lbl, tone)
+    }
+    let hue = w.hue(p.chapter)
+    if p.rating > 0 {
+        return ("${district} · CF ${p.rating}", hue)
+    }
+    if !p.stratum.is_empty() {
+        return ("${district} · ${p.stratum}", hue)
+    }
+    ("${district} · Z=${f.z_level()}", hue)
+}
+
+/// Rating badge + stratum/elevation pill, wrapping onto two rows if `text_w` is tight.
+priv fn draw_meta_pills(w: World, pal: Palette, text_w: f32, mut v: ui.View<Msg>) {
+    let p = w.problem()
+    let (stratum_lbl, stratum_tone) = problem_stratum_pill(w, pal)
+    let stratum_st = v.style(stratum_pill_style(pal, stratum_tone))
+    if p.rating > 0 {
+        let rating_lbl = "★ ${p.rating}"
+        let rating_st = v.style(rating_badge_style(pal, p.rating))
+        let rating_w = v.measure_text(rating_lbl, font(TYPE_SMALL, ui.FACE_SEMIBOLD)) + 16.0
+        let stratum_w = v.measure_text(stratum_lbl, font(10.5, ui.FACE_SEMIBOLD)) + 16.0
+        if rating_w + 6.0 + stratum_w <= text_w {
+            v.row("meta_pills", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+                v.text("rating_badge", rating_lbl, rating_st)
+                v.text("stratum_pill", stratum_lbl, stratum_st)
+            }
+        } else {
+            v.col("meta_pills", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
+                v.row("meta_r0", ui.Box { w: .Fill, h: .Hug, align: .Center }) { v =>
+                    v.text("rating_badge", rating_lbl, rating_st)
+                }
+                v.row("meta_r1", ui.Box { w: .Fill, h: .Hug, align: .Center }) { v =>
+                    v.text("stratum_pill", stratum_lbl, stratum_st)
+                }
+            }
+        }
+    } else {
+        v.row("meta_pills", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { v =>
+            v.text("stratum_pill", stratum_lbl, stratum_st)
+        }
+    }
+}
+
+/// Algorithmic topic tag pills wrapped cleanly to `text_w`.
+priv fn draw_topic_tags(tags: Vec<str>, pal: Palette, text_w: f32, mut v: ui.View<Msg>) {
+    if tags.is_empty() {
+        return
+    }
+    let tag_st = v.style(tag_pill_style(pal))
+    let tag_font = font(10.5, ui.FACE_MEDIUM)
+    let rows: Vec<Vec<u64>> = []
+    let cur: Vec<u64> = []
+    let row_w: f32 = 0.0
+    for ti in 0..tags.len() {
+        let pill_w = v.measure_text(tags[ti], tag_font) + 14.0
+        let need = if cur.is_empty() { pill_w } else { row_w + 5.0 + pill_w }
+        if !cur.is_empty() && need > text_w {
+            rows.push(move cur)
+            cur = [ti]
+            row_w = pill_w
+        } else {
+            cur.push(ti)
+            row_w = need
+        }
+    }
+    if !cur.is_empty() {
+        rows.push(move cur)
+    }
+    v.col("topic_tags", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
+        for ri in 0..rows.len() {
+            v.row("tag_r_${ri}", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 5.0 }) { v =>
+                for j in 0..rows[ri].len() {
+                    let ti = rows[ri][j]
+                    v.text("t_${ti}", tags[ti], tag_st)
+                }
+            }
+        }
+    }
+}
+
+/// Concise domain label for the top metadata line so it never repeats the pack tag or overflows `tags_row`.
+priv fn problem_domain_label(w: World) -> str {
+    let p = w.problem()
+    if p.chapter == 0 {
+        if !w.campaign.floors.is_empty() && w.campaign.floors[w.campaign.floor_of(w.room)].is_training_floor() {
+            return "Syntax Looms"
+        }
+        return "Red Hook"
+    }
+    w.lib.chapters[p.chapter].title.clone()
+}
+
 /// Problem statement pane, drawn again when what it shows changes.
 pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>) {
     let pal = look.pal
@@ -52,10 +181,20 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
     v.col_rev("left_pane", key, ui.Box { w: .Fixed { pt: panel_w }, h: .Fill, style: pane_style }) { v =>
         v.col("prob_header", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: header_style }) { v =>
             v.col("name", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { v =>
+                let dom_lbl = problem_domain_label(w)
+                let cid_lbl = w.lib.tag(p)
+                let sm_font = font(TYPE_SMALL, ui.FACE_SEMIBOLD)
+                let solved_w = if is_solved { v.measure_text("✓ Solved", sm_font) + 8.0 } else { 0.0 }
+                let dom_fits = v.measure_text(dom_lbl, sm_font) + 8.0 + v.measure_text(cid_lbl, sm_font) + solved_w <= text_w
+                if !dom_fits {
+                    v.text("dom_top", dom_lbl, domain_st)
+                }
                 v.row("tags_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
                     v.row("tag_l", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { v =>
-                        v.text("dom", w.lib.chapters[p.chapter].title, domain_st)
-                        v.text("cid", w.lib.tag(p), muted_st)
+                        if dom_fits {
+                            v.text("dom", dom_lbl, domain_st)
+                        }
+                        v.text("cid", cid_lbl, muted_st)
                     }
                     if is_solved {
                         v.text("solved", "✓ Solved", good_st)
@@ -63,6 +202,8 @@ pub fn draw_problem_pane(w: World, look: Look, panel_w: f32, mut v: ui.View<Msg>
                 }
                 v.text("p_title", p.title, title_st)
             }
+            draw_meta_pills(w, pal, text_w, mut v)
+            draw_topic_tags(p.tags, pal, text_w, mut v)
             v.row("spec_row", ui.Box { w: .Fill, h: .Hug, gap: 22.0 }) { v =>
                 v.col("tl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
                     v.text("k", "Time limit", muted_st)

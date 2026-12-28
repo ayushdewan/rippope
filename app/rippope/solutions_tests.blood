@@ -24,7 +24,7 @@ test "the code that was judged is kept, not later edits or failing attempts" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     judge_as(mut app, "// passes", .Accepted, "// typed while judging")
     assert app.solution(0, .Cpp) == .Some("// passes")
-    assert app.vault.unsaved().contains("solutions/cses/1068.cpp")
+    assert app.vault.unsaved().contains("solutions/redhook/001.cpp")
     judge_as(mut app, "// broken", .WrongAnswer, "// broken")
     assert app.solution(0, .Cpp) == .Some("// passes")
     judge_as(mut app, "// better", .Accepted, "// better")
@@ -47,16 +47,21 @@ test "a kept solution loads back, across languages, and undo returns the attempt
 
 test "solutions read at launch become the drafts for their language, whichever layout they are in" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    let there = app.world.lib.problems[3].id.clone()
+    let cses_idx: u64 = 8
+    let other_cses: u64 = 11
+    let there = app.world.lib.problems[other_cses].id.clone()
     app.restore([
-        found("solutions/cses/1068.cpp", "// open room"),
+        found("solutions/redhook/001.cpp", "// open room"),
+        found("solutions/cses/1068.cpp", "// cses new"),
         found("solutions/1068.cpp", "// what it replaced"),
-        found("solutions/${app.world.lib.problems[3].number}.cpp", "// other room"),
+        found("solutions/${app.world.lib.problems[other_cses].number}.cpp", "// other room"),
         found("solutions/${there}.py", "# other room"),
     ])
     assert app.edit.ed.buf.text() == "// open room"
     assert app.vault.unsaved().is_empty()
-    app.enter(3)
+    app.enter(cses_idx)
+    assert app.edit.ed.buf.text() == "// cses new"
+    app.enter(other_cses)
     assert app.edit.ed.buf.text() == "// other room"
     app.use_language(.Python)
     assert app.edit.ed.buf.text() == "# other room"

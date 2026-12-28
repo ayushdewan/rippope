@@ -309,6 +309,12 @@ pub fn AppState.pasted(mut s: AppState, text: Option<str>) {
     }
 }
 
+/// Through a room's door, onto the map or off it.
+const STEP_THROUGH: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.50, bounce: 0.0 },
+    exit: ui.motion.Spring { duration: 0.42, bounce: 0.0 },
+}
+
 impl ui.App<Msg> for AppState {
     fn draw(s: AppState, mut v: ui.View<Msg>) {
         let pal = s.look.pal
@@ -339,6 +345,8 @@ impl ui.App<Msg> for AppState {
                 }
             }
             v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .Prefs { msg: .Show { open: !s.prefs.open } })
+            // How much of the map is there while the player steps between it and a room.
+            let presence = v.spring("map_presence", if s.view == .Map { 1.0 } else { 0.0 }, STEP_THROUGH)
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { v =>
                 draw_top_bar(s, mut v)
                 lintel(mut v, pal)
@@ -360,9 +368,12 @@ impl ui.App<Msg> for AppState {
                             }
                         }
                     },
-                    .Map => rippope.map.draw(s.map, s.world, s.look, mut v),
+                    .Map => rippope.map.draw(s.map, s.world, s.look, presence, mut v),
                     .Debug => rippope.debug.draw(s.debug, s.world, s.look, mut v),
                 }
+            }
+            if s.view == .Editor && presence > 0.02 {
+                rippope.map.draw_threshold(s.map, s.world, s.look, presence, mut v)
             }
             rippope.prefs.draw(s.prefs, s.edit.ed.lang, s.look, mut v)
             rippope.dev.draw(s.dev, s.look, mut v)

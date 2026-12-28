@@ -5,6 +5,7 @@
 /// `--screenshot-prefs <path>`, `--screenshot-debug <path> --source <file> --step <n>`, `--screenshot-problem <path> --problem <CSES ID>`, and `--screenshot-hero <path>`.
 /// `--at <ms>` picks a moment of the animation, counted from the verdict or from entering the room,
 /// `--width <points>` tries another window size, and `--saving unsaved|sending|saved|failed` how `--screenshot` shows saving.
+/// `--screenshot-map <path> --then <steps> --frames <n,...>` moves over the map and pictures the last move; see `map_step`.
 /// `--smoke <text>` opens the window, types the text, and quits after three seconds.
 namespace rippope
 
@@ -115,7 +116,7 @@ priv enum ScreenshotMode {
 }
 
 /// The app with its fonts and art.
-priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs, std.tasks.Tasks } {
     let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
     app.look.output_face = output_face
@@ -188,7 +189,7 @@ priv fn pose_verdict(mut app: AppState, v: judge.Verdict) {
     } })
 }
 
-priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
+priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64 = 1068) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter, std.tasks.Tasks } {
     let args = std.os.args()
     let width: f32 = (std.num.parse_u64(find_arg_value(args, "--width") ?? "") ?? WINDOW_W.to_u64()).to_f32()
     let sh = ui.Window.open(
@@ -339,10 +340,71 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode, number: u64
         w.input(mut app, ui.Input.Tick { now_ns: frame * 16_666_667u64 })
         let _ = w.step_host(app, mut sh)
     }
+    if find_arg_value(args, "--then") is .Some(steps) {
+        let ok = play_map(mut app, mut sh, mut r, mut w, steps, find_arg_value(args, "--frames") ?? "90", width, out_path)
+        r.close()
+        sh.close()
+        return if ok { 0u8 } else { 3u8 }
+    }
     let ok = try { r.save(sh, w, width, WINDOW_H, 2.0, app.fire_time(), out_path)? } catch { _ => false }
     r.close()
     sh.close()
     if ok { 0u8 } else { 3u8 }
+}
+
+/// What `step` of `--then` does: `london`, `cutaway` or `floor` for a lens, `out` to step back, `view-3` for a floor,
+/// `pick-4` for a district, `enter-4` to go inside it, `room` for the selected room, and `map` to come back from it.
+priv fn map_step(app: AppState, step: str) -> Option<Msg> {
+    let parts = step.split("-")
+    let n = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { 0u64 }
+    match parts[0] {
+        "london" => .Some(.Map { msg: .SetLens { lens: .London } }),
+        "cutaway" => .Some(.Map { msg: .SetLens { lens: .Cutaway } }),
+        "floor" => .Some(.Map { msg: .SetLens { lens: .Floor } }),
+        "out" => .Some(.Map { msg: .ZoomOut }),
+        "room" => .Some(.Enter { idx: app.map.selected }),
+        "map" => .Some(.ToggleMap),
+        "view" => .Some(.Map { msg: .View { floor: n } }),
+        "pick" => .Some(.Map { msg: .SelectChapter { chapter: n, enter: false } }),
+        "enter" => .Some(.Map { msg: .SelectChapter { chapter: n, enter: true } }),
+        _ => .None,
+    }
+}
+
+/// Plays the comma-separated `steps`, letting all but the last settle, and saves the listed `frames` of the last one
+/// (at 60 a second) next to `out_path`, as `name-012.png`.
+priv fn play_map(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, mut w: ui.Scene<Msg>, steps: str, frames: str, width: f32, out_path: str) -> bool needs { ui.WindowHost, render.Draw, std.sys.Stdio } {
+    let all = steps.split(",")
+    let clock: u64 = 20
+    let stem = if out_path.ends_with(".png") { out_path[0..out_path.len() - 4] } else { out_path }
+    for i in 0..all.len() {
+        let .Some(msg) = map_step(app, all[i].trim()) else {
+            std.sys.Stdio.eprintln("unknown map step: ${all[i]}")
+            return false
+        }
+        app.on(msg, mut ui.Cmds.new<Msg>())
+        let stops: Vec<u64> = []
+        if i + 1 == all.len() {
+            for part in frames.split(",") {
+                stops.push(std.num.parse_u64(part.trim()) ?? 90)
+            }
+        }
+        let last = if stops.is_empty() { 90 } else { stops[stops.len() - 1] }
+        for frame in 0..last + 1 {
+            clock += 1
+            let _ = app.advance(app.look.now_ns + 16_666_667u64)
+            w.invalidate()
+            w.input(mut app, ui.Input.Tick { now_ns: clock * 16_666_667u64 })
+            let _ = w.step_host(app, mut sh)
+            if stops.contains(frame) {
+                let n = if frame < 10 { "00${frame}" } else if frame < 100 { "0${frame}" } else { "${frame}" }
+                if !(try { r.save(sh, w, width, WINDOW_H, 2.0, app.fire_time(), "${stem}-${n}.png")? } catch { _ => false }) {
+                    return false
+                }
+            }
+        }
+    }
+    true
 }
 
 priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio } {
@@ -360,7 +422,7 @@ priv fn run_hero_sheet(out_path: str) -> u8 needs { ui.WindowHost, render.Draw, 
     if ok { 0u8 } else { 3u8 }
 }
 
-priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter } {
+priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, judge.Meter, std.tasks.Tasks } {
     let args = std.os.args()
     let .Some(raw_rect) = parse_rect_arg(rect_spec) else {
         std.sys.Stdio.eprintln("invalid --dev-capture rect: expected x,y,w,h")
@@ -386,6 +448,7 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
     app.look.now_ns = 1_000_000_000u64
     app.enable_dev()
 
+    let has_problem = find_clean_arg(args, "--problem").is_some()
     if find_clean_arg(args, "--problem") is .Some(id) {
         let key = if id.contains("/") { id } else { "cses/${id}" }
         if app.world.lib.find(key) is .Some(idx) {
@@ -393,12 +456,61 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
         }
     }
     let view_arg = find_clean_arg(args, "--dev-view") ?? "editor"
-    if view_arg == "map" {
+    if view_arg == "editor-cf" && !has_problem {
+        if app.world.lib.find("cf/1005D") is .Some(idx) {
+            app.enter(idx)
+        }
+    }
+    if view_arg == "map" || view_arg == "map-london" || view_arg == "map-cutaway" || view_arg == "map-basement" {
         for i in 0..4u64 {
             let _ = app.world.campaign.clear(i)
         }
-        app.world.room = 4
+        app.world.room = if view_arg == "map-basement" { 8 } else { 4 }
         app.toggle_map()
+        if view_arg == "map-london" {
+            app.map.lens = .London
+        } else if view_arg == "map-cutaway" || view_arg == "map-basement" {
+            app.map.lens = .Cutaway
+        }
+    } else if view_arg.starts_with("map-basement-") {
+        for i in 0..4u64 {
+            let _ = app.world.campaign.clear(i)
+        }
+        let depth = std.num.parse_u64(view_arg["map-basement-".len()..view_arg.len()]) ?? 1
+        let ch0_floors = app.world.campaign.chapter_floors(0)
+        let target_fi = if depth < ch0_floors.len() { ch0_floors[depth] } else if ch0_floors.len() > 1 { ch0_floors[1] } else { 0 }
+        app.world.room = app.world.campaign.next_room(target_fi)
+        app.toggle_map()
+        app.map.lens = .Cutaway
+    } else if view_arg.starts_with("map-district-") {
+        let ch = std.num.parse_u64(view_arg["map-district-".len()..view_arg.len()]) ?? 1
+        // Unlock prerequisite chain from chapter 0 up to `ch` so the district opens cleanly.
+        let chain: Vec<u64> = []
+        let cur: Option<u64> = app.world.campaign.chapter_after(ch)
+        let guard: u64 = 0
+        while cur is .Some(prev) && guard < 16 {
+            chain.push(prev)
+            cur = app.world.campaign.chapter_after(prev)
+            guard += 1
+        }
+        let ci = chain.len()
+        while ci > 0 {
+            ci -= 1
+            if app.world.campaign.chapter_first_floor(chain[ci]) is .Some(pfi) {
+                let pf = app.world.campaign.floors[pfi]
+                let need = pf.quota()
+                for k in 0..need {
+                    if pf.first + k < app.world.lib.problems.len() {
+                        let _ = app.world.campaign.clear(pf.first + k)
+                    }
+                }
+            }
+        }
+        if app.world.campaign.chapter_first_floor(ch) is .Some(fi) {
+            app.world.room = app.world.campaign.next_room(fi)
+        }
+        app.toggle_map()
+        app.map.lens = .Cutaway
     } else if view_arg == "prefs" {
         app.on(Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<Msg>())
     } else if view_arg == "debug" {
@@ -429,7 +541,7 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
     let _ = app.advance(app.look.now_ns + 8_000_000_000u64)
     let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
     let _ = w.step_host(app, mut sh)
-    if view_arg == "editor" {
+    if view_arg == "editor" || view_arg == "editor-cf" {
         w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
     }
     for frame in 1..20u64 {

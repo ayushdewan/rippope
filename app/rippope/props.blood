@@ -18,12 +18,18 @@ pub const BRIDGE_HALF: f32 = 0.42
 const FLAME_FRAMES: u64 = 16
 const FLAME_FRAME_NS: u64 = 62_000_000u64
 
-const PROP_FILES: [str; 43] = [
+const PROP_FILES: [str; 70] = [
     "abyss", "arena", "brazier", "brazier_dark", "chest", "chest_grand", "lock", "landing", "stairs", "stairs_dark", "stairs_up",
     "room", "room_dark", "room_both", "room_both_dark", "room_left", "room_left_dark", "room_right", "room_right_dark",
     "slab0_x", "slab0_x_dark", "slab0_y", "slab0_y_dark", "slab1_x", "slab1_x_dark", "slab1_y", "slab1_y_dark",
     "slab2_x", "slab2_x_dark", "slab2_y", "slab2_y_dark", "slab3_x", "slab3_x_dark", "slab3_y", "slab3_y_dark",
     "slab_end_x", "slab_end_x_dark", "slab_end_y", "slab_end_y_dark", "corner_x", "corner_x_dark", "corner_y", "corner_y_dark",
+    "cutaway_full", "cutaway_shell", "cutaway_z0", "cutaway_lift",
+    "cutaway_b01", "cutaway_b02", "cutaway_b03", "cutaway_b04", "cutaway_b05",
+    "cutaway_b06", "cutaway_b07", "cutaway_b08", "cutaway_b09", "cutaway_b10",
+    "cutaway_ch01", "cutaway_ch02", "cutaway_ch03", "cutaway_ch04", "cutaway_ch05", "cutaway_ch06",
+    "cutaway_ch07", "cutaway_ch08", "cutaway_ch09", "cutaway_ch10", "cutaway_ch11", "cutaway_ch12",
+    "london_atlas",
 ]
 
 /// Every piece of scenery there may be, by file name.
@@ -47,19 +53,43 @@ pub fn PropArt.none() -> PropArt {
     PropArt { images: Map.new<str, ui.ImageId>() }
 }
 
-pub fn load_prop_art(mut sh: ui.Window, mut r: render.Renderer) -> PropArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+/// Whether `name` was uploaded into `art` (false in headless tests or before assets are rendered).
+pub fn PropArt.has(art: PropArt, name: str) -> bool {
+    match art.images.lookup(name) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// How many pictures are unpacked at once: enough to keep every core busy without holding them all in memory.
+const PROP_BATCH: u64 = 8
+
+priv fn unpack_prop(file: Vec<u8>) -> Option<image.Image> {
+    try { .Some(image.decode(file, image.Caps.default())?) } catch { _ => .None }
+}
+
+pub fn load_prop_art(mut sh: ui.Window, mut r: render.Renderer) -> PropArt needs { ui.WindowHost, render.Draw, std.sys.Fs, std.tasks.Tasks } {
     let art = PropArt.none()
-    for name in prop_names() {
-        let picture = try {
-            image.decode(std.sys.Fs.read("resources/props/${name}.webp")?, image.Caps.default())?
-        } catch {
-            _ => continue,
+    let names = prop_names()
+    let next: u64 = 0
+    while next < names.len() {
+        let end = if next + PROP_BATCH < names.len() { next + PROP_BATCH } else { names.len() }
+        let files: Vec<Vec<u8>> = []
+        for i in next..end {
+            files.push(try { std.sys.Fs.read("resources/props/${names[i]}.webp")? } catch { _ => [] })
         }
-        let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
-        if picture.pixels.len() == w * h * 4 {
-            let id = r.upload(picture.pixels.view_of(), w, h, name.starts_with("flame"))
-            art.images.insert(name.clone(), id)
+        let pictures = std.tasks.par_map_dynamic(files, 1, unpack_prop)
+        for i in next..end {
+            let .Some(picture) = pictures[i - next] else {
+                continue
+            }
+            let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
+            if picture.pixels.len() == w * h * 4 {
+                let id = r.upload(picture.pixels.view_of(), w, h, names[i].starts_with("flame"))
+                art.images.insert(names[i].clone(), id)
+            }
         }
+        next = end
     }
     art
 }
@@ -79,6 +109,39 @@ pub fn draw_prop(mut v: ui.View<Msg>, key: str, ix: u64, art: PropArt, name: str
     }
     v.col_at(key, ix, frame) { v =>
         v.image("art", ui.Size { w: at.w, h: at.h }, picture)
+    }
+}
+
+/// Draws a prop into `at` with an explicit alpha multiplier (`0.0..1.0`), supporting negative X/Y
+/// offsets for full-bleed aspect-fitted Blender plates and vertically animated elevator layers.
+pub fn draw_prop_tinted(mut v: ui.View<Msg>, key: str, ix: u64, art: PropArt, name: str, at: ui.Rect, opacity: f32) {
+    if opacity <= 0.001 {
+        return
+    }
+    let .Some(picture) = art.images.lookup(name) else { return }
+    let alpha = std.num.min(1.0, std.num.max(0.0, opacity))
+    let neg_x = at.x < 0.0
+    let neg_y = at.y < 0.0
+    let frame = ui.Box {
+        w: if neg_x { .Fixed { pt: std.num.max(at.x + at.w, 0.0) } } else { .Fill },
+        h: if neg_y { .Fixed { pt: std.num.max(at.y + at.h, 0.0) } } else { .Fill },
+        align: if neg_x { .End } else { .Start },
+        justify: if neg_y { .End } else { .Start },
+        pad: ui.Insets {
+            left: if neg_x { 0.0 } else { at.x },
+            top: if neg_y { 0.0 } else { at.y },
+            right: 0.0,
+            bottom: 0.0,
+        },
+    }
+    let size = ui.Size { w: at.w, h: at.h }
+    v.col_at(key, ix, frame) { v =>
+        if alpha >= 0.999 {
+            v.image("art", size, picture)
+        } else {
+            let st = v.style(ui.Style { opacity: alpha })
+            v.image_styled("art", size, picture, st)
+        }
     }
 }
 

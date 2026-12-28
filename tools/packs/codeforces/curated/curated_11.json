@@ -1,0 +1,3304 @@
+{
+  "shard": 11,
+  "district_id": 11,
+  "district_slug": "geometry",
+  "district_title": "Westminster Iron Foundry",
+  "count": 100,
+  "problems": [
+    {
+      "id": "630R",
+      "contest_id": "630",
+      "index": "R",
+      "title": "Game",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "math"
+      ],
+      "ms": 500,
+      "mb": 64,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/630/R",
+      "brief": "On an n × n grid, players alternately paint cells with no side-adjacent painted neighbor; find who wins (1 or 2).",
+      "story": "There is a legend in the IT City college. A student that failed to answer all questions on the game theory exam is given one more chance by his professor. The student has to play a game with the professor.\n\nThe game is played on a square field consisting of n × n cells. Initially all cells are empty. On each turn a player chooses and paint an empty cell that has no common sides with previously painted cells. Adjacent corner of painted cells is allowed. On the next turn another player does the same, then the first one and so on. The player with no cells to paint on his turn loses.\n\nThe professor have chosen the field size n and allowed the student to choose to be the first or the second player in the game. What should the student choose to win the game? Both players play optimally.",
+      "input": "The only line of the input contains one integer n (1 ≤ n ≤ 10¹⁸) — the size of the field.",
+      "output": "Output number 1, if the player making the first turn wins when both players play optimally, otherwise print number 2.",
+      "samples": 2,
+      "tests": [
+        [
+          "1",
+          "1"
+        ],
+        [
+          "2",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "683A",
+      "contest_id": "683",
+      "index": "A",
+      "title": "The Check of the Point",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/683/A",
+      "brief": "Determine whether point (x, y) lies strictly inside (0), on the border (1), or outside (2) square [0, a] × [0, a].",
+      "story": "On the coordinate plane there is a square with sides parallel to the coordinate axes. The length of the square side is equal to a. The lower left corner of the square coincides with the point (0, 0) (the point of the origin). The upper right corner of the square has positive coordinates.\n\nYou are given a point with coordinates (x, y). Your task is to determine whether this point is located strictly inside the square, on its side, or strictly outside the square.",
+      "input": "The first line contains three integers a, x and y (1 ≤ a ≤ 1000, - 1000 ≤ x, y ≤ 1000) — the length of the square side and the coordinates of the point which should be checked.",
+      "output": "Print one integer:\n\n- 0, if the point is located strictly inside the square; - 1, if the point is located on the side of the square; - 2, if the point is located strictly outside the square.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 1 1",
+          "0"
+        ],
+        [
+          "4 4 4",
+          "1"
+        ],
+        [
+          "10 5 -4",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "914B",
+      "contest_id": "914",
+      "index": "B",
+      "title": "Conan and Agasa play a Card Game",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/914/B",
+      "brief": "Players alternately pick a card and discard it plus all strictly smaller cards; predict whether Conan or Agasa wins.",
+      "story": "Edogawa Conan got tired of solving cases, and invited his friend, Professor Agasa, over. They decided to play a game of cards. Conan has n cards, and the i-th card has a number ai written on it.\n\nThey take turns playing, starting with Conan. In each turn, the player chooses a card and removes it. Also, he removes all cards having a number strictly lesser than the number on the chosen card. Formally, if the player chooses the i-th card, he removes that card and removes the j-th card for all j such that aj < ai.\n\nA player loses if he cannot make a move on his turn, that is, he loses if there are no cards left. Predict the outcome of the game, assuming both players play optimally.",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 10⁵) — the number of cards Conan has.\n\nThe next line contains n integers a1, a2, ..., an (1 ≤ ai ≤ 10⁵), where ai is the number on the i-th card.",
+      "output": "If Conan wins, print \"Conan\" (without quotes), otherwise print \"Agasa\" (without quotes).",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n4 5 7",
+          "Conan"
+        ],
+        [
+          "2\n1 1",
+          "Agasa"
+        ]
+      ]
+    },
+    {
+      "id": "1102C",
+      "contest_id": "1102",
+      "index": "C",
+      "title": "Doors Breaking and Repairing",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1102/C",
+      "brief": "In alternating repair/damage turns of amounts x and y over 10¹⁰⁰ rounds, count doors reduced to durability 0.",
+      "story": "You are policeman and you are playing a game with Slavik. The game is turn-based and each turn consists of two phases. During the first phase you make your move and during the second phase Slavik makes his move.\n\nThere are n doors, the i-th door initially has durability equal to a_i.\n\nDuring your move you can try to break one of the doors. If you choose door i and its current durability is b_i then you reduce its durability to max(0, b_i - x) (the value x is given).\n\nDuring Slavik's move he tries to repair one of the doors. If he chooses door i and its current durability is b_i then he increases its durability to b_i + y (the value y is given). Slavik cannot repair doors with current durability equal to 0.\n\nThe game lasts 10¹⁰⁰ turns. If some player cannot make his move then he has to skip it.…",
+      "input": "The first line of the input contains three integers n, x and y (1 ≤ n ≤ 100, 1 ≤ x, y ≤ 10⁵) — the number of doors, value x and value y, respectively.\n\nThe second line of the input contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁵), where a_i is the initial durability of the i-th door.",
+      "output": "Print one integer — the number of doors with durability equal to 0 at the end of the game, if you and Slavik both play optimally.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 3 2\n2 3 1 3 4 2",
+          "6"
+        ],
+        [
+          "5 3 3\n1 2 4 2 3",
+          "2"
+        ],
+        [
+          "5 5 6\n1 2 6 10 3",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1155B",
+      "contest_id": "1155",
+      "index": "B",
+      "title": "Game with Telephone Numbers",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1155/B",
+      "brief": "Players alternately delete digits until 11 remain; check if Vasya can force the remaining string to start with 8.",
+      "story": "A telephone number is a sequence of exactly 11 digits such that its first digit is 8.\n\nVasya and Petya are playing a game. Initially they have a string s of length n (n is odd) consisting of digits. Vasya makes the first move, then players alternate turns. In one move the player must choose a character and erase it from the current string. For example, if the current string 1121, after the player's move it may be 112, 111 or 121. The game ends when the length of string s becomes 11. If the resulting string is a telephone number, Vasya wins, otherwise Petya wins.\n\nYou have to determine if Vasya has a winning strategy (that is, if Vasya can win the game no matter which characters Petya chooses during his moves).",
+      "input": "The first line contains one integer n (13 ≤ n < 10⁵, n is odd) — the length of string s.\n\nThe second line contains the string s (|s| = n) consisting only of decimal digits.",
+      "output": "If Vasya has a strategy that guarantees him victory, print YES.\n\nOtherwise print NO.",
+      "samples": 2,
+      "tests": [
+        [
+          "13\n8380011223344",
+          "YES"
+        ],
+        [
+          "15\n807345619350641",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "1874A",
+      "contest_id": "1874",
+      "index": "A",
+      "title": "Jellyfish and Game",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1874/A",
+      "brief": "Over k alternating rounds of optional single-apple swaps between two multisets, find Jellyfish's optimal final sum.",
+      "story": "Jellyfish has n green apples with values a_1, a_2, …, a_n and Gellyfish has m green apples with values b_1,b_2,…,b_m.\n\nThey will play a game with k rounds. For i=1,2,…,k in this order, they will perform the following actions:\n\n- If i is odd, Jellyfish can choose to swap one of her apples with one of Gellyfish's apples or do nothing. - If i is even, Gellyfish can choose to swap one of his apples with one of Jellyfish's apples or do nothing.\n\nBoth players want to maximize the sum of the values of their apples.\n\nSince you are one of the smartest people in the world, Jellyfish wants you to tell her the final sum of the value of her apples after all k rounds of the game. Assume that both Jellyfish and Gellyfish play optimally to maximize the sum of values of their apples.",
+      "input": "Each test contains multiple test cases. The first line contains the number of test cases t (1 ≤ t ≤ 2000). The description of the test cases follows.\n\nThe first line of each test case contains three integers, n, m and k (1 ≤ n, m ≤ 50, 1 ≤ k ≤ 10⁹) — the number of green apples Jellyfish has, the number of green apples Gellyfish has and the number of rounds of the game respectively.…",
+      "output": "For each test case, output a single integer — the final sum of the values of Jellyfish's apples.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n2 2 1\n1 2\n3 4\n1 1 10000\n1\n2\n4 5 11037\n1 1 4 5\n1 9 1 9 8\n1 1 1\n2\n1",
+          "6\n1\n19\n2"
+        ]
+      ]
+    },
+    {
+      "id": "257B",
+      "contest_id": "257",
+      "index": "B",
+      "title": "Playing Cubes",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/257/B",
+      "brief": "Players alternately place n red and m blue cubes in a line to maximize same- vs different-color adjacent pairs.",
+      "story": "Petya and Vasya decided to play a little. They found n red cubes and m blue cubes. The game goes like that: the players take turns to choose a cube of some color (red or blue) and put it in a line from left to right (overall the line will have n + m cubes). Petya moves first. Petya's task is to get as many pairs of neighbouring cubes of the same color as possible. Vasya's task is to get as many pairs of neighbouring cubes of different colors as possible.\n\nThe number of Petya's points in the game is the number of pairs of neighboring cubes of the same color in the line, the number of Vasya's points in the game is the number of neighbouring cubes of the different color in the line. Your task is to calculate the score at the end of the game (Petya's and Vasya's points, correspondingly), if both boys are playing optimally well.…",
+      "input": "The only line contains two space-separated integers n and m (1 ≤ n, m ≤ 10⁵) — the number of red and blue cubes, correspondingly.",
+      "output": "On a single line print two space-separated integers — the number of Petya's and Vasya's points correspondingly provided that both players play optimally well.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 1",
+          "2 1"
+        ],
+        [
+          "2 4",
+          "3 2"
+        ]
+      ]
+    },
+    {
+      "id": "276B",
+      "contest_id": "276",
+      "index": "B",
+      "title": "Little Girl and Game",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/276/B",
+      "brief": "Players alternately delete a letter until the string can form a palindrome before a move; find the optimal winner.",
+      "story": "The Little Girl loves problems on games very much. Here's one of them.\n\nTwo players have got a string s, consisting of lowercase English letters. They play a game that is described by the following rules:\n\n- The players move in turns; In one move the player can remove an arbitrary letter from string s. - If the player before his turn can reorder the letters in string s so as to get a palindrome, this player wins. A palindrome is a string that reads the same both ways (from left to right, and vice versa). For example, string \"abba\" is a palindrome and string \"abc\" isn't.\n\nDetermine which player will win, provided that both sides play optimally well — the one who moves first or the one who moves second.",
+      "input": "The input contains a single line, containing string s (1 ≤ |s| ≤ 10³). String s consists of lowercase English letters.",
+      "output": "In a single line print word \"First\" if the first player wins (provided that both players play optimally well). Otherwise, print word \"Second\". Print the words without the quotes.",
+      "samples": 2,
+      "tests": [
+        [
+          "aba",
+          "First"
+        ],
+        [
+          "abca",
+          "Second"
+        ]
+      ]
+    },
+    {
+      "id": "570B",
+      "contest_id": "570",
+      "index": "B",
+      "title": "Simple Game",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "constructive algorithms",
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/570/B",
+      "brief": "Given Misha's pick m in [1, n], choose the smallest a maximizing the chance a random c is strictly closer to a.",
+      "story": "One day Misha and Andrew were playing a very simple game. First, each player chooses an integer in the range from 1 to n. Let's assume that Misha chose number m, and Andrew chose number a.\n\nThen, by using a random generator they choose a random integer c in the range between 1 and n (any integer from 1 to n is chosen with the same probability), after which the winner is the player, whose number was closer to c. The boys agreed that if m and a are located on the same distance from c, Misha wins.\n\nAndrew wants to win very much, so he asks you to help him. You know the number selected by Misha, and number n. You need to determine which value of a Andrew must choose, so that the probability of his victory is the highest possible.…",
+      "input": "The first line contains two integers n and m (1 ≤ m ≤ n ≤ 10⁹) — the range of numbers in the game, and the number selected by Misha respectively.",
+      "output": "Print a single number — such value a, that probability that Andrew wins is the highest. If there are multiple such values, print the minimum of them.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 1",
+          "2"
+        ],
+        [
+          "4 3",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "750B",
+      "contest_id": "750",
+      "index": "B",
+      "title": "New Year and North Pole",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/750/B",
+      "brief": "Check whether a sequence of compass moves starting at the North Pole stays valid and ends back at the North Pole.",
+      "story": "In this problem we assume the Earth to be a completely round ball and its surface a perfect sphere. The length of the equator and any meridian is considered to be exactly 40 000 kilometers. Thus, travelling from North Pole to South Pole or vice versa takes exactly 20 000 kilometers.\n\nLimak, a polar bear, lives on the North Pole. Close to the New Year, he helps somebody with delivering packages all around the world. Instead of coordinates of places to visit, Limak got a description how he should move, assuming that he starts from the North Pole. The description consists of n parts. In the i-th part of his journey, Limak should move ti kilometers in the direction represented by a string diri that is one of: \"North\", \"South\", \"West\", \"East\".\n\nLimak isn’t sure whether the description is valid. You must help him to check the following conditions:…",
+      "input": "The first line of the input contains a single integer n (1 ≤ n ≤ 50).\n\nThe i-th of next n lines contains an integer ti and a string diri (1 ≤ ti ≤ 10⁶, dirᵢ ∈ {North, South, West, East}) — the length and the direction of the i-th part of the journey, according to the description Limak got.",
+      "output": "Print \"YES\" if the description satisfies the three conditions, otherwise print \"NO\", both without the quotes.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n7500 South\n10000 East\n3500 North\n4444 West\n4000 North",
+          "YES"
+        ],
+        [
+          "2\n15000 South\n4000 East",
+          "NO"
+        ],
+        [
+          "5\n20000 South\n1000 North\n1000000 West\n9000 North\n10000 North",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "1943A",
+      "contest_id": "1943",
+      "index": "A",
+      "title": "MEX Game 1",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1943/A",
+      "brief": "Alice builds array c by alternating picks with Bob's deletions from a; find the maximum final MEX(c) with optimal play.",
+      "story": "Alice and Bob play yet another game on an array a of size n. Alice starts with an empty array c. Both players take turns playing, with Alice starting first.\n\nOn Alice's turn, she picks one element from a, appends that element to c, and then deletes it from a.\n\nOn Bob's turn, he picks one element from a, and then deletes it from a.\n\nThe game ends when the array a is empty. Game's score is defined to be the MEX† of c. Alice wants to maximize the score while Bob wants to minimize it. Find game's final score if both players play optimally.\n\n† The MEX (minimum excludant) of an array of integers is defined as the smallest non-negative integer which does not occur in the array. For example:…",
+      "input": "Each test contains multiple test cases. The first line contains a single integer t (1 ≤ t ≤ 2 · 10⁴) — the number of test cases. The description of the test cases follows.\n\nThe first line of each test case contains a single integer n (1 ≤ n ≤ 2 · 10⁵).\n\nThe second line of each test case contains n integers a_1, a_2, …, a_n (0 ≤ a_i < n).\n\nIt is guaranteed that the sum of n over all test cases does not exceed 2 · 10⁵.",
+      "output": "For each test case, find game's score if both players play optimally.",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n4\n0 0 1 1\n4\n0 1 2 3\n2\n1 1",
+          "2\n1\n0"
+        ]
+      ]
+    },
+    {
+      "id": "1968D",
+      "contest_id": "1968",
+      "index": "D",
+      "title": "Permutation Game",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 4,
+      "tags": [
+        "brute force",
+        "dfs and similar",
+        "games",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1968/D",
+      "brief": "Two players take k turns stepping along a permutation or staying put to collect a[x]; determine who scores higher.",
+      "story": "Bodya and Sasha found a permutation p_1,…,p_n and an array a_1,…,a_n. They decided to play a well-known \"Permutation game\".\n\nA permutation of length n is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, [2,3,1,5,4] is a permutation, but [1,2,2] is not a permutation (2 appears twice in the array), and [1,3,4] is also not a permutation (n=3 but there is 4 in the array).\n\nBoth of them chose a starting position in the permutation.\n\nThe game lasts k turns. The players make moves simultaneously. On each turn, two things happen to each player:\n\n- If the current position of the player is x, his score increases by a_x. - Then the player either stays at his current position x or moves from x to p_x.\n\nKnowing Bodya's starting position P_B and Sasha's starting position P_S, determine who wins the game if both players are trying to win.",
+      "input": "The first line contains a single integer t (1≤ t≤ 10⁴) — the number of testcases.\n\nThe first line of each testcase contains integers n, k, P_B, P_S (1≤ P_B,P_S≤ n≤ 2· 10⁵, 1≤ k≤ 10⁹) — length of the permutation, duration of the game, starting positions respectively.\n\nThe next line contains n integers p_1,…,p_n (1 ≤ p_i ≤ n) — elements of the permutation p.…",
+      "output": "For each testcase output:\n\n- \"Bodya\" if Bodya wins the game. - \"Sasha\" if Sasha wins the game. - \"Draw\" if the players have the same score.",
+      "samples": 1,
+      "tests": [
+        [
+          "10\n4 2 3 2\n4 1 2 3\n7 2 5 6\n10 8 2 10\n3 1 4 5 2 7 8 10 6 9\n5 10 5 1 3 7 10 15 4 3\n2 1000000000 1 2\n1 2\n4 4\n8 10 4 1\n5 1 4 3 2 8 6 7\n1 1 2 1 2 100 101 102\n5 1 2 5\n1 2 4 5 3\n4 6 9 4 2\n4 2 3 1\n4 1 3 2\n6 8 5 3\n6 9 5 4\n6 1 3 5 2 4\n6 9 8 9 5 10\n4 8 4 2\n2 3 4 1\n5 2 8 7\n4 2 3 1\n4 1 3 2\n6 8 5 3\n2 1000000000 1 2\n1 2\n1000000000 2",
+          "Bodya\nSasha\nDraw\nDraw\nBodya\nSasha\nSasha\nSasha\nSasha\nBodya"
+        ]
+      ]
+    },
+    {
+      "id": "507B",
+      "contest_id": "507",
+      "index": "B",
+      "title": "Amr and Pins",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/507/B",
+      "brief": "Find the minimum number of border-pin rotations to move a circle of radius r from center (x, y) to (x', y').",
+      "story": "Amr loves Geometry. One day he came up with a very interesting problem.\n\nAmr has a circle of radius r and center in point (x, y). He wants the circle center to be in new position (x', y').\n\nIn one step Amr can put a pin to the border of the circle in a certain point, then rotate the circle around that pin by any angle and finally remove the pin.\n\nHelp Amr to achieve his goal in minimum number of steps.",
+      "input": "Input consists of 5 space-separated integers r, x, y, x' y' (1 ≤ r ≤ 10⁵, - 10⁵ ≤ x, y, x', y' ≤ 10⁵), circle radius, coordinates of original center of the circle and coordinates of destination center of the circle respectively.",
+      "output": "Output a single integer — minimum number of steps required to move the center of the circle to the destination point.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 0 0 0 4",
+          "1"
+        ],
+        [
+          "1 1 1 4 4",
+          "3"
+        ],
+        [
+          "4 5 6 5 6",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "851B",
+      "contest_id": "851",
+      "index": "B",
+      "title": "Arpa and an exam about geometry",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/851/B",
+      "brief": "Check whether a single rotation maps point a to b and b to c on the plane.",
+      "story": "Arpa is taking a geometry exam. Here is the last problem of the exam.\n\nYou are given three points a, b, c.\n\nFind a point and an angle such that if we rotate the page around the point by the angle, the new position of a is the same as the old position of b, and the new position of b is the same as the old position of c.\n\nArpa is doubting if the problem has a solution or not (i.e. if there exists a point and an angle satisfying the condition). Help Arpa determine if the question has a solution or not.",
+      "input": "The only line contains six integers ax, ay, bx, by, cx, cy (|ax|, |ay|, |bx|, |by|, |cx|, |cy| ≤ 10⁹). It's guaranteed that the points are distinct.",
+      "output": "Print \"Yes\" if the problem has a solution, \"No\" otherwise.\n\nYou can print each letter in any case (upper or lower).",
+      "samples": 2,
+      "tests": [
+        [
+          "0 1 1 1 1 0",
+          "Yes"
+        ],
+        [
+          "1 1 0 0 1000 1000",
+          "No"
+        ]
+      ]
+    },
+    {
+      "id": "934A",
+      "contest_id": "934",
+      "index": "A",
+      "title": "A Compatible Pair",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/934/A",
+      "brief": "Tommy hides one of n lanterns and Banban picks one remaining lantern with one of m to maximize product; find the result.",
+      "story": "Nian is a monster which lives deep in the oceans. Once a year, it shows up on the land, devouring livestock and even people. In order to keep the monster away, people fill their villages with red colour, light, and cracking noise, all of which frighten the monster out of coming.\n\nLittle Tommy has n lanterns and Big Banban has m lanterns. Tommy's lanterns have brightness a1, a2, ..., an, and Banban's have brightness b1, b2, ..., bm respectively.\n\nTommy intends to hide one of his lanterns, then Banban picks one of Tommy's non-hidden lanterns and one of his own lanterns to form a pair. The pair's brightness will be the product of the brightness of two lanterns.\n\nTommy wants to make the product as small as possible, while Banban tries to make it as large as possible.\n\nYou are asked to find the brightness of the chosen pair if both of them choose optimally.",
+      "input": "The first line contains two space-separated integers n and m (2 ≤ n, m ≤ 50).\n\nThe second line contains n space-separated integers a1, a2, ..., an.\n\nThe third line contains m space-separated integers b1, b2, ..., bm.\n\nAll the integers range from - 10⁹ to 10⁹.",
+      "output": "Print a single integer — the brightness of the chosen pair.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n20 18\n2 14",
+          "252"
+        ],
+        [
+          "5 3\n-1 0 1 2 3\n-1 0 1",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1156A",
+      "contest_id": "1156",
+      "index": "A",
+      "title": "Inscribed Figures",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1156/A",
+      "brief": "Count distinct tangent points between consecutively inscribed circles, triangles, and squares, or report Infinite.",
+      "story": "The math faculty of Berland State University has suffered the sudden drop in the math skills of enrolling students. This year the highest grade on the entrance math test was 8. Out of 100! Thus, the decision was made to make the test easier.\n\nFuture students will be asked just a single question. They are given a sequence of integer numbers a_1, a_2, …, a_n, each number is from 1 to 3 and a_i ≠ a[i + 1] for each valid i. The i-th number represents a type of the i-th figure:\n\n1. circle; 2. isosceles triangle with the length of height equal to the length of base; 3. square.\n\nThe figures of the given sequence are placed somewhere on a Cartesian plane in such a way that:…",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 100) — the number of figures.\n\nThe second line contains n integer numbers a_1, a_2, …, a_n (1 ≤ a_i ≤ 3, a_i ≠ a[i + 1]) — types of the figures.",
+      "output": "The first line should contain either the word \"Infinite\" if the number of distinct points where figures touch is infinite or \"Finite\" otherwise.\n\nIf the number is finite than print it in the second line. It's guaranteed that the number fits into 32-bit integer type.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n2 1 3",
+          "Finite\n7"
+        ],
+        [
+          "3\n1 2 3",
+          "Infinite"
+        ]
+      ]
+    },
+    {
+      "id": "1648A",
+      "contest_id": "1648",
+      "index": "A",
+      "title": "Weird Sum",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 7,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "geometry",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1648/A",
+      "brief": "Compute the sum of Manhattan distances between every pair of same-colored cells in an n × m grid.",
+      "story": "Egor has a table of size n × m, with lines numbered from 1 to n and columns numbered from 1 to m. Each cell has a color that can be presented as an integer from 1 to 10⁵.\n\nLet us denote the cell that lies in the intersection of the r-th row and the c-th column as (r, c). We define the manhattan distance between two cells (r_1, c_1) and (r_2, c_2) as the length of a shortest path between them where each consecutive cells in the path must have a common side. The path can go through cells of any color. For example, in the table 3 × 4 the manhattan distance between (1, 2) and (3, 3) is 3, one of the shortest paths is the following: (1, 2) → (2, 2) → (2, 3) → (3, 3).\n\nEgor decided to calculate the sum of manhattan distances between each pair of cells of the same color. Help him to calculate this sum.",
+      "input": "The first line contains two integers n and m (1 ≤ n ≤ m, n · m ≤ 100 000) — number of rows and columns in the table.\n\nEach of next n lines describes a row of the table. The i-th line contains m integers c[i1], c[i2], …, c[im] (1 ≤ c[ij] ≤ 100 000) — colors of cells in the i-th row.",
+      "output": "Print one integer — the the sum of manhattan distances between each pair of cells of the same color.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 3\n1 2 3\n3 2 1",
+          "7"
+        ],
+        [
+          "3 4\n1 1 2 2\n2 1 1 2\n2 2 1 1",
+          "76"
+        ],
+        [
+          "4 4\n1 1 2 3\n2 1 1 2\n3 1 2 1\n1 1 2 1",
+          "129"
+        ]
+      ]
+    },
+    {
+      "id": "1970C1",
+      "contest_id": "1970",
+      "index": "C1",
+      "title": "Game on Tree (Easy)",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1970/C1",
+      "brief": "Players alternately move a stone to an unvisited neighbor along a path-like tree; find whether Ron or Hermione wins.",
+      "story": "This is the easy version of the problem. The difference in this version is that t=1 and we work on an array-like tree.\n\nRon and Hermione are playing a game on a tree of n nodes that are initially inactive. This tree is special because it has exactly two leaves. It can thus be seen as an array. The game consists of t rounds, each of which starts with a stone on exactly one node, which is considered as activated. A move consists of picking an inactive neighbor of the node with a stone on it and moving the stone there (thus activating this neighbor). Ron makes the first move, after which he alternates with Hermione until no valid move is available. The player that cannot make a move loses the round. If both players play optimally, who wins each round of this game?…",
+      "input": "The first line contains integers n (2 ≤ n ≤ 2× 10⁵), t (t=1), the number of nodes in the tree and the number of rounds, respectively.\n\nThe next n-1 lines contain two integers 1 ≤ u, v ≤ n each, corresponding to an edge of the tree. It is guaranteed that the tree has exactly two leaves.\n\nThe next line contains t integers 1 ≤ u_1 , …, u_t ≤ n, corresponding to the node where the stone is initially put.",
+      "output": "The output consists of t=1 line which is either \"Ron\" or \"Hermione\".",
+      "samples": 2,
+      "tests": [
+        [
+          "3 1\n2 3\n3 1\n3",
+          "Ron"
+        ],
+        [
+          "5 1\n1 2\n2 3\n3 4\n4 5\n5",
+          "Hermione"
+        ]
+      ]
+    },
+    {
+      "id": "859C",
+      "contest_id": "859",
+      "index": "C",
+      "title": "Pie Rules",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/859/C",
+      "brief": "A decider token passes whenever a slice is assigned; find both players' optimal total pie sums.",
+      "story": "You may have heard of the pie rule before. It states that if two people wish to fairly share a slice of pie, one person should cut the slice in half, and the other person should choose who gets which slice. Alice and Bob have many slices of pie, and rather than cutting the slices in half, each individual slice will be eaten by just one person.\n\nThe way Alice and Bob decide who eats each slice is as follows. First, the order in which the pies are to be handed out is decided. There is a special token called the \"decider\" token, initially held by Bob. Until all the pie is handed out, whoever has the decider token will give the next slice of pie to one of the participants, and the decider token to the other participant. They continue until no slices of pie are left.…",
+      "input": "Input will begin with an integer N (1 ≤ N ≤ 50), the number of slices of pie.\n\nFollowing this is a line with N integers indicating the sizes of the slices (each between 1 and 100000, inclusive), in the order in which they must be handed out.",
+      "output": "Print two integers. First, the sum of the sizes of slices eaten by Alice, then the sum of the sizes of the slices eaten by Bob, assuming both players make their decisions optimally.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n141 592 653",
+          "653 733"
+        ],
+        [
+          "5\n10 21 10 21 10",
+          "31 41"
+        ]
+      ]
+    },
+    {
+      "id": "1486B",
+      "contest_id": "1486",
+      "index": "B",
+      "title": "Eastern Exhibition",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry",
+        "shortest paths",
+        "sortings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1486/B",
+      "brief": "Count integer points minimizing the sum of Manhattan distances to n given house coordinates.",
+      "story": "You and your friends live in n houses. Each house is located on a 2D plane, in a point with integer coordinates. There might be different houses located in the same point. The mayor of the city is asking you for places for the building of the Eastern exhibition. You have to find the number of places (points with integer coordinates), so that the summary distance from all the houses to the exhibition is minimal. The exhibition can be built in the same point as some house. The distance between two points (x_1, y_1) and (x_2, y_2) is |x_1 - x_2| + |y_1 - y_2|, where |x| is the absolute value of x.",
+      "input": "First line contains a single integer t (1 ≤ t ≤ 1000) — the number of test cases.\n\nThe first line of each test case contains a single integer n (1 ≤ n ≤ 1000). Next n lines describe the positions of the houses (x_i, y_i) (0 ≤ x_i, y_i ≤ 10⁹).\n\nIt's guaranteed that the sum of all n does not exceed 1000.",
+      "output": "For each test case output a single integer - the number of different positions for the exhibition. The exhibition can be built in the same point as some house.",
+      "samples": 1,
+      "tests": [
+        [
+          "6\n3\n0 0\n2 0\n1 2\n4\n1 0\n0 2\n2 3\n3 1\n4\n0 0\n0 1\n1 0\n1 1\n2\n0 0\n1 1\n2\n0 0\n2 0\n2\n0 0\n0 0",
+          "1\n4\n4\n4\n3\n1"
+        ]
+      ]
+    },
+    {
+      "id": "1616C",
+      "contest_id": "1616",
+      "index": "C",
+      "title": "Representative Edges",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "geometry",
+        "implementation",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1616/C",
+      "brief": "Find the minimum replacements to make every subarray's sum equal (a[l] + a[r])·(r − l + 1)/2 (an arithmetic progression).",
+      "story": "An array a_1, a_2, …, a_n is good if and only if for every subsegment 1 ≤ l ≤ r ≤ n, the following holds: a_l + a[l + 1] + … + a_r = 1/2(a_l + a_r) · (r - l + 1).\n\nYou are given an array of integers a_1, a_2, …, a_n. In one operation, you can replace any one element of this array with any real number. Find the minimum number of operations you need to make this array good.",
+      "input": "The first line of input contains one integer t (1 ≤ t ≤ 100): the number of test cases.\n\nEach of the next t lines contains the description of a test case.\n\nIn the first line you are given one integer n (1 ≤ n ≤ 70): the number of integers in the array.\n\nThe second line contains n integers a_1, a_2, …, a_n (-100 ≤ a_i ≤ 100): the initial array.",
+      "output": "For each test case, print one integer: the minimum number of elements that you need to replace to make the given array good.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n4\n1 2 3 4\n4\n1 1 2 2\n2\n0 -1\n6\n3 -2 4 -1 -4 0\n1\n-100",
+          "0\n2\n0\n3\n0"
+        ]
+      ]
+    },
+    {
+      "id": "1725G",
+      "contest_id": "1725",
+      "index": "G",
+      "title": "Garage",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 128,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1725/G",
+      "brief": "Find the N-th smallest integer square area x = b² − a² achievable with positive integers a < b.",
+      "story": "Pak Chanek plans to build a garage. He wants the garage to consist of a square and a right triangle that are arranged like the following illustration.\n\nDefine a and b as the lengths of two of the sides in the right triangle as shown in the illustration. An integer x is suitable if and only if we can construct a garage with assigning positive integer values for the lengths a and b (a<b) so that the area of the square at the bottom is exactly x. As a good friend of Pak Chanek, you are asked to help him find the N-th smallest suitable number.",
+      "input": "The only line contains a single integer N (1 ≤ N ≤ 10⁹).",
+      "output": "An integer that represents the N-th smallest suitable number.",
+      "samples": 1,
+      "tests": [
+        [
+          "3",
+          "7"
+        ]
+      ]
+    },
+    {
+      "id": "1738C",
+      "contest_id": "1738",
+      "index": "C",
+      "title": "Even Number Addicts",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games",
+        "greedy",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1738/C",
+      "brief": "Players alternately take numbers from an array; Alice wins iff her chosen sum is even. Find the optimal winner.",
+      "story": "Alice and Bob are playing a game on a sequence a_1, a_2, …, a_n of length n. They move in turns and Alice moves first.\n\nIn the turn of each player, he or she should select an integer and remove it from the sequence. The game ends when there is no integer left in the sequence.\n\nAlice wins if the sum of her selected integers is even; otherwise, Bob wins.\n\nYour task is to determine who will win the game, if both players play optimally.",
+      "input": "Each test contains multiple test cases. The first line contains an integer t (1 ≤ t ≤ 100) — the number of test cases. The following lines contain the description of each test case.\n\nThe first line of each test case contains an integer n (1 ≤ n ≤ 100), indicating the length of the sequence.…",
+      "output": "For each test case, output \"Alice\" (without quotes) if Alice wins and \"Bob\" (without quotes) otherwise.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n3\n1 3 5\n4\n1 3 5 7\n4\n1 2 3 4\n4\n10 20 30 40",
+          "Alice\nAlice\nBob\nAlice"
+        ]
+      ]
+    },
+    {
+      "id": "1850G",
+      "contest_id": "1850",
+      "index": "G",
+      "title": "The Morning Star",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 11,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "geometry",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1850/G",
+      "brief": "Count ordered pairs of distinct points aligned along any of the 8 cardinal or diagonal compass directions.",
+      "story": "A compass points directly toward the morning star. It can only point in one of eight directions: the four cardinal directions (N, S, E, W) or some combination (NW, NE, SW, SE). Otherwise, it will break.\n\nThe directions the compass can point.\n\nThere are n distinct points with integer coordinates on a plane. How many ways can you put a compass at one point and the morning star at another so that the compass does not break?",
+      "input": "Each test contains multiple test cases. The first line contains the number of test cases t (1 ≤ t ≤ 10⁴). The description of the test cases follows.\n\nThe first line of each test case contains a single integer n (2 ≤ n ≤ 2 · 10⁵) — the number of points.\n\nThen n lines follow, each line containing two integers x_i, y_i (-10⁹ ≤ x_i, y_i ≤ 10⁹) — the coordinates of each point, all points have distinct coordinates.…",
+      "output": "For each test case, output a single integer — the number of pairs of points that don't break the compass.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n3\n0 0\n-1 -1\n1 1\n4\n4 5\n5 7\n6 9\n10 13\n3\n-1000000000 1000000000\n0 0\n1000000000 -1000000000\n5\n0 0\n2 2\n-1 5\n-1 10\n2 11\n3\n0 0\n-1 2\n1 -2",
+          "6\n2\n6\n8\n0"
+        ]
+      ]
+    },
+    {
+      "id": "346A",
+      "contest_id": "346",
+      "index": "A",
+      "title": "Alice and Bob",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "math",
+        "number theory"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/346/A",
+      "brief": "Players repeatedly add |x − y| for distinct elements until no new difference exists; find who makes the last move.",
+      "story": "It is so boring in the summer holiday, isn't it? So Alice and Bob have invented a new game to play. The rules are as follows. First, they get a set of n distinct integers. And then they take turns to make the following moves. During each move, either Alice or Bob (the player whose turn is the current) can choose two distinct integers x and y from the set, such that the set doesn't contain their absolute difference |x - y|. Then this player adds integer |x - y| to the set (so, the size of the set increases by one).\n\nIf the current player has no valid move, he (or she) loses the game. The question is who will finally win the game if both players play optimally. Remember that Alice always moves first.",
+      "input": "The first line contains an integer n (2 ≤ n ≤ 100) — the initial number of elements in the set. The second line contains n distinct space-separated integers a1, a2, ..., an (1 ≤ ai ≤ 10⁹) — the elements of the set.",
+      "output": "Print a single line with the winner's name. If Alice wins print \"Alice\", otherwise print \"Bob\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n2 3",
+          "Alice"
+        ],
+        [
+          "2\n5 3",
+          "Alice"
+        ],
+        [
+          "3\n5 6 7",
+          "Bob"
+        ]
+      ]
+    },
+    {
+      "id": "593B",
+      "contest_id": "593",
+      "index": "B",
+      "title": "Anton and Lines",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "sortings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/593/B",
+      "brief": "Check whether any two of n lines y = kᵢx + bᵢ intersect strictly inside the vertical strip x₁ < x < x₂.",
+      "story": "The teacher gave Anton a large geometry homework, but he didn't do it (as usual) as he participated in a regular round on Codeforces. In the task he was given a set of n lines defined by the equations y = ki·x + bi. It was necessary to determine whether there is at least one point of intersection of two of these lines, that lays strictly inside the strip between x1 < x2. In other words, is it true that there are 1 ≤ i < j ≤ n and x', y', such that:\n\n- y' = ki * x' + bi, that is, point (x', y') belongs to the line number i; - y' = kj * x' + bj, that is, point (x', y') belongs to the line number j; - x1 < x' < x2, that is, point (x', y') lies inside the strip bounded by x1 < x2.\n\nYou can't leave Anton in trouble, can you? Write a program that solves the given task.",
+      "input": "The first line of the input contains an integer n (2 ≤ n ≤ 100 000) — the number of lines in the task given to Anton. The second line contains integers x1 and x2 ( - 1 000 000 ≤ x1 < x2 ≤ 1 000 000) defining the strip inside which you need to find a point of intersection of at least two lines.…",
+      "output": "Print \"Yes\" (without quotes), if there is at least one intersection of two distinct lines, located strictly inside the strip. Otherwise print \"No\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n1 2\n1 2\n1 0\n0 1\n0 2",
+          "NO"
+        ],
+        [
+          "2\n1 3\n1 0\n-1 3",
+          "YES"
+        ],
+        [
+          "2\n1 3\n1 0\n0 2",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "849B",
+      "contest_id": "849",
+      "index": "B",
+      "title": "Tell Your World",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/849/B",
+      "brief": "Check whether n points (i, yᵢ) can be covered by two distinct parallel lines, each containing at least one point.",
+      "story": "Connect the countless points with lines, till we reach the faraway yonder.\n\nThere are n points on a coordinate plane, the i-th of which being (i, yi).\n\nDetermine whether it's possible to draw two parallel and non-overlapping lines, such that every point in the set lies on exactly one of them, and each of them passes through at least one point in the set.",
+      "input": "The first line of input contains a positive integer n (3 ≤ n ≤ 1 000) — the number of points.\n\nThe second line contains n space-separated integers y1, y2, ..., yn ( - 10⁹ ≤ yi ≤ 10⁹) — the vertical coordinates of each point.",
+      "output": "Output \"Yes\" (without quotes) if it's possible to fulfill the requirements, and \"No\" otherwise.\n\nYou can print each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n7 5 8 6 9",
+          "Yes"
+        ],
+        [
+          "5\n-1 -2 0 0 -5",
+          "No"
+        ],
+        [
+          "5\n5 4 3 2 1",
+          "No"
+        ]
+      ]
+    },
+    {
+      "id": "993A",
+      "contest_id": "993",
+      "index": "A",
+      "title": "Two Squares",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/993/A",
+      "brief": "Determine whether an axis-aligned square and a 45°-rotated square intersect (including touching or containment).",
+      "story": "You are given two squares, one with sides parallel to the coordinate axes, and another one with sides at 45 degrees to the coordinate axes. Find whether the two squares intersect.\n\nThe interior of the square is considered to be part of the square, i.e. if one square is completely inside another, they intersect. If the two squares only share one common point, they are also considered to intersect.",
+      "input": "The input data consists of two lines, one for each square, both containing 4 pairs of integers. Each pair represents coordinates of one vertex of the square. Coordinates within each line are either in clockwise or counterclockwise order.\n\nThe first line contains the coordinates of the square with sides parallel to the coordinate axes, the second line contains the coordinates of the square at 45 degrees.…",
+      "output": "Print \"Yes\" if squares intersect, otherwise print \"No\".\n\nYou can print each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "0 0 6 0 6 6 0 6\n1 3 3 5 5 3 3 1",
+          "YES"
+        ],
+        [
+          "0 0 6 0 6 6 0 6\n7 3 9 5 11 3 9 1",
+          "NO"
+        ],
+        [
+          "6 0 6 6 0 6 0 0\n7 4 4 7 7 10 10 7",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "1028C",
+      "contest_id": "1028",
+      "index": "C",
+      "title": "Rectangles",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "implementation",
+        "sortings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1028/C",
+      "brief": "Find any integer coordinate belonging to at least n − 1 of n given axis-aligned rectangles.",
+      "story": "You are given n rectangles on a plane with coordinates of their bottom left and upper right points. Some (n-1) of the given n rectangles have some common point. A point belongs to a rectangle if this point is strictly inside the rectangle or belongs to its boundary.\n\nFind any point with integer coordinates that belongs to at least (n-1) given rectangles.",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 132 674) — the number of given rectangles.\n\nEach the next n lines contains four integers x_1, y_1, x_2 and y_2 (-10⁹ ≤ x_1 < x_2 ≤ 10⁹, -10⁹ ≤ y_1 < y_2 ≤ 10⁹) — the coordinates of the bottom left and upper right corners of a rectangle.",
+      "output": "Print two integers x and y — the coordinates of any point that belongs to at least (n-1) given rectangles.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n0 0 1 1\n1 1 2 2\n3 0 4 1",
+          "1 1"
+        ],
+        [
+          "3\n0 0 1 1\n0 1 1 2\n1 0 2 1",
+          "1 1"
+        ],
+        [
+          "4\n0 0 5 5\n0 0 4 4\n1 1 4 4\n1 1 4 4",
+          "1 1"
+        ]
+      ]
+    },
+    {
+      "id": "1033C",
+      "contest_id": "1033",
+      "index": "C",
+      "title": "Permutation Game",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "dp",
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1033/C",
+      "brief": "A token jumps |i − j| divisible by aᵢ to strictly larger aⱼ; find the winning player for every starting cell.",
+      "story": "After a long day, Alice and Bob decided to play a little game. The game board consists of n cells in a straight line, numbered from 1 to n, where each cell contains a number a_i between 1 and n. Furthermore, no two cells contain the same number.\n\nA token is placed in one of the cells. They take alternating turns of moving the token around the board, with Alice moving first. The current player can move from cell i to cell j only if the following two conditions are satisfied:\n\n- the number in the new cell j must be strictly larger than the number in the old cell i (i.e. a_j > a_i), and - the distance that the token travels during this turn must be a multiple of the number in the old cell (i.e. |i-j| mod a_i = 0).…",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of numbers.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ n). Furthermore, there are no pair of indices i ≠ j such that a_i = a_j.",
+      "output": "Print s — a string of n characters, where the i-th character represents the outcome of the game if the token is initially placed in the cell i. If Alice wins, then s_i has to be equal to \"A\"; otherwise, s_i has to be equal to \"B\".",
+      "samples": 2,
+      "tests": [
+        [
+          "8\n3 6 5 4 2 7 1 8",
+          "BAAAABAB"
+        ],
+        [
+          "15\n3 11 2 5 10 9 7 13 15 8 4 12 6 1 14",
+          "ABAAAABBBAABAAB"
+        ]
+      ]
+    },
+    {
+      "id": "1363C",
+      "contest_id": "1363",
+      "index": "C",
+      "title": "Game On Leaves",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1363/C",
+      "brief": "Players alternately delete leaves from a tree until target node x is removed; predict whether Ayush or Ashish wins.",
+      "story": "Ayush and Ashish play a game on an unrooted tree consisting of n nodes numbered 1 to n. Players make the following move in turns:\n\n- Select any leaf node in the tree and remove it together with any edge which has this node as one of its endpoints. A leaf node is a node with degree less than or equal to 1.\n\nA tree is a connected undirected graph without cycles.\n\nThere is a special node numbered x. The player who removes this node wins the game.\n\nAyush moves first. Determine the winner of the game if each player plays optimally.",
+      "input": "The first line of the input contains a single integer t (1 ≤ t ≤ 10) — the number of testcases. The description of the test cases follows.\n\nThe first line of each testcase contains two integers n and x (1≤ n ≤ 1000, 1 ≤ x ≤ n) — the number of nodes in the tree and the special node respectively.…",
+      "output": "For every test case, if Ayush wins the game, print \"Ayush\", otherwise print \"Ashish\" (without quotes).",
+      "samples": 2,
+      "tests": [
+        [
+          "1\n3 1\n2 1\n3 1",
+          "Ashish"
+        ],
+        [
+          "1\n3 2\n1 2\n1 3",
+          "Ayush"
+        ]
+      ]
+    },
+    {
+      "id": "1971F",
+      "contest_id": "1971",
+      "index": "F",
+      "title": "Circle Perimeter",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "brute force",
+        "dfs and similar",
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1971/F",
+      "brief": "Count integer lattice points whose Euclidean distance d from the origin satisfies r ≤ d < r + 1.",
+      "story": "Given an integer r, find the number of lattice points that have a Euclidean distance from (0, 0) greater than or equal to r but strictly less than r+1.\n\nA lattice point is a point with integer coordinates. The Euclidean distance from (0, 0) to the point (x,y) is √(x² + y²).",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 1000) — the number of test cases.\n\nThe only line of each test case contains a single integer r (1 ≤ r ≤ 10⁵).\n\nThe sum of r over all test cases does not exceed 10⁵.",
+      "output": "For each test case, output a single integer — the number of lattice points that have an Euclidean distance d from (0, 0) such that r ≤ d < r+1.",
+      "samples": 1,
+      "tests": [
+        [
+          "6\n1\n2\n3\n4\n5\n1984",
+          "8\n16\n20\n24\n40\n12504"
+        ]
+      ]
+    },
+    {
+      "id": "140A",
+      "contest_id": "140",
+      "index": "A",
+      "title": "New Year Table",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/140/A",
+      "brief": "Check whether n circular plates of radius r fit inside a circular table of radius R while all touching its rim.",
+      "story": "Gerald is setting the New Year table. The table has the form of a circle; its radius equals R. Gerald invited many guests and is concerned whether the table has enough space for plates for all those guests. Consider all plates to be round and have the same radii that equal r. Each plate must be completely inside the table and must touch the edge of the table. Of course, the plates must not intersect, but they can touch each other. Help Gerald determine whether the table is large enough for n plates.",
+      "input": "The first line contains three integers n, R and r (1 ≤ n ≤ 100, 1 ≤ r, R ≤ 1000) — the number of plates, the radius of the table and the plates' radius.",
+      "output": "Print \"YES\" (without the quotes) if it is possible to place n plates on the table by the rules given above. If it is impossible, print \"NO\".\n\nRemember, that each plate must touch the edge of the table.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 10 4",
+          "YES"
+        ],
+        [
+          "5 10 4",
+          "NO"
+        ],
+        [
+          "1 10 10",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "917B",
+      "contest_id": "917",
+      "index": "B",
+      "title": "MADMAX",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "games",
+        "graphs"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/917/B",
+      "brief": "Two marbles move on a lettered DAG with non-decreasing edge letters; output the winner matrix for all starting pairs.",
+      "story": "As we all know, Max is the best video game player among her friends. Her friends were so jealous of hers, that they created an actual game just to prove that she's not the best at games. The game is played on a directed acyclic graph (a DAG) with n vertices and m edges. There's a character written on each edge, a lowercase English letter.\n\nMax and Lucas are playing the game. Max goes first, then Lucas, then Max again and so on. Each player has a marble, initially located at some vertex. Each player in his/her turn should move his/her marble along some edge (a player can move the marble from vertex v to vertex u if there's an outgoing edge from v to u). If the player moves his/her marble from vertex v to vertex u, the \"character\" of that round is the character written on the edge from v to u.…",
+      "input": "The first line of input contains two integers n and m (2 ≤ n ≤ 100, 1 ≤ m ≤ n(n−1)/2).\n\nThe next m lines contain the edges. Each line contains two integers v, u and a lowercase English letter c, meaning there's an edge from v to u written c on it (1 ≤ v, u ≤ n, v ≠ u). There's at most one edge between any pair of vertices. It is guaranteed that the graph is acyclic.",
+      "output": "Print n lines, a string of length n in each one. The j-th character in i-th line should be 'A' if Max will win the game in case her marble is initially at vertex i and Lucas's marble is initially at vertex j, and 'B' otherwise.",
+      "samples": 2,
+      "tests": [
+        [
+          "4 4\n1 2 b\n1 3 a\n2 4 c\n3 4 b",
+          "BAAA\nABAA\nBBBA\nBBBB"
+        ],
+        [
+          "5 8\n5 3 h\n1 2 c\n3 1 c\n3 2 r\n5 1 r\n4 3 z\n5 4 r\n5 2 h",
+          "BABBB\nBBBBB\nAABBB\nAAABA\nAAAAB"
+        ]
+      ]
+    },
+    {
+      "id": "980C",
+      "contest_id": "980",
+      "index": "C",
+      "title": "Posterized",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 1,
+      "tags": [
+        "games",
+        "greedy"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/980/C",
+      "brief": "Partition [0, 255] into consecutive color groups of size ≤ k to make the remapped pixel array lexicographically least.",
+      "story": "Professor Ibrahim has prepared the final homework for his algorithm’s class. He asked his students to implement the Posterization Image Filter.\n\nTheir algorithm will be tested on an array of integers, where the i-th integer represents the color of the i-th pixel in the image. The image is in black and white, therefore the color of each pixel will be an integer between 0 and 255 (inclusive).\n\nTo implement the filter, students are required to divide the black and white color range [0, 255] into groups of consecutive colors, and select one color in each group to be the group’s key. In order to preserve image details, the size of a group must not be greater than k, and each color should belong to exactly one group.\n\nFinally, the students will replace the color of each pixel in the array with that color’s assigned group key.…",
+      "input": "The first line of input contains two integers n and k (1 ≤ n ≤ 10⁵, 1 ≤ k ≤ 256), the number of pixels in the image, and the maximum size of a group, respectively.\n\nThe second line contains n integers p_1, p_2, …, p_n (0 ≤ p_i ≤ 255), where p_i is the color of the i-th pixel.",
+      "output": "Print n space-separated integers; the lexicographically smallest possible array that represents the image after applying the Posterization filter.",
+      "samples": 2,
+      "tests": [
+        [
+          "4 3\n2 14 3 4",
+          "0 12 3 3"
+        ],
+        [
+          "5 2\n0 2 1 255 254",
+          "0 1 1 254 254"
+        ]
+      ]
+    },
+    {
+      "id": "1215D",
+      "contest_id": "1215",
+      "index": "D",
+      "title": "Ticket Game",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1215/D",
+      "brief": "Players alternately replace '?' with digits 0–9; determine whether Monocarp stops equal half-sums or Bicarp forces it.",
+      "story": "Monocarp and Bicarp live in Berland, where every bus ticket consists of n digits (n is an even number). During the evening walk Monocarp and Bicarp found a ticket where some of the digits have been erased. The number of digits that have been erased is even.\n\nMonocarp and Bicarp have decided to play a game with this ticket. Monocarp hates happy tickets, while Bicarp collects them. A ticket is considered happy if the sum of the first n/2 digits of this ticket is equal to the sum of the last n/2 digits.\n\nMonocarp and Bicarp take turns (and Monocarp performs the first of them). During each turn, the current player must replace any erased digit with any digit from 0 to 9. The game ends when there are no erased digits in the ticket.…",
+      "input": "The first line contains one even integer n (2 ≤ n ≤ 2 · 10⁵) — the number of digits in the ticket.\n\nThe second line contains a string of n digits and \"?\" characters — the ticket which Monocarp and Bicarp have found. If the i-th character is \"?\", then the i-th digit is erased. Note that there may be leading zeroes. The number of \"?\" characters is even.",
+      "output": "If Monocarp wins, print \"Monocarp\" (without quotes). Otherwise print \"Bicarp\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n0523",
+          "Bicarp"
+        ],
+        [
+          "2\n??",
+          "Bicarp"
+        ],
+        [
+          "8\n?054??0?",
+          "Bicarp"
+        ]
+      ]
+    },
+    {
+      "id": "1216C",
+      "contest_id": "1216",
+      "index": "C",
+      "title": "White Sheet",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1216/C",
+      "brief": "Check whether any part of a white axis-aligned rectangle remains visible after covering with two black rectangles.",
+      "story": "There is a white sheet of paper lying on a rectangle table. The sheet is a rectangle with its sides parallel to the sides of the table. If you will take a look from above and assume that the bottom left corner of the table has coordinates (0, 0), and coordinate axes are left and bottom sides of the table, then the bottom left corner of the white sheet has coordinates (x_1, y_1), and the top right — (x_2, y_2).\n\nAfter that two black sheets of paper are placed on the table. Sides of both black sheets are also parallel to the sides of the table. Coordinates of the bottom left corner of the first black sheet are (x_3, y_3), and the top right — (x_4, y_4). Coordinates of the bottom left corner of the second black sheet are (x_5, y_5), and the top right — (x_6, y_6).\n\nExample of three rectangles.…",
+      "input": "The first line of the input contains four integers x_1, y_1, x_2, y_2 (0 ≤ x_1 < x_2 ≤ 10⁶, 0 ≤ y_1 < y_2 ≤ 10⁶) — coordinates of the bottom left and the top right corners of the white sheet.\n\nThe second line of the input contains four integers x_3, y_3, x_4, y_4 (0 ≤ x_3 < x_4 ≤ 10⁶, 0 ≤ y_3 < y_4 ≤ 10⁶) — coordinates of the bottom left and the top right corners of the first black sheet.…",
+      "output": "If some part of the white sheet can be seen from the above after the two black sheets are placed, print \"YES\" (without quotes). Otherwise print \"NO\".",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2 4 4\n1 1 3 5\n3 1 5 5",
+          "NO"
+        ],
+        [
+          "3 3 7 5\n0 0 4 6\n0 0 7 4",
+          "YES"
+        ],
+        [
+          "5 2 10 5\n3 1 7 6\n8 1 11 7",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "1292B",
+      "contest_id": "1292",
+      "index": "B",
+      "title": "Aroma's Search",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "constructive algorithms",
+        "geometry",
+        "greedy"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1292/B",
+      "brief": "From (xₛ, yₛ), maximize data nodes visited in t seconds when nodes grow exponentially via affine recurrences.",
+      "story": "With a new body, our idol Aroma White (or should we call her Kaori Minamiya?) begins to uncover her lost past through the OS space.\n\nThe space can be considered a 2D plane, with an infinite number of data nodes, indexed from 0, with their coordinates defined as follows:\n\n- The coordinates of the 0-th node is (x_0, y_0) - For i > 0, the coordinates of i-th node is (a_x · x[i-1] + b_x, a_y · y[i-1] + b_y)\n\nInitially Aroma stands at the point (x_s, y_s). She can stay in OS space for at most t seconds, because after this time she has to warp back to the real world. She doesn't need to return to the entry point (x_s, y_s) to warp home.\n\nWhile within the OS space, Aroma can do the following actions:…",
+      "input": "The first line contains integers x_0, y_0, a_x, a_y, b_x, b_y (1 ≤ x_0, y_0 ≤ 10¹⁶, 2 ≤ a_x, a_y ≤ 100, 0 ≤ b_x, b_y ≤ 10¹⁶), which define the coordinates of the data nodes.\n\nThe second line contains integers x_s, y_s, t (1 ≤ x_s, y_s, t ≤ 10¹⁶) – the initial Aroma's coordinates and the amount of time available.",
+      "output": "Print a single integer — the maximum number of data nodes Aroma can collect within t seconds.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 1 2 3 1 0\n2 4 20",
+          "3"
+        ],
+        [
+          "1 1 2 3 1 0\n15 27 26",
+          "2"
+        ],
+        [
+          "1 1 2 3 1 0\n2 2 1",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1772E",
+      "contest_id": "1772",
+      "index": "E",
+      "title": "Permutation Game",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1772/E",
+      "brief": "Players alternately color elements blue or permute blue ones to sort ascending vs descending; find the outcome.",
+      "story": "Two players are playing a game. They have a permutation of integers 1, 2, ..., n (a permutation is an array where each element from 1 to n occurs exactly once). The permutation is not sorted in either ascending or descending order (i. e. the permutation does not have the form [1, 2, …, n] or [n, n-1, …, 1]).\n\nInitially, all elements of the permutation are colored red. The players take turns. On their turn, the player can do one of three actions:\n\n- rearrange the elements of the permutation in such a way that all red elements keep their positions (note that blue elements can be swapped with each other, but it's not obligatory); - change the color of one red element to blue; - skip the turn.…",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 10⁵) — the number of test cases.\n\nThe first line of each test case contains a single integer n (3 ≤ n ≤ 5 · 10⁵) — the size of the permutation.\n\nThe second line contains n integers p_1, p_2, …, p_n — the permutation itself. The permutation p is not sorted in either ascending or descending order.\n\nThe sum of n over all test cases does not exceed 5 · 10⁵.",
+      "output": "For each test case, print First if the first player wins, Second if the second player wins, and Tie if the result is a draw.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n4\n1 2 4 3\n3\n2 3 1\n5\n3 4 5 2 1\n6\n1 5 6 3 2 4",
+          "First\nTie\nSecond\nTie"
+        ]
+      ]
+    },
+    {
+      "id": "1873H",
+      "contest_id": "1873",
+      "index": "H",
+      "title": "Mad City",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 4,
+      "tags": [
+        "dfs and similar",
+        "dsu",
+        "games",
+        "graphs"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1873/H",
+      "brief": "On a connected n-node, n-edge graph, determine if Valeriu can evade Marcel indefinitely with move prediction.",
+      "story": "Marcel and Valeriu are in the mad city, which is represented by n buildings with n two-way roads between them.\n\nMarcel and Valeriu start at buildings a and b respectively. Marcel wants to catch Valeriu, in other words, be in the same building as him or meet on the same road.\n\nDuring each move, they choose to go to an adjacent building of their current one or stay in the same building. Because Valeriu knows Marcel so well, Valeriu can predict where Marcel will go in the next move. Valeriu can use this information to make his move. They start and end the move at the same time.\n\nIt is guaranteed that any pair of buildings is connected by some path and there is at most one road between any pair of buildings.\n\nAssuming both players play optimally, answer if Valeriu has a strategy to indefinitely escape Marcel.",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 1000) — the number of test cases.\n\nThe first line of each test case contains three space-separated integers n, a, b (3 ≤ n ≤ 2 · 10⁵; 1 ≤ a, b ≤ n) — the number of buildings (which equals the number of roads) and the starting buildings of Marcel and Valeriu.…",
+      "output": "For each test case output \"YES\" if Valeriu can escape Marcel forever and \"NO\" otherwise.\n\nYou can output the answer in any case (for example, the strings \"yEs\", \"yes\", \"Yes\" and \"YES\" will be recognized as a positive answer).",
+      "samples": 1,
+      "tests": [
+        [
+          "6\n3 2 1\n2 1\n3 2\n1 3\n4 1 4\n1 4\n1 2\n1 3\n2 3\n4 1 2\n1 2\n2 3\n2 4\n3 4\n7 1 1\n4 1\n2 1\n5 3\n4 6\n4 2\n7 5\n3 4\n8 5 3\n8 3\n5 1\n2 6\n6 8\n1 2\n4 8\n5 7\n6 7\n10 6 1\n1 2\n4 3\n5 8\n7 8\n10 4\n1 9\n2 4\n8 1\n6 2\n3 1",
+          "YES\nNO\nYES\nNO\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "794C",
+      "contest_id": "794",
+      "index": "C",
+      "title": "Naming Company",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "sortings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/794/C",
+      "brief": "Oleg minimizes and Igor maximizes the resulting n-letter string by placing characters from their multisets in turns.",
+      "story": "Oleg the client and Igor the analyst are good friends. However, sometimes they argue over little things. Recently, they started a new company, but they are having trouble finding a name for the company.\n\nTo settle this problem, they've decided to play a game. The company name will consist of n letters. Oleg and Igor each have a set of n letters (which might contain multiple copies of the same letter, the sets can be different). Initially, the company name is denoted by n question marks. Oleg and Igor takes turns to play the game, Oleg moves first. In each turn, a player can choose one of the letters c in his set and replace any of the question marks with c. Then, a copy of the letter c is removed from his set. The game ends when all the question marks has been replaced by some letter.…",
+      "input": "The first line of input contains a string s of length n (1 ≤ n ≤ 3·10⁵). All characters of the string are lowercase English letters. This string denotes the set of letters Oleg has initially.\n\nThe second line of input contains a string t of length n. All characters of the string are lowercase English letters. This string denotes the set of letters Igor has initially.",
+      "output": "The output should contain a string of n lowercase English letters, denoting the company name if Oleg and Igor plays optimally.",
+      "samples": 3,
+      "tests": [
+        [
+          "tinkoff\nzscoder",
+          "fzfsirk"
+        ],
+        [
+          "xxxxxx\nxxxxxx",
+          "xxxxxx"
+        ],
+        [
+          "ioi\nimo",
+          "ioi"
+        ]
+      ]
+    },
+    {
+      "id": "1190B",
+      "contest_id": "1190",
+      "index": "B",
+      "title": "Tokitsukaze, CSL and Stone Game",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1190/B",
+      "brief": "Players remove 1 stone per turn without ever creating equal pile counts; predict whether sjfnb or cslnb wins.",
+      "story": "Tokitsukaze and CSL are playing a little game of stones.\n\nIn the beginning, there are n piles of stones, the i-th pile of which has a_i stones. The two players take turns making moves. Tokitsukaze moves first. On each turn the player chooses a nonempty pile and removes exactly one stone from the pile. A player loses if all of the piles are empty before his turn, or if after removing the stone, two piles (possibly empty) contain the same number of stones. Supposing that both players play optimally, who will win the game?…",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of piles.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_1, a_2, …, a_n ≤ 10⁹), which mean the i-th pile has a_i stones.",
+      "output": "Print \"sjfnb\" (without quotes) if Tokitsukaze will win, or \"cslnb\" (without quotes) if CSL will win. Note the output characters are case-sensitive.",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n0",
+          "cslnb"
+        ],
+        [
+          "2\n1 0",
+          "cslnb"
+        ],
+        [
+          "2\n2 2",
+          "sjfnb"
+        ]
+      ]
+    },
+    {
+      "id": "1299B",
+      "contest_id": "1299",
+      "index": "B",
+      "title": "Aerodynamic",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1299/B",
+      "brief": "For convex polygon P, check whether the Minkowski difference set T = {A − B : A, B ∈ P} is similar to P.",
+      "story": "Guy-Manuel and Thomas are going to build a polygon spaceship.\n\nYou're given a strictly convex (i. e. no three points are collinear) polygon P which is defined by coordinates of its vertices. Define P(x,y) as a polygon obtained by translating P by vector (x,y). The picture below depicts an example of the translation:\n\nDefine T as a set of points which is the union of all P(x,y) such that the origin (0,0) lies in P(x,y) (both strictly inside and on the boundary). There is also an equivalent definition: a point (x,y) lies in T only if there are two points A,B in P such that AB = (x,y). One can prove T is a polygon too. For example, if P is a regular triangle then T is a regular hexagon. At the picture below P is drawn in black and some P(x,y) which contain the origin are drawn in colored:…",
+      "input": "The first line of input will contain a single integer n (3 ≤ n ≤ 10⁵) — the number of points.\n\nThe i-th of the next n lines contains two integers x_i, y_i (|x_i|, |y_i| ≤ 10⁹), denoting the coordinates of the i-th vertex.\n\nIt is guaranteed that these points are listed in counterclockwise order and these points form a strictly convex polygon.",
+      "output": "Output \"YES\" in a separate line, if P and T are similar. Otherwise, output \"NO\" in a separate line. You can print each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n1 0\n4 1\n3 4\n0 3",
+          "YES"
+        ],
+        [
+          "3\n100 86\n50 0\n150 0",
+          "nO"
+        ],
+        [
+          "8\n0 0\n1 0\n2 1\n3 3\n4 6\n3 6\n2 5\n1 3",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "1728D",
+      "contest_id": "1728",
+      "index": "D",
+      "title": "Letter Picking",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "constructive algorithms",
+        "dp",
+        "games",
+        "two pointers"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1728/D",
+      "brief": "Players alternately take end letters from s and prepend to their strings; find who wins lexicographically.",
+      "story": "Alice and Bob are playing a game. Initially, they are given a non-empty string s, consisting of lowercase Latin letters. The length of the string is even. Each player also has a string of their own, initially empty.\n\nAlice starts, then they alternate moves. In one move, a player takes either the first or the last letter of the string s, removes it from s and prepends (adds to the beginning) it to their own string.\n\nThe game ends when the string s becomes empty. The winner is the player with a lexicographically smaller string. If the players' strings are equal, then it's a draw.\n\nA string a is lexicographically smaller than a string b if there exists such position i that a_j = b_j for all j < i and a_i < b_i.\n\nWhat is the result of the game if both players play optimally (e. g. both players try to win; if they can't, then try to draw)?",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 1000) — the number of testcases.\n\nEach testcase consists of a single line — a non-empty string s, consisting of lowercase Latin letters. The length of the string s is even.\n\nThe total length of the strings over all testcases doesn't exceed 2000.",
+      "output": "For each testcase, print the result of the game if both players play optimally. If Alice wins, print \"Alice\". If Bob wins, print \"Bob\". If it's a draw, print \"Draw\".",
+      "samples": 1,
+      "tests": [
+        [
+          "2\nforces\nabba",
+          "Alice\nDraw"
+        ]
+      ]
+    },
+    {
+      "id": "1949I",
+      "contest_id": "1949",
+      "index": "I",
+      "title": "Disks",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "dfs and similar",
+        "geometry",
+        "graph matchings",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1949/I",
+      "brief": "Check if tangent non-overlapping disks can have radii adjusted to stay tangent, non-overlapping, with smaller sum.",
+      "story": "You are given n disks in the plane. The center of each disk has integer coordinates, and the radius of each disk is a positive integer. No two disks overlap in a region of positive area, but it is possible for disks to be tangent to each other.\n\nYour task is to determine whether it is possible to change the radii of the disks in such a way that:\n\n- Disks that were tangent to each other remain tangent to each other. - No two disks overlap in a region of positive area. - The sum of all radii strictly decreases.",
+      "input": "The first line contains an integer n (1≤ n ≤ 1000) — the number of disks.\n\nThe next n lines contain three integers each. The i-th of such lines contains x_i, y_i (-10⁹ ≤ x_i, y_i ≤ 10⁹), and r_i (1 ≤ r_i ≤ 10⁹) — the coordinates of the center, and the radius, of the i-th disk.",
+      "output": "Print YES if it is possible to change the radii in the desired manner. Otherwise, print NO.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n0 2 1\n0 0 1\n4 -3 4\n11 0 3\n11 5 2",
+          "YES"
+        ],
+        [
+          "4\n2 2 2\n7 2 3\n7 7 2\n2 7 3",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "1955F",
+      "contest_id": "1955",
+      "index": "F",
+      "title": "Unfair Game",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games",
+        "greedy",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1955/F",
+      "brief": "Eve removes numbers from {1, 2, 3, 4} one by one; maximize how many states have bitwise XOR equal to 0.",
+      "story": "Alice and Bob gathered in the evening to play an exciting game on a sequence of n integers, each integer of the sequence doesn't exceed 4. The rules of the game are too complex to describe, so let's just describe the winning condition — Alice wins if the bitwise XOR of all the numbers in the sequence is non-zero; otherwise, Bob wins.\n\nThe guys invited Eve to act as a judge. Initially, Alice and Bob play with n numbers. After one game, Eve removes one of the numbers from the sequence, then Alice and Bob play with n-1 numbers. Eve removes one number again, after which Alice and Bob play with n - 2 numbers. This continues until the sequence of numbers is empty.\n\nEve seems to think that in such a game, Alice almost always wins, so she wants Bob to win as many times as possible. Determine the maximum number of times Bob can win against Alice if Eve removes the numbers optimally.",
+      "input": "The first line contains an integer t (1 ≤ t ≤ 10⁴) — the number of test cases.\n\nThe first and only line of each test case contains four integers p_i (0 ≤ p_i ≤ 200) — the number of ones, twos, threes, and fours in the sequence at the beginning of the game.",
+      "output": "For each test case, print the maximum number of times Bob will win in a separate line, if Eve removes the numbers optimally.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n1 1 1 0\n1 0 1 2\n2 2 2 0\n3 3 2 0\n0 9 9 9",
+          "1\n1\n3\n3\n12"
+        ]
+      ]
+    },
+    {
+      "id": "1987D",
+      "contest_id": "1987",
+      "index": "D",
+      "title": "World is Mine",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1987/D",
+      "brief": "Alice eats cakes of strictly increasing tastiness while Bob eats any; find how many cakes Alice eats optimally.",
+      "story": "Alice and Bob are playing a game. Initially, there are n cakes, with the i-th cake having a tastiness value of a_i.\n\nAlice and Bob take turns eating them, with Alice starting first:\n\n- In her turn, Alice chooses and eats any remaining cake whose tastiness is strictly greater than the maximum tastiness of any of the cakes she's eaten before that. Note that on the first turn, she can choose any cake. - In his turn, Bob chooses any remaining cake and eats it.\n\nThe game ends when the current player can't eat a suitable cake. Let x be the number of cakes that Alice ate. Then, Alice wants to maximize x, while Bob wants to minimize x.\n\nFind out how many cakes Alice will eat if both players play optimally.",
+      "input": "Each test contains multiple test cases. The first line of input contains a single integer t (1 ≤ t ≤ 500) — the number of test cases. The description of the test cases follows.\n\nThe first line of each test case contains a single integer n (1 ≤ n ≤ 5000) — the number of cakes.\n\nThe second line of each test case contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ n) — the tastiness values of the cakes.…",
+      "output": "For each test case, output a single integer — the number of cakes Alice will eat if both players play optimally.",
+      "samples": 1,
+      "tests": [
+        [
+          "9\n4\n1 4 2 3\n3\n1 1 1\n5\n1 4 2 3 4\n4\n3 4 1 4\n1\n1\n8\n4 3 2 5 6 8 3 4\n7\n6 1 1 3 5 3 1\n11\n6 11 6 8 7 5 3 11 2 3 5\n17\n2 6 5 3 9 1 6 2 5 6 3 2 3 9 6 1 6",
+          "2\n1\n3\n2\n1\n3\n2\n4\n4"
+        ]
+      ]
+    },
+    {
+      "id": "342C",
+      "contest_id": "342",
+      "index": "C",
+      "title": "Cupboard and Balloons",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/342/C",
+      "brief": "Compute the max number of radius-r/2 spherical balloons fitting inside a depth-r cupboard topped by a semicircle.",
+      "story": "A girl named Xenia has a cupboard that looks like an arc from ahead. The arc is made of a semicircle with radius r (the cupboard's top) and two walls of height h (the cupboard's sides). The cupboard's depth is r, that is, it looks like a rectangle with base r and height h + r from the sides. The figure below shows what the cupboard looks like (the front view is on the left, the side view is on the right).\n\nXenia got lots of balloons for her birthday. The girl hates the mess, so she wants to store the balloons in the cupboard. Luckily, each balloon is a sphere with radius r/2. Help Xenia calculate the maximum number of balloons she can put in her cupboard.…",
+      "input": "The single line contains two integers r, h (1 ≤ r, h ≤ 10⁷).",
+      "output": "Print a single integer — the maximum number of balloons Xenia can put in the cupboard.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 1",
+          "3"
+        ],
+        [
+          "1 2",
+          "5"
+        ],
+        [
+          "2 1",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "455B",
+      "contest_id": "455",
+      "index": "B",
+      "title": "A Lot of Games",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "games",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/455/B",
+      "brief": "Players play k rounds appending letters along trie prefixes, loser goes first next; find who wins the k-th game.",
+      "story": "Andrew, Fedor and Alex are inventive guys. Now they invent the game with strings for two players.\n\nGiven a group of n non-empty strings. During the game two players build the word together, initially the word is empty. The players move in turns. On his step player must add a single letter in the end of the word, the resulting word must be prefix of at least one string from the group. A player loses if he cannot move.\n\nAndrew and Alex decided to play this game k times. The player who is the loser of the i-th game makes the first move in the (i + 1)-th game. Guys decided that the winner of all games is the player who wins the last (k-th) game. Andrew and Alex already started the game. Fedor wants to know who wins the game if both players will play optimally. Help him.",
+      "input": "The first line contains two integers, n and k (1 ≤ n ≤ 10⁵; 1 ≤ k ≤ 10⁹).\n\nEach of the next n lines contains a single non-empty string from the given group. The total length of all strings from the group doesn't exceed 10⁵. Each string of the group consists only of lowercase English letters.",
+      "output": "If the player who moves first wins, print \"First\", otherwise print \"Second\" (without the quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "2 3\na\nb",
+          "First"
+        ],
+        [
+          "3 1\na\nb\nc",
+          "First"
+        ],
+        [
+          "1 2\nab",
+          "Second"
+        ]
+      ]
+    },
+    {
+      "id": "552D",
+      "contest_id": "552",
+      "index": "D",
+      "title": "Vanya and Triangles",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "data structures",
+        "geometry"
+      ],
+      "ms": 4000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/552/D",
+      "brief": "Count the number of non-degenerate (positive area) triangles formed by n distinct lattice points.",
+      "story": "Vanya got bored and he painted n distinct points on the plane. After that he connected all the points pairwise and saw that as a result many triangles were formed with vertices in the painted points. He asks you to count the number of the formed triangles with the non-zero area.",
+      "input": "The first line contains integer n (1 ≤ n ≤ 2000) — the number of the points painted on the plane.\n\nNext n lines contain two integers each xi, yi ( - 100 ≤ xi, yi ≤ 100) — the coordinates of the i-th point. It is guaranteed that no two given points coincide.",
+      "output": "In the first line print an integer — the number of triangles with the non-zero area among the painted points.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n0 0\n1 1\n2 0\n2 2",
+          "3"
+        ],
+        [
+          "3\n0 0\n1 1\n2 0",
+          "1"
+        ],
+        [
+          "1\n1 1",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1383B",
+      "contest_id": "1383",
+      "index": "B",
+      "title": "GameGame",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "bitmasks",
+        "constructive algorithms",
+        "dp",
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1383/B",
+      "brief": "Players alternately take array elements and XOR into their score; determine if the first player gets WIN, LOSE, or DRAW.",
+      "story": "Koa the Koala and her best friend want to play a game.\n\nThe game starts with an array a of length n consisting of non-negative integers. Koa and her best friend move in turns and each have initially a score equal to 0. Koa starts.\n\nLet's describe a move in the game:\n\n- During his move, a player chooses any element of the array and removes it from this array, xor-ing it with the current score of the player. More formally: if the current score of the player is x and the chosen element is y, his new score will be x ⊕ y. Here ⊕ denotes bitwise XOR operation. Note that after a move element y is removed from a. - The game ends when the array is empty.\n\nAt the end of the game the winner is the player with the maximum score. If both players have the same score then it's a draw.\n\nIf both players play optimally find out whether Koa will win, lose or draw the game.",
+      "input": "Each test contains multiple test cases. The first line contains t (1 ≤ t ≤ 10⁴) — the number of test cases. Description of the test cases follows.\n\nThe first line of each test case contains the integer n (1 ≤ n ≤ 10⁵) — the length of a.\n\nThe second line of each test case contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁹) — elements of a.\n\nIt is guaranteed that the sum of n over all test cases does not exceed 10⁵.",
+      "output": "For each test case print:\n\n- WIN if Koa will win the game. - LOSE if Koa will lose the game. - DRAW if the game ends in a draw.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n3\n1 2 2\n3\n2 2 3\n5\n0 0 0 2 2",
+          "WIN\nLOSE\nDRAW"
+        ],
+        [
+          "4\n5\n4 1 5 1 3\n4\n1 0 1 6\n1\n0\n2\n5 4",
+          "WIN\nWIN\nDRAW\nWIN"
+        ]
+      ]
+    },
+    {
+      "id": "1495B",
+      "contest_id": "1495",
+      "index": "B",
+      "title": "Let's Go Hiking",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1495/B",
+      "brief": "Count valid starting peaks x for Qingshan to beat Daniel moving strictly down/up along adjacent permutation indices.",
+      "story": "On a weekend, Qingshan suggests that she and her friend Daniel go hiking. Unfortunately, they are busy high school students, so they can only go hiking on scratch paper.\n\nA permutation p is written from left to right on the paper. First Qingshan chooses an integer index x (1≤ x≤ n) and tells it to Daniel. After that, Daniel chooses another integer index y (1≤ y≤ n, y ≠ x).\n\nThe game progresses turn by turn and as usual, Qingshan moves first. The rules follow:\n\n- If it is Qingshan's turn, Qingshan must change x to such an index x' that 1≤ x'≤ n, |x'-x|=1, x'≠ y, and p_{x'}<p_x at the same time. - If it is Daniel's turn, Daniel must change y to such an index y' that 1≤ y'≤ n, |y'-y|=1, y'≠ x, and p_{y'}>p_y at the same time.…",
+      "input": "The first line contains a single integer n (2≤ n≤ 10⁵) — the length of the permutation.\n\nThe second line contains n distinct integers p_1,p_2,…,p_n (1≤ p_i≤ n) — the permutation.",
+      "output": "Print the number of possible values of x that Qingshan can choose to make her win.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n1 2 5 4 3",
+          "1"
+        ],
+        [
+          "7\n1 2 4 6 5 3 7",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1600E",
+      "contest_id": "1600",
+      "index": "E",
+      "title": "Array Game",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "two pointers"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1600/E",
+      "brief": "Players alternately pop from either end of A to extend a strictly increasing sequence; find who makes the last move.",
+      "story": "Alice and Bob are playing a game. They are given an array A of length N. The array consists of integers. They are building a sequence together. In the beginning, the sequence is empty. In one turn a player can remove a number from the left or right side of the array and append it to the sequence. The rule is that the sequence they are building must be strictly increasing. The winner is the player that makes the last move. Alice is playing first. Given the starting array, under the assumption that they both play optimally, who wins the game?",
+      "input": "The first line contains one integer N (1 ≤ N ≤ 2*10⁵) - the length of the array A.\n\nThe second line contains N integers A_1, A_2,...,A_N (0 ≤ A_i ≤ 10⁹)",
+      "output": "The first and only line of output consists of one string, the name of the winner. If Alice won, print \"Alice\", otherwise, print \"Bob\".",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n5",
+          "Alice"
+        ],
+        [
+          "3\n5 4 5",
+          "Alice"
+        ],
+        [
+          "6\n5 8 2 1 10 9",
+          "Bob"
+        ]
+      ]
+    },
+    {
+      "id": "1689D",
+      "contest_id": "1689",
+      "index": "D",
+      "title": "Lena and Matrix",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 11,
+      "tags": [
+        "data structures",
+        "dp",
+        "geometry",
+        "shortest paths"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1689/D",
+      "brief": "Find a grid cell (a, b) minimizing the maximum Manhattan distance to any black cell in an n × m binary matrix.",
+      "story": "Lena is a beautiful girl who likes logical puzzles.\n\nAs a gift for her birthday, Lena got a matrix puzzle!\n\nThe matrix consists of n rows and m columns, and each cell is either black or white. The coordinates (i,j) denote the cell which belongs to the i-th row and j-th column for every 1≤ i ≤ n and 1≤ j ≤ m. To solve the puzzle, Lena has to choose a cell that minimizes the Manhattan distance to the farthest black cell from the chosen cell.\n\nMore formally, let there be k ≥ 1 black cells in the matrix with coordinates (x_i,y_i) for every 1≤ i ≤ k. Lena should choose a cell (a,b) that minimizes maxᵢ (|a − xᵢ| + |b − yᵢ|).\n\nAs Lena has no skill, she asked you for help. Will you tell her the optimal cell to choose?",
+      "input": "There are several test cases in the input data. The first line contains a single integer t (1≤ t≤ 10 000) — the number of test cases. This is followed by the test cases description.\n\nThe first line of each test case contains two integers n and m (2≤ n,m ≤ 1000) — the dimensions of the matrix.…",
+      "output": "For each test case, output the optimal cell (a,b) to choose. If multiple answers exist, output any.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n3 2\nBW\nWW\nWB\n3 3\nWWB\nWBW\nBWW\n2 3\nBBB\nBBB\n5 5\nBWBWB\nWBWBW\nBWBWB\nWBWBW\nBWBWB\n9 9\nWWWWWWWWW\nWWWWWWWWW\nBWWWWWWWW\nWWWWWWWWW\nWWWWBWWWW\nWWWWWWWWW\nWWWWWWWWW\nWWWWWWWWW\nWWWWWWWWB",
+          "2 1\n2 2\n1 2\n3 3\n6 5"
+        ]
+      ]
+    },
+    {
+      "id": "78C",
+      "contest_id": "78",
+      "index": "C",
+      "title": "Beaver Game",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games",
+        "number theory"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/78/C",
+      "brief": "Players split logs into ≥ 2 equal integer parts of length ≥ k; determine whether Timur or Marsel makes the last move.",
+      "story": "Two beavers, Timur and Marsel, play the following game.\n\nThere are n logs, each of exactly m meters in length. The beavers move in turns. For each move a beaver chooses a log and gnaws it into some number (more than one) of equal parts, the length of each one is expressed by an integer and is no less than k meters. Each resulting part is also a log which can be gnawed in future by any beaver. The beaver that can't make a move loses. Thus, the other beaver wins.\n\nTimur makes the first move. The players play in the optimal way. Determine the winner.",
+      "input": "The first line contains three integers n, m, k (1 ≤ n, m, k ≤ 10⁹).",
+      "output": "Print \"Timur\", if Timur wins, or \"Marsel\", if Marsel wins. You should print everything without the quotes.",
+      "samples": 2,
+      "tests": [
+        [
+          "1 15 4",
+          "Timur"
+        ],
+        [
+          "4 9 5",
+          "Marsel"
+        ]
+      ]
+    },
+    {
+      "id": "87C",
+      "contest_id": "87",
+      "index": "C",
+      "title": "Interesting Game",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/87/C",
+      "brief": "Split a stone pile into k ≥ 2 consecutive-sized positive piles; find Serozha's smallest winning initial k or -1.",
+      "story": "Two best friends Serozha and Gena play a game.\n\nInitially there is one pile consisting of n stones on the table. During one move one pile should be taken and divided into an arbitrary number of piles consisting of a1 > a2 > ... > ak > 0 stones. The piles should meet the condition a1 - a2 = a2 - a3 = ... = ak - 1 - ak = 1. Naturally, the number of piles k should be no less than two.\n\nThe friends play in turns. The player who cannot make a move loses. Serozha makes the first move. Who will win if both players play in the optimal way?",
+      "input": "The single line contains a single integer n (1 ≤ n ≤ 10⁵).",
+      "output": "If Serozha wins, print k, which represents the minimal number of piles into which he can split the initial one during the first move in order to win the game.\n\nIf Gena wins, print \"-1\" (without the quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "3",
+          "2"
+        ],
+        [
+          "6",
+          "-1"
+        ],
+        [
+          "100",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "241C",
+      "contest_id": "241",
+      "index": "C",
+      "title": "Mirror Box",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/241/C",
+      "brief": "Aim one laser between side holes through floor/ceiling mirrors (hit each ≤ once) to maximize total mirror score.",
+      "story": "Mirror Box is a name of a popular game in the Iranian National Amusement Park (INAP). There is a wooden box, 10⁵ cm long and 100 cm high in this game. Some parts of the box's ceiling and floor are covered by mirrors. There are two negligibly small holes in the opposite sides of the box at heights hl and hr centimeters above the floor. The picture below shows what the box looks like.\n\nIn the game, you will be given a laser gun to shoot once. The laser beam must enter from one hole and exit from the other one. Each mirror has a preset number vi, which shows the number of points players gain if their laser beam hits that mirror. Also — to make things even funnier — the beam must not hit any mirror more than once.…",
+      "input": "The first line of the input contains three space-separated integers hl, hr, n (0 < hl, hr < 100, 0 ≤ n ≤ 100) — the heights of the holes and the number of the mirrors.\n\nNext n lines contain the descriptions of the mirrors. The i-th line contains space-separated vi, ci, ai, bi; the integer vi (1 ≤ vi ≤ 1000) is the score for the i-th mirror; the character ci denotes i-th mirror's position — the mirror is on the…",
+      "output": "The only line of output should contain a single integer — the maximum possible score a player could gain.",
+      "samples": 2,
+      "tests": [
+        [
+          "50 50 7\n10 F 1 80000\n20 T 1 80000\n30 T 81000 82000\n40 T 83000 84000\n50 T 85000 86000\n60 T 87000 88000\n70 F 81000 89000",
+          "100"
+        ],
+        [
+          "80 72 9\n15 T 8210 15679\n10 F 11940 22399\n50 T 30600 44789\n50 F 32090 36579\n5 F 45520 48519\n120 F 49250 55229\n8 F 59700 80609\n35 T 61940 64939\n2 T 92540 97769",
+          "120"
+        ]
+      ]
+    },
+    {
+      "id": "388C",
+      "contest_id": "388",
+      "index": "C",
+      "title": "Fox and Card Game",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "sortings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/388/C",
+      "brief": "Ciel takes tops and Jiro takes bottoms of n card piles alternately; compute both optimal final card sums.",
+      "story": "Fox Ciel is playing a card game with her friend Fox Jiro. There are n piles of cards on the table. And there is a positive integer on each card.\n\nThe players take turns and Ciel takes the first turn. In Ciel's turn she takes a card from the top of any non-empty pile, and in Jiro's turn he takes a card from the bottom of any non-empty pile. Each player wants to maximize the total sum of the cards he took. The game ends when all piles become empty.\n\nSuppose Ciel and Jiro play optimally, what is the score of the game?",
+      "input": "The first line contain an integer n (1 ≤ n ≤ 100). Each of the next n lines contains a description of the pile: the first integer in the line is si (1 ≤ si ≤ 100) — the number of cards in the i-th pile; then follow si positive integers c1, c2, ..., ck, ..., csi (1 ≤ ck ≤ 1000) — the sequence of the numbers on the cards listed from top of the current pile to bottom of the pile.",
+      "output": "Print two integers: the sum of Ciel's cards and the sum of Jiro's cards if they play optimally.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 100\n2 1 10",
+          "101 10"
+        ],
+        [
+          "1\n9 2 8 6 5 9 4 7 1 3",
+          "30 15"
+        ],
+        [
+          "3\n3 1 3 2\n3 5 4 6\n2 8 7",
+          "18 18"
+        ]
+      ]
+    },
+    {
+      "id": "786A",
+      "contest_id": "786",
+      "index": "A",
+      "title": "Berzerk",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "games"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/786/A",
+      "brief": "Two players move a monster clockwise on an n-cycle by step sets toward a black hole; classify every start state.",
+      "story": "Rick and Morty are playing their own version of Berzerk (which has nothing in common with the famous Berzerk game). This game needs a huge space, so they play it with a computer.\n\nIn this game there are n objects numbered from 1 to n arranged in a circle (in clockwise order). Object number 1 is a black hole and the others are planets. There's a monster in one of the planet. Rick and Morty don't know on which one yet, only that he's not initially in the black hole, but Unity will inform them before the game starts. But for now, they want to be prepared for every possible scenario.…",
+      "input": "The first line of input contains a single integer n (2 ≤ n ≤ 7000) — number of objects in game.\n\nThe second line contains integer k1 followed by k1 distinct integers s1, 1, s1, 2, ..., s1, k1 — Rick's set.\n\nThe third line contains integer k2 followed by k2 distinct integers s2, 1, s2, 2, ..., s2, k2 — Morty's set\n\n1 ≤ ki ≤ n - 1 and 1 ≤ si, 1, si, 2, ..., si, ki ≤ n - 1 for 1 ≤ i ≤ 2.",
+      "output": "In the first line print n - 1 words separated by spaces where i-th word is \"Win\" (without quotations) if in the scenario that Rick plays first and monster is initially in object number i + 1 he wins, \"Lose\" if he loses and \"Loop\" if the game will never end.…",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n2 3 2\n3 1 2 3",
+          "Lose Win Win Loop\nLoop Win Win Win"
+        ],
+        [
+          "8\n4 6 2 3 4\n2 3 6",
+          "Win Win Win Win Win Win Win\nLose Win Lose Lose Win Lose Lose"
+        ]
+      ]
+    },
+    {
+      "id": "961D",
+      "contest_id": "961",
+      "index": "D",
+      "title": "Pair Of Lines",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/961/D",
+      "brief": "Check whether two straight lines can cover all n distinct lattice points on the plane.",
+      "story": "You are given n points on Cartesian plane. Every point is a lattice point (i. e. both of its coordinates are integers), and all points are distinct.\n\nYou may draw two straight lines (not necessarily distinct). Is it possible to do this in such a way that every point lies on at least one of these lines?",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 10⁵) — the number of points you are given.\n\nThen n lines follow, each line containing two integers xi and yi (|xi|, |yi| ≤ 10⁹)— coordinates of i-th point. All n points are distinct.",
+      "output": "If it is possible to draw two straight lines in such a way that each of given points belongs to at least one of these lines, print YES. Otherwise, print NO.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n0 0\n0 1\n1 1\n1 -1\n2 2",
+          "YES"
+        ],
+        [
+          "5\n0 0\n1 0\n2 1\n1 1\n2 3",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "1147C",
+      "contest_id": "1147",
+      "index": "C",
+      "title": "Thanos Nim",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1147/C",
+      "brief": "Players alternately remove positive stones from exactly n/2 nonempty piles; determine whether Alice or Bob wins.",
+      "story": "Alice and Bob are playing a game with n piles of stones. It is guaranteed that n is an even number. The i-th pile has a_i stones.\n\nAlice and Bob will play a game alternating turns with Alice going first.\n\nOn a player's turn, they must choose exactly n/2 nonempty piles and independently remove a positive number of stones from each of the chosen piles. They can remove a different number of stones from the piles in a single turn. The first player unable to make a move loses (when there are less than n/2 nonempty piles).\n\nGiven the starting configuration, determine who will win the game.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 50) — the number of piles. It is guaranteed that n is an even number.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 50) — the number of stones in the piles.",
+      "output": "Print a single string \"Alice\" if Alice wins; otherwise, print \"Bob\" (without double quotes).",
+      "samples": 2,
+      "tests": [
+        [
+          "2\n8 8",
+          "Bob"
+        ],
+        [
+          "4\n3 1 4 1",
+          "Alice"
+        ]
+      ]
+    },
+    {
+      "id": "1725C",
+      "contest_id": "1725",
+      "index": "C",
+      "title": "Circular Mirror",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "binary search",
+        "combinatorics",
+        "geometry",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1725/C",
+      "brief": "Count M-colorings of N lamps on a circle with no monochromatic right triangle, modulo 998244353.",
+      "story": "Pak Chanek has a mirror in the shape of a circle. There are N lamps on the circumference numbered from 1 to N in clockwise order. The length of the arc from lamp i to lamp i+1 is D_i for 1 ≤ i ≤ N-1. Meanwhile, the length of the arc between lamp N and lamp 1 is D_N.\n\nPak Chanek wants to colour the lamps with M different colours. Each lamp can be coloured with one of the M colours. However, there cannot be three different lamps such that the colours of the three lamps are the same and the triangle made by considering the three lamps as vertices is a right triangle (triangle with one of its angles being exactly 90 degrees).\n\nThe following are examples of lamp colouring configurations on the circular mirror.\n\nFigure 1. an example of an incorrect colouring because lamps 1, 2, and 3 form a right triangleFigure 2. an example of a correct colouringFigure 3. an example of a correct colouring…",
+      "input": "The first line contains two integers N and M (1 ≤ N ≤ 3 · 10⁵, 2 ≤ M ≤ 3 · 10⁵) — the number of lamps in the mirror and the number of different colours used.\n\nThe second line contains N integers D_1, D_2, …, D_N (1 ≤ D_i ≤ 10⁹) — the lengths of the arcs between the lamps in the mirror.",
+      "output": "An integer representing the number of possible lamp colouring configurations, modulo 998 244 353.",
+      "samples": 2,
+      "tests": [
+        [
+          "4 2\n10 10 6 14",
+          "10"
+        ],
+        [
+          "1 2\n10",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "166B",
+      "contest_id": "166",
+      "index": "B",
+      "title": "Polygons",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "sortings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/166/B",
+      "brief": "Check whether simple polygon B lies strictly inside strictly convex polygon A with no shared boundary points.",
+      "story": "You've got another geometrical task. You are given two non-degenerate polygons A and B as vertex coordinates. Polygon A is strictly convex. Polygon B is an arbitrary polygon without any self-intersections and self-touches. The vertices of both polygons are given in the clockwise order. For each polygon no three consecutively following vertices are located on the same straight line.\n\nYour task is to check whether polygon B is positioned strictly inside polygon A. It means that any point of polygon B should be strictly inside polygon A. \"Strictly\" means that the vertex of polygon B cannot lie on the side of the polygon A.",
+      "input": "The first line contains the only integer n (3 ≤ n ≤ 10⁵) — the number of vertices of polygon A. Then n lines contain pairs of integers xi, yi (|xi|, |yi| ≤ 10⁹) — coordinates of the i-th vertex of polygon A. The vertices are given in the clockwise order.…",
+      "output": "Print on the only line the answer to the problem — if polygon B is strictly inside polygon A, print \"YES\", otherwise print \"NO\" (without the quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "6\n-2 1\n0 3\n3 3\n4 1\n3 -2\n2 -2\n4\n0 1\n2 2\n3 1\n1 0",
+          "YES"
+        ],
+        [
+          "5\n1 2\n4 2\n3 -3\n-2 -2\n-2 1\n4\n0 1\n1 2\n4 1\n2 -1",
+          "NO"
+        ],
+        [
+          "5\n-1 2\n2 3\n4 1\n3 -2\n0 -3\n5\n1 0\n1 1\n3 1\n5 -1\n2 -1",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "282D",
+      "contest_id": "282",
+      "index": "D",
+      "title": "Yet Another Number Game",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/282/D",
+      "brief": "For n ≤ 3 piles, decrease one pile or all piles by equal positive x; determine if BitLGM or BitAryo wins.",
+      "story": "Since most contestants do not read this part, I have to repeat that Bitlandians are quite weird. They have their own jobs, their own working method, their own lives, their own sausages and their own games!\n\nSince you are so curious about Bitland, I'll give you the chance of peeking at one of these games.\n\nBitLGM and BitAryo are playing yet another of their crazy-looking genius-needed Bitlandish games. They've got a sequence of n non-negative integers a1, a2, ..., an. The players make moves in turns. BitLGM moves first. Each player can and must do one of the two following actions in his turn:\n\n- Take one of the integers (we'll denote it as ai). Choose integer x (1 ≤ x ≤ ai). And then decrease ai by x, that is, apply assignment: ai = ai - x. - Choose integer x (1 ≤ x ≤ minᵢ aᵢ). And then decrease all ai by x, that is, apply assignment: ai = ai - x, for all i.…",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 3).\n\nThe next line contains n integers a1, a2, ..., an (0 ≤ ai < 300).",
+      "output": "Write the name of the winner (provided that both players play optimally well). Either \"BitLGM\" or \"BitAryo\" (without the quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 1",
+          "BitLGM"
+        ],
+        [
+          "2\n1 2",
+          "BitAryo"
+        ],
+        [
+          "3\n1 2 1",
+          "BitLGM"
+        ]
+      ]
+    },
+    {
+      "id": "520D",
+      "contest_id": "520",
+      "index": "D",
+      "title": "Cubes",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/520/D",
+      "brief": "In a stable cube tower, players alternately remove removable cubes to form a base-m number (max vs min); find its value.",
+      "story": "Once Vasya and Petya assembled a figure of m cubes, each of them is associated with a number between 0 and m - 1 (inclusive, each number appeared exactly once). Let's consider a coordinate system such that the OX is the ground, and the OY is directed upwards. Each cube is associated with the coordinates of its lower left corner, these coordinates are integers for each cube.\n\nThe figure turned out to be stable. This means that for any cube that is not on the ground, there is at least one cube under it such that those two cubes touch by a side or a corner. More formally, this means that for the cube with coordinates (x, y) either y = 0, or there is a cube with coordinates (x - 1, y - 1), (x, y - 1) or (x + 1, y - 1).…",
+      "input": "The first line contains number m (2 ≤ m ≤ 10⁵).\n\nThe following m lines contain the coordinates of the cubes xi, yi ( - 10⁹ ≤ xi ≤ 10⁹, 0 ≤ yi ≤ 10⁹) in ascending order of numbers written on them. It is guaranteed that the original figure is stable.\n\nNo two cubes occupy the same place.",
+      "output": "In the only line print the answer to the problem.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n2 1\n1 0\n0 1",
+          "19"
+        ],
+        [
+          "5\n0 0\n0 1\n0 2\n0 3\n0 4",
+          "2930"
+        ]
+      ]
+    },
+    {
+      "id": "768E",
+      "contest_id": "768",
+      "index": "E",
+      "title": "Game of Stones",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "bitmasks",
+        "dp",
+        "games"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/768/E",
+      "brief": "Nim where no removal size can be repeated on the same pile; determine whether first player Jon wins.",
+      "story": "Sam has been teaching Jon the Game of Stones to sharpen his mind and help him devise a strategy to fight the white walkers. The rules of this game are quite simple:\n\n- The game starts with n piles of stones indexed from 1 to n. The i-th pile contains si stones. - The players make their moves alternatively. A move is considered as removal of some number of stones from a pile. Removal of 0 stones does not count as a move. - The player who is unable to make a move loses.\n\nNow Jon believes that he is ready for battle, but Sam does not think so. To prove his argument, Sam suggested that they play a modified version of the game.\n\nIn this modified version, no move can be made more than once on a pile. For example, if 4 stones are removed from a pile, 4 stones cannot be removed from that pile again.…",
+      "input": "First line consists of a single integer n (1 ≤ n ≤ 10⁶) — the number of piles.\n\nEach of next n lines contains an integer si (1 ≤ si ≤ 60) — the number of stones in i-th pile.",
+      "output": "Print a single line containing \"YES\" (without quotes) if Jon wins, otherwise print \"NO\" (without quotes)",
+      "samples": 2,
+      "tests": [
+        [
+          "1\n5",
+          "NO"
+        ],
+        [
+          "2\n1\n2",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "993C",
+      "contest_id": "993",
+      "index": "C",
+      "title": "Careful Maneuvering",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/993/C",
+      "brief": "Place two interceptors at x = 0 so simultaneous laser rays from opposing enemies at x = ±100 destroy the most ships.",
+      "story": "There are two small spaceship, surrounded by two groups of enemy larger spaceships. The space is a two-dimensional plane, and one group of the enemy spaceships is positioned in such a way that they all have integer y-coordinates, and their x-coordinate is equal to -100, while the second group is positioned in such a way that they all have integer y-coordinates, and their x-coordinate is equal to 100.\n\nEach spaceship in both groups will simultaneously shoot two laser shots (infinite ray that destroys any spaceship it touches), one towards each of the small spaceships, all at the same time. The small spaceships will be able to avoid all the laser shots, and now want to position themselves at some locations with x=0 (with not necessarily integer y-coordinates), such that the rays shot at them would destroy as many of the enemy spaceships as possible.…",
+      "input": "The first line contains two integers n and m (1 ≤ n, m ≤ 60), the number of enemy spaceships with x = -100 and the number of enemy spaceships with x = 100, respectively.\n\nThe second line contains n integers y[1,1], y[1,2], …, y[1,n] (|y[1,i]| ≤ 10 000) — the y-coordinates of the spaceships in the first group.…",
+      "output": "Print a single integer – the largest number of enemy spaceships that can be destroyed.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 9\n1 2 3\n1 2 3 7 8 9 11 12 13",
+          "9"
+        ],
+        [
+          "5 5\n1 2 3 4 5\n1 2 3 4 5",
+          "10"
+        ]
+      ]
+    },
+    {
+      "id": "1372D",
+      "contest_id": "1372",
+      "index": "D",
+      "title": "Omkar and Circle",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "brute force",
+        "dp",
+        "games",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1372/D",
+      "brief": "Repeatedly replace an element on an odd circle with the sum of its two neighbors and delete them; maximize the last value.",
+      "story": "Danny, the local Math Maniac, is fascinated by circles, Omkar's most recent creation. Help him solve this circle problem!\n\nYou are given n nonnegative integers a_1, a_2, …, a_n arranged in a circle, where n must be odd (ie. n-1 is divisible by 2). Formally, for all i such that 2 ≤ i ≤ n, the elements a[i - 1] and a_i are considered to be adjacent, and a_n and a_1 are also considered to be adjacent. In one operation, you pick a number on the circle, replace it with the sum of the two elements adjacent to it, and then delete the two adjacent elements from the circle. This is repeated until only one number remains in the circle, which we call the circular value.\n\nHelp Danny find the maximum possible circular value after some sequences of operations.",
+      "input": "The first line contains one odd integer n (1 ≤ n < 2 · 10⁵, n is odd) — the initial size of the circle.\n\nThe second line contains n integers a_1,a_2,…,a_n (0 ≤ a_i ≤ 10⁹) — the initial numbers in the circle.",
+      "output": "Output the maximum possible circular value after applying some sequence of operations to the given circle.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n7 10 2",
+          "17"
+        ],
+        [
+          "1\n4",
+          "4"
+        ]
+      ]
+    },
+    {
+      "id": "1628D1",
+      "contest_id": "1628",
+      "index": "D1",
+      "title": "Game on Sum (Easy Version)",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "games",
+        "math"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1628/D1",
+      "brief": "Alice picks x ∈ [0, k] and Bob adds or subtracts (adding ≥ m of n times); find the optimal game value mod 10⁹ + 7.",
+      "story": "This is the easy version of the problem. The difference is the constraints on n, m and t. You can make hacks only if all versions of the problem are solved.\n\nAlice and Bob are given the numbers n, m and k, and play a game as follows:\n\nThe game has a score that Alice tries to maximize, and Bob tries to minimize. The score is initially 0. The game consists of n turns. Each turn, Alice picks a real number from 0 to k (inclusive) which Bob either adds to or subtracts from the score of the game. But throughout the game, Bob has to choose to add at least m out of the n turns.\n\nBob gets to know which number Alice picked before deciding whether to add or subtract the number from the score, and Alice gets to know whether Bob added or subtracted the number for the previous turn before picking the number for the current turn (except on the first turn since there was no previous turn).…",
+      "input": "The first line of the input contains a single integer t (1 ≤ t ≤ 1000) — the number of test cases. The description of test cases follows.\n\nEach test case consists of a single line containing the three integers, n, m, and k (1 ≤ m ≤ n ≤ 2000, 0 ≤ k < 10⁹ + 7) — the number of turns, how many of those turns Bob has to add, and the biggest number Alice can choose, respectively.…",
+      "output": "For each test case output a single integer number — the score of the optimal game modulo 10⁹ + 7.\n\nFormally, let M = 10⁹ + 7. It can be shown that the answer can be expressed as an irreducible fraction p/q, where p and q are integers and q ≢ 0 (mod M). Output the integer equal to p · q^-1 mod M.…",
+      "samples": 1,
+      "tests": [
+        [
+          "7\n3 3 2\n2 1 10\n6 3 10\n6 4 10\n100 1 1\n4 4 0\n69 4 20",
+          "6\n5\n375000012\n500000026\n958557139\n0\n49735962"
+        ]
+      ]
+    },
+    {
+      "id": "1710B",
+      "contest_id": "1710",
+      "index": "B",
+      "title": "Rain",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "brute force",
+        "data structures",
+        "geometry"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1710/B",
+      "brief": "Each rain adds max(0, pᵢ − |xᵢ − j|); for each day i, check if erasing it keeps every position ≤ m.",
+      "story": "You are the owner of a harvesting field which can be modeled as an infinite line, whose positions are identified by integers.\n\nIt will rain for the next n days. On the i-th day, the rain will be centered at position x_i and it will have intensity p_i. Due to these rains, some rainfall will accumulate; let a_j be the amount of rainfall accumulated at integer position j. Initially a_j is 0, and it will increase by max(0,p_i-|x_i-j|) after the i-th day's rain.\n\nA flood will hit your field if, at any moment, there is a position j with accumulated rainfall a_j>m.\n\nYou can use a magical spell to erase exactly one day's rain, i.e., setting p_i=0. For each i from 1 to n, check whether in case of erasing the i-th day's rain there is no flood.",
+      "input": "Each test contains multiple test cases. The first line contains the number of test cases t (1 ≤ t ≤ 10⁴). The description of the test cases follows.\n\nThe first line of each test case contains two integers n and m (1 ≤ n ≤ 2 · 10⁵, 1 ≤ m ≤ 10⁹) — the number of rainy days and the maximal accumulated rainfall with no flood occurring.…",
+      "output": "For each test case, output a binary string s length of n. The i-th character of s is 1 if after erasing the i-th day's rain there is no flood, while it is 0, if after erasing the i-th day's rain the flood still happens.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n3 6\n1 5\n5 5\n3 4\n2 3\n1 3\n5 2\n2 5\n1 6\n10 6\n6 12\n4 5\n1 6\n12 5\n5 5\n9 7\n8 3",
+          "001\n11\n00\n100110"
+        ]
+      ]
+    },
+    {
+      "id": "549C",
+      "contest_id": "549",
+      "index": "C",
+      "title": "The Game Of Parity",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/549/C",
+      "brief": "Players alternately destroy cities until k remain; find if Stannis (odd sum) or Daenerys (even sum) wins.",
+      "story": "There are n cities in Westeros. The i-th city is inhabited by ai people. Daenerys and Stannis play the following game: in one single move, a player chooses a certain town and burns it to the ground. Thus all its residents, sadly, die. Stannis starts the game. The game ends when Westeros has exactly k cities left.\n\nThe prophecy says that if the total number of surviving residents is even, then Daenerys wins: Stannis gets beheaded, and Daenerys rises on the Iron Throne. If the total number of surviving residents is odd, Stannis wins and everything goes in the completely opposite way.\n\nLord Petyr Baelish wants to know which candidates to the throne he should support, and therefore he wonders, which one of them has a winning strategy. Answer to this question of Lord Baelish and maybe you will become the next Lord of Harrenholl.",
+      "input": "The first line contains two positive space-separated integers, n and k (1 ≤ k ≤ n ≤ 2·10⁵) — the initial number of cities in Westeros and the number of cities at which the game ends.\n\nThe second line contains n space-separated positive integers ai (1 ≤ ai ≤ 10⁶), which represent the population of each city in Westeros.",
+      "output": "Print string \"Daenerys\" (without the quotes), if Daenerys wins and \"Stannis\" (without the quotes), if Stannis wins.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1\n1 2 1",
+          "Stannis"
+        ],
+        [
+          "3 1\n2 2 1",
+          "Daenerys"
+        ],
+        [
+          "6 3\n5 20 12 7 14 101",
+          "Stannis"
+        ]
+      ]
+    },
+    {
+      "id": "603C",
+      "contest_id": "603",
+      "index": "C",
+      "title": "Lieges of Legendre",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/603/C",
+      "brief": "Players remove 1 cow or split an even pile into k equal halves; determine whether Kevin or Nicky wins.",
+      "story": "Kevin and Nicky Sun have invented a new game called Lieges of Legendre. In this game, two players take turns modifying the game state with Kevin moving first. Initially, the game is set up so that there are n piles of cows, with the i-th pile containing ai cows. During each player's turn, that player calls upon the power of Sunlight, and uses it to either:\n\n1. Remove a single cow from a chosen non-empty pile. 2. Choose a pile of cows with even size 2·x (x > 0), and replace it with k piles of x cows each.\n\nThe player who removes the last cow wins. Given n, k, and a sequence a1, a2, ..., an, help Kevin and Nicky find the winner, given that both sides play in optimal way.",
+      "input": "The first line of the input contains two space-separated integers n and k (1 ≤ n ≤ 100 000, 1 ≤ k ≤ 10⁹).\n\nThe second line contains n integers, a1, a2, ... an (1 ≤ ai ≤ 10⁹) describing the initial state of the game.",
+      "output": "Output the name of the winning player, either \"Kevin\" or \"Nicky\" (without quotes).",
+      "samples": 2,
+      "tests": [
+        [
+          "2 1\n3 4",
+          "Kevin"
+        ],
+        [
+          "1 2\n3",
+          "Nicky"
+        ]
+      ]
+    },
+    {
+      "id": "731E",
+      "contest_id": "731",
+      "index": "E",
+      "title": "Funny Game",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/731/E",
+      "brief": "Players alternately merge the leftmost k ≥ 2 stickers into their sum and gain that value; find Petya's score lead.",
+      "story": "Once upon a time Petya and Gena gathered after another programming competition and decided to play some game. As they consider most modern games to be boring, they always try to invent their own games. They have only stickers and markers, but that won't stop them.\n\nThe game they came up with has the following rules. Initially, there are n stickers on the wall arranged in a row. Each sticker has some number written on it. Now they alternate turn, Petya moves first.\n\nOne move happens as follows. Lets say there are m ≥ 2 stickers on the wall. The player, who makes the current move, picks some integer k from 2 to m and takes k leftmost stickers (removes them from the wall). After that he makes the new sticker, puts it to the left end of the row, and writes on it the new integer, equal to the sum of all stickers he took on this move.…",
+      "input": "The first line of input contains a single integer n (2 ≤ n ≤ 200 000) — the number of stickers, initially located on the wall.\n\nThe second line contains n integers a1, a2, ..., an ( - 10 000 ≤ ai ≤ 10 000) — the numbers on stickers in order from left to right.",
+      "output": "Print one integer — the difference between the Petya's score and Gena's score at the end of the game if both players play optimally.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n2 4 8",
+          "14"
+        ],
+        [
+          "4\n1 -7 -2 3",
+          "-3"
+        ]
+      ]
+    },
+    {
+      "id": "1776B",
+      "contest_id": "1776",
+      "index": "B",
+      "title": "Vittorio Plays with LEGO Bricks",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 3,
+      "tags": [
+        "dp",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1776/B",
+      "brief": "Find the minimum 2 × 2 × 1 bricks needed to support n given top bricks at height h in a valid gravity structure.",
+      "story": "Vittorio is playing with his new LEGO Duplo bricks. All the bricks have the shape of a square cuboid with a 2 × 2 square base and a height of 1. They can be arranged in the 3D space to build structures, provided that the following rules are met:\n\n1. No two bricks can intersect, but they can touch on their faces. 2. The corners of every brick must have integer coordinates (so bricks are axis-aligned) and the z coordinates of all corners must be non-negative. 3. The square bases of every brick must be parallel to the ground (i.e. the plane z=0). 4. The lower base of any brick that is not touching the ground must touch the upper base of some other brick in a region of positive area (when this happens, the two bricks stay attached to each other thanks to small studs).\n\nFor example, this is a valid structure:…",
+      "input": "The first line contains two integers n and h (1 ≤ n ≤ 300, 0 ≤ h ≤ 10⁹) — the number of purple bricks and their common z coordinate.\n\nThe second line contains n integers x_1, x_2, …, x_n (1 ≤ x_i ≤ 10⁹, x_i + 1 < x[i+1]) — the x coordinates of the purple bricks (centers of the bases), given in increasing order.",
+      "output": "Print the minimum number of additional bricks needed.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 0\n2 7 11 13",
+          "0"
+        ],
+        [
+          "4 1\n2 7 11 13",
+          "3"
+        ],
+        [
+          "4 100\n2 7 11 13",
+          "107"
+        ]
+      ]
+    },
+    {
+      "id": "167C",
+      "contest_id": "167",
+      "index": "C",
+      "title": "Wizards and Numbers",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/167/C",
+      "brief": "On pair (a, b), subtract aᵏ (k > 0) or replace b with b mod a until zero; determine if First or Second wins.",
+      "story": "In some country live wizards. They love playing with numbers.\n\nThe blackboard has two numbers written on it — a and b. The order of the numbers is not important. Let's consider a ≤ b for the sake of definiteness. The players can cast one of the two spells in turns:\n\n- Replace b with b - ak. Number k can be chosen by the player, considering the limitations that k > 0 and b - ak ≥ 0. Number k is chosen independently each time an active player casts a spell. - Replace b with b mod a.\n\nIf a > b, similar moves are possible.\n\nIf at least one of the numbers equals zero, a player can't make a move, because taking a remainder modulo zero is considered somewhat uncivilized, and it is far too boring to subtract a zero. The player who cannot make a move, loses.…",
+      "input": "The first line contains a single integer t — the number of input data sets (1 ≤ t ≤ 10⁴). Each of the next t lines contains two integers a, b (0 ≤ a, b ≤ 10¹⁸). The numbers are separated by a space.\n\nPlease do not use the %lld specificator to read or write 64-bit integers in С++. It is preferred to use the cin, cout streams or the %I64d specificator.",
+      "output": "For any of the t input sets print \"First\" (without the quotes) if the player who moves first wins. Print \"Second\" (without the quotes) if the player who moves second wins. Print the answers to different data sets on different lines in the order in which they are given in the input.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n10 21\n31 10\n0 1\n10 30",
+          "First\nSecond\nSecond\nFirst"
+        ]
+      ]
+    },
+    {
+      "id": "305E",
+      "contest_id": "305",
+      "index": "E",
+      "title": "Playing with String",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/305/E",
+      "brief": "Players cut the center of any palindromic odd substring ≥ 3, splitting the string; find a winning first move.",
+      "story": "Two people play the following string game. Initially the players have got some string s. The players move in turns, the player who cannot make a move loses.\n\nBefore the game began, the string is written on a piece of paper, one letter per cell.\n\nAn example of the initial situation at s = \"abacaba\"\n\nA player's move is the sequence of actions:\n\n1. The player chooses one of the available pieces of paper with some string written on it. Let's denote it is t. Note that initially, only one piece of paper is available. 2. The player chooses in the string t = t1t2... t|t| character in position i (1 ≤ i ≤ |t|) such that for some positive integer l (0 < i - l; i + l ≤ |t|) the following equations hold: ti - 1 = ti + 1, ti - 2 = ti + 2, ..., ti - l = ti + l. 3. Player cuts the cell with the chosen character.…",
+      "input": "The first line contains string s (1 ≤ |s| ≤ 5000). It is guaranteed that string s only contains lowercase English letters.",
+      "output": "If the second player wins, print in the single line \"Second\" (without the quotes). Otherwise, print in the first line \"First\" (without the quotes), and in the second line print the minimal possible winning move — integer i (1 ≤ i ≤ |s|).",
+      "samples": 2,
+      "tests": [
+        [
+          "abacaba",
+          "First\n2"
+        ],
+        [
+          "abcde",
+          "Second"
+        ]
+      ]
+    },
+    {
+      "id": "317D",
+      "contest_id": "317",
+      "index": "D",
+      "title": "Game with Powers",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/317/D",
+      "brief": "Players pick integers in [1, n], forbidding that number and all its positive powers; predict Vasya or Petya.",
+      "story": "Vasya and Petya wrote down all integers from 1 to n to play the \"powers\" game (n can be quite large; however, Vasya and Petya are not confused by this fact).\n\nPlayers choose numbers in turn (Vasya chooses first). If some number x is chosen at the current turn, it is forbidden to choose x or all of its other positive integer powers (that is, x2, x3, ...) at the next turns. For instance, if the number 9 is chosen at the first turn, one cannot choose 9 or 81 later, while it is still allowed to choose 3 or 27. The one who cannot make a move loses.\n\nWho wins if both Vasya and Petya play optimally?",
+      "input": "Input contains single integer n (1 ≤ n ≤ 10⁹).",
+      "output": "Print the name of the winner — \"Vasya\" or \"Petya\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "Vasya"
+        ],
+        [
+          "2",
+          "Petya"
+        ],
+        [
+          "8",
+          "Petya"
+        ]
+      ]
+    },
+    {
+      "id": "594A",
+      "contest_id": "594",
+      "index": "A",
+      "title": "Warrior and Archer",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/594/A",
+      "brief": "Vova minimizes and Lesha maximizes the distance between the last two remaining positions; find the final distance.",
+      "story": "In the official contest this problem has a different statement, for which jury's solution was working incorrectly, and for this reason it was excluded from the contest. This mistake have been fixed and the current given problem statement and model solution corresponds to what jury wanted it to be during the contest.\n\nVova and Lesha are friends. They often meet at Vova's place and compete against each other in a computer game named The Ancient Papyri: Swordsink. Vova always chooses a warrior as his fighter and Leshac chooses an archer. After that they should choose initial positions for their characters and start the fight. A warrior is good at melee combat, so Vova will try to make the distance between fighters as small as possible. An archer prefers to keep the enemy at a distance, so Lesha will try to make the initial distance as large as possible.…",
+      "input": "The first line on the input contains a single integer n (2 ≤ n ≤ 200 000, n is even) — the number of positions available initially. The second line contains n distinct integers x1, x2, ..., xn (0 ≤ xi ≤ 10⁹), giving the coordinates of the corresponding positions.",
+      "output": "Print the distance between the warrior and the archer at the beginning of the fight, provided that both Vova and Lesha play optimally.",
+      "samples": 2,
+      "tests": [
+        [
+          "6\n0 1 3 7 15 31",
+          "7"
+        ],
+        [
+          "2\n73 37",
+          "36"
+        ]
+      ]
+    },
+    {
+      "id": "812E",
+      "contest_id": "812",
+      "index": "E",
+      "title": "Sagheer and Apple Tree",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/812/E",
+      "brief": "In a same-parity-depth apple tree game, count unordered swaps (u, v) that let second player Sagheer win.",
+      "story": "Sagheer is playing a game with his best friend Soliman. He brought a tree with n nodes numbered from 1 to n and rooted at node 1. The i-th node has ai apples. This tree has a special property: the lengths of all paths from the root to any leaf have the same parity (i.e. all paths have even length or all paths have odd length).\n\nSagheer and Soliman will take turns to play. Soliman will make the first move. The player who can't make a move loses.\n\nIn each move, the current player will pick a single node, take a non-empty subset of apples from it and do one of the following two things:\n\n1. eat the apples, if the node is a leaf. 2. move the apples to one of the children, if the node is non-leaf.\n\nBefore Soliman comes to start playing, Sagheer will make exactly one change to the tree. He will pick two different nodes u and v and swap the apples of u with the apples of v.…",
+      "input": "The first line will contain one integer n (2 ≤ n ≤ 10⁵) — the number of nodes in the apple tree.\n\nThe second line will contain n integers a1, a2, ..., an (1 ≤ ai ≤ 10⁷) — the number of apples on each node of the tree.\n\nThe third line will contain n - 1 integers p2, p3, ..., pn (1 ≤ pi ≤ n) — the parent of each node of the tree. Node i has parent pi (for 2 ≤ i ≤ n). Node 1 is the root of the tree.…",
+      "output": "On a single line, print the number of different pairs of nodes (u, v), u ≠ v such that if they start playing after swapping the apples of both nodes, Sagheer will win the game. (u, v) and (v, u) are considered to be the same pair.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n2 2 3\n1 1",
+          "1"
+        ],
+        [
+          "3\n1 2 3\n1 1",
+          "0"
+        ],
+        [
+          "8\n7 2 2 5 4 3 1 1\n1 1 1 4 4 5 6",
+          "4"
+        ]
+      ]
+    },
+    {
+      "id": "1046I",
+      "contest_id": "1046",
+      "index": "I",
+      "title": "Say Hello",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1046/I",
+      "brief": "Two friends move piecewise-linearly; count greetings triggered at distance ≤ d₁ after exceeding d₂.",
+      "story": "Two friends are travelling through Bubble galaxy. They say \"Hello!\" via signals to each other if their distance is smaller or equal than d_1 and\n\n- it's the first time they speak to each other or - at some point in time after their last talk their distance was greater than d_2.\n\nWe need to calculate how many times friends said \"Hello!\" to each other. For N moments, you'll have an array of points for each friend representing their positions at that moment. A person can stay in the same position between two moments in time, but if a person made a move we assume this movement as movement with constant speed in constant direction.",
+      "input": "The first line contains one integer number N (2 ≤ N ≤ 100 000) representing number of moments in which we captured positions for two friends.\n\nThe second line contains two integer numbers d_1 and d_2 (0 < d_1 < d_2 < 1000).\n\nThe next N lines contains four integer numbers A_x,A_y,B_x,B_y (0 ≤ A_x, A_y, B_x, B_y ≤ 1000) representing coordinates of friends A and B in each captured moment.",
+      "output": "Output contains one integer number that represents how many times friends will say \"Hello!\" to each other.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n2 5\n0 0 0 10\n5 5 5 6\n5 0 10 5\n14 7 10 5",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1575B",
+      "contest_id": "1575",
+      "index": "B",
+      "title": "Building an Amusement Park",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry"
+      ],
+      "ms": 5000,
+      "mb": 512,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/1575/B",
+      "brief": "Find the minimum radius of a circle touching the origin that encloses at least k of n given points.",
+      "story": "Mr. Chanek lives in a city represented as a plane. He wants to build an amusement park in the shape of a circle of radius r. The circle must touch the origin (point (0, 0)).\n\nThere are n bird habitats that can be a photo spot for the tourists in the park. The i-th bird habitat is at point p_i = (x_i, y_i).\n\nFind the minimum radius r of a park with at least k bird habitats inside.\n\nA point is considered to be inside the park if and only if the distance between p_i and the center of the park is less than or equal to the radius of the park. Note that the center and the radius of the park do not need to be integers.\n\nIn this problem, it is guaranteed that the given input always has a solution with r ≤ 2 · 10⁵.",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 10⁵, 1 ≤ k ≤ n) — the number of bird habitats in the city and the number of bird habitats required to be inside the park.\n\nThe i-th of the next n lines contains two integers x_i and y_i (0 ≤ |x_i|, |y_i| ≤ 10⁵) — the position of the i-th bird habitat.",
+      "output": "Output a single real number r denoting the minimum radius of a park with at least k bird habitats inside. It is guaranteed that the given input always has a solution with r ≤ 2 · 10⁵.\n\nYour answer is considered correct if its absolute or relative error does not exceed 10⁻⁴.…",
+      "samples": 2,
+      "tests": [
+        [
+          "8 4\n-3 1\n-4 4\n1 5\n2 2\n2 -2\n-2 -4\n-1 -1\n-6 0",
+          "3.1622776589"
+        ],
+        [
+          "1 1\n0 0",
+          "0.0000000000"
+        ]
+      ]
+    },
+    {
+      "id": "1942E",
+      "contest_id": "1942",
+      "index": "E",
+      "title": "Farm Game",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 8,
+      "tags": [
+        "combinatorics",
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1942/E",
+      "brief": "Count alternating placements of n cows each on [1, l] where Farmer John wins the push-and-pull game, mod 998244353.",
+      "story": "Farmer Nhoj has brought his cows over to Farmer John's farm to play a game! FJ's farm can be modeled by a number line with walls at points 0 and l + 1. On the farm, there are 2n cows, with n of the cows belonging to FJ and the other n belonging to FN. They place each of their cows at a distinct point, and no two FJ's cows nor FN's cows are adjacent. Two cows are adjacent if there are no other cows between them.\n\nFormally, if a_1, a_2, …, a_n represents the positions of FJ's cows and b_1, b_2, …, b_n represents the positions of FN's cows, then either 0 < a_1 < b_1 < a_2 < b_2 < … < a_n < b_n < l + 1 or 0 < b_1 < a_1 < b_2 < a_2 < … < b_n < a_n < l + 1.…",
+      "input": "The first line contains t (1 ≤ t ≤ 10⁴) — the number of test cases.\n\nEach test case contains two integers l and n (2 ≤ l ≤ 10⁶, 1 ≤ n ≤ ⌊ l/2 ⌋) — the length of the number line and the number of cows each farmer will place.\n\nIt is guaranteed the sum of l over all test cases does not exceed 10⁶.",
+      "output": "For each test case output an integer: the number of game configurations where Farmer John wins if both farmers play optimally, modulo 998 244 353.",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n2 1\n3 1\n420 69",
+          "0\n2\n870279412"
+        ]
+      ]
+    },
+    {
+      "id": "32E",
+      "contest_id": "32",
+      "index": "E",
+      "title": "Hide-and-Seek",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/32/E",
+      "brief": "Determine if Victor can see Peter directly or via a double-sided mirror segment without being blocked by a wall.",
+      "story": "Victor and Peter are playing hide-and-seek. Peter has hidden, and Victor is to find him. In the room where they are playing, there is only one non-transparent wall and one double-sided mirror. Victor and Peter are points with coordinates (xv, yv) and (xp, yp) respectively. The wall is a segment joining points with coordinates (xw, 1, yw, 1) and (xw, 2, yw, 2), the mirror — a segment joining points (xm, 1, ym, 1) and (xm, 2, ym, 2).\n\nIf an obstacle has a common point with a line of vision, it's considered, that the boys can't see each other with this line of vision. If the mirror has a common point with the line of vision, it's considered, that the boys can see each other in the mirror, i.e. reflection takes place. The reflection process is governed by laws of physics — the angle of incidence is equal to the angle of reflection.…",
+      "input": "The first line contains two numbers xv and yv — coordinates of Victor.\n\nThe second line contains two numbers xp and yp — coordinates of Peter.\n\nThe third line contains 4 numbers xw, 1, yw, 1, xw, 2, yw, 2 — coordinates of the wall.\n\nThe forth line contains 4 numbers xm, 1, ym, 1, xm, 2, ym, 2 — coordinates of the mirror.…",
+      "output": "Output YES, if Victor can see Peter without leaving the initial spot. Otherwise output NO.",
+      "samples": 3,
+      "tests": [
+        [
+          "-1 3\n1 3\n0 2 0 4\n0 0 0 1",
+          "NO"
+        ],
+        [
+          "0 0\n1 1\n0 1 1 0\n-100 -100 -101 -101",
+          "NO"
+        ],
+        [
+          "0 0\n1 1\n0 1 1 0\n-1 1 1 3",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "119E",
+      "contest_id": "119",
+      "index": "E",
+      "title": "Alternative Reality",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/119/E",
+      "brief": "On each query plane through the origin, find the minimum equal sphere radius enclosing n 3D points tangent to the plane.",
+      "story": "In the year of 3000 travelling around parallel realities became a routine thing. However one has to take into consideration that travelling like that is highly dangerous as you never know beforehand where you're gonna get...\n\nLittle Vasya, for instance, found himself in a gaming reality and now he has to successfully complete all levels of a very weird game to get back. The gaming reality is a three-dimensional space where n points are given. The game has m levels and at the beginning of the i-th level the player is positioned at some plane Qi that passes through the origin. On each level Vasya has to use special robots to construct and activate n powerful energy spheres of the equal radius with centers at the given points. The player chooses the radius of the spheres himself.…",
+      "input": "The first line contains two integers n and m (1 ≤ n ≤ 900, 1 ≤ m ≤ 100) — the number of energetic spheres and the number of levels in the game correspondingly.\n\nEach of the following n lines contains three integers xi, yi, zi (0 ≤ xi, yi, zi ≤ 10⁴) — the coordinates of the center of the i-th sphere. Assume that these points do not change their positions throughout the game.…",
+      "output": "Print m numbers, one per line: the i-th line should contain the minimum sum of money needed to complete the i-th level. The absolute or relative error should not exceed 10⁻⁶.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 1\n0 0 0\n0 1 0\n1 0 0\n1 1 0\n0 0 1",
+          "0.7071067812"
+        ],
+        [
+          "5 3\n0 1 0\n1 0 1\n1 2 1\n2 0 1\n1 3 0\n1 1 1\n1 2 3\n3 0 3",
+          "1.6329931619\n1.6366341768\n1.5411035007"
+        ],
+        [
+          "2 1\n0 20 0\n0 0 0\n0 10 0",
+          "0.0000000000"
+        ]
+      ]
+    },
+    {
+      "id": "154D",
+      "contest_id": "154",
+      "index": "D",
+      "title": "Flatland Fencing",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/154/D",
+      "brief": "Two fencers step by [a, b] on 1D line toward each other; determine FIRST (with winning move), SECOND, or DRAW.",
+      "story": "The King of Flatland will organize a knights' tournament! The winner will get half the kingdom and the favor of the princess of legendary beauty and wisdom. The final test of the applicants' courage and strength will be a fencing tournament. The tournament is held by the following rules: the participants fight one on one, the winner (or rather, the survivor) transfers to the next round.\n\nBefore the battle both participants stand at the specified points on the Ox axis with integer coordinates. Then they make moves in turn. The first participant moves first, naturally. During a move, the first participant can transfer from the point x to any integer point of the interval [x + a; x + b]. The second participant can transfer during a move to any integer point of the interval [x - b; x - a].…",
+      "input": "The first line contains four space-separated integers — x1, x2, a and b (x1 ≠ x2, a ≤ b, - 10⁹ ≤ x1, x2, a, b ≤ 10⁹) — coordinates of the points where the first and the second participant start, and the numbers that determine the players' moves, correspondingly.",
+      "output": "On the first line print the outcome of the battle as \"FIRST\" (without the quotes), if both players play optimally and the first player wins. Print \"SECOND\" (without the quotes) if the second player wins and print \"DRAW\" (without the quotes), if nobody is able to secure the victory.…",
+      "samples": 3,
+      "tests": [
+        [
+          "0 2 0 4",
+          "FIRST\n2"
+        ],
+        [
+          "0 2 1 1",
+          "SECOND"
+        ],
+        [
+          "0 2 0 1",
+          "DRAW"
+        ]
+      ]
+    },
+    {
+      "id": "198C",
+      "contest_id": "198",
+      "index": "C",
+      "title": "Delivering Carcinogen",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/198/C",
+      "brief": "Find the minimum time for a ship of speed v to intercept an orbiting planet without entering the star's radius r.",
+      "story": "Qwerty the Ranger arrived to the Diatar system with a very important task. He should deliver a special carcinogen for scientific research to planet Persephone. This is urgent, so Qwerty has to get to the planet as soon as possible. A lost day may fail negotiations as nobody is going to pay for an overdue carcinogen.\n\nYou can consider Qwerty's ship, the planet Persephone and the star Diatar points on a plane. Diatar is located in the origin of coordinate axes — at point (0, 0). Persephone goes round Diatar along a circular orbit with radius R in the counter-clockwise direction at constant linear speed vp (thus, for instance, a full circle around the star takes 2πR/v_p of time). At the initial moment of time Persephone is located at point (xp, yp).…",
+      "input": "The first line contains space-separated integers xp, yp and vp ( - 10⁴ ≤ xp, yp ≤ 10⁴, 1 ≤ vp < 10⁴) — Persephone's initial position and the speed at which it goes round Diatar.\n\nThe second line contains space-separated integers x, y, v and r ( - 10⁴ ≤ x, y ≤ 10⁴, 1 < v ≤ 10⁴, 1 ≤ r ≤ 10⁴) — The intial position of Qwerty's ship, its maximum speed and the minimum safe distance to star Diatar.…",
+      "output": "Print a single real number — the minimum possible delivery time. The answer will be considered valid if its absolute or relative error does not exceed 10⁻⁶.",
+      "samples": 2,
+      "tests": [
+        [
+          "10 0 1\n-10 0 2 8",
+          "9.584544103"
+        ],
+        [
+          "50 60 10\n50 60 20 40",
+          "0.000000000"
+        ]
+      ]
+    },
+    {
+      "id": "277C",
+      "contest_id": "277",
+      "index": "C",
+      "title": "Game",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/277/C",
+      "brief": "Players cut along integer grid segments of an n × m sheet until unit squares; find a winning first cut or SECOND.",
+      "story": "Two players play the following game. Initially, the players have a knife and a rectangular sheet of paper, divided into equal square grid cells of unit size. The players make moves in turn, the player who can't make a move loses. In one move, a player can take the knife and cut the paper along any segment of the grid line (not necessarily from border to border). The part of the paper, that touches the knife at least once, is considered cut. There is one limit not to turn the game into an infinite cycle: each move has to cut the paper, that is the knife has to touch the part of the paper that is not cut before.\n\nObviously, the game ends when the entire sheet is cut into 1 × 1 blocks. During the game, the pieces of the sheet are not allowed to move. It is also prohibited to cut along the border. The coordinates of the ends of each cut must be integers.…",
+      "input": "The first line contains three integers n, m, k (1 ≤ n, m ≤ 10⁹, 0 ≤ k ≤ 10⁵) — the sizes of the piece of paper and the number of cuts. Then follow k lines, each containing 4 integers xbi, ybi, xei, yei (0 ≤ xbi, xei ≤ n, 0 ≤ ybi, yei ≤ m) — the coordinates of the ends of the existing cuts.\n\nIt is guaranteed that each cut has a non-zero length, is either vertical or horizontal and doesn't go along the sheet border.…",
+      "output": "If the second player wins, print \"SECOND\". Otherwise, in the first line print \"FIRST\", and in the second line print any winning move of the first player (the coordinates of the cut ends, follow input format to print them).",
+      "samples": 2,
+      "tests": [
+        [
+          "2 1 0",
+          "FIRST\n1 0 1 1"
+        ],
+        [
+          "2 2 4\n0 1 2 1\n0 1 2 1\n1 2 1 0\n1 1 1 2",
+          "SECOND"
+        ]
+      ]
+    },
+    {
+      "id": "605C",
+      "contest_id": "605",
+      "index": "C",
+      "title": "Freelancer's Dreams",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/605/C",
+      "brief": "Find the minimum days of fractional work across n projects earning (aᵢ, bᵢ)/day to reach ≥ p exp and ≥ q dollars.",
+      "story": "Mikhail the Freelancer dreams of two things: to become a cool programmer and to buy a flat in Moscow. To become a cool programmer, he needs at least p experience points, and a desired flat in Moscow costs q dollars. Mikhail is determined to follow his dreams and registered at a freelance site.\n\nHe has suggestions to work on n distinct projects. Mikhail has already evaluated that the participation in the i-th project will increase his experience by ai per day and bring bi dollars per day. As freelance work implies flexible working hours, Mikhail is free to stop working on one project at any time and start working on another project. Doing so, he receives the respective share of experience and money. Mikhail is only trying to become a cool programmer, so he is able to work only on one project at any moment of time.…",
+      "input": "The first line of the input contains three integers n, p and q (1 ≤ n ≤ 100 000, 1 ≤ p, q ≤ 1 000 000) — the number of projects and the required number of experience and money.\n\nEach of the next n lines contains two integers ai and bi (1 ≤ ai, bi ≤ 1 000 000) — the daily increase in experience and daily income for working on the i-th project.",
+      "output": "Print a real value — the minimum number of days Mikhail needs to get the required amount of experience and money. Your answer will be considered correct if its absolute or relative error does not exceed 10⁻⁶.…",
+      "samples": 2,
+      "tests": [
+        [
+          "3 20 20\n6 2\n1 3\n2 6",
+          "5.000000000000000"
+        ],
+        [
+          "4 1 1\n2 3\n3 2\n2 3\n3 2",
+          "0.400000000000000"
+        ]
+      ]
+    },
+    {
+      "id": "1016E",
+      "contest_id": "1016",
+      "index": "E",
+      "title": "Rest In The Shades",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/1016/E",
+      "brief": "A point light sweeps across a fence of segments on y = 0; compute each query point's total shaded duration.",
+      "story": "There is a light source on the plane. This source is so small that it can be represented as point. The light source is moving from point (a, s_y) to the (b, s_y) (s_y < 0) with speed equal to 1 unit per second. The trajectory of this light source is a straight segment connecting these two points.\n\nThere is also a fence on OX axis represented as n segments (l_i, r_i) (so the actual coordinates of endpoints of each segment are (l_i, 0) and (r_i, 0)). The point (x, y) is in the shade if segment connecting (x,y) and the current position of the light source intersects or touches with any segment of the fence.\n\nYou are given q points. For each point calculate total time of this point being in the shade, while the light source is moving from (a, s_y) to the (b, s_y).",
+      "input": "First line contains three space separated integers s_y, a and b (-10⁹ ≤ s_y < 0, 1 ≤ a < b ≤ 10⁹) — corresponding coordinates of the light source.\n\nSecond line contains single integer n (1 ≤ n ≤ 2 · 10⁵) — number of segments in the fence.…",
+      "output": "Print q lines. The i-th line should contain one real number — total time of the i-th point being in the shade, while the light source is moving from (a, s_y) to the (b, s_y). The answer is considered as correct if its absolute of relative error doesn't exceed 10⁻⁶.",
+      "samples": 1,
+      "tests": [
+        [
+          "-3 1 6\n2\n2 4\n6 7\n5\n3 1\n1 3\n6 1\n6 4\n7 6",
+          "5.000000000000000\n3.000000000000000\n0.000000000000000\n1.500000000000000\n2.000000000000000"
+        ]
+      ]
+    },
+    {
+      "id": "1142C",
+      "contest_id": "1142",
+      "index": "C",
+      "title": "U2",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1142/C",
+      "brief": "Count upward parabolas y = x² + bx + c through ≥ 2 given points with no given point strictly above them.",
+      "story": "Recently Vasya learned that, given two points with different x coordinates, you can draw through them exactly one parabola with equation of type y = x² + bx + c, where b and c are reals. Let's call such a parabola an U-shaped one.\n\nVasya drew several distinct points with integer coordinates on a plane and then drew an U-shaped parabola through each pair of the points that have different x coordinates. The picture became somewhat messy, but Vasya still wants to count how many of the parabolas drawn don't have any drawn point inside their internal area. Help Vasya.\n\nThe internal area of an U-shaped parabola is the part of the plane that lies strictly above the parabola when the y axis is directed upwards.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 100 000) — the number of points.\n\nThe next n lines describe the points, the i-th of them contains two integers x_i and y_i — the coordinates of the i-th point. It is guaranteed that all points are distinct and that the coordinates do not exceed 10⁶ by absolute value.",
+      "output": "In the only line print a single integer — the number of U-shaped parabolas that pass through at least two of the given points and do not contain any of the given points inside their internal area (excluding the parabola itself).",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n-1 0\n0 2\n1 0",
+          "2"
+        ],
+        [
+          "5\n1 0\n1 -1\n0 -1\n-1 0\n-1 -1",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "1575M",
+      "contest_id": "1575",
+      "index": "M",
+      "title": "Managing Telephone Poles",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1575/M",
+      "brief": "On an (n + 1) × (m + 1) binary grid, sum the squared Euclidean distance from every cell to its nearest 1.",
+      "story": "Mr. Chanek's city can be represented as a plane. He wants to build a housing complex in the city.\n\nThere are some telephone poles on the plane, which is represented by a grid a of size (n + 1) × (m + 1). There is a telephone pole at (x, y) if a[x, y] = 1.\n\nFor each point (x, y), define S(x, y) as the square of the Euclidean distance between the nearest pole and (x, y). Formally, the square of the Euclidean distance between two points (x_1, y_1) and (x_2, y_2) is (x₂ − x₁)² + (y₂ − y₁)².\n\nTo optimize the building plan, the project supervisor asks you the sum of all S(x, y) for each 0 ≤ x ≤ n and 0 ≤ y ≤ m. Help him by finding the value of ∑ₓ₌₀ⁿ ∑ᵧ₌₀ᵐ S(x, y).",
+      "input": "The first line contains two integers n and m (0 ≤ n, m < 2000) — the size of the grid.\n\nThen (n + 1) lines follow, each containing (m + 1) integers a[i, j] (0 ≤ a[i, j] ≤ 1) — the grid denoting the positions of telephone poles in the plane. There is at least one telephone pole in the given grid.",
+      "output": "Output an integer denoting the value of ∑ₓ₌₀ⁿ ∑ᵧ₌₀ᵐ S(x, y).",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n101\n000\n000",
+          "18"
+        ],
+        [
+          "5 4\n10010\n00000\n01000\n00001\n00100\n00010",
+          "36"
+        ]
+      ]
+    },
+    {
+      "id": "55E",
+      "contest_id": "55",
+      "index": "E",
+      "title": "Very simple problem",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "two pointers"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/55/E",
+      "brief": "For each query point, count triangles of convex n-gon vertices that strictly contain the point.",
+      "story": "You are given a convex polygon. Count, please, the number of triangles that contain a given point in the plane and their vertices are the vertices of the polygon. It is guaranteed, that the point doesn't lie on the sides and the diagonals of the polygon.",
+      "input": "The first line contains integer n — the number of vertices of the polygon (3 ≤ n ≤ 100000). The polygon description is following: n lines containing coordinates of the vertices in clockwise order (integer x and y not greater than 10⁹ by absolute value). It is guaranteed that the given polygon is nondegenerate and convex (no three points lie on the same line).…",
+      "output": "The output should contain t integer numbers, each on a separate line, where i-th number is the answer for the i-th point.\n\nPlease, do not use %lld specificator to read or write 64-bit integers in C++. It is preffered to use cin (also you may use %I64d).",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n5 0\n0 0\n0 5\n5 5\n1\n1 3",
+          "2"
+        ],
+        [
+          "3\n0 0\n0 5\n5 0\n2\n1 1\n10 10",
+          "1\n0"
+        ],
+        [
+          "5\n7 6\n6 3\n4 1\n1 2\n2 4\n4\n3 3\n2 3\n5 5\n4 2",
+          "5\n3\n3\n4"
+        ]
+      ]
+    },
+    {
+      "id": "67E",
+      "contest_id": "67",
+      "index": "E",
+      "title": "Save the City!",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/67/E",
+      "brief": "Count integer points on polygon edge AB from which every vertex of the simple polygon is visible.",
+      "story": "In the town of Aalam-Aara (meaning the Light of the Earth), previously there was no crime, no criminals but as the time progressed, sins started creeping into the hearts of once righteous people. Seeking solution to the problem, some of the elders found that as long as the corrupted part of population was kept away from the uncorrupted part, the crimes could be stopped. So, they are trying to set up a compound where they can keep the corrupted people. To ensure that the criminals don't escape the compound, a watchtower needs to be set up, so that they can be watched.…",
+      "input": "The first line of the test case will consist of the number of vertices n (3 ≤ n ≤ 1000).\n\nNext n lines will contain the coordinates of the vertices in the clockwise order of the polygon. On the i-th line are integers xi and yi (0 ≤ xi, yi ≤ 10⁶) separated by a space.\n\nThe endpoints of the fence AB are the first two points, (x1, y1) and (x2, y2).",
+      "output": "Output consists of a single line containing the number of points where the watchtower can be set up.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n4 8\n8 8\n9 4\n4 0\n0 4",
+          "5"
+        ],
+        [
+          "5\n4 8\n5 8\n5 4\n7 4\n2 2",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "138D",
+      "contest_id": "138",
+      "index": "D",
+      "title": "World of Darkraft",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "games"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/138/D",
+      "brief": "On an L/R/X grid, moves erase diagonal, anti-diagonal, or both rays and split the board; find if Roma wins.",
+      "story": "Recently Roma has become the happy owner of a new game World of Darkraft. This game combines elements of virtually all known genres, and on one of the later stages of the game Roma faced difficulties solving a puzzle.\n\nIn this part Roma fights with a cunning enemy magician. The battle takes place on a rectangular field plaid n × m. Each cell contains one magical character: L, R or X. Initially all the squares of the field are \"active\".\n\nThe players, Roma and enemy magician, take turns. Roma makes the first move. During a move a player selects one of the active cells. Then depending on the image in the character in the cell one of the following actions takes place:…",
+      "input": "The first line contains two space-separated integers n and m (1 ≤ n, m ≤ 20).\n\nNext n lines contain m characters describing the playing field: the j-th character of the i-th line equals to the magical character of the corresponding field square.",
+      "output": "On the first line print \"WIN\" if Roma can win or \"LOSE\" if it is impossible to win considering that the opponent pays optimally.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\nRL\nLR",
+          "LOSE"
+        ],
+        [
+          "2 2\nRR\nRR",
+          "WIN"
+        ]
+      ]
+    },
+    {
+      "id": "220D",
+      "contest_id": "220",
+      "index": "D",
+      "title": "Little Elephant and Triangle",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry",
+        "math"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/220/D",
+      "brief": "Count ordered triples of lattice points in [0, w] × [0, h] forming a positive integer-area triangle mod 10⁹ + 7.",
+      "story": "The Little Elephant is playing with the Cartesian coordinates' system. Most of all he likes playing with integer points. The Little Elephant defines an integer point as a pair of integers (x; y), such that 0 ≤ x ≤ w and 0 ≤ y ≤ h. Thus, the Little Elephant knows only (w + 1)·(h + 1) distinct integer points.\n\nThe Little Elephant wants to paint a triangle with vertexes at integer points, the triangle's area must be a positive integer. For that, he needs to find the number of groups of three points that form such triangle. At that, the order of points in a group matters, that is, the group of three points (0;0), (0;2), (2;2) isn't equal to the group (0;2), (0;0), (2;2).\n\nHelp the Little Elephant to find the number of groups of three integer points that form a nondegenerate triangle with integer area.",
+      "input": "A single line contains two integers w and h (1 ≤ w, h ≤ 4000).",
+      "output": "In a single output line print an integer — the remainder of dividing the answer to the problem by 1000000007 (10⁹ + 7).",
+      "samples": 2,
+      "tests": [
+        [
+          "2 1",
+          "36"
+        ],
+        [
+          "2 2",
+          "240"
+        ]
+      ]
+    },
+    {
+      "id": "437E",
+      "contest_id": "437",
+      "index": "E",
+      "title": "The Child and Polygon",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/437/E",
+      "brief": "Count valid triangulations of a given simple polygon modulo 10⁹ + 7.",
+      "story": "This time our child has a simple polygon. He has to find the number of ways to split the polygon into non-degenerate triangles, each way must satisfy the following requirements:\n\n- each vertex of each triangle is one of the polygon vertex; - each side of the polygon must be the side of exactly one triangle; - the area of intersection of every two triangles equals to zero, and the sum of all areas of triangles equals to the area of the polygon; - each triangle must be completely inside the polygon; - each side of each triangle must contain exactly two vertices of the polygon.\n\nThe picture below depicts an example of a correct splitting.\n\nPlease, help the child. Calculate the described number of ways modulo 1000000007 (10⁹ + 7) for him.",
+      "input": "The first line contains one integer n (3 ≤ n ≤ 200) — the number of vertices of the polygon. Then follow n lines, each line containing two integers. The i-th line contains xi, yi (|xi|, |yi| ≤ 10⁷) — the i-th vertex of the polygon in clockwise or counterclockwise order.\n\nIt's guaranteed that the polygon is simple.",
+      "output": "Output the number of ways modulo 1000000007 (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n0 0\n0 1\n1 1\n1 0",
+          "2"
+        ],
+        [
+          "4\n0 0\n1 0\n0 1\n-1 0",
+          "1"
+        ],
+        [
+          "5\n0 0\n1 0\n1 1\n0 1\n-2 -1",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "562E",
+      "contest_id": "562",
+      "index": "E",
+      "title": "Max and Min",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "geometry"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/562/E",
+      "brief": "Players repeatedly add (aᵢ, bᵢ) or subtract (cⱼ, dⱼ) on (x, y); check if Min can force both coordinates negative.",
+      "story": "Two kittens, Max and Min, play with a pair of non-negative integers x and y. As you can guess from their names, kitten Max loves to maximize and kitten Min loves to minimize. As part of this game Min wants to make sure that both numbers, x and y became negative at the same time, and kitten Max tries to prevent him from doing so.\n\nEach kitten has a set of pairs of integers available to it. Kitten Max has n pairs of non-negative integers (ai, bi) (1 ≤ i ≤ n), and kitten Min has m pairs of non-negative integers (cj, dj) (1 ≤ j ≤ m). As kitten Max makes a move, it can take any available pair (ai, bi) and add ai to x and bi to y, and kitten Min can take any available pair (cj, dj) and subtract cj from x and dj from y. Each kitten can use each pair multiple times during distinct moves.…",
+      "input": "The first line contains two integers, n and m (1 ≤ n, m ≤ 100 000) — the number of pairs of numbers available to Max and Min, correspondingly.\n\nThe second line contains two integers x, y (1 ≤ x, y ≤ 10⁹) — the initial values of numbers with which the kittens are playing.\n\nNext n lines contain the pairs of numbers ai, bi (1 ≤ ai, bi ≤ 10⁹) — the pairs available to Max.…",
+      "output": "Print «Max» (without the quotes), if kitten Max wins, or \"Min\" (without the quotes), if kitten Min wins.",
+      "samples": 2,
+      "tests": [
+        [
+          "2 2\n42 43\n2 3\n3 2\n3 10\n10 3",
+          "Min"
+        ],
+        [
+          "1 1\n1 1\n3 4\n1 1",
+          "Max"
+        ]
+      ]
+    },
+    {
+      "id": "1221E",
+      "contest_id": "1221",
+      "index": "E",
+      "title": "Game With String",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1221/E",
+      "brief": "Alice fills length-a and Bob length-b '.' runs with 'X' (a > b); determine whether Alice wins each query.",
+      "story": "Alice and Bob play a game. Initially they have a string s_1, s_2, …, s_n, consisting of only characters . and X. They take alternating turns, and Alice is moving first. During each turn, the player has to select a contiguous substring consisting only of characters . and replaces each of them with X. Alice must select a substing of length a, and Bob must select a substring of length b. It is guaranteed that a > b.\n\nFor example, if s = ...X.. and a = 3, b = 2, then after Alice's move string can turn only into XXXX... And if it's Bob's turn and the string s = ...X.., then after Bob's move the string can turn into XX.X.., .XXX.. or ...XXX.\n\nWhoever is unable to make a move, loses. You have to determine who wins if they both play optimally.\n\nYou have to answer q independent queries.",
+      "input": "The first line contains one integer q (1 ≤ q ≤ 3 · 10⁵) — the number of queries.\n\nThe first line of each query contains two integers a and b (1 ≤ b < a ≤ 3 · 10⁵).\n\nThe second line of each query contains the string s (1 ≤ |s| ≤ 3 · 10⁵), consisting of only characters . and X.\n\nIt is guaranteed that sum of all |s| over all queries not exceed 3 · 10⁵.",
+      "output": "For each test case print YES if Alice can win and NO otherwise.\n\nYou may print every letter in any case you want (so, for example, the strings yEs, yes, Yes and YES will all be recognized as positive answer).",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n3 2\nXX......XX...X\n4 2\nX...X.X..X\n5 3\n.......X..X",
+          "YES\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "1312F",
+      "contest_id": "1312",
+      "index": "F",
+      "title": "Attack on Red Kingdom",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "games",
+        "two pointers"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1312/F",
+      "brief": "Two kings alternate reducing castle defenders by x, y, or z (no consecutive y/z); count winning first attacks.",
+      "story": "The Red Kingdom is attacked by the White King and the Black King!\n\nThe Kingdom is guarded by n castles, the i-th castle is defended by a_i soldiers. To conquer the Red Kingdom, the Kings have to eliminate all the defenders.\n\nEach day the White King launches an attack on one of the castles. Then, at night, the forces of the Black King attack a castle (possibly the same one). Then the White King attacks a castle, then the Black King, and so on. The first attack is performed by the White King.\n\nEach attack must target a castle with at least one alive defender in it. There are three types of attacks:…",
+      "input": "The first line contains one integer t (1 ≤ t ≤ 1000) — the number of test cases.\n\nThen, the test cases follow. Each test case is represented by two lines.\n\nThe first line contains four integers n, x, y and z (1 ≤ n ≤ 3 · 10⁵, 1 ≤ x, y, z ≤ 5).\n\nThe second line contains n integers a_1, a_2, ..., a_n (1 ≤ a_i ≤ 10¹⁸).…",
+      "output": "For each test case, print the answer to it: the number of possible options for the first attack of the White King (or 0, if the Black King can launch the last attack no matter how the White King acts).",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n2 1 3 4\n7 6\n1 1 2 3\n1\n1 1 2 2\n3",
+          "2\n3\n0"
+        ],
+        [
+          "10\n6 5 4 5\n2 3 2 3 1 3\n1 5 2 3\n10\n4 4 2 3\n8 10 8 5\n2 2 1 4\n8 5\n3 5 3 5\n9 2 10\n4 5 5 5\n2 10 4 2\n2 3 1 4\n1 10\n3 1 5 3\n9 8 7\n2 5 4 5\n8 8\n3 5 1 4\n5 5 10",
+          "0\n2\n1\n2\n5\n12\n5\n0\n0\n2"
+        ]
+      ]
+    },
+    {
+      "id": "1468G",
+      "contest_id": "1468",
+      "index": "G",
+      "title": "Hobbits",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 11,
+      "tags": [
+        "binary search",
+        "geometry"
+      ],
+      "ms": 1000,
+      "mb": 512,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/1468/G",
+      "brief": "Find the total polyline length from which a tower Eye at height H above the last vertex has unobstructed line of sight.",
+      "story": "The hobbits Frodo and Sam are carrying the One Ring to Mordor. In order not to be spotted by orcs, they decided to go through the mountains.\n\nThe mountain relief can be represented as a polyline with n points (x_i, y_i), numbered from 1 to n (x_i < x[i + 1] for 1 ≤ i ≤ n - 1). Hobbits start their journey at the point (x_1, y_1) and should reach the point (x_n, y_n) to complete their mission.\n\nThe problem is that there is a tower with the Eye of Sauron, which watches them. The tower is located at the point (x_n, y_n) and has the height H, so the Eye is located at the point (x_n, y_n + H). In order to complete the mission successfully, the hobbits have to wear cloaks all the time when the Sauron Eye can see them, i. e. when there is a direct line from the Eye to the hobbits which is not intersected by the relief.…",
+      "input": "The first line of the input contains two integers n and H (2 ≤ n ≤ 2 · 10⁵; 1 ≤ H ≤ 10⁴) — the number of vertices in polyline and the tower height.\n\nThe next n lines contain two integers x_i, y_i each (0 ≤ x_i ≤ 4 · 10⁵; 0 ≤ y_i ≤ 10⁴) — the coordinates of the polyline vertices. It is guaranteed that x_i < x[i + 1] for 1 ≤ i ≤ n - 1.",
+      "output": "Print one real number — the total distance the hobbits have to walk while wearing cloaks. Your answer will be considered correct if its absolute or relative error does not exceed 10⁻⁶ — formally, if your answer is a, and the jury's answer is b, your answer will be accepted if (|a - b|)/(max(1, b)) ≤ 10⁻⁶.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 10\n10 40\n20 10\n25 30\n30 15\n50 15\n65 30",
+          "70.4034587602"
+        ],
+        [
+          "9 5\n0 0\n5 10\n15 10\n20 0\n25 11\n30 0\n35 10\n50 10\n60 5",
+          "27.2787986124"
+        ],
+        [
+          "2 10000\n0 10000\n400000 0",
+          "400124.9804748512"
+        ]
+      ]
+    }
+  ]
+}

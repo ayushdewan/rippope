@@ -1,0 +1,398 @@
+{
+  "001": {
+    "title": "Loom Greeting",
+    "brief": "Read a single name from standard input and print a formatted Red Hook greeting.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "io", "basics"],
+    "rating": 0,
+    "story": [
+      "Before descending beneath Red Hook Textile Factory, every apprentice calibrates their brass telegraph loom by echoing a welcome banner.",
+      "Read one single-word name S from standard input and print exactly: Welcome to Red Hook, S!"
+    ],
+    "input": "A single line containing one non-empty word S (no spaces).",
+    "output": "Print one line: Welcome to Red Hook, S!",
+    "limits": [
+      [
+        "1 ≤ |S| ≤ 64",
+        "S consists of printable ASCII letters and digits with no spaces"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "Ada",
+        "Welcome to Red Hook, Ada!"
+      ],
+      [
+        "Loom7",
+        "Welcome to Red Hook, Loom7!"
+      ],
+      [
+        "Babbage",
+        "Welcome to Red Hook, Babbage!"
+      ],
+      [
+        "Rippope",
+        "Welcome to Red Hook, Rippope!"
+      ]
+    ],
+    "starters": {
+      "cpp": "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    string name;\n    cin >> name;\n    cout << \"Welcome to Red Hook, \" << name << \"!\\n\";\n    return 0;\n}",
+      "python": "import sys\ninput = sys.stdin.readline\n\ndef solve():\n    name = input().strip()\n    print(f\"Welcome to Red Hook, {name}!\")\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "use std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let name = s.trim();\n    println!(\"Welcome to Red Hook, {}!\", name);\n}",
+      "blood": "namespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let name = (buf.to_str() ?? \"\").trim()\n        let out = std.bytes.Bytes.new()\n        out.push_str(\"Welcome to Red Hook, \")\n        out.push_str(name)\n        out.push_str(\"!\\n\")\n        let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => () }\n        0u8\n    }\n}"
+    }
+  },
+  "002": {
+    "title": "Spindle Sum",
+    "brief": "Read two integers a and b, then print their sum a + b and 64-bit product a * b.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "arithmetic", "64-bit"],
+    "rating": 0,
+    "story": [
+      "Two brass spindles feed thread into the master loom. To balance warp tension, the foreman needs both their combined count and their cross-woven product.",
+      "Read two integers a and b, then print a + b and a * b separated by a single space. Remember that a * b can overflow 32-bit integers."
+    ],
+    "input": "A single line containing two space-separated integers a and b.",
+    "output": "Print two space-separated integers: a + b and a * b.",
+    "limits": [
+      [
+        "-10⁹ ≤ a, b ≤ 10⁹",
+        "the product a * b can reach 10¹⁸ — use 64-bit signed integers"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "3 5",
+        "8 15"
+      ],
+      [
+        "-4 7",
+        "3 -28"
+      ],
+      [
+        "0 999999999",
+        "999999999 0"
+      ],
+      [
+        "1000000000 1000000000",
+        "2000000000 1000000000000000000"
+      ],
+      [
+        "-1000000000 999999999",
+        "-1 -999999999000000000"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #002 — Spindle Sum (64-bit arithmetic)\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long a = 0, b = 0;\n    cin >> a >> b;\n    // TODO: print (a + b) and (a * b) separated by a space\n    (void)a;\n    (void)b;\n    return 0;\n}",
+      "python": "# Red Hook #002 — Spindle Sum (arithmetic)\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    a, b = map(int, input().split())\n    # TODO: print a + b and a * b separated by a space\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #002 — Spindle Sum (64-bit arithmetic)\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let mut it = s.split_whitespace();\n    let _a: i64 = it.next().unwrap().parse().unwrap();\n    let _b: i64 = it.next().unwrap().parse().unwrap();\n    // TODO: print (a + b) and (a * b) separated by a space\n}",
+      "blood": "// Red Hook #002 — Spindle Sum (64-bit arithmetic)\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _input = (buf.to_str() ?? \"\").trim()\n        // TODO: parse a and b (i64), then write (a + b) and (a * b)\n        0u8\n    }\n}"
+    }
+  },
+  "003": {
+    "title": "Shuttle Gate",
+    "brief": "Read a 64-bit integer n and print EVEN if it is divisible by 2, or ODD otherwise.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "conditionals", "modulo"],
+    "rating": 0,
+    "story": [
+      "The Jacquard shuttle switches tracks on every alternating pulse: even pulses route left, odd pulses route right.",
+      "Read a single integer n (which may be negative, zero, or positive) and print EVEN if n is divisible by 2, or ODD otherwise."
+    ],
+    "input": "A single line containing one integer n.",
+    "output": "Print EVEN if n is divisible by 2, or ODD otherwise.",
+    "limits": [
+      [
+        "-10¹⁸ ≤ n ≤ 10¹⁸",
+        "check n % 2 == 0 rather than n % 2 == 1 so negative odd numbers work in C++ and Rust"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "42",
+        "EVEN"
+      ],
+      [
+        "7",
+        "ODD"
+      ],
+      [
+        "0",
+        "EVEN"
+      ],
+      [
+        "-13",
+        "ODD"
+      ],
+      [
+        "-1000000000000000000",
+        "EVEN"
+      ],
+      [
+        "999999999999999999",
+        "ODD"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #003 — Shuttle Gate (conditionals & modulo)\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n = 0;\n    cin >> n;\n    // TODO: print \"EVEN\" if n % 2 == 0, else \"ODD\"\n    (void)n;\n    return 0;\n}",
+      "python": "# Red Hook #003 — Shuttle Gate (conditionals & modulo)\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    n = int(input())\n    # TODO: print \"EVEN\" if n % 2 == 0 else \"ODD\"\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #003 — Shuttle Gate (conditionals & modulo)\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let _n: i64 = s.trim().parse().unwrap();\n    // TODO: print \"EVEN\" if n % 2 == 0 else \"ODD\"\n}",
+      "blood": "// Red Hook #003 — Shuttle Gate (conditionals & modulo)\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _raw = (buf.to_str() ?? \"\").trim()\n        // TODO: parse n and write EVEN or ODD\n        0u8\n    }\n}"
+    }
+  },
+  "004": {
+    "title": "Warp Counter",
+    "brief": "Read n, print the integers 1 through n on one line, and print their total sum on the next.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "loops", "accumulation"],
+    "rating": 0,
+    "story": [
+      "Each warp beam carries threads numbered 1 through n. Before weaving starts, the loom prints every thread index in order and totals their weights.",
+      "Read a positive integer n. Print the numbers 1 2 ... n on the first line, and print their sum 1 + 2 + ... + n on the second line."
+    ],
+    "input": "A single line containing one positive integer n.",
+    "output": "First line: the integers 1 to n separated by single spaces. Second line: the sum of those integers.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 1000",
+        "a single for-loop from 1 to n prints the sequence and accumulates the sum"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "5",
+        "1 2 3 4 5\n15"
+      ],
+      [
+        "1",
+        "1\n1"
+      ],
+      [
+        "10",
+        "1 2 3 4 5 6 7 8 9 10\n55"
+      ],
+      [
+        "15",
+        "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15\n120"
+      ],
+      [
+        "25",
+        "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25\n325"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #004 — Warp Counter (for-loops & accumulation)\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    int n = 0;\n    cin >> n;\n    long long sum = 0;\n    for (int i = 1; i <= n; i++) {\n        // TODO: print i and accumulate sum\n        sum += i;\n    }\n    (void)sum;\n    return 0;\n}",
+      "python": "# Red Hook #004 — Warp Counter (for-loops & accumulation)\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    n = int(input())\n    # TODO: print 1..n on line 1 and their sum on line 2\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #004 — Warp Counter (for-loops & accumulation)\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let n: u64 = s.trim().parse().unwrap();\n    let mut _sum: u64 = 0;\n    for i in 1..=n {\n        // TODO: collect 1..=n and accumulate sum\n        _sum += i;\n    }\n}",
+      "blood": "// Red Hook #004 — Warp Counter (for-loops & accumulation)\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let n = std.num.parse_u64((buf.to_str() ?? \"\").trim()) ?? 0\n        let sum: u64 = 0\n        for i in 1..n + 1 {\n            sum += i\n        }\n        // TODO: write 1..n on line 1 and sum on line 2\n        let _ = sum\n        0u8\n    }\n}"
+    }
+  },
+  "005": {
+    "title": "Bobbin Maximum",
+    "brief": "Read n integers into a sequence and print both the minimum and maximum values.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "arrays", "iteration"],
+    "rating": 0,
+    "story": [
+      "Tension gauges along the bobbin rack report n signed measurements. An inspector checks both the slackest and tightest threads in one sweep.",
+      "Given n followed by n integers, print the minimum value and the maximum value separated by a space."
+    ],
+    "input": "The first line contains an integer n. The second line contains n space-separated integers a₁, a₂, …, aₙ.",
+    "output": "Print two space-separated integers: the minimum and maximum of the array.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁵",
+        "initialize min and max from the first element a₁ rather than 0"
+      ],
+      [
+        "-10⁹ ≤ aᵢ ≤ 10⁹",
+        "all elements may be negative"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "5\n4 -2 9 1 7",
+        "-2 9"
+      ],
+      [
+        "1\n-42",
+        "-42 -42"
+      ],
+      [
+        "4\n-10 -3 -50 -1",
+        "-50 -1"
+      ],
+      [
+        "6\n1000000000 -1000000000 0 5 -5 42",
+        "-1000000000 1000000000"
+      ],
+      [
+        "8\n7 7 7 7 7 7 7 7",
+        "7 7"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #005 — Bobbin Maximum (arrays & iteration)\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    int n = 0;\n    cin >> n;\n    vector<long long> a(n);\n    for (int i = 0; i < n; i++) cin >> a[i];\n    // TODO: find and print min and max of a\n    return 0;\n}",
+      "python": "# Red Hook #005 — Bobbin Maximum (lists & iteration)\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    n = int(input())\n    a = list(map(int, input().split()))\n    # TODO: print min(a) and max(a)\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #005 — Bobbin Maximum (vectors & iteration)\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let mut it = s.split_whitespace();\n    let n: usize = it.next().unwrap().parse().unwrap();\n    let _a: Vec<i64> = (0..n).map(|_| it.next().unwrap().parse().unwrap()).collect();\n    // TODO: print min and max of a\n}",
+      "blood": "// Red Hook #005 — Bobbin Maximum (arrays & iteration)\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _raw = (buf.to_str() ?? \"\").trim()\n        // TODO: parse n and the array, then write min and max\n        0u8\n    }\n}"
+    }
+  },
+  "006": {
+    "title": "Tapestry Mirror",
+    "brief": "Read a string, then print it reversed on the first line and its length on the second.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "strings", "indexing"],
+    "rating": 0,
+    "story": [
+      "Tapestry punch-cards feed backward on the return pass of the shuttle. Verifying the mirror image and card length prevents miswoven seams.",
+      "Read a single non-empty word S. Print S reversed on the first line, and the length |S| on the second line."
+    ],
+    "input": "A single line containing one non-empty string S without whitespace.",
+    "output": "First line: S reversed. Second line: the integer length of S.",
+    "limits": [
+      [
+        "1 ≤ |S| ≤ 10⁵",
+        "S contains visible ASCII characters with no spaces"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "redhook",
+        "koohder\n7"
+      ],
+      [
+        "A",
+        "A\n1"
+      ],
+      [
+        "racecar",
+        "racecar\n7"
+      ],
+      [
+        "Jacquard1842",
+        "2481drauqcaJ\n12"
+      ],
+      [
+        "abracadabra",
+        "arbadacarba\n11"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #006 — Tapestry Mirror (strings & indexing)\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    string s;\n    cin >> s;\n    // TODO: reverse s, print it, then print s.size()\n    (void)s;\n    return 0;\n}",
+      "python": "# Red Hook #006 — Tapestry Mirror (strings & slicing)\nimport sys\ninput = sys.stdin.readline\n\ndef solve():\n    s = input().strip()\n    # TODO: print s reversed, then len(s)\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #006 — Tapestry Mirror (strings & indexing)\nuse std::io::{self, Read};\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let _word = s.trim();\n    // TODO: print word reversed, then word.len()\n}",
+      "blood": "// Red Hook #006 — Tapestry Mirror (strings & indexing)\nnamespace solution\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _word = (buf.to_str() ?? \"\").trim()\n        // TODO: write word reversed on line 1, then word.len() on line 2\n        0u8\n    }\n}"
+    }
+  },
+  "007": {
+    "title": "Dye Multiplier",
+    "brief": "Read n pairs (a, b) and print gcd(a, b) for each pair using the Euclidean algorithm.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "functions", "math"],
+    "rating": 0,
+    "story": [
+      "In the dye room, indigo and madder vats are mixed in exact integer ratios. Reducing each pair (a, b) starts by finding their greatest common divisor.",
+      "Write a helper function gcd(a, b) using Euclid's loop (while b != 0: a, b = b, a % b) and print gcd(a, b) for each of the n input pairs."
+    ],
+    "input": "The first line contains an integer n. Each of the next n lines contains two positive integers a and b.",
+    "output": "Print n lines, where the i-th line is gcd(a, b) for the i-th pair.",
+    "limits": [
+      [
+        "1 ≤ n ≤ 10⁴",
+        "trial division is too slow — Euclid's algorithm takes O(log min(a, b)) steps"
+      ],
+      [
+        "1 ≤ a, b ≤ 10¹⁸",
+        "use 64-bit integers"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "3\n12 18\n7 13\n100 25",
+        "6\n1\n25"
+      ],
+      [
+        "2\n48 18\n1 1",
+        "6\n1"
+      ],
+      [
+        "3\n270 192\n1071 462\n999999937 999999937",
+        "6\n21\n999999937"
+      ],
+      [
+        "3\n1000000000000000000 750000000000000000\n987654321012345678 123456789098765432\n17 51",
+        "250000000000000000\n2\n17"
+      ],
+      [
+        "4\n89 55\n144 233\n36 60\n81 27",
+        "1\n1\n12\n27"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #007 — Dye Multiplier (functions & Euclidean GCD)\n#include <bits/stdc++.h>\nusing namespace std;\n\nlong long my_gcd(long long a, long long b) {\n    while (b != 0) {\n        long long t = a % b;\n        a = b;\n        b = t;\n    }\n    return a;\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    int n = 0;\n    cin >> n;\n    for (int i = 0; i < n; i++) {\n        long long a = 0, b = 0;\n        cin >> a >> b;\n        // TODO: print my_gcd(a, b)\n        (void)my_gcd(a, b);\n    }\n    return 0;\n}",
+      "python": "# Red Hook #007 — Dye Multiplier (functions & Euclidean GCD)\nimport sys\ninput = sys.stdin.readline\n\ndef my_gcd(a: int, b: int) -> int:\n    while b != 0:\n        a, b = b, a % b\n    return a\n\ndef solve():\n    n = int(input())\n    for _ in range(n):\n        a, b = map(int, input().split())\n        # TODO: print my_gcd(a, b)\n        pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #007 — Dye Multiplier (functions & Euclidean GCD)\nuse std::io::{self, Read};\n\nfn my_gcd(mut a: u64, mut b: u64) -> u64 {\n    while b != 0 {\n        let t = a % b;\n        a = b;\n        b = t;\n    }\n    a\n}\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let mut it = s.split_whitespace();\n    let n: usize = it.next().unwrap().parse().unwrap();\n    for _ in 0..n {\n        let a: u64 = it.next().unwrap().parse().unwrap();\n        let b: u64 = it.next().unwrap().parse().unwrap();\n        // TODO: print my_gcd(a, b)\n        let _ = my_gcd(a, b);\n    }\n}",
+      "blood": "// Red Hook #007 — Dye Multiplier (functions & Euclidean GCD)\nnamespace solution\n\nfn my_gcd(a: u64, b: u64) -> u64 {\n    let x = a\n    let y = b\n    while y != 0 {\n        let t = x % y\n        x = y\n        y = t\n    }\n    x\n}\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let _raw = (buf.to_str() ?? \"\").trim()\n        let _ = my_gcd(12, 18)\n        // TODO: read n pairs and print my_gcd(a, b) for each\n        0u8\n    }\n}"
+    }
+  },
+  "008": {
+    "title": "Nested Lace",
+    "brief": "Read n (0 ≤ n ≤ 30) and print the n-th Fibonacci number F(n) via recursion or memoization.",
+    "stratum": "Syntax Looms",
+    "tags": ["syntax", "recursion", "memoization"],
+    "rating": 0,
+    "story": [
+      "Delicate bobbin lace repeats a two-step branching motif: layer 0 has 0 crossings, layer 1 has 1, and every deeper layer combines the two before it: F(n) = F(n - 1) + F(n - 2).",
+      "Given an integer n (0 ≤ n ≤ 30), compute and print the n-th Fibonacci number F(n)."
+    ],
+    "input": "A single line containing one integer n.",
+    "output": "Print a single integer: F(n), where F(0) = 0, F(1) = 1, and F(k) = F(k - 1) + F(k - 2) for k ≥ 2.",
+    "limits": [
+      [
+        "0 ≤ n ≤ 30",
+        "F(30) = 832040 fits comfortably in 32-bit integers; memoization keeps recursion O(n)"
+      ]
+    ],
+    "samples": 2,
+    "tests": [
+      [
+        "6",
+        "8"
+      ],
+      [
+        "0",
+        "0"
+      ],
+      [
+        "1",
+        "1"
+      ],
+      [
+        "10",
+        "55"
+      ],
+      [
+        "20",
+        "6765"
+      ],
+      [
+        "30",
+        "832040"
+      ]
+    ],
+    "starters": {
+      "cpp": "// Red Hook #008 — Nested Lace (recursion & memoization)\n#include <bits/stdc++.h>\nusing namespace std;\n\nlong long fib(int n, vector<long long>& memo) {\n    if (n <= 1) return n;\n    if (memo[n] != -1) return memo[n];\n    return memo[n] = fib(n - 1, memo) + fib(n - 2, memo);\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    int n = 0;\n    cin >> n;\n    vector<long long> memo(n + 1, -1);\n    // TODO: print fib(n, memo)\n    (void)fib(n, memo);\n    return 0;\n}",
+      "python": "# Red Hook #008 — Nested Lace (recursion & memoization)\nimport sys\nfrom functools import lru_cache\ninput = sys.stdin.readline\n\n@lru_cache(maxsize=None)\ndef fib(n: int) -> int:\n    if n <= 1:\n        return n\n    return fib(n - 1) + fib(n - 2)\n\ndef solve():\n    n = int(input())\n    # TODO: print fib(n)\n    pass\n\nif __name__ == \"__main__\":\n    solve()",
+      "rust": "// Red Hook #008 — Nested Lace (recursion & memoization)\nuse std::io::{self, Read};\n\nfn fib(n: usize, memo: &mut [i64]) -> i64 {\n    if n <= 1 { return n as i64; }\n    if memo[n] != -1 { return memo[n]; }\n    memo[n] = fib(n - 1, memo) + fib(n - 2, memo);\n    memo[n]\n}\n\nfn main() {\n    let mut s = String::new();\n    io::stdin().read_to_string(&mut s).unwrap();\n    let n: usize = s.trim().parse().unwrap();\n    let mut memo = vec![-1i64; n + 1];\n    // TODO: print fib(n, &mut memo)\n    let _ = fib(n, &mut memo);\n}",
+      "blood": "// Red Hook #008 — Nested Lace (recursion & memoization)\nnamespace solution\n\nfn fib(n: u64) -> u64 {\n    if n <= 1 {\n        n\n    } else {\n        fib(n - 1) + fib(n - 2)\n    }\n}\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n        let buf = std.bytes.Bytes.new()\n        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }\n        let n = std.num.parse_u64((buf.to_str() ?? \"\").trim()) ?? 0\n        let _ = fib(n)\n        // TODO: write fib(n) to stdout\n        0u8\n    }\n}"
+    }
+  }
+}

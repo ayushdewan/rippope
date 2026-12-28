@@ -2,6 +2,7 @@
 """Builds pkg/content/packs_data.blood, the problems the game has, from the folders in tools/packs.
 
 usage: tools/build_pack.py                         build from what is here
+       tools/build_pack.py --assemble-cf           merge tools/packs/codeforces/curated/curated_*.json, then build
        tools/build_pack.py --check examples.json   also compare the reference solutions with {task: [[input, output]]}
        tools/build_pack.py --fetch cses            first get the task index from the site again
 
@@ -24,6 +25,11 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKS = ROOT / "tools" / "packs"
 OUT = ROOT / "pkg" / "content" / "packs_data.blood"
+
+PACK_ORDER = ["redhook", "cses", "codeforces"]
+ROOMS_PER_FLOOR = 8
+MAX_PACKS_DATA_BYTES = 1_750_000
+ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
 
 
 def get(url):
@@ -68,52 +74,392 @@ def trials_of(folder):
 
 def tidy(problem):
     """Leaves out what is empty; the app has the same defaults."""
-    return {k: v for k, v in problem.items() if v not in ("", [], None)}
+    out = {}
+    for k, v in problem.items():
+        if v in ("", [], None):
+            continue
+        if k in ("rating", "samples") and v == 0:
+            continue
+        out[k] = v
+    return out
+
+
+def clean_inline(text, max_len=None):
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if max_len and len(text) > max_len:
+        cut = text[: max_len - 1].rsplit(" ", 1)[0].rstrip(" ,;:")
+        text = (cut if len(cut) > max_len // 2 else text[: max_len - 1].rstrip()) + "…"
+    return text
+
+
+def clean_paragraphs(raw, max_total=720, max_paras=3):
+    if isinstance(raw, list):
+        paras = [re.sub(r"\s+", " ", str(p)).strip() for p in raw if str(p).strip()]
+    elif isinstance(raw, str):
+        paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n+", raw) if p.strip()]
+    else:
+        paras = []
+    out, used = [], 0
+    for para in paras[:max_paras]:
+        remain = max_total - used
+        if remain < 48:
+            break
+        if len(para) > remain:
+            para = clean_inline(para, remain)
+        out.append(para)
+        used += len(para)
+    return out
+
+
+def split_cf_id(pid):
+    m = re.match(r"^(\d+)([A-Z][A-Z0-9]*)$", pid)
+    if not m:
+        return (10**9, pid)
+    return (int(m.group(1)), m.group(2))
+
+
+def cf_band_for(chapter_id, median_rating):
+    if chapter_id == 12:
+        if median_rating < 2200:
+            return "CF 2000–2100"
+        if median_rating < 2400:
+            return "CF 2200–2300"
+        return "CF 2400+"
+    if median_rating < 1200:
+        return "CF 800–1100"
+    if median_rating < 1600:
+        return "CF 1200–1500"
+    if median_rating < 2000:
+        return "CF 1600–1900"
+    return "CF 2000+"
+
+
+def floor_slices(total):
+    """Exact mirror of campaign.build_floors for one chapter."""
+    if total == 0:
+        return []
+    levels = (total + ROOMS_PER_FLOOR - 1) // ROOMS_PER_FLOOR
+    slices = []
+    first = 0
+    for depth in range(levels):
+        count = total // levels + (1 if depth < total % levels else 0)
+        slices.append((first, count))
+        first += count
+    return slices
+
+
+def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
+    """Merges tools/packs/codeforces/curated/curated_01..12.json into tools/packs/codeforces/."""
+    districts_doc = json.loads((PACKS / "london_districts.json").read_text())
+    cf_districts = [d for d in districts_doc["districts"] if 1 <= int(d["chapter"]) <= 12]
+    cf_districts.sort(key=lambda d: int(d["chapter"]))
+    assert [int(d["chapter"]) for d in cf_districts] == list(range(1, 13)), "london_districts.json must define chapters 1..12"
+
+    cf_dir = PACKS / "codeforces"
+    curated_dir = cf_dir / "curated"
+    curated_files = [curated_dir / f"curated_{i:02d}.json" for i in range(1, 13)]
+    missing = [f.name for f in curated_files if not f.exists()]
+    if missing:
+        sys.exit(f"Missing curated Codeforces shards: {', '.join(missing)}")
+
+    # Deduplicate by normalized CF ID, keeping the richer entry.
+    by_id = {}
+    raw_total = 0
+    for shard_idx, path in enumerate(curated_files, start=1):
+        data = json.loads(path.read_text())
+        default_district = shard_idx
+        if isinstance(data, dict):
+            default_district = int(data.get("district_id") or shard_idx)
+            items = data.get("problems", [])
+        elif isinstance(data, list):
+            items = data
+        else:
+            sys.exit(f"Unexpected JSON root in {path}")
+        for raw in items:
+            raw_total += 1
+            pid = re.sub(r"[^A-Za-z0-9]", "", str(raw.get("id", ""))).upper()
+            if not re.match(r"^\d+[A-Z][A-Z0-9]*$", pid):
+                continue
+            district_id = int(raw.get("district_id") or default_district)
+            if not (1 <= district_id <= 12):
+                district_id = default_district
+            title = clean_inline(raw.get("title", ""), 120)
+            title = re.sub(r"^[A-Z]\d?\.\s+", "", title).strip()
+            if not title:
+                continue
+            try:
+                rating = int(round(float(raw.get("rating") or 1200)))
+            except (TypeError, ValueError):
+                rating = 1200
+            rating = max(800, min(3500, rating))
+            try:
+                ms = int(round(float(raw.get("ms") or 2000)))
+            except (TypeError, ValueError):
+                ms = 2000
+            ms = max(500, min(15000, ms))
+            try:
+                mb = int(round(float(raw.get("mb") or 256)))
+            except (TypeError, ValueError):
+                mb = 256
+            mb = max(64, min(1024, mb))
+
+            raw_tags = raw.get("tags") or []
+            tags = []
+            for t in raw_tags:
+                s = clean_inline(t, 28).lower()
+                if s and s not in tags:
+                    tags.append(s)
+                if len(tags) == 4:
+                    break
+
+            brief = clean_inline(raw.get("brief", ""), 150)
+            story_src = raw.get("story") if raw.get("story") is not None else raw.get("statement_snippet", "")
+            story = clean_paragraphs(story_src, max_total=max_story_chars, max_paras=3)
+            inp_desc = clean_inline(raw.get("input") or raw.get("input_format") or "", max_io_chars)
+            out_desc = clean_inline(raw.get("output") or raw.get("output_format") or "", max_io_chars)
+
+            tests = []
+            for tc in (raw.get("tests") or []):
+                if isinstance(tc, (list, tuple)) and len(tc) >= 2:
+                    t_in = str(tc[0]).strip()
+                    t_out = str(tc[1]).strip()
+                    if t_in and t_out and len(t_in) <= 450 and len(t_out) <= 450:
+                        tests.append([t_in, t_out])
+                if len(tests) == max_tests:
+                    break
+            if len(tests) >= 2:
+                raw_samples = int(raw.get("samples") or 1)
+                samples = min(max(1, raw_samples), len(tests) - 1)
+            elif len(tests) == 1:
+                samples = 1
+            else:
+                samples = 0
+
+            rec = {
+                "id": pid,
+                "district_id": district_id,
+                "title": title,
+                "rating": rating,
+                "tags": tags,
+                "ms": ms,
+                "mb": mb,
+                "brief": brief,
+                "story": story,
+                "input": inp_desc,
+                "output": out_desc,
+                "samples": samples,
+                "tests": tests,
+            }
+            score = (len(tests), len(story), len(brief), len(tags))
+            prev = by_id.get(pid)
+            if prev is None or score > prev[0]:
+                by_id[pid] = (score, rec)
+
+    # Group by district 1..12, sort ascending by (rating, contest, index), and assign per-floor strata.
+    per_district = {ch: [] for ch in range(1, 13)}
+    for _, rec in by_id.values():
+        per_district[rec["district_id"]].append(rec)
+
+    index_lines = ["# chapter\tid\ttime limit ms\tmemory limit MB\ttitle"]
+    brief_lines = []
+    written = {}
+
+    print(f"codeforces merge: {raw_total} raw -> {len(by_id)} unique problems across 12 districts")
+    for ch in range(1, 13):
+        probs = per_district[ch]
+        probs.sort(key=lambda r: (r["rating"], split_cf_id(r["id"])))
+        slices = floor_slices(len(probs))
+        bands = []
+        for first, count in slices:
+            chunk = probs[first : first + count]
+            mid = chunk[len(chunk) // 2]["rating"]
+            bands.append(cf_band_for(ch, mid))
+        band_totals = {}
+        for b in bands:
+            band_totals[b] = band_totals.get(b, 0) + 1
+        band_seen = {}
+        for (first, count), band in zip(slices, bands):
+            band_seen[band] = band_seen.get(band, 0) + 1
+            if band_totals[band] > 1:
+                idx = band_seen[band] - 1
+                suffix = ROMAN[idx] if idx < len(ROMAN) else str(band_seen[band])
+                stratum = f"{band} {suffix}"
+            else:
+                stratum = band
+            for rec in probs[first : first + count]:
+                rec["stratum"] = stratum
+
+        local_ch = ch - 1
+        for rec in probs:
+            pid = rec["id"]
+            index_lines.append(f"{local_ch}\t{pid}\t{rec['ms']}\t{rec['mb']}\t{rec['title']}")
+            if rec["brief"]:
+                brief_lines.append(f"{pid}\t{rec['brief']}")
+            w = {
+                "rating": rec["rating"],
+                "tags": rec["tags"],
+                "stratum": rec["stratum"],
+            }
+            if rec["story"]:
+                w["story"] = rec["story"]
+            if rec["input"]:
+                w["input"] = rec["input"]
+            if rec["output"]:
+                w["output"] = rec["output"]
+            if rec["tests"]:
+                w["samples"] = rec["samples"]
+                w["tests"] = rec["tests"]
+            written[pid] = w
+        rmin = probs[0]["rating"] if probs else 0
+        rmax = probs[-1]["rating"] if probs else 0
+        dtitle = cf_districts[local_ch]["title"]
+        print(f"  ch {ch:2d} ({dtitle}): {len(probs)} problems, {len(slices)} floors, ratings {rmin}–{rmax}")
+
+    pack_json = {
+        "id": "cf",
+        "name": "CF",
+        "site": "codeforces.com",
+        "address": "https://codeforces.com/problemset/problem/{contest}/{index}",
+        "chapters": [
+            {
+                "title": d["topic"],
+                "realm": d["title"],
+                "hue": d["hue"],
+                "foes": d["foes"],
+                "after_chapter": d["after"],
+                "lore": d["lore"],
+            }
+            for d in cf_districts
+        ],
+    }
+
+    (cf_dir / "pack.json").write_text(json.dumps(pack_json, ensure_ascii=False, indent=2) + "\n")
+    (cf_dir / "index.tsv").write_text("\n".join(index_lines) + "\n")
+    (cf_dir / "briefs.tsv").write_text("\n".join(brief_lines) + "\n")
+    (cf_dir / "written.json").write_text(json.dumps(written, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def build(folder, examples):
     pack = json.loads((folder / "pack.json").read_text())
-    titles = [c["title"] for c in pack["chapters"]]
-    chapters = [{
-        "title": c["title"], "realm": c["realm"], "hue": int(c["hue"].lstrip("#"), 16), "foes": c["foes"],
-        **({"after": titles.index(c["after"])} if "after" in c else {}),
-    } for c in pack["chapters"]]
+    cses_strata_path = PACKS / "redhook" / "cses_strata.json"
+    merge_cses_into_redhook = folder.name == "cses" and cses_strata_path.exists()
+
+    if merge_cses_into_redhook:
+        chapters = []
+    else:
+        titles = [c["title"] for c in pack.get("chapters", [])]
+        chapters = []
+        for c in pack.get("chapters", []):
+            ch = {
+                "title": c["title"],
+                "realm": c["realm"],
+                "hue": int(c["hue"].lstrip("#"), 16) if isinstance(c["hue"], str) else int(c["hue"]),
+                "foes": c["foes"],
+            }
+            if c.get("after_chapter") is not None:
+                ch["after_chapter"] = int(c["after_chapter"])
+            elif c.get("after") is not None:
+                ch["after"] = c["after"] if isinstance(c["after"], int) else titles.index(c["after"])
+            if c.get("lore"):
+                ch["lore"] = c["lore"]
+            chapters.append(ch)
+
     briefs = dict(line.split("\t", 1) for line in (folder / "briefs.tsv").read_text().splitlines() if "\t" in line)
     written = json.loads((folder / "written.json").read_text())
     module = trials_of(folder)
     trials = {str(k): v for k, v in module.answers().items()} if module else {}
     checkers = {str(k): v for k, v in module.CHECKERS.items()} if module else {}
     bad = module.check(examples) if module and examples else 0
-    problems = []
+
+    rows = []
     for line in (folder / "index.tsv").read_text().splitlines():
-        if line.startswith("#"):
+        if line.startswith("#") or not line.strip():
             continue
         chapter, pid, ms, mb, title = line.split("\t")
         assert not re.search(r"[/:,\s]", pid), f"{pid!r} cannot be an id"
-        problem = {"id": pid, "chapter": int(chapter), "title": title, "ms": int(ms), "mb": int(mb), "brief": briefs.get(pid, "").strip(), "checker": checkers.get(pid)}
+        rows.append((int(chapter), pid, int(ms), int(mb), title))
+
+    strata_meta = {}
+    if merge_cses_into_redhook:
+        strata_doc = json.loads(cses_strata_path.read_text())
+        ordered_ids = [str(x) for x in strata_doc["ordered_ids"]]
+        strata_meta = {str(k): v for k, v in strata_doc["problems"].items()}
+        by_pid = {pid: (chapter, pid, ms, mb, title) for chapter, pid, ms, mb, title in rows}
+        assert set(ordered_ids) == set(by_pid.keys()), f"cses_strata.json IDs ({len(ordered_ids)}) != cses/index.tsv ({len(by_pid)})"
+        rows = [(0, pid, by_pid[pid][2], by_pid[pid][3], by_pid[pid][4]) for pid in ordered_ids]
+
+    problems = []
+    for chapter, pid, ms, mb, title in rows:
+        problem = {
+            "id": pid,
+            "chapter": chapter,
+            "title": title,
+            "ms": ms,
+            "mb": mb,
+            "brief": briefs.get(pid, "").strip(),
+            "checker": checkers.get(pid),
+        }
         if pid in written:
-            problem |= written[pid]
+            extra = dict(written[pid])
+            extra.pop("id", None)
+            extra.pop("chapter", None)
+            problem |= extra
         elif pid in trials:
             given, wanted, tests = trials[pid]
             problem |= {"input": given.replace("10^9", "10⁹"), "output": wanted.replace("10^9", "10⁹"), "samples": 1, "tests": tests}
+        if pid in strata_meta:
+            meta = strata_meta[pid]
+            if meta.get("stratum"):
+                problem["stratum"] = meta["stratum"]
+            if meta.get("tags"):
+                problem["tags"] = meta["tags"]
         problems.append(tidy(problem))
+
     assert len({p["id"] for p in problems}) == len(problems)
     tests = sum(len(p.get("tests", [])) for p in problems)
     print(f"{pack['id']}: {len(problems)} problems, {sum('tests' in p for p in problems)} with {tests} tests, {bad} mismatches")
-    return {**{k: pack[k] for k in ("id", "name", "site", "address")}, "chapters": chapters, "problems": problems}, bad
+    out = {**{k: pack[k] for k in ("id", "name", "site", "address")}, "chapters": chapters, "problems": problems}
+    if merge_cses_into_redhook:
+        out["target_chapter"] = 0
+    elif pack.get("target_chapter") is not None:
+        out["target_chapter"] = int(pack["target_chapter"])
+    return out, bad
+
+
+def ordered_pack_folders():
+    folders = [f for f in PACKS.iterdir() if f.is_dir() and (f / "pack.json").exists()]
+    rank = {name: i for i, name in enumerate(PACK_ORDER)}
+    folders.sort(key=lambda f: (rank.get(f.name, len(PACK_ORDER)), f.name))
+    return folders
+
+
+def write_packs_data(examples):
+    built = [build(folder, examples) for folder in ordered_pack_folders()]
+    # A raw string ends at `"#`, which mazes are full of.
+    text = json.dumps([pack for pack, _ in built], ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
+    OUT.write_text(
+        f'/// Generated by tools/build_pack.py: every pack in tools/packs, as JSON. See `content.PackData`.\n'
+        f'namespace content\n\n'
+        f'pub const PACKS_DATA: str = r#"{text}"#\n'
+    )
+    size_bytes = OUT.stat().st_size
+    print(f"wrote {OUT.relative_to(ROOT)}: {size_bytes // 1024} KB ({size_bytes:,} bytes)")
+    return size_bytes, any(bad for _, bad in built)
 
 
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--fetch"]:
         FETCH[args[1]](PACKS / args[1])
+    if "--assemble-cf" in args:
+        assemble_codeforces()
     examples = json.loads(pathlib.Path(args[1]).read_text()) if args[:1] == ["--check"] else None
-    built = [build(folder, examples) for folder in sorted(PACKS.iterdir()) if (folder / "pack.json").exists()]
-    # A raw string ends at `"#`, which mazes are full of.
-    text = json.dumps([pack for pack, _ in built], ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
-    OUT.write_text(f'/// Generated by tools/build_pack.py: every pack in tools/packs, as JSON. See `content.PackData`.\nnamespace content\n\npub const PACKS_DATA: str = r#"{text}"#\n')
-    print(f"{len(text) // 1024} KB")
-    sys.exit(any(bad for _, bad in built))
+    size_bytes, has_bad = write_packs_data(examples)
+    if "--assemble-cf" in args and size_bytes > MAX_PACKS_DATA_BYTES:
+        print(f"packs_data.blood ({size_bytes:,} bytes) exceeds {MAX_PACKS_DATA_BYTES:,}; compacting CF stories/IO...")
+        assemble_codeforces(max_story_chars=480, max_io_chars=220, max_tests=2)
+        size_bytes, has_bad = write_packs_data(examples)
+    sys.exit(has_bad)
 
 
 if __name__ == "__main__":

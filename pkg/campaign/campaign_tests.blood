@@ -1,12 +1,25 @@
 namespace campaign
 
-test "all rooms lie on floors of at most eight" {
+test "all rooms lie on contiguous floors and wings of at most eight" {
     let lib = content.load()
     let s = State.new(lib)
     let next: u64 = 0
     for f in s.floors {
         assert f.first == next
-        assert f.count >= 1 && f.count <= ROOMS_PER_FLOOR
+        assert f.count >= 1
+        if f.chapter > 0 || f.is_training_floor() {
+            assert f.count <= ROOMS_PER_FLOOR
+        }
+        let w_next = f.first
+        for w in 0..f.wing_count() {
+            let (wf, wc) = f.wing_slice(w)
+            assert wf == w_next && wc >= 1 && wc <= ROOMS_PER_FLOOR
+            for i in wf..wf + wc {
+                assert f.wing_of(i) == w
+            }
+            w_next += wc
+        }
+        assert w_next == f.first + f.count
         for i in f.first..f.first + f.count {
             assert lib.problems[i].chapter == f.chapter
         }
@@ -15,43 +28,47 @@ test "all rooms lie on floors of at most eight" {
     assert next == lib.problems.len()
 }
 
-test "rooms open past a skipped neighbor" {
+test "first four rooms open immediately and clearing reaches three ahead" {
     let s = State.new(content.load())
-    assert s.status(0) == .Available && s.status(1) == .Locked
-    assert s.clear(0) == 2
-    assert s.status(1) == .Available && s.status(2) == .Available && s.status(3) == .Locked
-    assert s.clear(0) == 0
-    s.unclear(0)
-    assert s.status(1) == .Locked && s.solved_count() == 0
+    assert s.status(0) == .Available && s.status(1) == .Available && s.status(2) == .Available && s.status(3) == .Available
+    assert s.status(4) == .Locked
+    assert s.floors[0].z_level() == 0 && s.floors[0].is_training_floor()
+    assert s.floors[1].z_level() == -1 && !s.floors[1].is_training_floor()
+    assert s.clear(1) == 1
+    assert s.status(4) == .Available && s.status(5) == .Locked
+    assert s.clear(1) == 0
+    s.unclear(1)
+    assert s.status(4) == .Locked && s.solved_count() == 0
 }
 
-test "stairs unseal at three quarters of a floor and realms wait for the topic they build on" {
-    let s = State.new(content.load())
-    for i in 0..5u64 {
+test "stairs unseal at half a floor and downstream districts open once the entry floor passes" {
+    let lib = content.load()
+    let s = State.new(lib)
+    for i in 0..3u64 {
         let _ = s.clear(i)
     }
     assert !s.floor_open(1)
-    let _ = s.clear(5)
-    assert s.floor_open(1)
-    assert s.status(8) == .Available
-    let sorting = s.floor_of(24)
+    let sorting = first_floor_of(s, 1)
     assert s.floors[sorting].chapter == 1 && !s.floor_open(sorting)
-    for i in 0..24u64 {
-        let _ = s.clear(i)
-    }
-    assert s.floor_open(sorting) && s.next_room(sorting) == 24
-    assert s.status(399) == .Locked
+    let _ = s.clear(3)
+    assert s.floor_open(1)
+    assert s.status(s.floors[1].first) == .Available
+    assert s.floor_open(sorting) && s.next_room(sorting) == s.floors[sorting].first
+    assert s.open_problem_count() >= 16
+    assert s.status(lib.problems.len() - 1) == .Locked
 }
 
 test "progress is saved by id, and a pack that is missing keeps its own" {
     let lib = content.load()
     let s = State.new(lib)
-    s.restore(["cses/1083", "other/x"], [("cses/1083", 30), ("other/x", 5)])
+    let id0 = lib.problems[0].id.clone()
+    let id1 = lib.problems[1].id.clone()
+    s.restore([id1.clone(), "other/x"], [(id1.clone(), 30), ("other/x", 5)])
     assert s.is_solved(1) && s.best_ms(1) == .Some(30)
     s.record(1, 40)
     s.record(0, 9)
-    assert s.solved_ids() == ["cses/1083", "other/x"]
-    assert s.best_times() == [("cses/1068", 9), ("cses/1083", 30), ("other/x", 5)]
+    assert s.solved_ids() == [id1.clone(), "other/x"]
+    assert s.best_times() == [(id0, 9), (id1, 30), ("other/x", 5)]
 }
 
 priv fn clear_chapter(mut s: State, chapter: u64) {
@@ -73,6 +90,25 @@ priv fn first_floor_of(s: State, chapter: u64) -> u64 {
     0
 }
 
+priv fn last_floor_of(s: State, chapter: u64) -> u64 {
+    let last: u64 = 0
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            last = i
+        }
+    }
+    last
+}
+
+priv fn has_downstream(lib: content.Library, chapter: u64) -> bool {
+    for ch in 0..lib.chapters.len() {
+        if lib.chapters[ch].after == .Some(chapter) {
+            return true
+        }
+    }
+    false
+}
+
 test "stairs_target descends within a realm, crosses to an unpassed downstream realm, and stops when locked or final" {
     let lib = content.load()
     let s = State.new(lib)
@@ -86,11 +122,11 @@ test "stairs_target descends within a realm, crosses to an unpassed downstream r
     assert s.passed(f1) && !s.floor_open(1)
     assert s.stairs_target(1) == .None
 
-    for idx in 0..5u64 {
+    for idx in 0..3u64 {
         let _ = s.clear(idx)
     }
     assert s.stairs_target(0) == .None
-    let _ = s.clear(5)
+    let _ = s.clear(3)
     assert s.stairs_target(0) == .Some(1)
     assert s.stairs_target(1) == .Some(2)
 
@@ -112,8 +148,17 @@ test "stairs_target descends within a realm, crosses to an unpassed downstream r
     }
     assert s.stairs_target(ch0_last) == .Some(ch1_first)
 
-    let leaf_last = first_floor_of(s, 11)
-    assert s.floors[leaf_last].chapter == 11 && s.floor_open(leaf_last) && s.passed(s.floors[leaf_last])
+    // Find a leaf chapter whose prereq is chapter 0 (already cleared above) and confirm stairs stop on its last floor.
+    let leaf: u64 = 0
+    for ch in 1..lib.chapters.len() {
+        if lib.chapters[ch].after == .Some(0) && !has_downstream(lib, ch) {
+            leaf = ch
+            break
+        }
+    }
+    assert leaf > 0
+    let leaf_last = last_floor_of(s, leaf)
+    assert s.floors[leaf_last].chapter == leaf && s.floor_open(leaf_last) && s.passed(s.floors[leaf_last])
     assert s.stairs_target(leaf_last) == .None
 }
 
@@ -131,4 +176,463 @@ test "entrance_target ascends only on floors 2 and beyond within a realm" {
     assert s.entrance_target(ch1_first) == .None
     assert s.floors[ch1_first + 1].chapter == 1 && s.floors[ch1_first + 1].depth == 1
     assert s.entrance_target(ch1_first + 1) == .Some(ch1_first)
+}
+
+test "Floor.zone classifies Red Hook training floor, demon basements, and deep vaults" {
+    let s = State.new(content.load())
+    assert s.floors[0].chapter == 0 && s.floors[0].depth == 0
+    assert s.floors[0].zone() == .TrainingFloor
+    assert s.floors[1].chapter == 0 && s.floors[1].depth == 1
+    assert s.floors[1].zone() == .DemonBasement
+    assert s.floors[2].chapter == 0 && s.floors[2].depth == 2
+    assert s.floors[2].zone() == .DeepVault
+
+    let ch1_first = first_floor_of(s, 1)
+    assert s.floors[ch1_first].chapter == 1 && s.floors[ch1_first].depth == 0
+    assert s.floors[ch1_first].zone() == .DemonBasement
+    assert s.floors[ch1_first + 1].depth == 1 && s.floors[ch1_first + 1].zone() == .DemonBasement
+    assert s.floors[ch1_first + 2].depth == 2 && s.floors[ch1_first + 2].zone() == .DeepVault
+
+    let deep = Floor { chapter: 0, depth: 3, first: 24, count: 6 }
+    assert deep.zone() == .DeepVault
+    let district_surface = Floor { chapter: 4, depth: 0, first: 0, count: 8 }
+    assert district_surface.zone() == .DemonBasement
+}
+
+test "floor_status_summary tracks solved, available, and total rooms per Z-level" {
+    let s = State.new(content.load())
+    let f0 = s.floors[0]
+    let f1 = s.floors[1]
+    let ch1_f0 = first_floor_of(s, 1)
+    let ch1_f1 = ch1_f0 + 1
+
+    assert s.floor_status_summary(0) == (0, INITIAL_OPEN_ROOMS, f0.count)
+    assert s.floor_status_summary(1) == (0, 0, f1.count)
+    assert s.floor_status_summary(ch1_f0) == (0, 0, s.floors[ch1_f0].count)
+    assert s.floor_status_summary(999) == (0, 0, 0)
+
+    // Clearing room 1 solves 1 and opens room 4 (skip span 3), keeping 4 rooms available.
+    let _ = s.clear(1)
+    assert s.floor_status_summary(0) == (1, 4, f0.count)
+
+    // Pre-clearing a room on a locked floor counts as solved while available stays 0.
+    let _ = s.clear(s.floors[ch1_f1].first)
+    assert s.floor_status_summary(ch1_f1) == (1, 0, s.floors[ch1_f1].count)
+    s.unclear(s.floors[ch1_f1].first)
+
+    // Clearing rooms 0, 2, 3 meets the Z=0 quota and opens B1 (every wing opens INITIAL_OPEN_ROOMS rooms)
+    // as well as Ch 1 entry floor (8-room floor -> INITIAL_OPEN_ROOMS available), while Ch 1 Floor 2 stays locked.
+    let _ = s.clear(0)
+    let _ = s.clear(2)
+    let _ = s.clear(3)
+    assert s.floor_status_summary(0) == (4, 3, f0.count)
+    // B1: Cellar Cisterns has 35 rooms = 4 full wings (4*4=16) + 1 partial wing of 3 (3) = 19 available.
+    assert s.floor_status_summary(1) == (0, 19, f1.count)
+    assert s.floor_status_summary(ch1_f0) == (0, INITIAL_OPEN_ROOMS, s.floors[ch1_f0].count)
+    assert s.floor_status_summary(ch1_f1) == (0, 0, s.floors[ch1_f1].count)
+}
+
+test "clearing 4 rooms on Red Hook Z=0 opens all 10 basements and multiple London districts with wide choice" {
+    let lib = content.load()
+    let s = State.new(lib)
+
+    assert s.unlocked_chapters() == [0]
+    assert s.chapter_available_count(0) == INITIAL_OPEN_ROOMS
+    assert s.chapter_available_count(1) == 0
+    assert s.chapter_available_count(999) == 0
+    assert s.open_problem_count() == INITIAL_OPEN_ROOMS
+
+    for i in 0..4u64 {
+        let _ = s.clear(i)
+    }
+
+    assert s.floor_open(1) && s.floors[1].z_level() == -1
+    assert s.floor_status_summary(1) == (0, 19, s.floors[1].count)
+    assert s.chapter_available_count(0) >= 200
+
+    let unlocked = s.unlocked_chapters()
+    assert unlocked.len() >= 4
+    assert unlocked[0] == 0
+
+    let total_from_chapters: u64 = 0
+    for ch in unlocked {
+        assert s.chapter_open(ch)
+        let open_in_ch = s.chapter_available_count(ch)
+        assert open_in_ch >= INITIAL_OPEN_ROOMS
+        total_from_chapters += open_in_ch
+    }
+    for ch in 0..lib.chapters.len() {
+        if lib.chapters[ch].after == .Some(0) {
+            assert s.chapter_open(ch)
+            assert s.chapter_available_count(ch) == INITIAL_OPEN_ROOMS
+        }
+    }
+    assert total_from_chapters == s.open_problem_count()
+    assert s.open_problem_count() >= 200
+}
+
+/// Appends `count` synthetic problems modeled after `template` into `problems`.
+priv fn push_batch(mut problems: Vec<content.Problem>, template: content.Problem, prefix: str, ch: u64, count: u64, stratum: str, base_rating: u64, rating_step: u64, tag: str) {
+    for i in 0..count {
+        let num = "${problems.len() + 1}"
+        let rating = if base_rating > 0 { base_rating + i * rating_step } else { 0u64 }
+        problems.push(content.Problem {
+            id: "${prefix}/${num}",
+            number: move num,
+            pack: 0,
+            chapter: ch,
+            title: "${stratum} #${i + 1}",
+            time_limit_ms: 1000,
+            memory_limit_mb: 256,
+            summary: "",
+            statement_paras: [],
+            input_desc: "",
+            output_desc: "",
+            constraints: [],
+            checker: template.checker,
+            samples: [],
+            hidden_cases: [],
+            starters: [],
+            rating,
+            tags: [tag.clone()],
+            stratum: stratum.clone(),
+        })
+    }
+}
+
+/// Builds a synthetic Victorian London library mirroring Red Hook (Floor 1 Syntax Looms + stratified CSES Basement)
+/// plus multi-district Codeforces London chapters (`after` DAG, ratings, tags, strata).
+priv fn make_london_fixture() -> content.Library {
+    let base = content.load()
+    let chapters: Vec<content.Chapter> = [
+        content.Chapter {
+            title: "Red Hook Textile Factory", realm: "Red Hook Textile Factory", after: .None,
+            hue: 0xE5A94Cu32, foes: ["inkling", "beetle"], lore: "Syntax looms above the CSES vault.",
+        },
+        content.Chapter {
+            title: "Sifting Sorting Mills", realm: "Sifting Sorting Mills", after: .Some(0),
+            hue: 0x62B874u32, foes: ["beetle", "serpent"], lore: "Greedy gear-trains.",
+        },
+        content.Chapter {
+            title: "Big Ben Clockworks", realm: "Big Ben Clockworks", after: .Some(1),
+            hue: 0xF6C453u32, foes: ["mimic", "inkling"], lore: "Dynamic programming belfry.",
+        },
+        content.Chapter {
+            title: "Greenwich Observatory", realm: "Greenwich Observatory", after: .Some(0),
+            hue: 0x90D2BEu32, foes: ["mimic", "golem"], lore: "Prime meridian number theory.",
+        },
+        content.Chapter {
+            title: "Royal Mint Combinatorium", realm: "Royal Mint Combinatorium", after: .Some(3),
+            hue: 0xF0A050u32, foes: ["inkling", "beetle"], lore: "Combinatorics presses.",
+        },
+        content.Chapter {
+            title: "Thames Telegraph Switchboard", realm: "Thames Telegraph Switchboard", after: .Some(0),
+            hue: 0xF08A45u32, foes: ["beetle", "serpent"], lore: "Bitmasks and parity relays.",
+        },
+    ]
+
+    let problems: Vec<content.Problem> = []
+    let t = base.problems[0]
+
+    // Chapter 0: Floor 0 = 8 Syntax Looms, Floors 1..10 = stratified CSES Basement (5 families, 2 floors each).
+    push_batch(mut problems, t, "redhook", 0, 8, "Syntax Looms", 0, 0, "syntax")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Introductory I", 800, 25, "introductory")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Introductory II", 1000, 25, "introductory")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Sorting I", 1100, 25, "sortings")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Sorting II", 1300, 25, "sortings")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES DP I", 1300, 50, "dp")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES DP II", 1700, 50, "dp")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Graphs I", 1400, 50, "graphs")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Graphs II", 1800, 50, "graphs")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Math I", 1300, 50, "math")
+    push_batch(mut problems, t, "cses", 0, 8, "CSES Math II", 1700, 50, "math")
+
+    // Chapters 1..5: Victorian London Codeforces districts with rating-stratified floors.
+    push_batch(mut problems, t, "cf", 1, 8, "CF 800–1100", 800, 40, "greedy")
+    push_batch(mut problems, t, "cf", 1, 8, "CF 1200–1500", 1200, 40, "sortings")
+    push_batch(mut problems, t, "cf", 2, 8, "CF 1100–1400", 1100, 40, "dp")
+    push_batch(mut problems, t, "cf", 2, 8, "CF 1500–1900", 1500, 50, "dp")
+    // Empty stratum on Ch 3 tests automatic "CF lo–hi" rating fallback!
+    push_batch(mut problems, t, "cf", 3, 8, "", 900, 25, "number theory")
+    push_batch(mut problems, t, "cf", 3, 8, "", 1300, 25, "math")
+    push_batch(mut problems, t, "cf", 4, 8, "CF 1300–1600", 1300, 40, "combinatorics")
+    push_batch(mut problems, t, "cf", 5, 8, "CF 900–1200", 900, 40, "bitmasks")
+
+    content.Library { packs: [], chapters: move chapters, problems: move problems }
+}
+
+test "Red Hook Floor 1 Syntax Looms unlocks CSES stratum entries while keeping deeper strata sequential" {
+    let lib = make_london_fixture()
+    let s = State.new(lib)
+
+    // Floor 0 is the 8-room Syntax Looms training floor; Floors 1..10 are stratified CSES Basement.
+    assert s.floors[0].chapter == 0 && s.floors[0].depth == 0 && s.floors[0].count == 8
+    assert s.floors[0].is_training_floor() && s.floors[0].zone() == .TrainingFloor
+    assert s.floor_stratum(0, lib) == "Syntax Looms"
+    assert s.floor_stratum(1, lib) == "CSES Introductory I"
+    assert s.floor_stratum(2, lib) == "CSES Introductory II"
+    assert s.floor_stratum(5, lib) == "CSES DP I"
+    assert s.floor_stratum(6, lib) == "CSES DP II"
+    assert s.floor_stratum(999, lib) == ""
+
+    // Stratum jump stops collapse Roman-numeral tiers to one entry per topic family in ascending floor order.
+    let jumps = s.chapter_strata(0, lib)
+    assert jumps == [
+        ("Syntax Looms", 0),
+        ("CSES Introductory", 1),
+        ("CSES Sorting", 3),
+        ("CSES DP", 5),
+        ("CSES Graphs", 7),
+        ("CSES Math", 9),
+    ]
+    assert s.is_stratum_entry(0) && s.is_stratum_entry(1) && !s.is_stratum_entry(2)
+    assert s.is_stratum_entry(3) && !s.is_stratum_entry(4)
+    assert s.is_stratum_entry(5) && !s.is_stratum_entry(6)
+
+    // Before passing Floor 1 (Z=0): only 4 Syntax Looms are open across the entire atlas.
+    assert s.open_problem_count() == 4
+    assert s.unlocked_chapters() == [0]
+    for i in 1..11u64 {
+        assert !s.floor_open(i)
+    }
+
+    // Clearing 3 of 8 does not yet meet quota (4).
+    for i in 0..3u64 {
+        let _ = s.clear(i)
+    }
+    assert !s.floor_open(1) && !s.floor_open(5) && !s.chapter_open(1)
+
+    // Clearing the 4th Syntax Loom unlocks Floor 2 (CSES Intro I), every CSES stratum-entry floor,
+    // and all London districts with after == Some(0) (Ch 1, Ch 3, Ch 5)!
+    let _ = s.clear(3)
+    assert s.floor_open(1) && s.floor_open(3) && s.floor_open(5) && s.floor_open(7) && s.floor_open(9)
+    // Deeper floors inside each CSES stratum remain locked until their preceding floor passes.
+    assert !s.floor_open(2) && !s.floor_open(4) && !s.floor_open(6) && !s.floor_open(8) && !s.floor_open(10)
+
+    // Players can jump straight to CSES DP I (floor 5) and unlock CSES DP II (floor 6) without grinding Intro II.
+    let dp1 = s.floors[5]
+    for idx in dp1.first..dp1.first + 4 {
+        let _ = s.clear(idx)
+    }
+    assert s.floor_open(6) && s.stairs_target(5) == .Some(6)
+    assert !s.floor_open(2) && !s.floor_open(4)
+}
+
+test "London Codeforces districts unlock progressively and report rating bands and strata" {
+    let lib = make_london_fixture()
+    let s = State.new(lib)
+
+    // Pass Red Hook Z=0 Syntax Looms.
+    for i in 0..4u64 {
+        let _ = s.clear(i)
+    }
+
+    // Ch 1 (Sorting), Ch 3 (Observatory), Ch 5 (Telegraph) open; Ch 2 (after 1) & Ch 4 (after 3) stay locked.
+    assert s.unlocked_chapters() == [0, 1, 3, 5]
+    assert !s.chapter_open(2) && !s.chapter_open(4)
+
+    // Open-problem choice is wide immediately: 3 remaining looms + 5*4 CSES strata + 3*4 London districts = 35!
+    assert s.open_problem_count() == 35
+
+    // Rating strata and automatic CF rating fallback on Ch 3.
+    let ch1_f0 = first_floor_of(s, 1)
+    assert s.chapter_strata(1, lib) == [("CF 800–1100", ch1_f0), ("CF 1200–1500", ch1_f0 + 1)]
+    assert s.floor_rating_range(ch1_f0, lib) == (800, 1080)
+    assert s.chapter_rating_range(1, lib) == (800, 1480)
+    assert s.floor_rating_range(0, lib) == (0, 0)
+
+    let ch3_f0 = first_floor_of(s, 3)
+    assert s.floor_stratum(ch3_f0, lib) == "CF 900–1075"
+    assert s.floor_stratum(ch3_f0 + 1, lib) == "CF 1300–1475"
+    assert s.chapter_strata(3, lib) == [("CF 900–1075", ch3_f0), ("CF 1300–1475", ch3_f0 + 1)]
+
+    // Passing Sorting Mills entry floor opens both Sorting Mills Floor 2 AND Big Ben Clockworks (Ch 2, after 1).
+    assert !s.floor_open(ch1_f0 + 1)
+    let f_sort = s.floors[ch1_f0]
+    for idx in f_sort.first..f_sort.first + 4 {
+        let _ = s.clear(idx)
+    }
+    assert s.floor_open(ch1_f0 + 1)
+    assert s.chapter_open(2)
+    assert !s.chapter_open(4)
+
+    // Passing Greenwich Observatory entry floor opens Royal Mint Combinatorium (Ch 4, after 3).
+    let f_obs = s.floors[ch3_f0]
+    for idx in f_obs.first..f_obs.first + 4 {
+        let _ = s.clear(idx)
+    }
+    assert s.chapter_open(4)
+    assert s.unlocked_chapters() == [0, 1, 2, 3, 4, 5]
+}
+
+test "save compatibility preserves redhook, cses, cf, and unknown pack ids" {
+    let lib = make_london_fixture()
+    let s = State.new(lib)
+    let rh_id = lib.problems[0].id.clone()
+    let cses_id = lib.problems[8].id.clone()
+    let cf_idx = s.floors[first_floor_of(s, 1)].first
+    let cf_id = lib.problems[cf_idx].id.clone()
+
+    s.restore(
+        [rh_id.clone(), cses_id.clone(), cf_id.clone(), "legacy/old-task"],
+        [(rh_id.clone(), 12), (cses_id.clone(), 45), (cf_id.clone(), 88), ("legacy/old-task", 99)],
+    )
+    assert s.is_solved(0) && s.best_ms(0) == .Some(12)
+    assert s.is_solved(8) && s.best_ms(8) == .Some(45)
+    assert s.is_solved(cf_idx) && s.best_ms(cf_idx) == .Some(88)
+    assert s.solved_ids() == [rh_id.clone(), cses_id.clone(), cf_id.clone(), "legacy/old-task"]
+    assert s.best_times() == [(rh_id, 12), (cses_id, 45), (cf_id, 88), ("legacy/old-task", 99)]
+}
+
+test "normalize_stratum_family strips B-prefixes and Roman numerals cleanly" {
+    assert normalize_stratum_family("Syntax Looms") == "Syntax Looms"
+    assert normalize_stratum_family("CSES Introductory I") == "CSES Introductory"
+    assert normalize_stratum_family("CSES Introductory III") == "CSES Introductory"
+    assert normalize_stratum_family("CSES Sorting IV") == "CSES Sorting"
+    assert normalize_stratum_family("CSES Additional VII") == "CSES Additional"
+    assert normalize_stratum_family("B1: Introductory I") == "Introductory"
+    assert normalize_stratum_family("B14: Graph Algorithms II") == "Graph Algorithms"
+    assert normalize_stratum_family("CF 1200–1400") == "CF 1200–1400"
+    assert normalize_stratum_family("CF 2400+ IX") == "CF 2400+"
+}
+
+test "Floor.quota caps at 4 and Wing pagination helpers handle multi-wing basements cleanly" {
+    let f0 = Floor { chapter: 0, depth: 0, first: 0, count: 8 }
+    assert f0.quota() == 4
+    assert f0.wing_count() == 1
+    assert f0.wing_of(0) == 0 && f0.wing_of(7) == 0 && f0.wing_of(99) == 0
+    assert f0.wing_slice(0) == (0, 8) && f0.wing_slice(5) == (0, 8)
+
+    let small = Floor { chapter: 1, depth: 0, first: 100, count: 6 }
+    assert small.quota() == 3
+    let tiny = Floor { chapter: 1, depth: 0, first: 100, count: 1 }
+    assert tiny.quota() == 1
+    let empty = Floor { chapter: 0, depth: 0, first: 42, count: 0 }
+    assert empty.wing_count() == 1 && empty.wing_of(42) == 0 && empty.wing_slice(0) == (42, 0)
+
+    let b1 = Floor { chapter: 0, depth: 1, first: 8, count: 35 }
+    assert b1.quota() == 4
+    assert b1.wing_count() == 5
+    assert b1.wing_of(7) == 0
+    assert b1.wing_of(8) == 0 && b1.wing_of(15) == 0
+    assert b1.wing_of(16) == 1 && b1.wing_of(23) == 1
+    assert b1.wing_of(40) == 4 && b1.wing_of(42) == 4
+    assert b1.wing_of(43) == 0
+    assert b1.wing_slice(0) == (8, 8)
+    assert b1.wing_slice(1) == (16, 8)
+    assert b1.wing_slice(3) == (32, 8)
+    assert b1.wing_slice(4) == (40, 3)
+    assert b1.wing_slice(99) == (40, 3)
+}
+
+test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 Codeforces districts" {
+    let lib = content.load()
+    let s = State.new(lib)
+
+    assert s.chapter_count() == 13
+    assert s.chapter_floors(0).len() == 11
+    assert s.floors[0].count == 8 && s.floors[0].is_training_floor() && s.floors[0].quota() == 4
+    assert lib.problems[0].id == "redhook/001"
+    assert lib.problems[7].id == "redhook/008"
+    assert lib.problems[8].id == "cses/1068"
+    assert s.floor_stratum(0, lib) == "Syntax Looms"
+    assert s.floor_stratum(1, lib) == "B1: Cellar Cisterns"
+    assert s.floor_stratum(10, lib) == "B10: The Under-Cathedral"
+
+    // Exact 10 Red Hook Dungeon Basements (total 400 CSES problems, quota 4 each, multi-wing counts).
+    let expected_counts: Vec<u64> = [35, 35, 37, 36, 41, 48, 37, 43, 28, 60]
+    let expected_wings: Vec<u64> = [5, 5, 5, 5, 6, 6, 5, 6, 4, 8]
+    let cses_total: u64 = 0
+    for b in 0..10u64 {
+        let f = s.floors[b + 1]
+        assert f.chapter == 0 && f.depth == b + 1 && f.z_level() == 0i64 - (b + 1).to_i64()
+        assert f.count == expected_counts[b]
+        assert f.wing_count() == expected_wings[b]
+        assert f.quota() == 4
+        cses_total += f.count
+    }
+    assert cses_total == 400
+
+    let rh_strata = s.chapter_strata(0, lib)
+    assert rh_strata.len() == 11
+    assert rh_strata[0] == ("Syntax Looms", 0)
+    assert rh_strata[1] == ("Cellar Cisterns", 1)
+    assert rh_strata[2] == ("Sifting Millworks", 2)
+    assert rh_strata[3] == ("Clockwork Loom-Crypt", 3)
+    assert rh_strata[4] == ("Catacomb Conduits", 4)
+    assert rh_strata[5] == ("Archival Index Vaults", 5)
+    assert rh_strata[6] == ("Alchemical Crucible", 6)
+    assert rh_strata[7] == ("Linotype & Drafting Crypt", 7)
+    assert rh_strata[8] == ("Locomotive Boiler Hall", 8)
+    assert rh_strata[9] == ("Subterranean Viaduct", 9)
+    assert rh_strata[10] == ("The Under-Cathedral", 10)
+
+    // Before passing Z=0, all 10 basements are sealed.
+    for fi in 1..11u64 {
+        assert !s.floor_open(fi)
+    }
+
+    // Pass Red Hook Z=0 Syntax Looms (4 of 8).
+    for i in 0..4u64 {
+        let _ = s.clear(i)
+    }
+
+    // All 10 Red Hook Dungeon Basements open immediately, with first 4 rooms of EVERY wing available!
+    for fi in 1..11u64 {
+        assert s.floor_open(fi)
+        let f = s.floors[fi]
+        for w in 0..f.wing_count() {
+            let (wf, wc) = f.wing_slice(w)
+            for k in 0..wc {
+                let want = if k < INITIAL_OPEN_ROOMS { Room.Available } else { Room.Locked }
+                assert s.status(wf + k) == want
+            }
+        }
+    }
+
+    // Within B1 Wing 0, clearing room at w_pos 1 opens w_pos 4 without leaking into Wing 1's locked tail.
+    let (w0_first, _) = s.floors[1].wing_slice(0)
+    let (w1_first, _) = s.floors[1].wing_slice(1)
+    assert s.status(w0_first + 4) == .Locked && s.status(w1_first + 4) == .Locked
+    assert s.clear(w0_first + 1) == 1
+    assert s.status(w0_first + 4) == .Available && s.status(w0_first + 5) == .Locked
+    assert s.status(w1_first + 4) == .Locked
+    // Clearing Wing 0's last room (w_pos 7) does not unlock anything in Wing 1 (w_pos 4 stays locked).
+    let _ = s.clear(w0_first + 7)
+    assert s.status(w1_first + 4) == .Locked
+
+    // Starting London districts (Ch 1, Ch 7, Ch 10) open immediately; downstream districts stay locked.
+    assert s.unlocked_chapters() == [0, 1, 7, 10]
+    assert s.open_problem_count() >= 200
+
+    // Passing Ch 1 (Sifting Sorting Mills) entry floor unlocks Ch 2, 3, 4, 6.
+    let ch1_f0 = s.floors[first_floor_of(s, 1)]
+    for idx in ch1_f0.first..ch1_f0.first + ch1_f0.quota() {
+        let _ = s.clear(idx)
+    }
+    assert s.chapter_open(2) && s.chapter_open(3) && s.chapter_open(4) && s.chapter_open(6)
+    assert !s.chapter_open(5) && !s.chapter_open(8) && !s.chapter_open(9) && !s.chapter_open(12)
+
+    // Every London Codeforces district (1..12) keeps <= 8-room floors, nonzero rating bounds, and clean strata.
+    for ch in 1..13u64 {
+        for fi in s.chapter_floors(ch) {
+            assert s.floors[fi].count <= ROOMS_PER_FLOOR
+        }
+        let (lo, hi) = s.chapter_rating_range(ch, lib)
+        assert lo >= 800 && hi >= lo
+        let strata = s.chapter_strata(ch, lib)
+        assert strata.len() >= 1 && strata.len() <= 6
+    }
+
+    // Live save round-trip across redhook/*, cses/*, and cf/* ids.
+    let cf_idx = s.floors[first_floor_of(s, 1)].first
+    let cf_id = lib.problems[cf_idx].id.clone()
+    let saved = State.new(lib)
+    saved.restore(
+        ["redhook/001", "cses/1068", cf_id.clone(), "missing/999"],
+        [("redhook/001", 11), ("cses/1068", 22), (cf_id.clone(), 33), ("missing/999", 44)],
+    )
+    assert saved.is_solved(0) && saved.is_solved(8) && saved.is_solved(cf_idx)
+    assert saved.solved_ids() == ["redhook/001", "cses/1068", cf_id.clone(), "missing/999"]
+    assert saved.best_times() == [("redhook/001", 11), ("cses/1068", 22), (cf_id, 33), ("missing/999", 44)]
 }

@@ -1,0 +1,257 @@
+/// Camera-projected normalized `(u, v)` anchors for the Blender-rendered orthographic copperplate
+/// cutaway plates (`resources/props/cutaway_*.webp`), synced verbatim from
+/// `resources/3d/cutaway_anchors.json`.
+///
+/// Convention: `u` runs `0.0 -> 1.0` left-to-right; `v` runs `0.0 -> 1.0` top-to-bottom.
+/// Camera: 1600x1000 (16:10), ORTHO `ortho_scale = 22.0`, target `(0.0, 0.0, -1.25)`, az `6.0°`, el `13.0°`.
+namespace rippope.map
+
+/// Normalized plate-space anchor (`u` left-to-right, `v` top-to-bottom).
+@derive(Copy)
+pub struct AnchorUV {
+    pub u: f32,
+    pub v: f32,
+}
+
+const CUTAWAY_WIDTH: f32 = 1600.0
+const CUTAWAY_HEIGHT: f32 = 1000.0
+pub const CUTAWAY_SLOT_DV: f32 = 0.240935
+
+/// Native aspect ratio (`width / height`) of the Blender cutaway plates (`1600x1000` -> `1.6`).
+pub fn cutaway_aspect() -> f32 {
+    CUTAWAY_WIDTH / CUTAWAY_HEIGHT
+}
+
+/// Projected orthographic bounding box `(u_min, u_max, v_min, v_max)` of the cutaway plate.
+pub fn cutaway_bounds_uv() -> (f32, f32, f32, f32) {
+    (0.197021, 0.806067, 0.108078, 0.982346)
+}
+
+/// Exact normalized vertical step (`dv`) between adjacent orthographic cutaway bay slots (`0.240935`).
+pub fn cutaway_slot_dv() -> f32 {
+    CUTAWAY_SLOT_DV
+}
+
+/// Pixel Y shift required to move a plate baked at `from_slot` (`0..2`) into `to_slot` (`0..2`).
+pub fn cutaway_slot_dy(plate: ui.Rect, from_slot: u64, to_slot: u64) -> f32 {
+    (to_slot.to_f32() - from_slot.to_f32()) * CUTAWAY_SLOT_DV * plate.h
+}
+
+/// Pixel Y shift required to place a Red Hook basement plate (`cutaway_b01..b10`, baked at Slot 1)
+/// into visual bay slot `slot` (`0`, `1`, or `2`).
+pub fn cutaway_basement_offset_y(plate: ui.Rect, slot: u64) -> f32 {
+    cutaway_slot_dy(plate, 1, slot)
+}
+
+/// Prop asset name for a Red Hook dungeon basement (`1..10` -> `"cutaway_b01".."cutaway_b10"`, default `"cutaway_b01"`).
+pub fn cutaway_basement_prop(depth: u64) -> str {
+    match depth {
+        1 => "cutaway_b01",
+        2 => "cutaway_b02",
+        3 => "cutaway_b03",
+        4 => "cutaway_b04",
+        5 => "cutaway_b05",
+        6 => "cutaway_b06",
+        7 => "cutaway_b07",
+        8 => "cutaway_b08",
+        9 => "cutaway_b09",
+        10 => "cutaway_b10",
+        _ => "cutaway_b01",
+    }
+}
+
+/// Prop asset name for a London district cutaway (`1..12` -> `"cutaway_ch01".."cutaway_ch12"`, default `"cutaway_ch01"`).
+pub fn cutaway_district_prop(chapter: u64) -> str {
+    match chapter {
+        1 => "cutaway_ch01",
+        2 => "cutaway_ch02",
+        3 => "cutaway_ch03",
+        4 => "cutaway_ch04",
+        5 => "cutaway_ch05",
+        6 => "cutaway_ch06",
+        7 => "cutaway_ch07",
+        8 => "cutaway_ch08",
+        9 => "cutaway_ch09",
+        10 => "cutaway_ch10",
+        11 => "cutaway_ch11",
+        12 => "cutaway_ch12",
+        _ => "cutaway_ch01",
+    }
+}
+
+/// The part of the whole plate, in `(u, v)`, that each cutaway picture was cropped to. The same numbers are
+/// `CROPS` in `tools/blender/coords.py`.
+priv fn cutaway_crop(name: str) -> ui.Rect {
+    if name == "cutaway_shell" || name == "cutaway_arena" || name.starts_with("cutaway_ch") {
+        ui.Rect { x: 0.15, y: 0.0, w: 0.80, h: 1.0 }
+    } else if name == "cutaway_z0" {
+        ui.Rect { x: 0.22, y: 0.16, w: 0.57, h: 0.32 }
+    } else if name == "cutaway_lift" {
+        ui.Rect { x: 0.19, y: 0.16, w: 0.10, h: 0.32 }
+    } else if name.starts_with("cutaway_b") {
+        ui.Rect { x: 0.22, y: 0.42, w: 0.57, h: 0.30 }
+    } else {
+        ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+    }
+}
+
+/// Where the picture `name` goes when the whole plate is at `plate`.
+pub fn cutaway_picture_rect(plate: ui.Rect, name: str) -> ui.Rect {
+    let c = cutaway_crop(name)
+    ui.Rect { x: plate.x + c.x * plate.w, y: plate.y + c.y * plate.h, w: c.w * plate.w, h: c.h * plate.h }
+}
+
+/// Largest `16:10` rect that fits inside `(canvas_w, canvas_h)` without cropping, centered.
+pub fn cutaway_fit_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    let aspect = cutaway_aspect()
+    let (w, h) = if canvas_w / std.num.max(canvas_h, 1.0) > aspect {
+        (canvas_h * aspect, canvas_h)
+    } else {
+        (canvas_w, canvas_w / aspect)
+    }
+    ui.Rect {
+        x: (canvas_w - w) * 0.5,
+        y: (canvas_h - h) * 0.5,
+        w,
+        h,
+    }
+}
+
+/// Smallest `16:10` rect that completely covers `(canvas_w, canvas_h)` edge-to-edge, centered.
+pub fn cutaway_cover_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    let aspect = cutaway_aspect()
+    let (w, h) = if canvas_w / std.num.max(canvas_h, 1.0) > aspect {
+        (canvas_w, canvas_w / aspect)
+    } else {
+        (canvas_h * aspect, canvas_h)
+    }
+    ui.Rect {
+        x: (canvas_w - w) * 0.5,
+        y: (canvas_h - h) * 0.5,
+        w,
+        h,
+    }
+}
+
+/// Maps a normalized `(u, v)` plate anchor into canvas-local `(x, y)` points for `plate`.
+pub fn cutaway_uv_to_xy(plate: ui.Rect, u: f32, v: f32) -> (f32, f32) {
+    (plate.x + u * plate.w, plate.y + v * plate.h)
+}
+
+/// Projected `(u, v)` center of room `room` (`0..7`) on cutaway bay slot `depth` (`0` = top bay,
+/// `1` = middle bay, `2` = bottom bay).
+/// Rooms 0..3 run left-to-right along the back row (`y = +1.15`); rooms 4..7 run right-to-left along
+/// the front row (`y = -0.95`).
+pub fn cutaway_room_uv(depth: u64, room: u64) -> (f32, f32) {
+    let a = room_anchor(depth, room)
+    (a.u, a.v)
+}
+
+/// Projected `(u, v)` anchor for the Z-floor tab / callout on bay slot `depth` (`0`, `1`, `2`).
+pub fn cutaway_floor_tab_uv(depth: u64) -> (f32, f32) {
+    let a = floor_tab_anchor(depth)
+    (a.u, a.v)
+}
+
+/// Projected `(u, v)` anchor for the freight elevator cage at bay slot `depth` (`0`, `1`, `2`).
+pub fn cutaway_lift_uv(depth: u64) -> (f32, f32) {
+    let a = lift_anchor(depth)
+    (a.u, a.v)
+}
+
+/// Pixel `(dx, dy)` translation for `cutaway_lift` (rendered at `Z = Z0`, i.e. `depth == 0.0`)
+/// when animated to fractional elevation `depth` in `[0.0, 2.0]`, tracking the vertical shaft rails.
+pub fn cutaway_lift_offset(plate: ui.Rect, depth: f32) -> (f32, f32) {
+    let d = std.num.min(2.0, std.num.max(0.0, depth))
+    let (u0, v0) = cutaway_lift_uv(0)
+    let (u1, v1) = cutaway_lift_uv(1)
+    let (u2, v2) = cutaway_lift_uv(2)
+    let (u, v) = if d <= 1.0 {
+        (u0 + (u1 - u0) * d, v0 + (v1 - v0) * d)
+    } else {
+        (u1 + (u2 - u1) * (d - 1.0), v1 + (v2 - v1) * (d - 1.0))
+    }
+    ((u - u0) * plate.w, (v - v0) * plate.h)
+}
+
+/// Vertical pixel shift for `cutaway_lift` at fractional elevation `depth` in `[0.0, 2.0]`.
+pub fn cutaway_lift_dy(plate: ui.Rect, depth: f32) -> f32 {
+    let (_, dy) = cutaway_lift_offset(plate, depth)
+    dy
+}
+
+/// Projected `(u, v)` anchor for Z=0 hanging gaslamp `index` (`0..3`).
+pub fn cutaway_gaslamp_uv(index: u64) -> (f32, f32) {
+    match index {
+        0 => (0.337735, 0.237109),
+        1 => (0.446229, 0.241214),
+        2 => (0.554722, 0.245318),
+        _ => (0.663215, 0.249422),
+    }
+}
+
+/// Projected `(u, v)` anchor for the Slot 1 focal centerpiece.
+pub fn cutaway_furnace_uv() -> (f32, f32) {
+    (0.508315, 0.535304)
+}
+
+/// Projected `(u, v)` anchor for the Slot 2 focal centerpiece.
+pub fn cutaway_rift_uv() -> (f32, f32) {
+    (0.500475, 0.863319)
+}
+
+/// Projected `(u, v)` anchor for the lift lantern at `Z = Z0`.
+pub fn cutaway_lift_lantern_uv() -> (f32, f32) {
+    (0.234129, 0.283743)
+}
+
+priv fn room_anchor(depth: u64, room: u64) -> AnchorUV {
+    match depth {
+        0 => match room {
+            0 => AnchorUV { u: 0.342724, v: 0.326320 },
+            1 => AnchorUV { u: 0.451217, v: 0.330424 },
+            2 => AnchorUV { u: 0.559711, v: 0.334529 },
+            3 => AnchorUV { u: 0.668204, v: 0.338633 },
+            4 => AnchorUV { u: 0.658226, v: 0.372801 },
+            5 => AnchorUV { u: 0.549733, v: 0.368697 },
+            6 => AnchorUV { u: 0.441240, v: 0.364592 },
+            _ => AnchorUV { u: 0.332746, v: 0.360488 },
+        },
+        1 => match room {
+            0 => AnchorUV { u: 0.342724, v: 0.567255 },
+            1 => AnchorUV { u: 0.451217, v: 0.571360 },
+            2 => AnchorUV { u: 0.559711, v: 0.575464 },
+            3 => AnchorUV { u: 0.668204, v: 0.579568 },
+            4 => AnchorUV { u: 0.658226, v: 0.613736 },
+            5 => AnchorUV { u: 0.549733, v: 0.609632 },
+            6 => AnchorUV { u: 0.441240, v: 0.605528 },
+            _ => AnchorUV { u: 0.332746, v: 0.601423 },
+        },
+        _ => match room {
+            0 => AnchorUV { u: 0.342724, v: 0.808191 },
+            1 => AnchorUV { u: 0.451217, v: 0.812295 },
+            2 => AnchorUV { u: 0.559711, v: 0.816399 },
+            3 => AnchorUV { u: 0.668204, v: 0.820503 },
+            4 => AnchorUV { u: 0.658226, v: 0.854671 },
+            5 => AnchorUV { u: 0.549733, v: 0.850567 },
+            6 => AnchorUV { u: 0.441240, v: 0.846463 },
+            _ => AnchorUV { u: 0.332746, v: 0.842358 },
+        },
+    }
+}
+
+priv fn floor_tab_anchor(depth: u64) -> AnchorUV {
+    match depth {
+        0 => AnchorUV { u: 0.192501, v: 0.347147 },
+        1 => AnchorUV { u: 0.192501, v: 0.588082 },
+        _ => AnchorUV { u: 0.192501, v: 0.829017 },
+    }
+}
+
+priv fn lift_anchor(depth: u64) -> AnchorUV {
+    match depth {
+        0 => AnchorUV { u: 0.234129, v: 0.340434 },
+        1 => AnchorUV { u: 0.234129, v: 0.581369 },
+        _ => AnchorUV { u: 0.234129, v: 0.822304 },
+    }
+}

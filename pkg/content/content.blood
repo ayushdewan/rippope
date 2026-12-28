@@ -19,6 +19,8 @@ pub struct Chapter {
     pub hue: u32,
     /// The kinds of creature that live there, the commoner one first.
     pub foes: Vec<str>,
+    /// One-sentence Victorian district description.
+    pub lore: str,
 }
 
 /// One rule about the input, and why it matters.
@@ -47,6 +49,12 @@ pub struct Problem {
     pub hidden_cases: Vec<judge.TestCaseInput>,
     /// Starter code of its own, by language.
     pub starters: Vec<(str, str)>,
+    /// Difficulty rating (0 if unrated, or Codeforces rating e.g. 800..2600).
+    pub rating: u64,
+    /// Algorithmic topic tags (e.g. "dp", "graphs", "greedy").
+    pub tags: Vec<str>,
+    /// Floor or topic tier label (e.g. "Syntax Looms", "CSES Introductory I", "CF 1200–1400").
+    pub stratum: str,
 }
 
 pub struct Library {
@@ -65,6 +73,8 @@ struct PackData {
     address: str,
     chapters: Vec<ChapterData>,
     problems: Vec<ProblemData>,
+    /// When set, problems in this pack join existing global chapter `target_chapter + d.chapter`.
+    target_chapter: Option<u64> = .None,
 }
 
 @derive(std.Json)
@@ -74,6 +84,9 @@ struct ChapterData {
     hue: u32,
     foes: Vec<str>,
     after: Option<u64> = .None,
+    /// Global chapter index prerequisite (overrides pack-local `after` when set).
+    after_chapter: Option<u64> = .None,
+    lore: str = "",
 }
 
 @derive(std.Json)
@@ -96,6 +109,9 @@ struct ProblemData {
     /// An input, its answer and sometimes a label.
     tests: Vec<Vec<str>> = [],
     starters: Map<str, str> = Map.new(),
+    rating: u64 = 0,
+    tags: Vec<str> = [],
+    stratum: str = "",
 }
 
 /// Reads every pack that comes with the app.
@@ -111,21 +127,32 @@ fn read(json: str) -> Option<Library> {
     for p in packs {
         let first = lib.chapters.len()
         for c in p.chapters {
+            let after: Option<u64> = if c.after_chapter is .Some(g) {
+                .Some(g)
+            } else if c.after is .Some(i) {
+                .Some(first + i)
+            } else {
+                .None
+            }
             lib.chapters.push(Chapter {
                 title: c.title.clone(), realm: c.realm.clone(), hue: c.hue, foes: c.foes.clone(),
-                after: if c.after is .Some(i) { .Some(first + i) } else { .None },
+                after, lore: c.lore.clone(),
             })
         }
+        let chapter_base = if p.target_chapter is .Some(base) { base } else { first }
+        let chapter_limit = if p.target_chapter.is_some() { lib.chapters.len() } else { first + p.chapters.len() }
         for d in p.problems {
             let .Some(checker) = judge.Checker.named(d.checker) else { return .None }
-            if d.chapter >= p.chapters.len() {
+            let global_chapter = chapter_base + d.chapter
+            if global_chapter >= chapter_limit {
                 return .None
             }
             let problem = Problem {
-                id: "${p.id}/${d.id}", number: d.id.clone(), pack: lib.packs.len(), chapter: first + d.chapter, title: d.title.clone(),
+                id: "${p.id}/${d.id}", number: d.id.clone(), pack: lib.packs.len(), chapter: global_chapter, title: d.title.clone(),
                 time_limit_ms: d.ms, memory_limit_mb: d.mb, summary: d.brief.clone(), statement_paras: d.story.clone(),
                 input_desc: d.input.clone(), output_desc: d.output.clone(), constraints: [], checker,
                 samples: [], hidden_cases: [], starters: d.starters.entries(),
+                rating: d.rating, tags: d.tags.clone(), stratum: d.stratum.clone(),
             }
             for rule in d.limits {
                 problem.constraints.push(Limit { expr: rule[0].clone(), note: rule[1].clone() })
@@ -165,9 +192,30 @@ pub fn Library.tag(lib: Library, p: Problem) -> str {
     "${lib.packs[p.pack].name} ${p.number}"
 }
 
+/// Splits a Codeforces-style number like `"1920C1"` into `("1920", "C1")`.
+priv fn split_contest_index(number: str) -> (str, str) {
+    let i: u64 = 0
+    while i < number.len() && number.byte(i) >= '0' && number.byte(i) <= '9' {
+        i += 1
+    }
+    let contest = number[0..i].clone()
+    let j = i
+    if j < number.len() && (number.byte(j) == '-' || number.byte(j) == '_') {
+        j += 1
+    }
+    let index = number[j..number.len()].clone()
+    (move contest, move index)
+}
+
 /// Where the official statement is.
 pub fn Library.url(lib: Library, p: Problem) -> str {
-    lib.packs[p.pack].address.replace("{id}", p.number)
+    let out = lib.packs[p.pack].address.replace("{id}", p.number)
+    if out.contains("{contest}") || out.contains("{index}") {
+        let (contest, index) = split_contest_index(p.number)
+        out.replace("{contest}", contest).replace("{index}", index)
+    } else {
+        out
+    }
 }
 
 /// Position of the problem called `id`.

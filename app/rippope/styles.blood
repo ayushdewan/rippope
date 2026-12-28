@@ -1,5 +1,5 @@
-/// The game's shared look: carved lettering, ink-edged plaques and brass-cornered frames.
-/// Every pane builds from these, so the interface matches the painted characters and stonework.
+/// Victorian Foundry Brass & Smoked-Glass / Parchment diegetic UI system.
+/// Every pane and floating HUD builds from these so the interface matches the 3D cutaway and painted stonework.
 namespace rippope
 
 /// Colors of paper and of what is printed on it.
@@ -52,7 +52,7 @@ pub fn tint(base: ui.Color, ink: ui.Color, amount: f32) -> ui.Color {
 
 /// Squared box with a one point border.
 pub fn box_style(fill: ui.Color, border: ui.Color, pad: ui.Insets) -> ui.Style {
-    ui.Style { bg: .Some(fill), border: .Some(border), border_w: 1.0, radius: 3.0, pad }
+    ui.Style { bg: .Some(fill), border: .Some(border), border_w: 1.0, radius: 4.0, squircle: true, pad }
 }
 
 /// Raised card inside a pane.
@@ -63,6 +63,278 @@ pub fn card_style(pal: Palette, pad: ui.Insets) -> ui.Style {
 /// Free-standing frame. Pair it with `trim_corners`.
 pub fn frame_style(pal: Palette, pad: ui.Insets) -> ui.Style {
     box_style(pal.bg_panel, pal.trim, pad)
+}
+
+/// Translucent dark obsidian-plum smoked glass (~0.82 effective GPU opacity with drop shadow)
+/// framed in a razor-thin burnished brass bezel. Floats cleanly over the full-bleed 3D cutaway.
+pub fn floating_glass_style(pal: Palette, pad: ui.Insets) -> ui.Style {
+    // Note: in `pkg/render/shader.blood`, `shadow_alpha > 0` layers a dark ink base under `bg`
+    // (`1 - (1 - 0.58) * (1 - 0.58) ≈ 0.824`), giving crisp smoked-glass translucency + deep drop shadow.
+    ui.Style {
+        bg: .Some(ui.Color.with_alpha(pal.bg_glass, 0.58)),
+        border: .Some(pal.trim),
+        border_w: 1.0,
+        radius: 8.0,
+        squircle: true,
+        shadow_blur: 18.0,
+        shadow_dy: 6.0,
+        shadow_alpha: 0.58,
+        pad,
+    }
+}
+
+/// Tactile Victorian brass-and-slate dossier plaque for the floating Level Select Problem Folio.
+/// Pair with `ornate_corners(mut v, pal)` before declaring its children.
+pub fn folio_card_style(pal: Palette, pad: ui.Insets) -> ui.Style {
+    ui.Style {
+        bg: .Some(pal.bg_folio),
+        border: .Some(pal.trim),
+        border_w: 1.5,
+        radius: 6.0,
+        squircle: true,
+        shadow_blur: 22.0,
+        shadow_dy: 8.0,
+        shadow_alpha: 0.84,
+        pad,
+    }
+}
+
+/// Sleek rounded brass-and-ink instrument toggle pill (for switching Z-Cutaway / Room Floor / London Atlas
+/// and top-rail indicators without chunky web buttons).
+pub fn pill_tab_style(pal: Palette, active: bool) -> ui.Style {
+    if active {
+        ui.Style {
+            color: .Some(pal.brass_glow),
+            hover_color: .Some(pal.brass_glow),
+            font: font(13.5, FACE_DISPLAY),
+            bg: .Some(render.made_of(tint(pal.bg_panel_elev, pal.accent, 0.30), .Plaque)),
+            hover_bg: .Some(render.made_of(tint(pal.bg_panel_elev, pal.accent, 0.38), .Plaque)),
+            pressed_bg: .Some(render.made_of(tint(pal.bg_panel, pal.accent, 0.22), .Plaque)),
+            border: .Some(pal.trim_lit),
+            hover_border: .Some(pal.brass_glow),
+            border_w: 1.25,
+            radius: 14.0,
+            shadow_blur: 7.0,
+            shadow_dy: 2.0,
+            shadow_alpha: 0.56,
+            pad: ui.Insets.xy(13.0, 5.0),
+        }
+    } else {
+        ui.Style {
+            color: .Some(pal.text_secondary),
+            hover_color: .Some(pal.text_primary),
+            font: font(13.5, FACE_DISPLAY),
+            bg: .Some(ui.Color.with_alpha(pal.bg_glass, 0.54)),
+            hover_bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.trim, 0.22), 0.84)),
+            pressed_bg: .Some(ui.Color.with_alpha(pal.ink, 0.86)),
+            border: .Some(ui.Color.with_alpha(pal.trim, 0.70)),
+            hover_border: .Some(pal.trim_lit),
+            border_w: 1.0,
+            radius: 14.0,
+            pad: ui.Insets.xy(13.0, 5.0),
+        }
+    }
+}
+
+/// Tactile brass elevator floor-button plaque for the vertical Z-shaft control.
+pub fn elevator_stop_style(pal: Palette, active: bool, open: bool, accent: ui.Color) -> ui.Style {
+    if active {
+        ui.Style {
+            color: .Some(pal.brass_glow),
+            font: font(14.0, FACE_DISPLAY),
+            bg: .Some(render.made_of(tint(pal.bg_panel_elev, accent, 0.28), .Plaque)),
+            hover_bg: .Some(render.made_of(tint(pal.bg_panel_elev, accent, 0.36), .Plaque)),
+            pressed_bg: .Some(render.made_of(tint(pal.bg_panel, accent, 0.20), .Plaque)),
+            border: .Some(pal.trim_lit),
+            hover_border: .Some(pal.brass_glow),
+            border_w: 1.5,
+            radius: 5.0,
+            squircle: true,
+            shadow_blur: 9.0,
+            shadow_dy: 2.5,
+            shadow_alpha: 0.68,
+            pad: ui.Insets.xy(10.0, 7.0),
+        }
+    } else if open {
+        ui.Style {
+            color: .Some(pal.text_primary),
+            hover_color: .Some(pal.brass_glow),
+            font: font(14.0, FACE_DISPLAY),
+            bg: .Some(ui.Color.with_alpha(tint(pal.bg_well, accent, 0.08), 0.68)),
+            hover_bg: .Some(render.made_of(tint(pal.bg_panel_elev, accent, 0.22), .Plaque)),
+            pressed_bg: .Some(ui.Color.with_alpha(pal.ink, 0.88)),
+            border: .Some(pal.trim),
+            hover_border: .Some(pal.trim_lit),
+            border_w: 1.0,
+            radius: 5.0,
+            squircle: true,
+            shadow_blur: 4.0,
+            shadow_dy: 1.5,
+            shadow_alpha: 0.36,
+            pad: ui.Insets.xy(10.0, 7.0),
+        }
+    } else {
+        ui.Style {
+            color: .Some(pal.text_muted),
+            font: font(14.0, FACE_DISPLAY),
+            bg: .Some(ui.Color.with_alpha(pal.ink, 0.52)),
+            hover_bg: .Some(ui.Color.with_alpha(pal.bg_panel, 0.68)),
+            border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.62)),
+            hover_border: .Some(pal.trim_dark),
+            border_w: 1.0,
+            radius: 5.0,
+            squircle: true,
+            pad: ui.Insets.xy(10.0, 7.0),
+        }
+    }
+}
+
+/// Sleek diegetic badge pill for status tags (`Z=0 Loom`, `Demon Ready`, open counts).
+pub fn badge_style(pal: Palette, tone: ui.Color) -> ui.Style {
+    ui.Style {
+        color: .Some(tone),
+        font: font(TYPE_SMALL, ui.FACE_SEMIBOLD),
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_well, tone, 0.16), 0.88)),
+        border: .Some(ui.Color.with_alpha(tone, 0.62)),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(7.0, 2.0),
+    }
+}
+
+/// Victorian tier tint for a Codeforces problem rating:
+/// `<1200` muted emerald/jade, `1200–1599` teal/cyan, `1600–1999` indigo/violet, `2000+` ember/gold.
+pub fn rating_tier_color(rating: u64) -> ui.Color {
+    if rating < 1200 {
+        rgb(0x6FC9A8u32)
+    } else if rating < 1600 {
+        rgb(0x64C7D8u32)
+    } else if rating < 2000 {
+        rgb(0xB494F6u32)
+    } else {
+        rgb(0xF5B04Fu32)
+    }
+}
+
+/// Crisp Victorian brass/tinted rating badge pill (`★ 1400`) color-coded by rating tier.
+pub fn rating_badge_style(pal: Palette, rating: u64) -> ui.Style {
+    let tone = rating_tier_color(rating)
+    let rim = tint(tone, pal.trim_lit, 0.22)
+    ui.Style {
+        color: .Some(tone),
+        font: font(TYPE_SMALL, ui.FACE_SEMIBOLD),
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_well, tone, 0.17), 0.92)),
+        border: .Some(ui.Color.with_alpha(rim, 0.72)),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(7.0, 2.0),
+    }
+}
+
+/// Compact smoked-slate pill for algorithmic topic tags in the problem pane.
+pub fn tag_pill_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        color: .Some(pal.text_secondary),
+        font: font(10.5, ui.FACE_MEDIUM),
+        bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.82)),
+        border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.88)),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(6.0, 2.0),
+    }
+}
+
+/// Subtle brass-edged stratum/elevation pill (`Red Hook · Z=0 Loom`, `Big Ben Clockworks · CF 1400`).
+pub fn stratum_pill_style(pal: Palette, tone: ui.Color) -> ui.Style {
+    ui.Style {
+        color: .Some(tint(pal.text_primary, tone, 0.36)),
+        font: font(10.5, ui.FACE_SEMIBOLD),
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_well, tone, 0.14), 0.90)),
+        border: .Some(ui.Color.with_alpha(tint(pal.trim, tone, 0.45), 0.72)),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(7.0, 2.0),
+    }
+}
+
+/// Victorian foundry brass-trimmed top instrument rail container style.
+pub fn instrument_bar_style(pal: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(render.made_of(tint(pal.bg_codex, pal.trim, 0.055), .Slate)),
+        pad: ui.Insets.xy(16.0, 5.0),
+    }
+}
+
+/// Single machined brass rivet pinned to a container corner or rail.
+pub fn rivet(mut v: ui.View<Msg>, pal: Palette, x: f32, y: f32, size: f32 = 4.0, pin_x: ui.Pin = .Start, pin_y: ui.Pin = .Start) {
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x, y, w: size, h: size },
+        fill: pal.brass_glow,
+        radius: size * 0.5,
+        border_w: 1.0,
+        border_color: pal.ink,
+        pin_x,
+        pin_y,
+    })
+}
+
+/// Sculpted Victorian corner filigree brackets and machined brass rivets for floating folio plaques.
+/// Call before declaring the container's children.
+pub fn ornate_corners(mut v: ui.View<Msg>, pal: Palette) {
+    let pins: [ui.Pin; 2] = [.Start, .End]
+    for pin_x in pins {
+        for pin_y in pins {
+            // Outer beveled filigree arms in lit brass
+            let arms: [(f32, f32); 2] = [(18.0, 2.0), (2.0, 18.0)]
+            for (w, h) in arms {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w, h }, fill: pal.trim_lit, pin_x, pin_y })
+            }
+            // Inner dark-bronze filigree step
+            let ox: f32 = if pin_x is .Start { 2.0 } else { -2.0 }
+            let oy: f32 = if pin_y is .Start { 2.0 } else { -2.0 }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: ox, y: oy, w: 9.0, h: 1.5 }, fill: pal.trim, pin_x, pin_y })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: ox, y: oy, w: 1.5, h: 9.0 }, fill: pal.trim, pin_x, pin_y })
+            // Circular machined brass corner rivet
+            let rx: f32 = if pin_x is .Start { 5.0 } else { -5.0 }
+            let ry: f32 = if pin_y is .Start { 5.0 } else { -5.0 }
+            rivet(mut v, pal, rx, ry, 4.0, pin_x, pin_y)
+        }
+    }
+}
+
+/// Hairline engraved brass rule with a central faceted diamond ornament.
+/// Pass a distinct `key` if placing multiple dividers inside the same container.
+pub fn brass_divider(mut v: ui.View<Msg>, pal: Palette, w: f32, key: str = "brass_div") {
+    let lw = if w > 28.0 { w } else { 28.0 }
+    let cx = lw * 0.5
+    let cy: f32 = 4.5
+    let gap: f32 = 8.5
+    v.col(key, ui.Box { w: .Fixed { pt: lw }, h: .Fixed { pt: 9.0 } }) { v =>
+        // Engraved ink shadow beneath the brass rule
+        let shadow = ui.Color.with_alpha(pal.ink, 0.72)
+        if cx > gap + 2.0 {
+            let side_w = cx - gap
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: cy + 0.5, w: side_w, h: 1.0 }, fill: shadow })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx + gap, y: cy + 0.5, w: side_w, h: 1.0 }, fill: shadow })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: cy - 0.5, w: side_w, h: 1.0 }, fill: pal.trim })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx + gap, y: cy - 0.5, w: side_w, h: 1.0 }, fill: pal.trim })
+            // Tiny flanking brass beads
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx - gap - 2.0, y: cy - 1.0, w: 2.0, h: 2.0 }, fill: pal.trim_lit, radius: 1.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx + gap, y: cy - 1.0, w: 2.0, h: 2.0 }, fill: pal.trim_lit, radius: 1.0 })
+        }
+        // Central faceted brass diamond
+        let m = Mesh.new(1.0)
+        let center = ui.canvas.Pt.new(cx, cy)
+        let top = ui.canvas.Pt.new(cx, cy - 3.6)
+        let right = ui.canvas.Pt.new(cx + 5.2, cy)
+        let bottom = ui.canvas.Pt.new(cx, cy + 3.6)
+        let left = ui.canvas.Pt.new(cx - 5.2, cy)
+        m.wedge(center, left, top, pal.brass_glow, pal.trim_lit, pal.brass_glow)
+        m.wedge(center, top, right, pal.brass_glow, pal.trim_lit, pal.trim)
+        m.wedge(center, right, bottom, pal.trim_lit, pal.trim, pal.trim_dark)
+        m.wedge(center, bottom, left, pal.trim_lit, pal.trim_dark, pal.trim)
+        v.tris(m.tris)
+    }
 }
 
 /// Brass brackets on the corners of the open container. Call before declaring its children.
@@ -101,7 +373,12 @@ pub fn button_style(pal: Palette) -> ui.Style {
 
 /// The chosen option in a group, or a button whose view is open.
 pub fn button_on_style(pal: Palette) -> ui.Style {
-    plaque(pal, tint(pal.bg_panel_elev, pal.accent, 0.24), pal.accent, pal.trim_lit)
+    ui.Style {
+        hover_bg: .Some(tint(pal.bg_panel_elev, pal.accent, 0.32)),
+        pressed_bg: .Some(tint(pal.bg_panel, pal.accent, 0.22)),
+        hover_border: .Some(pal.brass_glow),
+        ..plaque(pal, tint(pal.bg_panel_elev, pal.accent, 0.24), pal.accent, pal.trim_lit)
+    }
 }
 
 /// The one action a view most wants you to take.
@@ -109,6 +386,12 @@ pub fn button_primary_style(pal: Palette) -> ui.Style {
     ui.Style {
         hover_bg: .Some(tint(pal.accent, rgb(0xFFFFFFu32), 0.16)),
         pressed_bg: .Some(tint(pal.accent, pal.ink, 0.18)),
+        hover_border: .Some(pal.brass_glow),
+        radius: 5.0,
+        squircle: true,
+        shadow_blur: 8.0,
+        shadow_dy: 2.5,
+        shadow_alpha: 0.72,
         ..plaque(pal, pal.accent, render.made_of(tint(pal.accent, rgb(0xFFE9B8u32), 0.55), .Brass), pal.ink)
     }
 }
@@ -136,27 +419,30 @@ fn slab(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, rad
 pub fn button_ghost_style(pal: Palette) -> ui.Style {
     ui.Style {
         color: .Some(pal.text_secondary),
+        hover_color: .Some(pal.text_primary),
         font: font(13.5, ui.FACE_MEDIUM),
-        bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.35)),
-        hover_bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.85)),
-        pressed_bg: .Some(ui.Color.with_alpha(pal.ink, 0.65)),
-        border: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)),
-        hover_border: .Some(pal.trim),
+        bg: .Some(ui.Color.with_alpha(pal.bg_glass, 0.42)),
+        hover_bg: .Some(ui.Color.with_alpha(pal.bg_panel_elev, 0.86)),
+        pressed_bg: .Some(ui.Color.with_alpha(pal.ink, 0.72)),
+        border: .Some(ui.Color.with_alpha(pal.trim, 0.52)),
+        hover_border: .Some(pal.trim_lit),
         border_w: 1.0,
-        radius: 4.0,
+        radius: 5.0,
+        squircle: true,
         pad: ui.Insets.xy(10.0, 5.0),
     }
 }
 
 pub fn button_ghost_on_style(pal: Palette) -> ui.Style {
     ui.Style {
-        color: .Some(pal.trim_lit),
+        color: .Some(pal.brass_glow),
         font: font(13.5, ui.FACE_SEMIBOLD),
-        bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.24), 0.92)),
-        hover_bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.34), 0.96)),
-        border: .Some(ui.Color.with_alpha(pal.trim_lit, 0.85)),
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.26), 0.92)),
+        hover_bg: .Some(ui.Color.with_alpha(tint(pal.bg_panel_elev, pal.accent, 0.36), 0.96)),
+        border: .Some(pal.trim_lit),
         border_w: 1.0,
-        radius: 4.0,
+        radius: 5.0,
+        squircle: true,
         pad: ui.Insets.xy(10.0, 5.0),
     }
 }

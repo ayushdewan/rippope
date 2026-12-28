@@ -1,12 +1,16 @@
 /// Tests for getting around on the map.
 namespace rippope.map
 
-test "every room on every floor can be clicked at its own center" {
+test "every room on every floor wing can be clicked at its own center" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
     for f in app.world.campaign.floors {
-        for room in 0..f.count {
-            let (x, y) = map_room_xy(f, room, 1010.0, 604.0)
-            assert hit_test_map_room(f, x, y, 1010.0, 604.0) == .Some(f.first + room)
+        for wing in 0..f.wing_count() {
+            let vf = floor_wing_view(f, wing)
+            assert vf.count <= campaign.ROOMS_PER_FLOOR
+            for room in 0..vf.count {
+                let (x, y) = map_room_xy(vf, room, 1010.0, 604.0)
+                assert hit_test_map_room(vf, x, y, 1010.0, 604.0) == .Some(vf.first + room)
+            }
         }
     }
 }
@@ -16,6 +20,7 @@ test "the first click walks over, the second enters, and sealed rooms stay shut"
     let c = campaign.State.new(lib)
     let _ = c.clear(0)
     let s = State.new()
+    s.lens = .Floor
     let out = rippope.Outbox.new()
     let f = c.floors[0]
     let (x, y) = map_room_xy(f, 1, 1010.0, 604.0)
@@ -37,14 +42,17 @@ test "the first click walks over, the second enters, and sealed rooms stay shut"
 test "stairs hit test covers the platform and label while missing rooms and empty space" {
     let c = campaign.State.new(content.load())
     for f in c.floors {
-        let (sx, sy) = map_stairs_xy(f, 1010.0, 604.0)
-        assert hit_test_map_stairs(f, sx, sy, 1010.0, 604.0)
-        assert hit_test_map_stairs(f, sx, sy + 54.0, 1010.0, 604.0)
-        assert hit_test_map_stairs(f, sx + 60.0, sy + 56.0, 1010.0, 604.0)
-        assert !hit_test_map_stairs(f, 0.0, 0.0, 1010.0, 604.0)
-        for room in 0..f.count {
-            let (rx, ry) = map_room_xy(f, room, 1010.0, 604.0)
-            assert !hit_test_map_stairs(f, rx, ry, 1010.0, 604.0)
+        for wing in 0..f.wing_count() {
+            let vf = floor_wing_view(f, wing)
+            let (sx, sy) = map_stairs_xy(vf, 1010.0, 604.0)
+            assert hit_test_map_stairs(vf, sx, sy, 1010.0, 604.0)
+            assert hit_test_map_stairs(vf, sx, sy + 54.0, 1010.0, 604.0)
+            assert hit_test_map_stairs(vf, sx + 60.0, sy + 56.0, 1010.0, 604.0)
+            assert !hit_test_map_stairs(vf, 0.0, 0.0, 1010.0, 604.0)
+            for room in 0..vf.count {
+                let (rx, ry) = map_room_xy(vf, room, 1010.0, 604.0)
+                assert !hit_test_map_stairs(vf, rx, ry, 1010.0, 604.0)
+            }
         }
     }
 }
@@ -52,6 +60,7 @@ test "stairs hit test covers the platform and label while missing rooms and empt
 test "hovering and clicking stairs tracks hover, rejects sealed stairs, and descends when open" {
     let c = campaign.State.new(content.load())
     let s = State.new()
+    s.lens = .Floor
     let out = rippope.Outbox.new()
     let f0 = c.floors[0]
     let (sx, sy) = map_stairs_xy(f0, 1010.0, 604.0)
@@ -97,13 +106,18 @@ test "hovering and clicking stairs tracks hover, rejects sealed stairs, and desc
     assert s.hovered == .None && !s.hovered_stairs
     assert out.effects.len() == before_open + 1
 
-    let next_realm = c.floor_of(24)
-    let last_of_ch0 = next_realm - 1
-    for idx in 0..24u64 {
+    // Clear the final Red Hook basement (B10, floor 10) to verify descending stairs enter Ch 1.
+    let rh_floors = c.chapter_floors(0)
+    assert rh_floors.len() == 11
+    let last_of_ch0 = rh_floors[rh_floors.len() - 1]
+    let next_realm = last_of_ch0 + 1
+    let f_last = c.floors[last_of_ch0]
+    for idx in f_last.first..f_last.first + f_last.quota() {
         let _ = c.clear(idx)
     }
     assert update(mut s, .View { floor: last_of_ch0 }, c, mut out) == .None
-    let (lsx, lsy) = map_stairs_xy(c.floors[last_of_ch0], 1010.0, 604.0)
+    let vf_last = floor_wing_view(f_last, floor_active_wing(s, f_last))
+    let (lsx, lsy) = map_stairs_xy(vf_last, 1010.0, 604.0)
     assert update(mut s, .Click { x: lsx, y: lsy, w: 1010.0, h: 604.0 }, c, mut out) == .None
     assert s.view_floor == next_realm && s.selected == c.next_room(next_realm)
 }
@@ -111,16 +125,19 @@ test "hovering and clicking stairs tracks hover, rejects sealed stairs, and desc
 test "entrance hit test covers the platform and label while missing rooms, stairs, and empty space" {
     let c = campaign.State.new(content.load())
     for f in c.floors {
-        let (ex, ey) = map_entrance_xy(f, 1010.0, 604.0)
-        let (sx, sy) = map_stairs_xy(f, 1010.0, 604.0)
-        assert hit_test_map_entrance(f, ex, ey, 1010.0, 604.0)
-        assert hit_test_map_entrance(f, ex, ey + 54.0, 1010.0, 604.0)
-        assert hit_test_map_entrance(f, ex + 60.0, ey + 56.0, 1010.0, 604.0)
-        assert !hit_test_map_entrance(f, 0.0, 0.0, 1010.0, 604.0)
-        assert !hit_test_map_entrance(f, sx, sy, 1010.0, 604.0)
-        for room in 0..f.count {
-            let (rx, ry) = map_room_xy(f, room, 1010.0, 604.0)
-            assert !hit_test_map_entrance(f, rx, ry, 1010.0, 604.0)
+        for wing in 0..f.wing_count() {
+            let vf = floor_wing_view(f, wing)
+            let (ex, ey) = map_entrance_xy(vf, 1010.0, 604.0)
+            let (sx, sy) = map_stairs_xy(vf, 1010.0, 604.0)
+            assert hit_test_map_entrance(vf, ex, ey, 1010.0, 604.0)
+            assert hit_test_map_entrance(vf, ex, ey + 54.0, 1010.0, 604.0)
+            assert hit_test_map_entrance(vf, ex + 60.0, ey + 56.0, 1010.0, 604.0)
+            assert !hit_test_map_entrance(vf, 0.0, 0.0, 1010.0, 604.0)
+            assert !hit_test_map_entrance(vf, sx, sy, 1010.0, 604.0)
+            for room in 0..vf.count {
+                let (rx, ry) = map_room_xy(vf, room, 1010.0, 604.0)
+                assert !hit_test_map_entrance(vf, rx, ry, 1010.0, 604.0)
+            }
         }
     }
 }
@@ -128,6 +145,7 @@ test "entrance hit test covers the platform and label while missing rooms, stair
 test "hovering and clicking the entrance is inactive on floor 1 and ascends on floors 2 and beyond" {
     let c = campaign.State.new(content.load())
     let s = State.new()
+    s.lens = .Floor
     let out = rippope.Outbox.new()
 
     // Floor 1 has no stairs going up.
@@ -168,4 +186,313 @@ test "hovering and clicking the entrance is inactive on floor 1 and ascends on f
     let (e2x, e2y) = map_entrance_xy(c.floors[2], 1010.0, 604.0)
     assert update(mut s, .Click { x: e2x, y: e2y, w: 1010.0, h: 604.0 }, c, mut out) == .None
     assert s.view_floor == 1 && s.selected == c.next_room(1)
+}
+
+test "3D London atlas and Z-cutaway support orbiting, clicking landmarks, and riding the Z-elevator" {
+    let lib = content.load()
+    let c = campaign.State.new(lib)
+    let s = State.new()
+    let out = rippope.Outbox.new()
+
+    // Verify Red Hook Floor 1 holds redhook/001..008 and 10 Dungeon Basements (B1..B10) hold all 400 CSES problems.
+    assert c.floors[0].chapter == 0 && c.floors[0].depth == 0 && c.floors[0].is_training_floor()
+    assert c.floors[0].first == 0 && c.floors[0].count == 8
+    assert lib.problems[0].id == "redhook/001" && lib.problems[7].id == "redhook/008"
+    assert c.floors[1].chapter == 0 && c.floors[1].depth == 1 && c.floors[1].first == 8
+    assert lib.problems[8].id == "cses/1068"
+    assert c.chapter_floors(0).len() == 11
+    let cses_in_rh_basement: u64 = 0
+    for i in 0..lib.problems.len() {
+        if lib.problems[i].id.starts_with("cses/") {
+            let fi = c.floor_of(i)
+            assert c.floors[fi].chapter == 0 && c.floors[fi].depth >= 1 && c.floors[fi].depth <= 10
+            cses_in_rh_basement += 1
+        }
+    }
+    assert cses_in_rh_basement == 400
+    assert c.chapter_strata(0, lib).len() == 11
+
+    // Switch to London 3D atlas: at default hero angle, all 13 Blender london_anchors hit-test cleanly.
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    assert s.lens == .London && london_is_default_angle(s.london_cam)
+    let plate = london_plate_rect(1010.0, 604.0)
+    for ci in 0..13u64 {
+        let (px, py) = london_plate_xy(plate, ci)
+        assert hit_test_london_plate(c, px, py, 1010.0, 604.0) == .Some(ci)
+        assert hit_test_london(s.london_cam, c, px, py, 1010.0, 604.0) == .Some(ci)
+    }
+
+    // Drag-orbit rotates yaw/pitch without firing a click and switches hit-testing to procedural 3D mesh.
+    let yaw0 = s.london_cam.yaw
+    assert update(mut s, .OrbitDown { x: 200.0, y: 200.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert update(mut s, .OrbitMove { x: 240.0, y: 220.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert update(mut s, .OrbitUp { x: 240.0, y: 220.0, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.london_cam.yaw > yaw0 && s.lens == .London && !london_is_default_angle(s.london_cam)
+    let orb_rh = london_marker_xy(s.london_cam, 0, 1010.0, 604.0)
+    assert hit_test_london(s.london_cam, c, orb_rh.sx, orb_rh.sy, 1010.0, 604.0) == .Some(0)
+
+    // Reset camera restores default Blender diorama angle.
+    assert update(mut s, .ResetCam, c, mut out) == .None
+    assert std.f32.abs(s.london_cam.yaw - Cam3D.london_default().yaw) < 0.001
+
+    // Clicking Red Hook (chapter 0, already active) via Blender plate anchor enters the 3D Z-cutaway.
+    let (rhx, rhy) = london_plate_xy(plate, 0)
+    assert hit_test_london(s.london_cam, c, rhx, rhy, 1010.0, 604.0) == .Some(0)
+    assert update(mut s, .OrbitDown { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert update(mut s, .OrbitUp { x: rhx, y: rhy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.lens == .Cutaway
+
+    // Riding the Z-elevator moves down into Basement 1 (Z=-1) and back up to Factory Floor (Z=0).
+    assert s.view_floor == 0 && c.floors[s.view_floor].is_training_floor()
+    assert update(mut s, .StepFloor { down: true }, c, mut out) == .None
+    assert s.view_floor == 1 && c.floors[s.view_floor].z_level() == -1
+    assert update(mut s, .StepFloor { down: false }, c, mut out) == .None
+    assert s.view_floor == 0 && c.floors[s.view_floor].z_level() == 0
+}
+
+test "full-bleed Z-cutaway is the default lens and clicks rooms on Z=0 and Z=-1 via cutaway_anchors" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let w: f32 = 1320.0
+    let h: f32 = 796.0
+
+    // Starts in full-bleed .Cutaway hero view on Red Hook Z=0.
+    assert s.lens == .Cutaway
+    assert !s.xray_all_z
+    assert cutaway_is_hero_redhook(s.cutaway_cam, c.floors[s.view_floor].chapter)
+
+    // X-Ray toggle flips all-Z illumination cleanly.
+    assert update(mut s, .ToggleXRay, c, mut out) == .None
+    assert s.xray_all_z
+    assert update(mut s, .ToggleXRay, c, mut out) == .None
+    assert !s.xray_all_z
+
+    // Hover and click an available room on Z=0 (room 1) via projected cutaway_anchors UV.
+    let (r1x, r1y) = cutaway_plate_room_xy(0, 1, w, h)
+    assert hit_test_cutaway(s.cutaway_cam, c, s.view_floor, r1x, r1y, w, h) == .Some((0, .Some(1)))
+    assert update(mut s, .Hover { x: r1x, y: r1y, w, h }, c, mut out) == .None
+    assert s.hovered == .Some(1) && s.hovered_floor == .Some(0)
+
+    // First click selects into the floating folio; second click launches the room.
+    assert update(mut s, .Click { x: r1x, y: r1y, w, h }, c, mut out) == .None
+    assert s.selected == 1 && s.view_floor == 0
+    assert update(mut s, .Click { x: r1x, y: r1y, w, h }, c, mut out) == .Some(1)
+
+    // A locked room on Z=0 (room 5) can be inspected but never launched.
+    let (r5x, r5y) = cutaway_plate_room_xy(0, 5, w, h)
+    assert update(mut s, .Click { x: r5x, y: r5y, w, h }, c, mut out) == .None
+    assert s.selected == 5
+    assert update(mut s, .Click { x: r5x, y: r5y, w, h }, c, mut out) == .None
+
+    // Unlock Z=-1 Basement 1 by clearing 4 rooms on Z=0, then click directly onto Z=-1 room 0.
+    for idx in 0..4u64 {
+        let _ = c.clear(idx)
+    }
+    let f1 = c.floors[1]
+    assert f1.z_level() == -1
+    assert c.status(f1.first) == .Available
+    let (b0x, b0y) = cutaway_plate_room_xy(1, 0, w, h)
+    assert hit_test_cutaway(s.cutaway_cam, c, s.view_floor, b0x, b0y, w, h) == .Some((1, .Some(f1.first)))
+    assert update(mut s, .Click { x: b0x, y: b0y, w, h }, c, mut out) == .None
+    assert s.view_floor == 1 && s.selected == f1.first
+    assert update(mut s, .Click { x: b0x, y: b0y, w, h }, c, mut out) == .Some(f1.first)
+
+    // Elevator lift anchor descends monotonically from Z=0 -> Z=-1 -> Z=-2.
+    let plate = cutaway_plate_rect(w, h)
+    let dy0 = cutaway_lift_dy(plate, 0.0)
+    let dy1 = cutaway_lift_dy(plate, 1.0)
+    let dy2 = cutaway_lift_dy(plate, 2.0)
+    assert std.f32.abs(dy0) < 0.01 && dy1 > 40.0 && dy2 > dy1 + 40.0
+
+    // Ride Z-elevator down to Z=-2 and back up to Z=0.
+    assert update(mut s, .StepFloor { down: true }, c, mut out) == .None
+    assert s.view_floor == 2 && c.floors[s.view_floor].z_level() == -2
+    assert update(mut s, .StepFloor { down: false }, c, mut out) == .None
+    assert s.view_floor == 1 && c.floors[s.view_floor].z_level() == -1
+    assert update(mut s, .StepFloor { down: false }, c, mut out) == .None
+    assert s.view_floor == 0 && c.floors[s.view_floor].z_level() == 0
+
+    // Clicking the Z=-1 floor tab focuses Z=-1; clicking the active Z=-1 tab opens .Floor lens.
+    let (tu, tv) = cutaway_floor_tab_uv(1)
+    let (tx, ty) = cutaway_uv_to_xy(plate, tu, tv)
+    assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
+    assert s.view_floor == 1 && s.lens == .Cutaway
+    assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
+    assert s.lens == .Floor
+
+    // Switching cleanly back to .Cutaway and .London.
+    assert update(mut s, .SetLens { lens: .Cutaway }, c, mut out) == .None
+    assert s.lens == .Cutaway
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    assert s.lens == .London
+}
+
+test "multi-wing Red Hook basements paginate rooms cleanly and cutaway_uses_plate covers all 13 districts" {
+    let lib = content.load()
+    let c = campaign.State.new(lib)
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let w: f32 = 1320.0
+    let h: f32 = 796.0
+
+    // Clear Red Hook Floor 1 so all 10 Dungeon Basements B1..B10 unlock.
+    for idx in 0..4u64 {
+        let _ = c.clear(idx)
+    }
+
+    // Select B5: Archival Index Vaults (floor 5, 41 problems -> 6 wings), jump to Wing 2!
+    let b5 = c.floors[5]
+    assert b5.chapter == 0 && b5.depth == 5 && b5.wing_count() == 6
+    assert update(mut s, .SelectWing { floor: 5, wing: 2 }, c, mut out) == .None
+    assert s.view_floor == 5
+    assert floor_active_wing(s, b5) == 2
+    let (w2_first, w2_count) = b5.wing_slice(2)
+    assert w2_count == 8 && s.selected == w2_first
+
+    // Clicking room 1 of Slot 1 (active floor B5) in .Cutaway hits Wing 2's room 1 (w2_first + 1)!
+    let (rx, ry) = cutaway_plate_room_xy(1, 1, w, h)
+    assert hit_test_cutaway_wing(s.cutaway_cam, c, 5, 2, rx, ry, w, h) == .Some((5, .Some(w2_first + 1)))
+    assert update(mut s, .Click { x: rx, y: ry, w, h }, c, mut out) == .None
+    assert s.selected == w2_first + 1
+    assert update(mut s, .Click { x: rx, y: ry, w, h }, c, mut out) == .Some(w2_first + 1)
+
+    // In .Floor lens, clicking Wing 2 room 2 selects w2_first + 2 cleanly.
+    assert update(mut s, .SetLens { lens: .Floor }, c, mut out) == .None
+    let vf = floor_wing_view(b5, 2)
+    let (fx, fy) = map_room_xy(vf, 2, 1010.0, 604.0)
+    assert update(mut s, .Click { x: fx, y: fy, w: 1010.0, h: 604.0 }, c, mut out) == .None
+    assert s.selected == w2_first + 2
+
+    // Verify cutaway_uses_plate returns true for ALL 13 chapters (0..12) when copperplate props are registered.
+    let props = rippope.PropArt.none()
+    for ch in 0..13u64 {
+        assert !cutaway_uses_plate(props, ch)
+    }
+    props.images.insert("cutaway_shell", ui.ImageId { raw: 1u32 })
+    for ch in 1..13u64 {
+        props.images.insert(cutaway_district_prop(ch), ui.ImageId { raw: (ch + 10).to_u32() })
+    }
+    for ch in 0..13u64 {
+        assert cutaway_uses_plate(props, ch)
+    }
+}
+
+test "the camera moves in on a floor and back out, and goes through to its rooms on the second click" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let w: f32 = 1320.0
+    let h: f32 = 794.0
+    assert !s.close
+
+    // Choosing a floor in the rail moves in on it; stepping to the next one stays close.
+    assert update(mut s, .View { floor: 1 }, c, mut out) == .None
+    assert s.close && s.lens == .Cutaway && s.trip == 0
+    assert update(mut s, .StepFloor { down: true }, c, mut out) == .None
+    assert s.close && s.view_floor == 2
+    assert update(mut s, .ZoomOut, c, mut out) == .None
+    assert !s.close && s.view_floor == 2 && s.lens == .Cutaway
+
+    // On the building: the first click on a floor's tab moves in, the next goes through.
+    let slot = cutaway_active_slot(cutaway_visible_floors(c, s.view_floor), s.view_floor)
+    let (tu, tv) = cutaway_floor_tab_uv(slot)
+    let (tx, ty) = cutaway_uv_to_xy(cutaway_plate_rect(w, h), tu, tv)
+    assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
+    assert s.close && s.lens == .Cutaway
+    assert update(mut s, .Click { x: tx, y: ty, w, h }, c, mut out) == .None
+    assert s.lens == .Floor && s.came_from == .Cutaway && s.trip == 1
+
+    // Back out, the camera is still in front of the floor; a click beside the building steps away from it.
+    assert update(mut s, .SetLens { lens: .Cutaway }, c, mut out) == .None
+    assert s.lens == .Cutaway && s.close && s.came_from == .Floor && s.trip == 2
+    assert update(mut s, .Click { x: 2.0, y: 2.0, w, h }, c, mut out) == .None
+    assert !s.close && s.lens == .Cutaway
+
+    // Coming out of a room returns to where the camera went in, unless that was on another floor.
+    s.look_closer(true)
+    s.show(c.floors[2].first, c)
+    assert s.close
+    s.show(0, c)
+    assert !s.close && s.view_floor == 0
+}
+
+test "the camera moves in on a district and enters it, and a click that hits nothing leaves the city whole" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let w: f32 = 1320.0
+    let h: f32 = 794.0
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    assert !s.close && s.came_from == .Cutaway
+
+    let (x, y) = london_plate_xy(london_plate_rect(w, h), 4)
+    assert update(mut s, .Click { x, y, w, h }, c, mut out) == .None
+    assert s.lens == .London && s.close && c.floors[s.view_floor].chapter == 4
+    assert update(mut s, .Click { x, y, w, h }, c, mut out) == .None
+    assert s.lens == .Cutaway && s.came_from == .London && !s.close
+
+    // Close up there is only the painted city, which is seen from one side, so it cannot be turned.
+    assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
+    assert update(mut s, .SelectChapter { chapter: 5, enter: false }, c, mut out) == .None
+    assert s.close
+    assert update(mut s, .OrbitDown { x: 200.0, y: 200.0, w, h }, c, mut out) == .None
+    assert update(mut s, .OrbitMove { x: 260.0, y: 220.0, w, h }, c, mut out) == .None
+    assert london_is_default_angle(s.london_cam)
+}
+
+test "whatever the camera sees, a click lands on the room or district drawn under it" {
+    let c = campaign.State.new(content.load())
+    let s = State.new()
+    let out = rippope.Outbox.new()
+    let sizes: Vec<(f32, f32)> = [(1010.0, 604.0), (1320.0, 794.0), (1720.0, 1034.0), (1100.0, 900.0)]
+    for (w, h) in sizes {
+        for floor in [0u64, 1, 2, 5, 10] {
+            assert update(mut s, .View { floor }, c, mut out) == .None
+            let plate = cutaway_plate_rect(w, h)
+            let seen = wanted_eye(s, .Cutaway, c, plate, w, h).sees(plate, .Cutaway, w, h)
+            assert seen.w > plate.w * 1.1
+            let slot = cutaway_active_slot(cutaway_visible_floors(c, floor), floor)
+            for room in 0..4u64 {
+                let (u, v) = cutaway_room_uv(slot, room)
+                let (sx, sy) = cutaway_uv_to_xy(seen, u, v)
+                // Every room of the floor is on show, clear of the rail.
+                assert sx > MAP_SIDEBAR_W + 16.0 && sx < w && sy > 84.0 && sy < h
+                let (x, y) = resting_xy(plate, seen, sx, sy)
+                assert hit_test_cutaway(s.cutaway_cam, c, floor, x, y, w, h) == .Some((floor, .Some(c.floors[floor].first + room)))
+            }
+        }
+        s.lens = .London
+        for ci in 0..13u64 {
+            assert update(mut s, .SelectChapter { chapter: ci, enter: false }, c, mut out) == .None
+            let plate = london_plate_rect(w, h)
+            let seen = wanted_eye(s, .London, c, plate, w, h).sees(plate, .London, w, h)
+            // The city reaches every edge.
+            assert seen.x <= 0.01 && seen.y <= 0.01 && seen.x + seen.w >= w - 0.01 && seen.y + seen.h >= h - 0.01
+            let (sx, sy) = london_plate_xy(seen, ci)
+            assert sx > 0.0 && sx < w && sy > 0.0 && sy < h
+            let (x, y) = resting_xy(plate, seen, sx, sy)
+            assert hit_test_london_plate(c, x, y, w, h) == .Some(ci)
+        }
+        s.lens = .Cutaway
+    }
+}
+
+test "the pictures of the building fit together at any size" {
+    let plate = ui.Rect { x: 100.0, y: 50.0, w: 1600.0, h: 1000.0 }
+    let whole = cutaway_picture_rect(plate, "cutaway_full")
+    assert whole.x == plate.x && whole.w == plate.w && whole.h == plate.h
+    for name in ["cutaway_shell", "cutaway_ch07", "cutaway_z0", "cutaway_lift", "cutaway_b04"] {
+        let r = cutaway_picture_rect(plate, name)
+        assert r.x >= plate.x && r.y >= plate.y && r.x + r.w <= plate.x + plate.w + 0.01 && r.y + r.h <= plate.y + plate.h + 0.01
+    }
+    // Each floor's picture holds its bay: all of its rooms, front and back.
+    for (name, slot) in [("cutaway_z0", 0u64), ("cutaway_b01", 1u64)] {
+        let r = cutaway_picture_rect(plate, name)
+        for room in 0..8u64 {
+            let (u, v) = cutaway_room_uv(slot, room)
+            let (x, y) = cutaway_uv_to_xy(plate, u, v)
+            assert x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h
+        }
+    }
 }

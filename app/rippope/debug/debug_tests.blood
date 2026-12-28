@@ -167,6 +167,8 @@ test "Debug is its own button, and never judges or clears a room" {
     provide { std.sys.Host, judge.Meter } {
         let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
         app.look.now_ns = 1_000_000_000u64
+        let .Some(weird) = app.world.lib.find("cses/1068") else { assert false; return }
+        app.enter(weird)
         let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
         let sh = ui.FakeShell {}
         let text = ui.OutlineText { advance: 9.0 }
@@ -186,7 +188,7 @@ test "Debug is its own button, and never judges or clears a room" {
         let req = asks[0]
         let .Some(t) = judge.run_trace(req, judge.Env.capture(), judge.Stop.new()) else { assert false; return }
         app.traced(move t)
-        assert app.debug.step_count() > 20 && !app.world.campaign.is_solved(0) && app.run.reports[0].is_none()
+        assert app.debug.step_count() > 20 && !app.world.campaign.is_solved(weird) && app.run.reports[weird].is_none()
         w.invalidate()
         let _ = w.step(app, mut sh, text)
 

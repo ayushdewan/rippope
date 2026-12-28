@@ -1,0 +1,271 @@
+/// How the camera travels over the map: in on a floor or a district and back, and through one place into the next.
+namespace rippope.map
+
+/// Plate point `(u, v)` that the camera keeps on its subject's spot, and how many times larger than at rest it shows it.
+@derive(Copy)
+pub struct Eye {
+    pub u: f32,
+    pub v: f32,
+    pub k: f32,
+}
+
+/// Long enough to follow where the camera goes, short enough not to wait for it.
+priv fn travel() -> ui.motion.Token {
+    ui.motion.Token {
+        enter: ui.motion.Spring { duration: 0.62, bounce: 0.0 },
+        exit: ui.motion.Spring { duration: 0.56, bounce: 0.0 },
+    }
+}
+
+/// Where on the canvas the camera puts its subject: the middle of what the rail and the folio leave free.
+fn subject_xy(lens: MapLens, w: f32, h: f32) -> (f32, f32) {
+    if lens == .London { (w * 0.5, h * 0.43) } else { ((MAP_SIDEBAR_W + 28.0 + w) * 0.5, h * 0.41) }
+}
+
+/// The camera at rest, showing all of `plate`.
+priv fn whole_eye(plate: ui.Rect, lens: MapLens, w: f32, h: f32) -> Eye {
+    let (sx, sy) = subject_xy(lens, w, h)
+    Eye { u: (sx - plate.x) / plate.w, v: (sy - plate.y) / plate.h, k: 1.0 }
+}
+
+/// The camera in front of bay `slot` of a building, as large as fits beside the rail.
+priv fn floor_eye(plate: ui.Rect, slot: u64, w: f32, h: f32) -> Eye {
+    let wide = (w - MAP_SIDEBAR_W - 44.0) / (plate.w * 0.545)
+    let tall = h * 0.58 / (plate.h * 0.27)
+    Eye { u: 0.5, v: 0.331 + slot.to_f32() * CUTAWAY_SLOT_DV, k: std.num.clamp(std.num.min(wide, tall), 1.15, 2.4) }
+}
+
+/// The camera over a district, with some of the city around it.
+priv fn district_eye(chapter: u64) -> Eye {
+    let (bu, bv) = london_plate_uv(chapter)
+    let (gu, gv) = london_plate_base_uv(chapter)
+    Eye { u: (bu + gu) * 0.5, v: (bv + gv) * 0.5, k: 1.9 }
+}
+
+/// Where the camera should be for `s`.
+fn wanted_eye(s: State, lens: MapLens, c: campaign.State, plate: ui.Rect, w: f32, h: f32) -> Eye {
+    if !s.close || s.lens != lens {
+        return whole_eye(plate, lens, w, h)
+    }
+    if lens == .London {
+        district_eye(c.floors[s.view_floor].chapter)
+    } else {
+        floor_eye(plate, cutaway_active_slot(cutaway_visible_floors(c, s.view_floor), s.view_floor), w, h)
+    }
+}
+
+/// Where `plate` lies on the canvas when seen by `eye`. The city always fills the canvas if it does at rest.
+fn Eye.sees(eye: Eye, plate: ui.Rect, lens: MapLens, w: f32, h: f32) -> ui.Rect {
+    let (sx, sy) = subject_xy(lens, w, h)
+    let r = ui.Rect { x: sx - eye.u * plate.w * eye.k, y: sy - eye.v * plate.h * eye.k, w: plate.w * eye.k, h: plate.h * eye.k }
+    if lens == .London {
+        if r.w >= w {
+            r.x = std.num.clamp(r.x, w - r.w, 0.0)
+        }
+        if r.h >= h {
+            r.y = std.num.clamp(r.y, h - r.h, 0.0)
+        }
+    }
+    r
+}
+
+/// `r` grown `m` times around `(x, y)`, which stays where it is.
+fn grown(r: ui.Rect, x: f32, y: f32, m: f32) -> ui.Rect {
+    ui.Rect { x: x + (r.x - x) * m, y: y + (r.y - y) * m, w: r.w * m, h: r.h * m }
+}
+
+/// The point of the resting canvas that shows at `(x, y)` while the camera sees `plate` at `seen`.
+/// Everything that hit-tests works on the resting canvas and knows nothing of the camera.
+pub fn resting_xy(plate: ui.Rect, seen: ui.Rect, x: f32, y: f32) -> (f32, f32) {
+    (plate.x + (x - seen.x) / seen.w * plate.w, plate.y + (y - seen.y) / seen.h * plate.h)
+}
+
+/// How far inside a place each lens is: the city, a building, a floor.
+priv fn depth_of(lens: MapLens) -> u64 {
+    match lens {
+        .London => 0,
+        .Cutaway => 1,
+        .Floor => 2,
+    }
+}
+
+/// Goes to another lens through the place that was clicked.
+fn State.go(mut s: State, lens: MapLens) {
+    if s.lens != lens {
+        // Stepping back out of the rooms leaves the camera in front of their floor.
+        s.close = s.lens == .Floor && lens == .Cutaway
+    }
+    s.came_from = s.lens
+    s.trip += 1
+    s.lens = lens
+}
+
+/// Moves in on the floor or district on show, or back to the whole of it.
+fn State.look_closer(mut s: State, close: bool) {
+    s.close = close
+    if close {
+        // Close up there is only the painted city, seen from its one angle.
+        s.london_cam = Cam3D.london_default()
+    }
+}
+
+/// Everything of the camera that moves on its own, taken once per draw so that all layers agree.
+@derive(Copy)
+struct Shot {
+    london: ui.Rect,
+    cutaway: ui.Rect,
+    /// The canvas that the rooms of a floor are laid out on.
+    rooms: ui.Rect,
+    /// Position in the building's floors of the one in the top bay, on its way.
+    scroll: f32,
+    lift: f32,
+    /// 0 when a trip to another lens sets off, 1 when it is over.
+    arrived: f32,
+}
+
+/// Position of `view_floor`'s top visible neighbor among the floors of its building.
+priv fn window_start(c: campaign.State, view_floor: u64) -> u64 {
+    let all = c.chapter_floors(c.floors[view_floor].chapter)
+    let top = cutaway_visible_floors(c, view_floor)[0]
+    for i in 0..all.len() {
+        if all[i] == top {
+            return i
+        }
+    }
+    0
+}
+
+/// `presence` is 0 inside a room and 1 once the map has been stepped back to.
+fn take_shot(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, presence: f32, w: f32, h: f32) -> Shot {
+    let c = world.campaign
+    let city = london_plate_rect(w, h)
+    let house = cutaway_plate_rect(w, h)
+    let a = wanted_eye(s, .London, c, city, w, h)
+    let b = wanted_eye(s, .Cutaway, c, house, w, h)
+    let over_city = Eye { u: v.spring("city_u", a.u, travel()), v: v.spring("city_v", a.v, travel()), k: v.spring("city_k", a.k, travel()) }
+    let at_house = Eye { u: v.spring("house_u", b.u, travel()), v: v.spring("house_v", b.v, travel()), k: v.spring("house_k", b.k, travel()) }
+    let slot = cutaway_active_slot(cutaway_visible_floors(c, s.view_floor), s.view_floor)
+    let trip = v.spring("trip", s.trip.to_f32(), travel())
+    let shot = Shot {
+        london: over_city.sees(city, .London, w, h),
+        cutaway: at_house.sees(house, .Cutaway, w, h),
+        rooms: ui.Rect { x: 0.0, y: 0.0, w, h },
+        scroll: v.spring("house_scroll", window_start(c, s.view_floor).to_f32(), travel()),
+        lift: v.spring("cutaway_lift_z", slot.to_f32(), travel()),
+        arrived: std.num.clamp(1.0 - (s.trip.to_f32() - trip), 0.0, 1.0),
+    }
+    shot.come_closer(s, c, 1.0 - presence, w, h)
+    shot
+}
+
+/// Moves on from where the camera is into the selected room; `near` is 1 at its door.
+fn Shot.come_closer(mut shot: Shot, s: State, c: campaign.State, near: f32, w: f32, h: f32) {
+    if near <= 0.001 {
+        return
+    }
+    let f = c.floors[s.view_floor]
+    let (cx, cy) = london_plate_base_xy(shot.london, f.chapter)
+    shot.london = grown(shot.london, cx, cy, 1.0 + near * 1.2)
+    let (x, y) = selected_room_xy(s, c, shot.cutaway)
+    shot.cutaway = grown(shot.cutaway, x, y, 1.0 + near * 1.9)
+    let vf = floor_wing_view(f, floor_active_wing(s, f))
+    if s.selected >= vf.first && s.selected < vf.first + vf.count {
+        let (rx, ry) = map_room_xy(vf, s.selected - vf.first, w, h)
+        shot.rooms = grown(shot.rooms, rx, ry, 1.0 + near * 0.9)
+    }
+}
+
+/// 0 up to `from`, 1 past `to`, and smooth between them.
+priv fn ease(from: f32, to: f32, t: f32) -> f32 {
+    let x = std.num.clamp((t - from) / (to - from), 0.0, 1.0)
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The rooms of a floor on a canvas at `at`, which may reach past the edges of the real one.
+priv fn draw_rooms_at(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, at: ui.Rect, alpha: f32, w: f32, h: f32) {
+    // A child larger than its parent hangs over evenly on both sides; the padding pushes it off center.
+    let dx = at.x * 2.0 + at.w - w
+    let dy = at.y * 2.0 + at.h - h
+    let pad = ui.Insets { left: std.num.max(dx, 0.0), top: std.num.max(dy, 0.0), right: std.num.max(-dx, 0.0), bottom: std.num.max(-dy, 0.0) }
+    let faded = v.style(ui.Style { opacity: alpha })
+    v.col("rooms_at", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad, style: faded }) { v =>
+        v.stack("rooms", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h } }) { v =>
+            draw_floor_layer(mut v, s, world, look, pal, at.w, at.h)
+        }
+    }
+}
+
+/// Where the selected room's marker is on a building seen at `seen`.
+priv fn selected_room_xy(s: State, c: campaign.State, seen: ui.Rect) -> (f32, f32) {
+    let f = c.floors[s.view_floor]
+    let (first, count) = f.wing_slice(floor_active_wing(s, f))
+    let slot = cutaway_active_slot(cutaway_visible_floors(c, s.view_floor), s.view_floor)
+    let room = if s.selected >= first && s.selected < first + count { s.selected - first } else { 0 }
+    let (u, vv) = cutaway_room_uv(slot, room)
+    cutaway_uv_to_xy(seen, u, vv)
+}
+
+/// Draws the map's lens and, during a trip, the one it came from: going in, the old view swells around the place
+/// that was clicked until the new one shows through; going out, it shrinks back into its place.
+fn draw_lenses(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, shot: Shot, w: f32, h: f32) {
+    let t = shot.arrived
+    let traveling = t < 0.995
+    let inward = depth_of(s.lens) >= depth_of(s.came_from)
+    let chapter = world.campaign.floors[s.view_floor].chapter
+    let (px, py) = if s.lens == .London || s.came_from == .London {
+        london_plate_base_xy(shot.london, chapter)
+    } else {
+        selected_room_xy(s, world.campaign, shot.cutaway)
+    }
+
+    let m = if !traveling { 1.0 } else if inward { 0.86 + 0.14 * t } else { 1.0 + 1.9 * (1.0 - t) }
+    let (cx, cy) = if inward { (w * 0.5, h * 0.5) } else { (px, py) }
+    let pins = if traveling { std.num.clamp(t * 2.2 - 1.2, 0.0, 1.0) } else { 1.0 }
+    v.stack("lens", ui.Box { w: .Fill, h: .Fill }) { v =>
+        match s.lens {
+            .London => draw_london_layer(mut v, s, world, look, pal, grown(shot.london, cx, cy, m), 1.0, pins, w, h),
+            .Cutaway => draw_cutaway_layer(mut v, s, world, look, pal, grown(shot.cutaway, cx, cy, m), shot, 1.0, 1.0, pins, w, h),
+            .Floor => {
+                // At full size from the start, or the edges of its canvas would show.
+                draw_rooms_at(mut v, s, world, look, pal, shot.rooms, 1.0, w, h)
+            },
+        }
+    }
+
+    if !traveling || s.came_from == s.lens {
+        return
+    }
+    // Most of the way is covered before the views change over, so that they are seldom seen through each other.
+    let fade = 1.0 - ease(0.30, 0.72, t)
+    let m = if inward { 1.0 + 2.6 * t } else { 1.0 - 0.80 * t }
+    v.stack("lens_behind", ui.Box { w: .Fill, h: .Fill }) { v =>
+        match s.came_from {
+            .London => draw_london_layer(mut v, s, world, look, pal, grown(shot.london, px, py, m), fade, 0.0, w, h),
+            .Cutaway => draw_cutaway_layer(mut v, s, world, look, pal, grown(shot.cutaway, px, py, m), shot, fade, if inward { fade } else { 1.0 - ease(0.0, 0.34, t) }, 0.0, w, h),
+            .Floor => draw_rooms_at(mut v, s, world, look, pal, grown(shot.rooms, px, py, m), fade, w, h),
+        }
+    }
+}
+
+/// What is left of the map for a moment after a room was entered, swelling around that room's door.
+/// Draw it over the editor. `presence` goes from 1 to 0.
+pub fn draw_threshold(s: State, world: rippope.World, look: rippope.Look, presence: f32, mut v: ui.View<rippope.Msg>) {
+    // Only headless tests have no pictures.
+    if s.lens != .Floor && !cutaway_uses_plate(look.props, world.campaign.floors[s.view_floor].chapter) {
+        return
+    }
+    let vp = v.vp()
+    let (w, h) = (vp.w, vp.h - rippope.TOP_BAR_H - rippope.LINTEL_H)
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col("threshold", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: rippope.TOP_BAR_H + rippope.LINTEL_H, right: 0.0, bottom: 0.0 } }) { v =>
+        v.stack("threshold_view", ui.Box { w: .Fill, h: .Fill, style: clip }) { v =>
+            let shot = take_shot(mut v, s, world, presence, w, h)
+            let fade = ease(0.12, 0.80, presence)
+            match s.lens {
+                .London => draw_london_layer(mut v, s, world, look, look.pal, shot.london, fade, 0.0, w, h),
+                .Cutaway => draw_cutaway_layer(mut v, s, world, look, look.pal, shot.cutaway, shot, fade, fade, 0.0, w, h),
+                .Floor => draw_rooms_at(mut v, s, world, look, look.pal, shot.rooms, fade, w, h),
+            }
+        }
+    }
+}

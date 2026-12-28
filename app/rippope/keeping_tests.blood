@@ -23,26 +23,31 @@ priv fn asked(mut app: AppState) -> Vec<vault.Parcel> {
     out
 }
 
-const DRAFT: str = "drafts/cses/1068.cpp"
+const DRAFT: str = "drafts/redhook/001.cpp"
 
 test "code that has not passed survives quitting" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.edit.ed.set_text("// unfinished")
-    app.enter(1)
+    app.enter(5)
     app.edit.ed.set_text("// also unfinished")
     let next = reopened(mut app)
     assert next.world.room == 0
     assert next.edit.ed.buf.text() == "// unfinished"
-    let _ = next.world.campaign.clear(0)
-    next.enter(1)
+    let _ = next.world.campaign.clear(2)
+    next.enter(5)
     assert next.edit.ed.buf.text() == "// also unfinished"
 }
 
 test "a draft wins over the code that passed before it" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
-    app.restore([found(DRAFT, "// better idea"), found("solutions/1068.cpp", "// passed")])
+    app.restore([
+        found(DRAFT, "// better idea"),
+        found("solutions/redhook/001.cpp", "// passed"),
+        found("solutions/1068.cpp", "// passed cses"),
+    ])
     assert app.edit.ed.buf.text() == "// better idea"
     assert app.solution(0, .Cpp) == .Some("// passed")
+    assert app.solution(8, .Cpp) == .Some("// passed cses")
 }
 
 test "typing is saved a moment after it stops, and untouched rooms leave no files" {
@@ -117,8 +122,8 @@ test "a save from before ids is copied aside before it is replaced" {
     let old = "version=2\ntheme=1\nlanguage=C++20\nactive_problem=1083\nsolved=1068\nbest_ms=1068:133\n"
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.restore([found(vault.PROGRESS, old)])
-    assert app.world.room == 1
-    assert app.world.campaign.best_ms(0) == .Some(133)
+    assert app.world.campaign.is_solved(8)
+    assert app.world.campaign.best_ms(8) == .Some(133)
     app.leave()
     let copies: u64 = 0
     for p in asked(mut app) {
@@ -140,13 +145,13 @@ test "files are written, read back and named by problem, and trouble is told apa
         assert write_kept(dir, "solutions/1068.cpp", "// old layout").is_none()
         assert write_kept(dir, vault.PROGRESS, "version=3\nsolved=\n").is_none()
         assert std.sys.Fs.exists("${dir}/progress.txt")?
-        std.sys.Fs.write("${dir}/drafts/cses/1083.cpp", [0xFFu8, 0xFEu8, 0x00u8])?
+        std.sys.Fs.write("${dir}/drafts/redhook/002.cpp", [0xFFu8, 0xFEu8, 0x00u8])?
         let seen: Vec<str> = []
         for f in read_kept(dir) {
             seen.push("${f.key}${if f.text.is_err() { " unreadable" } else { "" }}")
         }
         seen.sort()
-        assert seen == ["drafts/cses/1068.cpp", "drafts/cses/1083.cpp unreadable", "progress", "solutions/1068.cpp"]
+        assert seen == ["drafts/redhook/001.cpp", "drafts/redhook/002.cpp unreadable", "progress", "solutions/1068.cpp"]
         // A file where a folder should be.
         assert write_kept("${dir}/progress.txt", DRAFT, "x").is_some()
         std.sys.Fs.remove_tree(dir)?
@@ -162,13 +167,17 @@ test "custom test cases survive reopen, round-trip on disk, and damaged files st
         assert loaded.len() == 1
         assert loaded[0].label == "Custom #1" && loaded[0].input == "5\n" && loaded[0].expected == "5 16 8 4 2 1\n"
 
-        // Desktop disk round-trip keeps the .json ending without appending .txt.
+        // Desktop disk round-trip keeps the .json ending without appending .txt across all 3 packs.
         let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_cases_${std.sys.Process.pid()}_${std.sys.Clock.now()}"
-        let key = vault.cases_key("cses/1068")
-        assert write_kept(dir, key, vault.encode_cases([vault.CustomCase { input: "1", expected: "1" }])).is_none()
-        assert std.sys.Fs.exists("${dir}/${key}")?
+        let key = vault.cases_key("redhook/001")
+        let cses_key = vault.cases_key("cses/1068")
+        let cf_key = vault.cases_key("cf/797B")
+        assert write_kept(dir, key, vault.encode_cases([vault.CustomCase { input: "Ada", expected: "Welcome to Red Hook, Ada!" }])).is_none()
+        assert write_kept(dir, cses_key, vault.encode_cases([vault.CustomCase { input: "1", expected: "1" }])).is_none()
+        assert write_kept(dir, cf_key, vault.encode_cases([vault.CustomCase { input: "3\n-2 2 -3\n", expected: "1" }])).is_none()
+        assert std.sys.Fs.exists("${dir}/${key}")? && std.sys.Fs.exists("${dir}/${cses_key}")? && std.sys.Fs.exists("${dir}/${cf_key}")?
         let back = read_kept(dir)
-        assert back.len() == 1 && back[0].key == key && back[0].text.is_ok()
+        assert back.len() == 3 && back[0].text.is_ok() && back[1].text.is_ok() && back[2].text.is_ok()
         std.sys.Fs.remove_tree(dir)?
 
         // Damaged or future-version custom case files are locked and never overwritten.

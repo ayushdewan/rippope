@@ -10,16 +10,17 @@ priv fn result(i: u64, verdict: judge.Verdict, actual: str) -> judge.TestCaseRes
 
 /// Weird Algorithm has two samples and two hidden tests.
 priv fn scored(mut app: rippope.AppState, verdicts: Vec<judge.Verdict>) {
+    let room = app.world.room
     let cases: Vec<judge.TestCaseResult> = []
     let passed: u64 = 0
     for i in 0..verdicts.len() {
         if verdicts[i] == .Accepted {
             passed += 1
         }
-        cases.push(result(i, verdicts[i], if verdicts[i] == .Accepted { app.world.lib.problems[0].samples[0].expected.clone() } else { "3 99" }))
+        cases.push(result(i, verdicts[i], if verdicts[i] == .Accepted { app.world.lib.problems[room].samples[0].expected.clone() } else { "3 99" }))
     }
     rippope.conclude(mut app, judge.Report {
-        problem_idx: 0, lang: .Cpp, overall: if passed == verdicts.len() { .Accepted } else { .WrongAnswer },
+        problem_idx: room, lang: .Cpp, overall: if passed == verdicts.len() { .Accepted } else { .WrongAnswer },
         compile_ms: 1, max_runtime_ms: 1, passed, total: verdicts.len(), compile_stderr: "", diagnostics: [], cases: move cases,
     })
 }
@@ -52,6 +53,8 @@ test "text is laid out on a grid that wraps, splits and stops" {
 
 test "cards are scored one after another and the finale waits for the last" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let .Some(weird) = app.world.lib.find("cses/1068") else { assert false; return }
+    app.enter(weird)
     app.look.now_ns = 1_000_000_000u64
     scored(mut app, [.Accepted, .Accepted, .Accepted, .Accepted])
     let each = strike_ns(4)

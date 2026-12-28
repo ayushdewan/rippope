@@ -149,14 +149,14 @@ test "a room without local trials cannot be judged into a clear" {
     assert !app.world.campaign.is_solved(idx)
 }
 
-test "dungeon rooms open past a skipped neighbor and the map renders" {
+test "dungeon rooms open widely on entry and the map renders" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     assert app.world.campaign.status(0) == .Available
-    assert app.world.campaign.status(1) == .Locked
-    let _ = app.world.campaign.clear(0)
-    assert app.world.campaign.status(1) == .Available
-    assert app.world.campaign.status(2) == .Available
-    assert app.world.campaign.status(3) == .Locked
+    assert app.world.campaign.status(3) == .Available
+    assert app.world.campaign.status(4) == .Locked
+    let _ = app.world.campaign.clear(1)
+    assert app.world.campaign.status(4) == .Available
+    assert app.world.campaign.status(5) == .Locked
 
     let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -171,15 +171,17 @@ test "dungeon rooms open past a skipped neighbor and the map renders" {
     assert !(k is ui.engine.FrameKind.Idle)
     assert sh.strokes > 10
 
-    app.edit.ed.set_text("// my custom weird algo draft")
+    app.edit.ed.set_text("// my custom loom draft")
     app.enter(4)
     assert app.view == .Editor
     assert app.world.room == 4
-    assert app.world.problem().id == "cses/1070"
-    assert app.draft(0, .Cpp) == "// my custom weird algo draft"
+    assert app.world.problem().id == "redhook/005"
+    assert app.world.lib.problems[0].id == "redhook/001"
+    assert app.world.lib.problems[8].id == "cses/1068"
+    assert app.draft(0, .Cpp) == "// my custom loom draft"
 }
 
-test "Run button executes local judge on Weird Algorithm, clears the room, and opens the next two" {
+test "Run button executes local judge on Weird Algorithm, clears the room, and preserves wide frontier" {
     provide { std.sys.Host, judge.Meter } {
         let app = AppState.new(ui.FACE_MONO, 9.0)
         let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
@@ -206,7 +208,8 @@ test "Run button executes local judge on Weird Algorithm, clears the room, and o
         assert app.world.campaign.is_solved(0)
         assert app.world.campaign.status(1) == .Available
         assert app.world.campaign.status(2) == .Available
-        assert app.world.campaign.status(3) == .Locked
+        assert app.world.campaign.status(3) == .Available
+        assert app.world.campaign.status(4) == .Locked
 
         // Re-render scene with AC verdict card & per-test badges
         w.invalidate()
@@ -287,7 +290,26 @@ test "version 1 saves keep their solved problems after the catalog is reordered"
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.restore([vault.Found { key: vault.PROGRESS, text: .Ok("version=1\nactive_problem=3\nsolved=0,1\nbest_ms=0:133,1:30\n") }])
     assert app.to_save_data().solved == ["cses/1068", "cses/1083"]
-    assert app.world.problem().id == "cses/1094"
+    // Floor 1 (Z=0 Syntax Looms) is not yet passed, so CSES Basement stays locked while keeping CSES progress intact.
+    assert app.world.problem().id == "redhook/001"
+    assert app.world.campaign.best_ms(8) == .Some(133) && app.world.campaign.best_ms(9) == .Some(30)
+
+    // Once Floor 1 is passed, restoring a v3 save with redhook, cses, and cf IDs round-trips cleanly.
+    for i in 0..4u64 {
+        let _ = app.world.campaign.clear(i)
+    }
+    let .Some(cf_idx) = app.world.lib.find("cf/797B") else { assert false; return }
+    let _ = app.world.campaign.clear(8)
+    let _ = app.world.campaign.clear(cf_idx)
+    app.world.campaign.record(0, 5)
+    app.world.campaign.record(8, 13)
+    app.world.campaign.record(cf_idx, 21)
+    let restored = reopened(mut app)
+    assert restored.world.campaign.is_solved(0) && restored.world.campaign.best_ms(0) == .Some(5)
+    assert restored.world.campaign.is_solved(8) && restored.world.campaign.best_ms(8) == .Some(13)
+    assert restored.world.campaign.is_solved(cf_idx) && restored.world.campaign.best_ms(cf_idx) == .Some(21)
+    let saved = restored.to_save_data().solved
+    assert saved.contains("redhook/001") && saved.contains("cses/1068") && saved.contains("cf/797B")
 }
 
 test "limits carry their units" {
@@ -390,11 +412,11 @@ test "custom test composer edits via TextBox, runs custom cases, and never clear
         w.invalidate()
         let _ = w.step(app, mut sh, text)
 
-        // Focus Input box, type "5", focus Expected box, paste expected output, submit with Cmd+Enter.
+        // Focus Input box, type "A", focus Expected box, paste expected output, submit with Cmd+Enter.
         w.input(mut app, ui.Input.Focus { id: rippope.run.custom_in_id() })
         let _ = w.step(app, mut sh, text)
-        w.input(mut app, ui.Input.Key { key: .Char { ch: '5' } })
-        assert app.run.custom_in.text() == "5" && app.run.has_focus()
+        w.input(mut app, ui.Input.Key { key: .Char { ch: 'A' } })
+        assert app.run.custom_in.text() == "A" && app.run.has_focus()
 
         w.input(mut app, ui.Input.Focus { id: rippope.run.custom_out_id() })
         let _ = w.step(app, mut sh, text)
@@ -406,12 +428,12 @@ test "custom test composer edits via TextBox, runs custom cases, and never clear
             }
         }
         assert asked_paste
-        app.pasted(.Some("5 16 8 4 2 1\n"))
-        assert app.run.custom_out.text() == "5 16 8 4 2 1\n"
+        app.pasted(.Some("Welcome to Red Hook, A!\n"))
+        assert app.run.custom_out.text() == "Welcome to Red Hook, A!\n"
 
         w.input(mut app, ui.Input.Key { key: .Enter, mods: ui.Mods { cmd: true } })
         assert !app.run.composer_open && app.custom_cases(0).len() == 1
-        assert app.custom_cases(0)[0].input == "5" && app.custom_cases(0)[0].expected == "5 16 8 4 2 1\n"
+        assert app.custom_cases(0)[0].input == "A" && app.custom_cases(0)[0].expected == "Welcome to Red Hook, A!\n"
 
         // Run the custom test on room 0 (which has official trials): passes, but NEVER clears the room or writes .Solutions.
         w.invalidate()

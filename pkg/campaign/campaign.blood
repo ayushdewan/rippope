@@ -3,6 +3,10 @@
 namespace campaign
 
 pub const ROOMS_PER_FLOOR: u64 = 8
+/// Rooms immediately open on any unlocked floor so players always have wide choice.
+pub const INITIAL_OPEN_ROOMS: u64 = 4
+/// How many rooms ahead a cleared room reaches.
+pub const ROOM_SKIP_SPAN: u64 = 3
 
 /// Progression state of a room.
 @derive(Copy, Eq, Show)
@@ -12,19 +16,71 @@ pub enum Room {
     Locked,
 }
 
+/// Architectural and encounter zone of a floor across the factory cutaway and London districts.
+@derive(Copy, Eq, Show)
+pub enum ZoneKind {
+    TrainingFloor,
+    DemonBasement,
+    DeepVault,
+}
+
 /// A contiguous run of rooms: problems `first .. first + count`.
 @derive(Copy, Eq, Show)
 pub struct Floor {
     pub chapter: u64,
-    /// Zero-based depth within the realm.
+    /// Zero-based depth within the realm (0 = surface/factory floor, 1+ = basement levels).
     pub depth: u64,
     pub first: u64,
     pub count: u64,
 }
 
-/// Rooms that must be cleared before the stairs down unseal: three quarters, rounded up.
+/// Rooms that must be cleared before the stairs down unseal: half of the floor rounded up, capped at 4.
 pub fn Floor.quota(f: Floor) -> u64 {
-    (f.count * 3 + 3) / 4
+    std.num.min((f.count + 1) / 2, 4u64)
+}
+
+/// Number of 8-room wings on this floor (at least 1).
+pub fn Floor.wing_count(f: Floor) -> u64 {
+    if f.count == 0 { 1u64 } else { (f.count + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR }
+}
+
+/// Zero-based wing index containing problem `idx` on this floor, or `0` if out of bounds.
+pub fn Floor.wing_of(f: Floor, idx: u64) -> u64 {
+    if idx >= f.first && idx < f.first + f.count { (idx - f.first) / ROOMS_PER_FLOOR } else { 0u64 }
+}
+
+/// Returns `(wing_first, wing_count)` (at most `ROOMS_PER_FLOOR` rooms) for `wing` clamped to `0..f.wing_count() - 1`.
+pub fn Floor.wing_slice(f: Floor, wing: u64) -> (u64, u64) {
+    if f.count == 0 {
+        return (f.first, 0u64)
+    }
+    let last_wing = f.wing_count() - 1
+    let clamped = if wing > last_wing { last_wing } else { wing }
+    let offset = clamped * ROOMS_PER_FLOOR
+    let remaining = f.count - offset
+    let count = if remaining > ROOMS_PER_FLOOR { ROOMS_PER_FLOOR } else { remaining }
+    (f.first + offset, count)
+}
+
+/// Vertical elevation of this floor (0 = ground/factory floor, negative = underground basement).
+pub fn Floor.z_level(f: Floor) -> i64 {
+    0i64 - f.depth.to_i64()
+}
+
+/// True on the Red Hook Factory Floor (`Z = 0` of the opening chapter): training ground with looms, no demons.
+pub fn Floor.is_training_floor(f: Floor) -> bool {
+    f.chapter == 0 && f.depth == 0
+}
+
+/// Architectural zone of this floor: training floor on Red Hook `Z = 0`, deep vault at `depth >= 2`, demon basement otherwise.
+pub fn Floor.zone(f: Floor) -> ZoneKind {
+    if f.chapter == 0 && f.depth == 0 {
+        .TrainingFloor
+    } else if f.depth >= 2 {
+        .DeepVault
+    } else {
+        .DemonBasement
+    }
 }
 
 pub struct State {
@@ -33,6 +89,12 @@ pub struct State {
     priv ids: Vec<str>,
     /// For each chapter, the one that has to be passed first.
     priv after: Vec<Option<u64>>,
+    /// Per-floor stratum label (e.g. "Syntax Looms", "CSES Introductory I", "CF 800–1100").
+    priv strata: Vec<str>,
+    /// Per-floor normalized stratum family (e.g. "CSES Introductory", "CF 800–1100").
+    priv stratum_families: Vec<str>,
+    /// True when a floor is the first floor of its stratum family within its chapter.
+    priv stratum_entry: Vec<bool>,
     priv solved: Vec<bool>,
     priv best: Vec<Option<u64>>,
     /// Progress on problems that are not in the library now. It stays in the save.
@@ -41,41 +103,182 @@ pub struct State {
 }
 
 pub fn State.new(lib: content.Library) -> State {
-    let s = State { floors: [], ids: [], after: [], solved: [], best: [], elsewhere: [], best_elsewhere: [] }
+    let s = State {
+        floors: [], ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [],
+        solved: [], best: [], elsewhere: [], best_elsewhere: [],
+    }
     for c in lib.chapters {
         s.after.push(c.after)
     }
-    let chapters: Vec<u64> = []
     for p in lib.problems {
         s.ids.push(p.id.clone())
         s.solved.push(false)
         s.best.push(.None)
-        chapters.push(p.chapter)
     }
-    s.floors = build_floors(chapters)
+    s.floors = build_floors(lib)
+    for i in 0..s.floors.len() {
+        let f = s.floors[i]
+        let label = compute_floor_stratum(f, lib)
+        let fam = normalize_stratum_family(label)
+        let is_first = true
+        for j in 0..i {
+            if s.floors[j].chapter == f.chapter && s.stratum_families[j] == fam {
+                is_first = false
+                break
+            }
+        }
+        s.strata.push(move label)
+        s.stratum_families.push(move fam)
+        s.stratum_entry.push(is_first)
+    }
     s
 }
 
-/// Splits rooms, already grouped by chapter, into evenly sized floors.
-priv fn build_floors(chapters: Vec<u64>) -> Vec<Floor> {
+/// Splits rooms, already grouped by chapter, into evenly sized floors of at most `ROOMS_PER_FLOOR`.
+/// In Chapter 0 (Red Hook), an opening Syntax Looms run (or distinct opening pack up to one floor)
+/// stays together on Floor 1 (`depth == 0`, `Z = 0`) so the CSES Basement begins cleanly at Floor 2.
+priv fn build_floors(lib: content.Library) -> Vec<Floor> {
     let floors: Vec<Floor> = []
+    let n = lib.problems.len()
     let start: u64 = 0
-    while start < chapters.len() {
+    while start < n {
+        let ch = lib.problems[start].chapter
         let end = start
-        while end < chapters.len() && chapters[end] == chapters[start] {
+        while end < n && lib.problems[end].chapter == ch {
             end += 1
         }
-        let total = end - start
-        let levels = (total + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR
-        let first = start
-        for depth in 0..levels {
-            let count = total / levels + (if depth < total % levels { 1u64 } else { 0u64 })
-            floors.push(Floor { chapter: chapters[start], depth, first, count })
-            first += count
+        let body_start = start
+        let depth_offset: u64 = 0
+        if ch == 0 {
+            let lead_pack = lib.problems[start].pack
+            let pack_end = start
+            while pack_end < end && lib.problems[pack_end].pack == lead_pack {
+                pack_end += 1
+            }
+            let lead_count = pack_end - start
+            if lead_count >= 1 && lead_count <= ROOMS_PER_FLOOR && pack_end < end {
+                floors.push(Floor { chapter: 0, depth: 0, first: start, count: lead_count })
+                body_start = pack_end
+                depth_offset = 1
+            } else if lib.problems[start].stratum.trim() == "Syntax Looms" {
+                let s_end = start
+                while s_end < end && lib.problems[s_end].stratum.trim() == "Syntax Looms" {
+                    s_end += 1
+                }
+                let s_count = s_end - start
+                if s_count >= 1 && s_count <= ROOMS_PER_FLOOR && s_end < end {
+                    floors.push(Floor { chapter: 0, depth: 0, first: start, count: s_count })
+                    body_start = s_end
+                    depth_offset = 1
+                }
+            }
+        }
+        let total = end - body_start
+        if total > 0 {
+            if ch == 0 && !lib.problems[body_start].stratum.trim().is_empty() {
+                // Group contiguous Chapter 0 basement problems sharing the same stratum
+                // (e.g. "B1: Cellar Cisterns" .. "B10: The Under-Cathedral") into one multi-wing basement each.
+                let cur = body_start
+                let d: u64 = 0
+                while cur < end {
+                    let key = lib.problems[cur].stratum.trim()
+                    let run_end = cur + 1
+                    while run_end < end && lib.problems[run_end].stratum.trim() == key {
+                        run_end += 1
+                    }
+                    floors.push(Floor { chapter: 0, depth: depth_offset + d, first: cur, count: run_end - cur })
+                    cur = run_end
+                    d += 1
+                }
+            } else {
+                let levels = (total + ROOMS_PER_FLOOR - 1) / ROOMS_PER_FLOOR
+                let first = body_start
+                for d in 0..levels {
+                    let count = total / levels + (if d < total % levels { 1u64 } else { 0u64 })
+                    floors.push(Floor { chapter: ch, depth: depth_offset + d, first, count })
+                    first += count
+                }
+            }
         }
         start = end
     }
     floors
+}
+
+/// Majority non-empty `Problem.stratum` on floor `f`, falling back to Codeforces rating band or chapter title.
+priv fn compute_floor_stratum(f: Floor, lib: content.Library) -> str {
+    let labels: Vec<str> = []
+    let counts: Vec<u64> = []
+    let min_rating: u64 = 0
+    let max_rating: u64 = 0
+    for idx in f.first..f.first + f.count {
+        if idx >= lib.problems.len() {
+            break
+        }
+        let p = lib.problems[idx]
+        let s = p.stratum.trim()
+        if !s.is_empty() {
+            let found = false
+            for i in 0..labels.len() {
+                if labels[i] == s {
+                    counts[i] += 1
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                labels.push(move s)
+                counts.push(1)
+            }
+        }
+        if p.rating > 0 {
+            if min_rating == 0 || p.rating < min_rating {
+                min_rating = p.rating
+            }
+            if p.rating > max_rating {
+                max_rating = p.rating
+            }
+        }
+    }
+    if !labels.is_empty() {
+        let best: u64 = 0
+        for i in 1..labels.len() {
+            if counts[i] > counts[best] {
+                best = i
+            }
+        }
+        return labels[best].clone()
+    }
+    if max_rating > 0 {
+        return if min_rating == max_rating { "CF ${min_rating}" } else { "CF ${min_rating}–${max_rating}" }
+    }
+    if f.chapter < lib.chapters.len() && !lib.chapters[f.chapter].title.is_empty() {
+        return lib.chapters[f.chapter].title.clone()
+    }
+    "Floor ${f.depth + 1}"
+}
+
+/// Strips an optional leading `"B<digits>: "` prefix and trailing Roman numeral (`" I"` .. `" XII"`)
+/// so multi-floor tiers like `"CSES Introductory I"` / `"CSES Introductory II"` collapse to `"CSES Introductory"`.
+priv fn normalize_stratum_family(raw: str) -> str {
+    let s = raw.trim()
+    if s.len() > 3 && s.byte(0) == 'B' && s.byte(1) >= '0' && s.byte(1) <= '9' {
+        let i: u64 = 1
+        while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' {
+            i += 1
+        }
+        if i < s.len() && s.byte(i) == ':' {
+            s = s[i + 1..s.len()].trim()
+        }
+    }
+    let romans = [" XII", " XI", " IX", " VIII", " VII", " VI", " IV", " III", " II", " X", " V", " I"]
+    for suffix in romans {
+        if s.ends_with(suffix) && s.len() > suffix.len() {
+            s = s[0..s.len() - suffix.len()].trim()
+            break
+        }
+    }
+    s
 }
 
 // What is cleared
@@ -140,12 +343,146 @@ pub fn State.passed(s: State, f: Floor) -> bool {
 
 /// Position of the floor that room `idx` is on.
 pub fn State.floor_of(s: State, idx: u64) -> u64 {
-    for i in 0..s.floors.len() {
-        if idx < s.floors[i].first + s.floors[i].count {
-            return i
+    if s.floors.is_empty() || idx >= s.solved.len() {
+        return 0
+    }
+    let lo: u64 = 0
+    let hi: u64 = s.floors.len()
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2
+        if s.floors[mid].first <= idx {
+            lo = mid
+        } else {
+            hi = mid
         }
     }
-    0
+    lo
+}
+
+/// Specific stratum label for `floor` (e.g. `"Syntax Looms"`, `"CSES Introductory I"`, `"CF 800–1100"`).
+pub fn State.floor_stratum(s: State, floor: u64, lib: content.Library) -> str {
+    if floor >= s.floors.len() {
+        return ""
+    }
+    if floor < s.strata.len() && !s.strata[floor].is_empty() {
+        return s.strata[floor].clone()
+    }
+    compute_floor_stratum(s.floors[floor], lib)
+}
+
+/// Normalized stratum family for `floor` (e.g. `"Syntax Looms"`, `"CSES Introductory"`, `"CF 800–1100"`).
+pub fn State.floor_stratum_family(s: State, floor: u64, lib: content.Library) -> str {
+    if floor >= s.floors.len() {
+        return ""
+    }
+    if floor < s.stratum_families.len() && !s.stratum_families[floor].is_empty() {
+        return s.stratum_families[floor].clone()
+    }
+    normalize_stratum_family(compute_floor_stratum(s.floors[floor], lib))
+}
+
+/// True when `floor` is the entry (first) floor of its stratum family within its chapter.
+pub fn State.is_stratum_entry(s: State, floor: u64) -> bool {
+    floor < s.stratum_entry.len() && s.stratum_entry[floor]
+}
+
+/// Distinct stratum jump targets `(family_label, first_floor_idx)` for `chapter`, in floor order.
+pub fn State.chapter_strata(s: State, chapter: u64, lib: content.Library) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter && s.is_stratum_entry(i) {
+            out.push((s.floor_stratum_family(i, lib), i))
+        }
+    }
+    out
+}
+
+/// Minimum and maximum nonzero problem ratings on `floor`, or `(0, 0)` if unrated or out of bounds.
+pub fn State.floor_rating_range(s: State, floor: u64, lib: content.Library) -> (u64, u64) {
+    if floor >= s.floors.len() {
+        return (0, 0)
+    }
+    let f = s.floors[floor]
+    let lo: u64 = 0
+    let hi: u64 = 0
+    for idx in f.first..f.first + f.count {
+        if idx >= lib.problems.len() {
+            break
+        }
+        let r = lib.problems[idx].rating
+        if r > 0 {
+            if lo == 0 || r < lo {
+                lo = r
+            }
+            if r > hi {
+                hi = r
+            }
+        }
+    }
+    (lo, hi)
+}
+
+/// Minimum and maximum nonzero problem ratings across `chapter`, or `(0, 0)` if unrated.
+pub fn State.chapter_rating_range(s: State, chapter: u64, lib: content.Library) -> (u64, u64) {
+    let lo: u64 = 0
+    let hi: u64 = 0
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            let (flo, fhi) = s.floor_rating_range(i, lib)
+            if fhi > 0 {
+                if lo == 0 || flo < lo {
+                    lo = flo
+                }
+                if fhi > hi {
+                    hi = fhi
+                }
+            }
+        }
+    }
+    (lo, hi)
+}
+
+pub fn State.chapter_count(s: State) -> u64 {
+    s.after.len()
+}
+
+pub fn State.chapter_after(s: State, chapter: u64) -> Option<u64> {
+    if chapter < s.after.len() { s.after[chapter] } else { .None }
+}
+
+pub fn State.chapter_first_floor(s: State, chapter: u64) -> Option<u64> {
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn State.chapter_floors(s: State, chapter: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            out.push(i)
+        }
+    }
+    out
+}
+
+pub fn State.chapter_progress(s: State, chapter: u64) -> (u64, u64) {
+    let done: u64 = 0
+    let total: u64 = 0
+    for f in s.floors {
+        if f.chapter == chapter {
+            done += s.cleared_on(f)
+            total += f.count
+        }
+    }
+    (done, total)
+}
+
+pub fn State.chapter_open(s: State, chapter: u64) -> bool {
+    if s.chapter_first_floor(chapter) is .Some(fi) { s.floor_open(fi) } else { false }
 }
 
 pub fn State.chapter_passed(s: State, chapter: u64) -> bool {
@@ -157,16 +494,85 @@ pub fn State.chapter_passed(s: State, chapter: u64) -> bool {
     true
 }
 
-/// A floor opens when the floor above it, or for a first floor the realm before, is passed.
+/// Passing a district's entry floor opens connected districts across London so players are never bottlenecked.
+pub fn State.chapter_gateway_passed(s: State, chapter: u64) -> bool {
+    if s.chapter_first_floor(chapter) is .Some(fi) {
+        s.floor_open(fi) && s.passed(s.floors[fi])
+    } else {
+        true
+    }
+}
+
+/// A floor opens when:
+/// - `depth == 0`: its prerequisite district's entry floor is passed (or immediately if `after` is `.None`).
+/// - Red Hook CSES Basement (`chapter == 0 && depth >= 1`): either it is the entry floor of a CSES
+///   stratum family and Floor 1 (`Z = 0`, Syntax Looms) is passed, or the floor above it is open and passed.
+/// - Deeper floors in any other district (`chapter >= 1 && depth >= 1`): the floor above it is open and passed.
 pub fn State.floor_open(s: State, i: u64) -> bool {
     if i >= s.floors.len() {
         return false
     }
     let f = s.floors[i]
     if f.depth > 0 {
+        if f.chapter == 0 && s.is_stratum_entry(i) && s.chapter_gateway_passed(0) {
+            return true
+        }
         return s.passed(s.floors[i - 1]) && s.floor_open(i - 1)
     }
-    if s.after[f.chapter] is .Some(before) { s.chapter_passed(before) } else { true }
+    if s.after[f.chapter] is .Some(before) { s.chapter_gateway_passed(before) } else { true }
+}
+
+/// Number of unsolved problems currently open to choose from across all districts.
+pub fn State.open_problem_count(s: State) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.solved.len() {
+        if s.status(i) == .Available {
+            n += 1
+        }
+    }
+    n
+}
+
+/// Returns `(solved, available, total)` room counts on `floor`, or `(0, 0, 0)` if `floor` is out of bounds.
+pub fn State.floor_status_summary(s: State, floor: u64) -> (u64, u64, u64) {
+    if floor >= s.floors.len() {
+        return (0, 0, 0)
+    }
+    let f = s.floors[floor]
+    let solved: u64 = 0
+    let available: u64 = 0
+    for idx in f.first..f.first + f.count {
+        let st = s.status(idx)
+        if st == .Solved {
+            solved += 1
+        } else if st == .Available {
+            available += 1
+        }
+    }
+    (solved, available, f.count)
+}
+
+/// Number of unsolved `.Available` problems currently open in `chapter`.
+pub fn State.chapter_available_count(s: State, chapter: u64) -> u64 {
+    let available: u64 = 0
+    for i in 0..s.floors.len() {
+        if s.floors[i].chapter == chapter {
+            let (_, open, _) = s.floor_status_summary(i)
+            available += open
+        }
+    }
+    available
+}
+
+/// Indices of all currently unlocked chapters across London, in chapter order.
+pub fn State.unlocked_chapters(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for chapter in 0..s.after.len() {
+        if s.chapter_open(chapter) {
+            out.push(chapter)
+        }
+    }
+    out
 }
 
 /// Floor the entrance stairs on `floor` ascend to (floors 2 and beyond within a realm).
@@ -202,7 +608,8 @@ pub fn State.stairs_target(s: State, floor: u64) -> Option<u64> {
 }
 
 /// Whether room `idx` is cleared, open to challenge, or still sealed.
-/// Either of the two rooms before it opens a room, so one hard problem never blocks the way.
+/// The first four rooms of every 8-room wing on an open floor are immediately available,
+/// and clearing a room reaches three ahead within its wing.
 pub fn State.status(s: State, idx: u64) -> Room {
     if idx >= s.solved.len() {
         return .Locked
@@ -215,7 +622,15 @@ pub fn State.status(s: State, idx: u64) -> Room {
         return .Locked
     }
     let room = idx - s.floors[i].first
-    if room == 0 || s.solved[idx - 1] || (room >= 2 && s.solved[idx - 2]) { .Available } else { .Locked }
+    let w_pos = room % ROOMS_PER_FLOOR
+    if w_pos < INITIAL_OPEN_ROOMS
+        || s.solved[idx - 1]
+        || (w_pos >= 2 && s.solved[idx - 2])
+        || (w_pos >= ROOM_SKIP_SPAN && s.solved[idx - ROOM_SKIP_SPAN]) {
+        .Available
+    } else {
+        .Locked
+    }
 }
 
 /// The first room of floor `i` that is open to challenge, else its first room.

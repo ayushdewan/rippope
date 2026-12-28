@@ -1,0 +1,3740 @@
+{
+  "shard": 12,
+  "district_id": 12,
+  "district_slug": "mastery",
+  "district_title": "The Thames Citadel",
+  "district_topic": "Grandmaster Synthesis",
+  "rating_band": "CF 2000–2800",
+  "count": 100,
+  "problems": [
+    {
+      "id": "237E",
+      "contest_id": "237",
+      "index": "E",
+      "title": "Build String",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "flows",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/237/E",
+      "brief": "Assemble target string t by buying chars from capacity-limited strings s_i at cost i per char; print min cost or -1.",
+      "story": "You desperately need to build some string t. For that you've got n more strings s1, s2, ..., sn. To build string t, you are allowed to perform exactly |t| (|t| is the length of string t) operations on these strings. Each operation looks like that:\n\n1. choose any non-empty string from strings s1, s2, ..., sn;\n2. choose an arbitrary character from the chosen string and write it on a piece of paper;\n3. remove the chosen character from the chosen string.\n\nNote that after you perform the described operation, the total number of characters in strings s1, s2, ..., sn decreases by 1. We are assumed to build string t, if the characters, written on the piece of paper, in the order of performed operations form string t.…",
+      "input": "The first line of the input contains string t — the string that you need to build.\n\nThe second line contains a single integer n (1 ≤ n ≤ 100) — the number of strings to which you are allowed to apply the described operation. Each of the next n lines contains a string and an integer. The i-th line contains space-separated string si and integer ai (0 ≤ ai ≤ 100).…",
+      "output": "Print a single number — the minimum money (in rubles) you need in order to build string t. If there is no solution, print -1.",
+      "samples": 3,
+      "tests": [
+        [
+          "bbaze\n3\nbzb 2\naeb 3\nba 10",
+          "8"
+        ],
+        [
+          "abacaba\n4\naba 2\nbcc 1\ncaa 2\nbbb 5",
+          "18"
+        ],
+        [
+          "xyz\n4\naxx 8\nza 1\nefg 4\nt 1",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "380C",
+      "contest_id": "380",
+      "index": "C",
+      "title": "Sereja and Brackets",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "schedules"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/380/C",
+      "brief": "Answer m range queries giving the max length of a valid bracket subsequence inside s[l_i..r_i].",
+      "story": "Sereja has a bracket sequence s1, s2, ..., sn, or, in other words, a string s of length n, consisting of characters \"(\" and \")\".\n\nSereja needs to answer m queries, each of them is described by two integers li, ri (1 ≤ li ≤ ri ≤ n). The answer to the i-th query is the length of the maximum correct bracket subsequence of sequence sli, sli + 1, ..., sri. Help Sereja answer all queries.\n\nYou can find the definitions for a subsequence and a correct bracket sequence in the notes.",
+      "input": "The first line contains a sequence of characters s1, s2, ..., sn (1 ≤ n ≤ 10⁶) without any spaces. Each character is either a \"(\" or a \")\". The second line contains integer m (1 ≤ m ≤ 10⁵) — the number of queries. Each of the next m lines contains a pair of integers. The i-th line contains integers li, ri (1 ≤ li ≤ ri ≤ n) — the description of the i-th query.",
+      "output": "Print the answer to each question on a single line. Print the answers in the order they go in the input.",
+      "samples": 1,
+      "tests": [
+        [
+          "())(())(())(\n7\n1 1\n2 3\n1 2\n1 12\n8 12\n5 11\n2 10",
+          "0\n0\n2\n10\n4\n6\n6"
+        ]
+      ]
+    },
+    {
+      "id": "730I",
+      "contest_id": "730",
+      "index": "I",
+      "title": "Olympiad in Programming and Sports",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "flows",
+        "graphs",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/730/I",
+      "brief": "Pick disjoint programming (size p) and sports (size s) teams from n students to maximize total skill; output teams.",
+      "story": "There are n students at Berland State University. Every student has two skills, each measured as a number: ai — the programming skill and bi — the sports skill.\n\nIt is announced that an Olympiad in programming and sports will be held soon. That's why Berland State University should choose two teams: one to take part in the programming track and one to take part in the sports track.\n\nThere should be exactly p students in the programming team and exactly s students in the sports team. A student can't be a member of both teams.…",
+      "input": "The first line contains three positive integer numbers n, p and s (2 ≤ n ≤ 3000, p + s ≤ n) — the number of students, the size of the programming team and the size of the sports team.\n\nThe second line contains n positive integers a1, a2, ..., an (1 ≤ ai ≤ 3000), where ai is the programming skill of the i-th student.…",
+      "output": "In the first line, print the the maximum strength of the university on the Olympiad. In the second line, print p numbers — the members of the programming team. In the third line, print s numbers — the members of the sports team.…",
+      "samples": 3,
+      "tests": [
+        [
+          "5 2 2\n1 3 4 5 2\n5 3 2 1 4",
+          "18\n3 4\n1 5"
+        ],
+        [
+          "4 2 2\n10 8 8 3\n10 7 9 4",
+          "31\n1 2\n3 4"
+        ],
+        [
+          "5 3 1\n5 2 5 1 7\n6 3 1 6 3",
+          "23\n1 3 5\n4"
+        ]
+      ]
+    },
+    {
+      "id": "899E",
+      "contest_id": "899",
+      "index": "E",
+      "title": "Segments Removal",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dsu",
+        "flows",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/899/E",
+      "brief": "Repeatedly delete the leftmost longest run of equal adjacent elements until empty; count total operations.",
+      "story": "Vasya has an array of integers of length n.\n\nVasya performs the following operations on the array: on each step he finds the longest segment of consecutive equal integers (the leftmost, if there are several such segments) and removes it. For example, if Vasya's array is [13, 13, 7, 7, 7, 2, 2, 2], then after one operation it becomes [13, 13, 2, 2, 2].\n\nCompute the number of operations Vasya should make until the array becomes empty, i.e. Vasya removes all elements from it.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 200 000) — the length of the array.\n\nThe second line contains a sequence a1, a2, ..., an (1 ≤ ai ≤ 10⁹) — Vasya's array.",
+      "output": "Print the number of operations Vasya should make to remove all elements from the array.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n2 5 5 2",
+          "2"
+        ],
+        [
+          "5\n6 3 4 1 5",
+          "5"
+        ],
+        [
+          "8\n4 4 4 2 2 100 100 100",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "1438C",
+      "contest_id": "1438",
+      "index": "C",
+      "title": "Engineer Artem",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "2-sat",
+        "chinese remainder theorem",
+        "constructive algorithms",
+        "fft"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/1438/C",
+      "brief": "Increment selected matrix entries by 1 so no two edge-adjacent cells share the same value; print any valid grid.",
+      "story": "Artem is building a new robot. He has a matrix a consisting of n rows and m columns. The cell located on the i-th row from the top and the j-th column from the left has a value a[i,j] written in it.\n\nIf two adjacent cells contain the same value, the robot will break. A matrix is called good if no two adjacent cells contain the same value, where two cells are called adjacent if they share a side.\n\nArtem wants to increment the values in some cells by one to make a good.\n\nMore formally, find a good matrix b that satisfies the following condition —\n\n- For all valid (i,j), either b[i,j] = a[i,j] or b[i,j] = a[i,j]+1.\n\nFor the constraints of this problem, it can be shown that such a matrix b always exists. If there are several such tables, you can output any of them. Please note that you do not have to minimize the number of increments.",
+      "input": "Each test contains multiple test cases. The first line contains the number of test cases t (1 ≤ t ≤ 10). Description of the test cases follows.\n\nThe first line of each test case contains two integers n, m (1 ≤ n ≤ 100, 1 ≤ m ≤ 100) — the number of rows and columns, respectively.\n\nThe following n lines each contain m integers. The j-th integer in the i-th line is a[i,j] (1 ≤ a[i,j] ≤ 10⁹).",
+      "output": "For each case, output n lines each containing m integers. The j-th integer in the i-th line is b[i,j].",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n3 2\n1 2\n4 5\n7 8\n2 2\n1 1\n3 3\n2 2\n1 3\n2 2",
+          "1 2\n5 6\n7 8\n2 1\n4 3\n2 4\n3 2"
+        ]
+      ]
+    },
+    {
+      "id": "269C",
+      "contest_id": "269",
+      "index": "C",
+      "title": "Flawed Flow",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "constructive algorithms",
+        "flows",
+        "graphs",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/269/C",
+      "brief": "Orient all edges of an undirected flow network (source 1, sink n) to match given flow values and conserve flow at nodes.",
+      "story": "Emuskald considers himself a master of flow algorithms. Now he has completed his most ingenious program yet — it calculates the maximum flow in an undirected graph. The graph consists of n vertices and m edges. Vertices are numbered from 1 to n. Vertices 1 and n being the source and the sink respectively.\n\nHowever, his max-flow algorithm seems to have a little flaw — it only finds the flow volume for each edge, but not its direction. Help him find for each edge the direction of the flow through this edges. Note, that the resulting flow should be correct maximum flow.\n\nMore formally. You are given an undirected graph. For each it's undirected edge (ai, bi) you are given the flow volume ci. You should direct all edges in such way that the following conditions hold:…",
+      "input": "The first line of input contains two space-separated integers n and m (2 ≤ n ≤ 2·10⁵, n - 1 ≤ m ≤ 2·10⁵), the number of vertices and edges in the graph. The following m lines contain three space-separated integers ai, bi and ci (1 ≤ ai, bi ≤ n, ai ≠ bi, 1 ≤ ci ≤ 10⁴), which means that there is an undirected edge from ai to bi with flow volume ci.…",
+      "output": "Output m lines, each containing one integer di, which should be 0 if the direction of the i-th edge is ai → bi (the flow goes from vertex ai to vertex bi) and should be 1 otherwise. The edges are numbered from 1 to m in the order they are given in the input.\n\nIf there are several solutions you can print any of them.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 3\n3 2 10\n1 2 10\n3 1 5",
+          "1\n0\n1"
+        ],
+        [
+          "4 5\n1 2 10\n1 3 10\n2 3 5\n4 2 15\n3 4 5",
+          "0\n0\n1\n1\n0"
+        ]
+      ]
+    },
+    {
+      "id": "525E",
+      "contest_id": "525",
+      "index": "E",
+      "title": "Anya and Cubes",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "bitmasks",
+        "brute force",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/525/E",
+      "brief": "Count subsets of n cubes, applying at most k factorials (x!), whose values sum to exactly S.",
+      "story": "Anya loves to fold and stick. Today she decided to do just that.\n\nAnya has n cubes lying in a line and numbered from 1 to n from left to right, with natural numbers written on them. She also has k stickers with exclamation marks. We know that the number of stickers does not exceed the number of cubes.\n\nAnya can stick an exclamation mark on the cube and get the factorial of the number written on the cube. For example, if a cube reads 5, then after the sticking it reads 5!, which equals 120.\n\nYou need to help Anya count how many ways there are to choose some of the cubes and stick on some of the chosen cubes at most k exclamation marks so that the sum of the numbers written on the chosen cubes after the sticking becomes equal to S. Anya can stick at most one exclamation mark on each cube. Can you do it?…",
+      "input": "The first line of the input contains three space-separated integers n, k and S (1 ≤ n ≤ 25, 0 ≤ k ≤ n, 1 ≤ S ≤ 10¹⁶) — the number of cubes and the number of stickers that Anya has, and the sum that she needs to get.\n\nThe second line contains n positive integers ai (1 ≤ ai ≤ 10⁹) — the numbers, written on the cubes. The cubes in the input are described in the order from left to right, starting from the first one.…",
+      "output": "Output the number of ways to choose some number of cubes and stick exclamation marks on some of them so that the sum of the numbers became equal to the given number S.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2 30\n4 3",
+          "1"
+        ],
+        [
+          "2 2 7\n4 3",
+          "1"
+        ],
+        [
+          "3 1 1\n1 1 1",
+          "6"
+        ]
+      ]
+    },
+    {
+      "id": "799D",
+      "contest_id": "799",
+      "index": "D",
+      "title": "Field expansion",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "dp",
+        "meet-in-the-middle"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/799/D",
+      "brief": "Choose min subset of multipliers a_i to multiply width or height so an h × w rectangle fits inside a × b, or print -1.",
+      "story": "In one of the games Arkady is fond of the game process happens on a rectangular field. In the game process Arkady can buy extensions for his field, each extension enlarges one of the field sizes in a particular number of times. Formally, there are n extensions, the i-th of them multiplies the width or the length (by Arkady's choice) by ai. Each extension can't be used more than once, the extensions can be used in any order.\n\nNow Arkady's field has size h × w. He wants to enlarge it so that it is possible to place a rectangle of size a × b on it (along the width or along the length, with sides parallel to the field sides). Find the minimum number of extensions needed to reach Arkady's goal.",
+      "input": "The first line contains five integers a, b, h, w and n (1 ≤ a, b, h, w, n ≤ 100 000) — the sizes of the rectangle needed to be placed, the initial sizes of the field and the number of available extensions.\n\nThe second line contains n integers a1, a2, ..., an (2 ≤ ai ≤ 100 000), where ai equals the integer a side multiplies by when the i-th extension is applied.",
+      "output": "Print the minimum number of extensions needed to reach Arkady's goal. If it is not possible to place the rectangle on the field with all extensions, print -1. If the rectangle can be placed on the initial field, print 0.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3 2 4 4\n2 5 4 10",
+          "1"
+        ],
+        [
+          "3 3 3 3 5\n2 3 5 4 2",
+          "0"
+        ],
+        [
+          "5 5 1 2 3\n2 2 3",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "1006F",
+      "contest_id": "1006",
+      "index": "F",
+      "title": "Xor-Paths",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "dp",
+        "meet-in-the-middle"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1006/F",
+      "brief": "Count right/down paths from (1,1) to (n,m) in an n × m grid whose cell-value XOR equals k.",
+      "story": "There is a rectangular grid of size n × m. Each cell has a number written on it; the number on the cell (i, j) is a[i, j]. Your task is to calculate the number of paths from the upper-left cell (1, 1) to the bottom-right cell (n, m) meeting the following constraints:\n\n- You can move to the right or to the bottom only. Formally, from the cell (i, j) you may move to the cell (i, j + 1) or to the cell (i + 1, j). The target cell can't be outside of the grid.\n- The xor of all the numbers on the path from the cell (1, 1) to the cell (n, m) must be equal to k (xor operation is the bitwise exclusive OR, it is represented as '^' in Java or C++ and \"xor\" in Pascal).\n\nFind the number of such paths in the given grid.",
+      "input": "The first line of the input contains three integers n, m and k (1 ≤ n, m ≤ 20, 0 ≤ k ≤ 10¹⁸) — the height and the width of the grid, and the number k.\n\nThe next n lines contain m integers each, the j-th element in the i-th line is a[i, j] (0 ≤ a[i, j] ≤ 10¹⁸).",
+      "output": "Print one integer — the number of paths from (1, 1) to (n, m) with xor sum equal to k.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3 11\n2 1 5\n7 10 0\n12 6 4",
+          "3"
+        ],
+        [
+          "3 4 2\n1 3 3 3\n0 3 3 2\n3 0 1 1",
+          "5"
+        ],
+        [
+          "3 4 1000000000000000000\n1 3 3 3\n0 3 3 2\n3 0 1 1",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1593F",
+      "contest_id": "1593",
+      "index": "F",
+      "title": "Red-Black Number",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "implementation",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/1593/F",
+      "brief": "Color n digits red or black (≥1 each) so red % A = 0 and black % B = 0, minimizing |r − b|; print coloring or -1.",
+      "story": "It is given a non-negative integer x, the decimal representation of which contains n digits. You need to color each its digit in red or black, so that the number formed by the red digits is divisible by A, and the number formed by the black digits is divisible by B.\n\nAt least one digit must be colored in each of two colors. Consider, the count of digits colored in red is r and the count of digits colored in black is b. Among all possible colorings of the given number x, you need to output any such that the value of |r - b| is the minimum possible.\n\nNote that the number x and the numbers formed by digits of each color, may contain leading zeros.\n\nExample of painting a number for A = 3 and B = 13…",
+      "input": "The first line contains one integer t (1 ≤ t ≤ 10) — the number of test cases. Then t test cases follow.\n\nEach test case consists of two lines. The first line contains three integers n, A, B (2 ≤ n ≤ 40, 1 ≤ A, B ≤ 40). The second line contains a non-negative integer x containing exactly n digits and probably containing leading zeroes.",
+      "output": "For each test case, output in a separate line:\n\n- -1 if the desired coloring does not exist;\n- a string s of n characters, each of them is a letter 'R' or 'B'. If the i-th digit of the number x is colored in red, then the i-th character of the string s must be the letter 'R', otherwise the letter 'B'.…",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n5 3 13\n02165\n4 2 1\n1357\n8 1 1\n12345678\n2 7 9\n90",
+          "RBRBR\n-1\nBBRRRRBB\nBR"
+        ]
+      ]
+    },
+    {
+      "id": "1866G",
+      "contest_id": "1866",
+      "index": "G",
+      "title": "Grouped Carriages",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "dp",
+        "flows"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1866/G",
+      "brief": "Move passengers in carriage i by at most D_i doors to minimize the max passengers in any single carriage.",
+      "story": "Pak Chanek observes that the carriages of a train is always full on morning departure hours and afternoon departure hours. Therefore, the balance between carriages is needed so that it is not too crowded in only a few carriages.\n\nA train contains N carriages that are numbered from 1 to N from left to right. Carriage i initially contains A_i passengers. All carriages are connected by carriage doors, namely for each i (1≤ i≤ N-1), carriage i and carriage i+1 are connected by a two-way door.\n\nEach passenger can move between carriages, but train regulation regulates that for each i, a passenger that starts from carriage i cannot go through more than D_i doors.\n\nDefine Z as the most number of passengers in one same carriage after moving. Pak Chanek asks, what is the minimum possible value of Z?",
+      "input": "The first line contains a single integer N (1 ≤ N ≤ 2·10⁵) — the number of carriages.\n\nThe second line contains N integers A_1, A_2, A_3, …, A_N (0 ≤ A_i ≤ 10⁹) — the initial number of passengers in each carriage.\n\nThe third line contains N integers D_1, D_2, D_3, …, D_N (0 ≤ D_i ≤ N-1) — the maximum limit of the number of doors for each starting carriage.",
+      "output": "An integer representing the minimum possible value of Z.",
+      "samples": 1,
+      "tests": [
+        [
+          "7\n7 4 2 0 5 8 3\n4 0 0 1 3 1 3",
+          "5"
+        ]
+      ]
+    },
+    {
+      "id": "958E2",
+      "contest_id": "958",
+      "index": "E2",
+      "title": "Guard Duty (medium)",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "dp",
+        "greedy",
+        "sortings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/958/E2",
+      "brief": "Pick K non-overlapping intervals between sorted timestamps t_1..t_N to minimize total meeting duration.",
+      "story": "Princess Heidi decided to give orders to all her K Rebel ship commanders in person. Unfortunately, she is currently travelling through hyperspace, and will leave it only at N specific moments t1, t2, ..., tN. The meetings with commanders must therefore start and stop at those times. Namely, each commander will board her ship at some time ti and disembark at some later time tj. Of course, Heidi needs to meet with all commanders, and no two meetings can be held during the same time. Two commanders cannot even meet at the beginnings/endings of the hyperspace jumps, because too many ships in one position could give out their coordinates to the enemy.\n\nYour task is to find minimum time that Princess Heidi has to spend on meetings, with her schedule satisfying the conditions above.",
+      "input": "The first line contains two integers K, N (2 ≤ 2K ≤ N ≤ 500000, K ≤ 5000). The second line contains N distinct integers t1, t2, ..., tN (1 ≤ ti ≤ 10⁹) representing the times when Heidi leaves hyperspace.",
+      "output": "Output only one integer: the minimum time spent on meetings.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 5\n1 4 6 7 12",
+          "4"
+        ],
+        [
+          "3 6\n6 3 4 2 5 1",
+          "3"
+        ],
+        [
+          "4 12\n15 7 4 19 3 30 14 1 5 23 17 25",
+          "6"
+        ]
+      ]
+    },
+    {
+      "id": "965E",
+      "contest_id": "965",
+      "index": "E",
+      "title": "Short Code",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dp",
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/965/E",
+      "brief": "Replace n unique variable names with distinct non-empty prefixes minimizing total length.",
+      "story": "Arkady's code contains n variables. Each variable has a unique name consisting of lowercase English letters only. One day Arkady decided to shorten his code.\n\nHe wants to replace each variable name with its non-empty prefix so that these new names are still unique (however, a new name of some variable can coincide with some old name of another or same variable). Among such possibilities he wants to find the way with the smallest possible total length of the new names.\n\nA string a is a prefix of a string b if you can delete some (possibly none) characters from the end of b and obtain a.\n\nPlease find this minimum possible total length of new names.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of variables.\n\nThe next n lines contain variable names, one per line. Each name is non-empty and contains only lowercase English letters. The total length of these strings is not greater than 10⁵. The variable names are distinct.",
+      "output": "Print a single integer — the minimum possible total length of new variable names.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\ncodeforces\ncodehorses\ncode",
+          "6"
+        ],
+        [
+          "5\nabba\nabb\nab\naa\naacada",
+          "11"
+        ],
+        [
+          "3\ntelegram\ndigital\nresistance",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "981E",
+      "contest_id": "981",
+      "index": "E",
+      "title": "Addition on Segments",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/981/E",
+      "brief": "Find every maximum value in 1..n achievable after applying some subset of q range-addition updates (l, r, x).",
+      "story": "Grisha come to a contest and faced the following problem.\n\nYou are given an array of size n, initially consisting of zeros. The elements of the array are enumerated from 1 to n. You perform q operations on the array. The i-th operation is described with three integers l_i, r_i and x_i (1 ≤ l_i ≤ r_i ≤ n, 1 ≤ x_i ≤ n) and means that you should add x_i to each of the elements with indices l_i, l_i + 1, …, r_i. After all operations you should find the maximum in the array.\n\nGrisha is clever, so he solved the problem quickly.\n\nHowever something went wrong inside his head and now he thinks of the following question: \"consider we applied some subset of the operations to the array. What are the possible values of the maximum in the array?\"…",
+      "input": "The first line contains two integers n and q (1 ≤ n, q ≤ 10⁴) — the length of the array and the number of queries in the initial problem.\n\nThe following q lines contain queries, one per line. The i-th of these lines contains three integers l_i, r_i and x_i (1 ≤ l_i ≤ r_i ≤ n, 1 ≤ x_i ≤ n), denoting a query of adding x_i to the segment from l_i-th to r_i-th elements of the array, inclusive.",
+      "output": "In the first line print the only integer k, denoting the number of integers from 1 to n, inclusive, that can be equal to the maximum in the array after applying some subset (possibly empty) of the given operations.…",
+      "samples": 3,
+      "tests": [
+        [
+          "4 3\n1 3 1\n2 4 2\n3 4 4",
+          "4\n1 2 3 4"
+        ],
+        [
+          "7 2\n1 5 1\n3 7 2",
+          "3\n1 2 3"
+        ],
+        [
+          "10 3\n1 1 2\n1 1 3\n1 1 6",
+          "6\n2 3 5 6 8 9"
+        ]
+      ]
+    },
+    {
+      "id": "1415E",
+      "contest_id": "1415",
+      "index": "E",
+      "title": "New Game Plus!",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1415/E",
+      "brief": "Defeat n bosses in any order with ≤ k bonus resets to 0 to maximize total accumulated score.",
+      "story": "Wabbit is playing a game with n bosses numbered from 1 to n. The bosses can be fought in any order. Each boss needs to be defeated exactly once. There is a parameter called boss bonus which is initially 0.\n\nWhen the i-th boss is defeated, the current boss bonus is added to Wabbit's score, and then the value of the boss bonus increases by the point increment c_i. Note that c_i can be negative, which means that other bosses now give fewer points.\n\nHowever, Wabbit has found a glitch in the game. At any point in time, he can reset the playthrough and start a New Game Plus playthrough. This will set the current boss bonus to 0, while all defeated bosses remain defeated. The current score is also saved and does not reset to zero after this operation. This glitch can be used at most k times.…",
+      "input": "The first line of input contains two spaced integers n and k (1 ≤ n ≤ 5 · 10⁵, 0 ≤ k ≤ 5 · 10⁵), representing the number of bosses and the number of resets allowed.\n\nThe next line of input contains n spaced integers c_1,c_2,…,c_n (-10⁶ ≤ c_i ≤ 10⁶), the point increments of the n bosses.",
+      "output": "Output a single integer, the maximum score Wabbit can obtain by defeating all n bosses (this value may be negative).",
+      "samples": 3,
+      "tests": [
+        [
+          "3 0\n1 1 1",
+          "3"
+        ],
+        [
+          "5 1\n-1 -2 -3 -4 5",
+          "11"
+        ],
+        [
+          "13 2\n3 1 4 1 5 -9 -2 -6 -5 -3 -5 -8 -9",
+          "71"
+        ]
+      ]
+    },
+    {
+      "id": "1437E",
+      "contest_id": "1437",
+      "index": "E",
+      "title": "Make It Increasing",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "constructive algorithms",
+        "data structures",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1437/E",
+      "brief": "Find min edits to non-locked array positions to make array a strictly increasing, or print -1 if impossible.",
+      "story": "You are given an array of n integers a_1, a_2, ..., a_n, and a set b of k distinct integers from 1 to n.\n\nIn one operation, you may choose two integers i and x (1 ≤ i ≤ n, x can be any integer) and assign a_i := x. This operation can be done only if i does not belong to the set b.\n\nCalculate the minimum number of operations you should perform so the array a is increasing (that is, a_1 < a_2 < a_3 < … < a_n), or report that it is impossible.",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 5 · 10⁵, 0 ≤ k ≤ n) — the size of the array a and the set b, respectively.\n\nThe second line contains n integers a_1, a_2, ..., a_n (1 ≤ a_i ≤ 10⁹).\n\nThen, if k ≠ 0, the third line follows, containing k integers b_1, b_2, ..., b_k (1 ≤ b_1 < b_2 < … < b_k ≤ n). If k = 0, this line is skipped.",
+      "output": "If it is impossible to make the array a increasing using the given operations, print -1.\n\nOtherwise, print one integer — the minimum number of operations you have to perform.",
+      "samples": 3,
+      "tests": [
+        [
+          "7 2\n1 2 1 1 3 5 1\n3 5",
+          "4"
+        ],
+        [
+          "3 3\n1 3 2\n1 2 3",
+          "-1"
+        ],
+        [
+          "5 0\n4 3 1 2 3",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1461E",
+      "contest_id": "1461",
+      "index": "E",
+      "title": "Water Level",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "graphs",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1461/E",
+      "brief": "Decide if a cooler starting at k stays in [l, r] for t days when x liters drain daily and you may add y liters/day.",
+      "story": "In recent years John has very successfully settled at his new job at the office. But John doesn't like to idly sit around while his code is compiling, so he immediately found himself an interesting distraction. The point of his distraction was to maintain a water level in the water cooler used by other zebras.\n\nOriginally the cooler contained exactly k liters of water. John decided that the amount of water must always be at least l liters of water but no more than r liters. John will stay at the office for exactly t days. He knows that each day exactly x liters of water will be used by his colleagues. At the beginning of each day he can add exactly y liters of water to the cooler, but at any point in time the amount of water in the cooler must be in the range [l, r].…",
+      "input": "The first line of the input contains six integers k, l, r, t, x and y (1 ≤ l ≤ k ≤ r ≤ 10¹⁸; 1 ≤ t ≤ 10¹⁸; 1 ≤ x ≤ 10⁶; 1 ≤ y ≤ 10¹⁸) — initial water level, the required range, the number of days, daily water usage and the exact amount of water that can be added, respectively.",
+      "output": "Print \"Yes\" if John can maintain the water level for t days and \"No\" otherwise.",
+      "samples": 3,
+      "tests": [
+        [
+          "8 1 10 2 6 4",
+          "No"
+        ],
+        [
+          "8 1 10 2 6 5",
+          "Yes"
+        ],
+        [
+          "9 1 10 9 2 9",
+          "No"
+        ]
+      ]
+    },
+    {
+      "id": "1500B",
+      "contest_id": "1500",
+      "index": "B",
+      "title": "Two chandeliers",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "brute force",
+        "chinese remainder theorem",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1500/B",
+      "brief": "Given two cyclic color sequences of lengths n and m, find the day of the k-th mismatch.",
+      "story": "Vasya is a CEO of a big construction company. And as any other big boss he has a spacious, richly furnished office with two crystal chandeliers. To stay motivated Vasya needs the color of light at his office to change every day. That's why he ordered both chandeliers that can change its color cyclically. For example: red – brown – yellow – red – brown – yellow and so on.\n\nThere are many chandeliers that differs in color set or order of colors. And the person responsible for the light made a critical mistake — they bought two different chandeliers.\n\nSince chandeliers are different, some days they will have the same color, but some days — different. Of course, it looks poor and only annoys Vasya. As a result, at the k-th time when chandeliers will light with different colors, Vasya will become very angry and, most probably, will fire the person who bought chandeliers.…",
+      "input": "The first line contains three integers n, m and k (1 ≤ n, m ≤ 500 000; 1 ≤ k ≤ 10¹²) — the number of colors in the first and the second chandeliers and how many times colors should differ to anger Vasya.\n\nThe second line contains n different integers a_i (1 ≤ a_i ≤ 2 · max(n, m)) that describe the first chandelier's sequence of colors.…",
+      "output": "Print the single integer — the index of day when Vasya will become angry.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 2 4\n4 2 3 1\n2 1",
+          "5"
+        ],
+        [
+          "3 8 41\n1 3 2\n1 6 4 3 5 7 2 8",
+          "47"
+        ],
+        [
+          "1 2 31\n1\n1 2",
+          "62"
+        ]
+      ]
+    },
+    {
+      "id": "1515E",
+      "contest_id": "1515",
+      "index": "E",
+      "title": "Phoenix and Computers",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1515/E",
+      "brief": "Count ways modulo M to manually turn on n computers when a gap of 1 auto-powers the middle computer.",
+      "story": "There are n computers in a row, all originally off, and Phoenix wants to turn all of them on. He will manually turn on computers one at a time. At any point, if computer i-1 and computer i+1 are both on, computer i (2 ≤ i ≤ n-1) will turn on automatically if it is not already on. Note that Phoenix cannot manually turn on a computer that already turned on automatically.\n\nIf we only consider the sequence of computers that Phoenix turns on manually, how many ways can he turn on all the computers? Two sequences are distinct if either the set of computers turned on manually is distinct, or the order of computers turned on manually is distinct. Since this number may be large, please print it modulo M.",
+      "input": "The first line contains two integers n and M (3 ≤ n ≤ 400; 10⁸ ≤ M ≤ 10⁹) — the number of computers and the modulo. It is guaranteed that M is prime.",
+      "output": "Print one integer — the number of ways to turn on the computers modulo M.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 100000007",
+          "6"
+        ],
+        [
+          "4 100000007",
+          "20"
+        ],
+        [
+          "400 234567899",
+          "20914007"
+        ]
+      ]
+    },
+    {
+      "id": "1552F",
+      "contest_id": "1552",
+      "index": "F",
+      "title": "Telepanting",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "dp",
+        "sortings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1552/F",
+      "brief": "Compute mod-998244353 time for an ant walking right past n toggling backward portals x_i → y_i to reach x_n + 1.",
+      "story": "An ant moves on the real line with constant speed of 1 unit per second. It starts at 0 and always moves to the right (so its position increases by 1 each second).\n\nThere are n portals, the i-th of which is located at position x_i and teleports to position y_i < x_i. Each portal can be either active or inactive. The initial state of the i-th portal is determined by s_i: if s_i=0 then the i-th portal is initially inactive, if s_i=1 then the i-th portal is initially active. When the ant travels through a portal (i.e., when its position coincides with the position of a portal):\n\n- if the portal is inactive, it becomes active (in this case the path of the ant is not affected);\n- if the portal is active, it becomes inactive and the ant is instantly teleported to the position y_i, where it keeps on moving as normal.…",
+      "input": "The first line contains the integer n (1≤ n≤ 2· 10⁵) — the number of portals.\n\nThe i-th of the next n lines contains three integers x_i, y_i and s_i (1≤ y_i < x_i≤ 10⁹, s_i∈{0,1}) — the position of the i-th portal, the position where the ant is teleported when it travels through the i-th portal (if it is active), and the initial state of the i-th portal.…",
+      "output": "Output the amount of time elapsed, in seconds, from the instant the ant starts moving to the instant it reaches the position x_n+1. Since the answer may be very large, output it modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n3 2 0\n6 5 1\n7 4 0\n8 1 1",
+          "23"
+        ],
+        [
+          "1\n454971987 406874902 1",
+          "503069073"
+        ],
+        [
+          "5\n243385510 42245605 0\n644426565 574769163 0\n708622105 208990040 0\n786625660 616437691 0\n899754846 382774619 0",
+          "899754847"
+        ]
+      ]
+    },
+    {
+      "id": "1559E",
+      "contest_id": "1559",
+      "index": "E",
+      "title": "Mocha and Stars",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "fft",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1559/E",
+      "brief": "Count n-tuples with a_i ∈ [l_i, r_i], sum ≤ m, and gcd = 1, modulo 998244353.",
+      "story": "Mocha wants to be an astrologer. There are n stars which can be seen in Zhijiang, and the brightness of the i-th star is a_i.\n\nMocha considers that these n stars form a constellation, and she uses (a_1,a_2,…,a_n) to show its state. A state is called mathematical if all of the following three conditions are satisfied:\n\n- For all i (1≤ i≤ n), a_i is an integer in the range [l_i, r_i].\n- ∑(i=1..n) a_i ≤ m.\n- gcd(a_1,a_2,…,a_n)=1.\n\nHere, gcd(a_1,a_2,…,a_n) denotes the greatest common divisor (GCD) of integers a_1,a_2,…,a_n.\n\nMocha is wondering how many different mathematical states of this constellation exist. Because the answer may be large, you must find it modulo 998 244 353.\n\nTwo states (a_1,a_2,…,a_n) and (b_1,b_2,…,b_n) are considered different if there exists i (1≤ i≤ n) such that a_i ≠ b_i.",
+      "input": "The first line contains two integers n and m (2 ≤ n ≤ 50, 1 ≤ m ≤ 10⁵) — the number of stars and the upper bound of the sum of the brightness of stars.\n\nEach of the next n lines contains two integers l_i and r_i (1 ≤ l_i ≤ r_i ≤ m) — the range of the brightness of the i-th star.",
+      "output": "Print a single integer — the number of different mathematical states of this constellation, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 4\n1 3\n1 2",
+          "4"
+        ],
+        [
+          "5 10\n1 10\n1 10\n1 10\n1 10\n1 10",
+          "251"
+        ],
+        [
+          "5 100\n1 94\n1 96\n1 91\n4 96\n6 97",
+          "47464146"
+        ]
+      ]
+    },
+    {
+      "id": "1646E",
+      "contest_id": "1646",
+      "index": "E",
+      "title": "Power Board",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "dp",
+        "math",
+        "number theory"
+      ],
+      "ms": 1500,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1646/E",
+      "brief": "Count distinct integers i^j across an n × m table for 1 ≤ i ≤ n and 1 ≤ j ≤ m.",
+      "story": "You have a rectangular board of size n× m (n rows, m columns). The n rows are numbered from 1 to n from top to bottom, and the m columns are numbered from 1 to m from left to right.\n\nThe cell at the intersection of row i and column j contains the number i^j (i raised to the power of j). For example, if n=3 and m=3 the board is as follows:\n\nFind the number of distinct integers written on the board.",
+      "input": "The only line contains two integers n and m (1≤ n,m≤ 10⁶) — the number of rows and columns of the board.",
+      "output": "Print one integer, the number of distinct integers on the board.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3",
+          "7"
+        ],
+        [
+          "2 4",
+          "5"
+        ],
+        [
+          "4 2",
+          "6"
+        ]
+      ]
+    },
+    {
+      "id": "1657E",
+      "contest_id": "1657",
+      "index": "E",
+      "title": "Star MST",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "graph matchings",
+        "math"
+      ],
+      "ms": 6000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1657/E",
+      "brief": "Count edge-weighted complete graphs (weights 1..k) whose MST weight equals the degree sum at vertex 1, mod 998244353.",
+      "story": "In this problem, we will consider complete undirected graphs consisting of n vertices with weighted edges. The weight of each edge is an integer from 1 to k.\n\nAn undirected graph is considered beautiful if the sum of weights of all edges incident to vertex 1 is equal to the weight of MST in the graph. MST is the minimum spanning tree — a tree consisting of n-1 edges of the graph, which connects all n vertices and has the minimum sum of weights among all such trees; the weight of MST is the sum of weights of all edges in it.\n\nCalculate the number of complete beautiful graphs having exactly n vertices and the weights of edges from 1 to k. Since the answer might be large, print it modulo 998244353.",
+      "input": "The only line contains two integers n and k (2 ≤ n ≤ 250; 1 ≤ k ≤ 250).",
+      "output": "Print one integer — the number of complete beautiful graphs having exactly n vertices and the weights of edges from 1 to k. Since the answer might be large, print it modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2",
+          "5"
+        ],
+        [
+          "4 4",
+          "571"
+        ],
+        [
+          "6 9",
+          "310640163"
+        ]
+      ]
+    },
+    {
+      "id": "1763E",
+      "contest_id": "1763",
+      "index": "E",
+      "title": "Node Pairs",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "graphs",
+        "math",
+        "number theory"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1763/E",
+      "brief": "Find min nodes for a digraph with exactly p mutually reachable unordered pairs, and max unidirectional pairs.",
+      "story": "Let's call an ordered pair of nodes (u, v) in a directed graph unidirectional if u ≠ v, there exists a path from u to v, and there are no paths from v to u.\n\nA directed graph is called p-reachable if it contains exactly p ordered pairs of nodes (u, v) such that u < v and u and v are reachable from each other. Find the minimum number of nodes required to create a p-reachable directed graph.\n\nAlso, among all such p-reachable directed graphs with the minimum number of nodes, let G denote a graph which maximizes the number of unidirectional pairs of nodes. Find this number.",
+      "input": "The first and only line contains a single integer p (0 ≤ p ≤ 2 · 10⁵) — the number of ordered pairs of nodes.",
+      "output": "Print a single line containing two integers — the minimum number of nodes required to create a p-reachable directed graph, and the maximum number of unidirectional pairs of nodes among all such p-reachable directed graphs with the minimum number of nodes.",
+      "samples": 3,
+      "tests": [
+        [
+          "3",
+          "3 0"
+        ],
+        [
+          "4",
+          "5 6"
+        ],
+        [
+          "0",
+          "0 0"
+        ]
+      ]
+    },
+    {
+      "id": "1765H",
+      "contest_id": "1765",
+      "index": "H",
+      "title": "Hospital Queue",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "graphs",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1765/H",
+      "brief": "Given deadlines p_i and precedence edges a_i < b_i, find each patient's earliest valid appointment position.",
+      "story": "There are n people (numbered from 1 to n) signed up for a doctor's appointment. The doctor has to choose in which order he will appoint these people. The i-th patient should be appointed among the first p_i people. There are also m restrictions of the following format: the i-th restriction is denoted by two integers (a_i, b_i) and means that the patient with the index a_i should be appointed earlier than the patient with the index b_i.\n\nFor example, if n = 4, p = [2, 3, 2, 4], m = 1, a = [3] and b = [1], then the only order of appointment of patients that does not violate the restrictions is [3, 1, 2, 4]. For n =3, p = [3, 3, 3], m = 0, a = [] and b = [], any order of appointment is valid.\n\nFor each patient, calculate the minimum position in the order that they can have among all possible orderings that don't violate the restrictions.",
+      "input": "The first line contains two integers n and m (1 ≤ n ≤ 2000; 0 ≤ m ≤ 2000).\n\nThe second line contains n integers p_1, p_2, …, p_n (1 ≤ p_i ≤ n).\n\nThen m lines follow. The i-th of them contains two integers a_i and b_i (1 ≤ a_i, b_i ≤ n; a_i ≠ b_i). All pairs of (a_i, b_i) are distinct (i. e. if i ≠ j, then either a_i ≠ a_j, b_i ≠ b_j, or both).…",
+      "output": "Print n integers, where i-th integer is equal to the minimum position of i-th patient in the order, among all valid orders. Positions in the order are numbered from 1 to n.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 1\n2 3 2 4\n3 1",
+          "2 3 1 4"
+        ],
+        [
+          "3 0\n3 3 3",
+          "1 1 1"
+        ],
+        [
+          "5 3\n4 3 3 2 5\n3 1\n1 5\n4 2",
+          "4 2 1 1 5"
+        ]
+      ]
+    },
+    {
+      "id": "1788E",
+      "contest_id": "1788",
+      "index": "E",
+      "title": "Sum Over Zero",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dfs and similar",
+        "dp"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1788/E",
+      "brief": "Pick non-overlapping subarrays each with sum ≥ 0 to maximize their total combined length.",
+      "story": "You are given an array a_1, a_2, …, a_n of n integers. Consider S as a set of segments satisfying the following conditions.\n\n- Each element of S should be in form [x, y], where x and y are integers between 1 and n, inclusive, and x ≤ y.\n- No two segments in S intersect with each other. Two segments [a, b] and [c, d] intersect if and only if there exists an integer x such that a ≤ x ≤ b and c ≤ x ≤ d.\n- For each [x, y] in S, a_x+a[x+1]+ … +a_y ≥ 0.\n\nThe length of the segment [x, y] is defined as y-x+1. f(S) is defined as the sum of the lengths of every element in S. In a formal way, f(S) = ∑([x,y]∈S) (y - x + 1). Note that if S is empty, f(S) is 0.\n\nWhat is the maximum f(S) among all possible S?",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 2 · 10⁵).\n\nThe next line is followed by n integers a_1, a_2, …, a_n (-10⁹ ≤ a_i ≤ 10⁹).",
+      "output": "Print a single integer, the maximum f(S) among every possible S.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n3 -3 -2 5 -4",
+          "4"
+        ],
+        [
+          "10\n5 -2 -4 -6 2 3 -6 5 3 -2",
+          "9"
+        ],
+        [
+          "4\n-1 -2 -3 -4",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1854B",
+      "contest_id": "1854",
+      "index": "B",
+      "title": "Earn or Unlock",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "dp"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1854/B",
+      "brief": "Play unlocked deck cards either to unlock the next v locked cards or score v points; maximize total score.",
+      "story": "Andrea is playing the game Tanto Cuore.\n\nHe has a deck of n cards with values a_1, …, a_n from top to bottom. Each card can be either locked or unlocked. Initially, only the topmost card is unlocked.\n\nThe game proceeds in turns. In each turn, Andrea chooses an unlocked card in the deck — the value written on the card is v — and performs exactly one of the following two operations:\n\n1. Unlock the first v locked cards in the deck from the top. If there are less than v locked cards in the deck, then unlock all the locked cards.\n2. Earn v victory points.\n\nThe game ends when all the cards remaining in the deck are locked, or there are no more cards in the deck.\n\nWhat is the maximum number of victory points Andrea can earn?",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of cards in the deck.\n\nThe second line contains n integers a_1, …, a_n (0 ≤ a_1, …, a_n ≤ n) — the values of the cards in the deck.",
+      "output": "Output a single integer — the maximum number of victory points Andrea can earn.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 2",
+          "2"
+        ],
+        [
+          "5\n2 4 5 0 1",
+          "9"
+        ],
+        [
+          "4\n0 4 4 4",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "993E",
+      "contest_id": "993",
+      "index": "E",
+      "title": "Nikita and Order Statistics",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "chinese remainder theorem",
+        "fft",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/993/E",
+      "brief": "For every k = 0..n, count subarrays containing strictly fewer than k elements smaller than x.",
+      "story": "Nikita likes tasks on order statistics, for example, he can easily find the k-th number in increasing order on a segment of an array. But now Nikita wonders how many segments of an array there are such that a given number x is the k-th number in increasing order on this segment. In other words, you should find the number of segments of a given array such that there are exactly k numbers of this segment which are less than x.\n\nNikita wants to get answer for this question for each k from 0 to n, where n is the size of the array.",
+      "input": "The first line contains two integers n and x (1 ≤ n ≤ 2 · 10⁵, -10⁹ ≤ x ≤ 10⁹).\n\nThe second line contains n integers a_1, a_2, …, a_n (-10⁹ ≤ a_i ≤ 10⁹) — the given array.",
+      "output": "Print n+1 integers, where the i-th number is the answer for Nikita's question for k=i-1.",
+      "samples": 3,
+      "tests": [
+        [
+          "5 3\n1 2 3 4 5",
+          "6 5 4 0 0 0"
+        ],
+        [
+          "2 6\n-5 9",
+          "1 2 0"
+        ],
+        [
+          "6 99\n-1 -1 -1 -1 -1 -1",
+          "0 6 5 4 3 2 1"
+        ]
+      ]
+    },
+    {
+      "id": "1132E",
+      "contest_id": "1132",
+      "index": "E",
+      "title": "Knapsack",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1132/E",
+      "brief": "Given counts of items of weights 1..8, find the max subset weight not exceeding capacity W.",
+      "story": "You have a set of items, each having some integer weight not greater than 8. You denote that a subset of items is good if total weight of items in the subset does not exceed W.\n\nYou want to calculate the maximum possible weight of a good subset of items. Note that you have to consider the empty set and the original set when calculating the answer.",
+      "input": "The first line contains one integer W (0 ≤ W ≤ 10¹⁸) — the maximum total weight of a good subset.\n\nThe second line denotes the set of items you have. It contains 8 integers cnt_1, cnt_2, ..., cnt_8 (0 ≤ cnt_i ≤ 10¹⁶), where cnt_i is the number of items having weight i in the set.",
+      "output": "Print one integer — the maximum possible weight of a good subset of items.",
+      "samples": 3,
+      "tests": [
+        [
+          "10\n1 2 3 4 5 6 7 8",
+          "10"
+        ],
+        [
+          "0\n0 0 0 0 0 0 0 0",
+          "0"
+        ],
+        [
+          "3\n0 4 1 0 0 9 8 3",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "1139D",
+      "contest_id": "1139",
+      "index": "D",
+      "title": "Steps to One",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "math",
+        "number theory",
+        "probabilities"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1139/D",
+      "brief": "Repeatedly append uniform random integers in 1..m until array gcd hits 1; compute expected length mod 10⁹+7.",
+      "story": "Vivek initially has an empty array a and some integer constant m.\n\nHe performs the following algorithm:\n\n1. Select a random integer x uniformly in range from 1 to m and append it to the end of a.\n2. Compute the greatest common divisor of integers in a.\n3. In case it equals to 1, break\n4. Otherwise, return to step 1.\n\nFind the expected length of a. It can be shown that it can be represented as (P)/(Q) where P and Q are coprime integers and Q≠ 0 (mod 10⁹+7). Print the value of P · Q^-1 (mod 10⁹+7).",
+      "input": "The first and only line contains a single integer m (1 ≤ m ≤ 100000).",
+      "output": "Print a single integer — the expected length of the array a written as P · Q^-1 (mod 10⁹+7).",
+      "samples": 3,
+      "tests": [
+        [
+          "1",
+          "1"
+        ],
+        [
+          "2",
+          "2"
+        ],
+        [
+          "4",
+          "333333338"
+        ]
+      ]
+    },
+    {
+      "id": "1156F",
+      "contest_id": "1156",
+      "index": "F",
+      "title": "Card Bag",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "math",
+        "probabilities"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1156/F",
+      "brief": "Draw cards uniformly without replacement; find win probability (matching previous card before dropping) mod 998244353.",
+      "story": "You have a bag which contains n cards. There is a number written on each card; the number on i-th card is a_i.\n\nYou are playing the following game. During each turn, you choose and remove a random card from the bag (all cards that are still left inside the bag are chosen equiprobably). Nothing else happens during the first turn — but during the next turns, after removing a card (let the number on it be x), you compare it with the card that was removed during the previous turn (let the number on it be y). Possible outcomes are:\n\n- if x < y, the game ends and you lose;\n- if x = y, the game ends and you win;\n- if x > y, the game continues.\n\nIf there are no cards left in the bag, you lose. Cards are not returned into the bag after you remove them.…",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 5000) — the number of cards in the bag.\n\nThe second live contains n integers a_1, a_2, … a_n (1 ≤ a_i ≤ n) — the i-th integer is the number written on the i-th card.",
+      "output": "Print one integer — the probability of winning in this game modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 1 4 2 3",
+          "299473306"
+        ],
+        [
+          "2\n2 2",
+          "1"
+        ],
+        [
+          "5\n4 5 1 3 2",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1190C",
+      "contest_id": "1190",
+      "index": "C",
+      "title": "Tokitsukaze and Duel",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "games",
+        "greedy"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1190/C",
+      "brief": "Two players alternately unify any k consecutive cards' colors; determine winner or draw ('once again').",
+      "story": "\"Duel!\"\n\nBetting on the lovely princess Claris, the duel between Tokitsukaze and Quailty has started.\n\nThere are n cards in a row. Each card has two sides, one of which has color. At first, some of these cards are with color sides facing up and others are with color sides facing down. Then they take turns flipping cards, in which Tokitsukaze moves first. In each move, one should choose exactly k consecutive cards and flip them to the same side, which means to make their color sides all face up or all face down. If all the color sides of these n cards face the same direction after one's move, the one who takes this move will win.\n\nPrincess Claris wants to know who will win the game if Tokitsukaze and Quailty are so clever that they won't make mistakes.",
+      "input": "The first line contains two integers n and k (1 ≤ k ≤ n ≤ 10⁵).\n\nThe second line contains a single string of length n that only consists of 0 and 1, representing the situation of these n cards, where the color side of the i-th card faces up if the i-th character is 1, or otherwise, it faces down and the i-th character is 0.",
+      "output": "Print \"once again\" (without quotes) if the total number of their moves can exceed 10⁹, which is considered a draw.\n\nIn other cases, print \"tokitsukaze\" (without quotes) if Tokitsukaze will win, or \"quailty\" (without quotes) if Quailty will win.…",
+      "samples": 3,
+      "tests": [
+        [
+          "4 2\n0101",
+          "quailty"
+        ],
+        [
+          "6 1\n010101",
+          "once again"
+        ],
+        [
+          "6 5\n010101",
+          "tokitsukaze"
+        ]
+      ]
+    },
+    {
+      "id": "1342E",
+      "contest_id": "1342",
+      "index": "E",
+      "title": "Placing Rooks",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "fft",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1342/E",
+      "brief": "Count ways to place n rooks on an n × n board attacking every empty cell with exactly k attacking pairs, mod 998244353.",
+      "story": "Calculate the number of ways to place n rooks on n × n chessboard so that both following conditions are met:\n\n- each empty cell is under attack;\n- exactly k pairs of rooks attack each other.\n\nAn empty cell is under attack if there is at least one rook in the same row or at least one rook in the same column. Two rooks attack each other if they share the same row or column, and there are no other rooks between them. For example, there are only two pairs of rooks that attack each other in the following picture:\n\nOne of the ways to place the rooks for n = 3 and k = 2\n\nTwo ways to place the rooks are considered different if there exists at least one cell which is empty in one of the ways but contains a rook in another way.\n\nThe answer might be large, so print it modulo 998244353.",
+      "input": "The only line of the input contains two integers n and k (1 ≤ n ≤ 200000; 0 ≤ k ≤ (n(n - 1))/(2)).",
+      "output": "Print one integer — the number of ways to place the rooks, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2",
+          "6"
+        ],
+        [
+          "3 3",
+          "0"
+        ],
+        [
+          "4 0",
+          "24"
+        ]
+      ]
+    },
+    {
+      "id": "1394B",
+      "contest_id": "1394",
+      "index": "B",
+      "title": "Boboniu Walks on Graph",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "dfs and similar",
+        "graphs",
+        "hashing"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1394/B",
+      "brief": "Count edge-rank choice tuples (c_1..c_k) so every node can return to itself in a directed graph with out-degree ≤ k.",
+      "story": "Boboniu has a directed graph with n vertices and m edges.\n\nThe out-degree of each vertex is at most k.\n\nEach edge has an integer weight between 1 and m. No two edges have equal weights.\n\nBoboniu likes to walk on the graph with some specific rules, which is represented by a tuple (c_1,c_2,…,c_k). If he now stands on a vertex u with out-degree i, then he will go to the next vertex by the edge with the c_i-th (1≤ c_i≤ i) smallest weight among all edges outgoing from u.\n\nNow Boboniu asks you to calculate the number of tuples (c_1,c_2,…,c_k) such that\n\n- 1≤ c_i≤ i for all i (1≤ i≤ k).\n- Starting from any vertex u, it is possible to go back to u in finite time by walking on the graph under the described rules.",
+      "input": "The first line contains three integers n, m and k (2≤ n≤ 2· 10⁵, 2≤ m≤ min(2· 10⁵,n(n-1) ), 1≤ k≤ 9).\n\nEach of the next m lines contains three integers u, v and w (1≤ u,v≤ n,u≠ v,1≤ w≤ m), denoting an edge from u to v with weight w. It is guaranteed that there are no self-loops or multiple edges and each vertex has at least one edge starting from itself.…",
+      "output": "Print one integer: the number of tuples.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 6 3\n4 2 1\n1 2 2\n2 4 3\n4 1 4\n4 3 5\n3 1 6",
+          "2"
+        ],
+        [
+          "5 5 1\n1 4 1\n5 1 2\n2 5 3\n4 3 4\n3 2 5",
+          "1"
+        ],
+        [
+          "6 13 4\n3 5 1\n2 5 2\n6 3 3\n1 4 4\n2 6 5\n5 3 6\n4 1 7\n4 3 8\n5 2 9\n4 2 10\n2 1 11\n6 1 12\n4 6 13",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "1411E",
+      "contest_id": "1411",
+      "index": "E",
+      "title": "Poman Numbers",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "greedy",
+        "math",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1411/E",
+      "brief": "Decide if letters with ±2^(pos(c)) signs from a valid binary expression tree can sum to T.",
+      "story": "You've got a string S consisting of n lowercase English letters from your friend. It turned out that this is a number written in poman numerals. The poman numeral system is long forgotten. All that's left is the algorithm to transform number from poman numerals to the numeral system familiar to us. Characters of S are numbered from 1 to n from left to right. Let's denote the value of S as f(S), it is defined as follows:\n\n- If |S| > 1, an arbitrary integer m (1 ≤ m < |S|) is chosen, and it is defined that f(S) = -f(S[1, m]) + f(S[m + 1, |S|]), where S[l, r] denotes the substring of S from the l-th to the r-th position, inclusively.\n- Otherwise S = c, where c is some English letter. Then f(S) = 2^pos(c), where pos(c) is the position of letter c in the alphabet (pos(a) = 0, pos(z) = 25).\n\nNote that m is chosen independently on each step.…",
+      "input": "The first line contains two integers n and T (2 ≤ n ≤ 10⁵, -10¹⁵ ≤ T ≤ 10¹⁵).\n\nThe second line contains a string S consisting of n lowercase English letters.",
+      "output": "Print \"Yes\" if it is possible to get the desired value. Otherwise, print \"No\".\n\nYou can print each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "2 -1\nba",
+          "Yes"
+        ],
+        [
+          "3 -7\nabc",
+          "No"
+        ],
+        [
+          "7 -475391\nqohshra",
+          "Yes"
+        ]
+      ]
+    },
+    {
+      "id": "1540B",
+      "contest_id": "1540",
+      "index": "B",
+      "title": "Tree Array",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1540/B",
+      "brief": "Mark tree nodes randomly from neighbors of the marked set; find expected inversions in marking order mod 10⁹+7.",
+      "story": "You are given a tree consisting of n nodes. You generate an array from the tree by marking nodes one by one.\n\nInitially, when no nodes are marked, a node is equiprobably chosen and marked from the entire tree.\n\nAfter that, until all nodes are marked, a node is equiprobably chosen and marked from the set of unmarked nodes with at least one edge to a marked node.\n\nIt can be shown that the process marks all nodes in the tree.\n\nThe final array a is the list of the nodes' labels in order of the time each node was marked.\n\nFind the expected number of inversions in the array that is generated by the tree and the aforementioned process.\n\nThe number of inversions in an array a is the number of pairs of indices (i, j) such that i < j and a_i > a_j. For example, the array [4, 1, 3, 2] contains 4 inversions: (1, 2), (1, 3), (1, 4), (3, 4).",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 200) — the number of nodes in the tree.\n\nThe next n - 1 lines each contains two integers x and y (1 ≤ x, y ≤ n; x ≠ y), denoting an edge between node x and y.\n\nIt's guaranteed that the given edges form a tree.",
+      "output": "Output the expected number of inversions in the generated array modulo 10⁹+7.\n\nFormally, let M = 10⁹+7. It can be shown that the answer can be expressed as an irreducible fraction (p)/(q), where p and q are integers and q ≢ 0 (mod M). Output the integer equal to p · q^-1 mod M.…",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2\n1 3",
+          "166666669"
+        ],
+        [
+          "6\n2 1\n2 3\n6 1\n1 4\n2 5",
+          "500000009"
+        ],
+        [
+          "5\n1 2\n1 3\n1 4\n2 5",
+          "500000007"
+        ]
+      ]
+    },
+    {
+      "id": "1681F",
+      "contest_id": "1681",
+      "index": "F",
+      "title": "Unique Occurrences",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dfs and similar",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 6000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1681/F",
+      "brief": "On an edge-labeled tree, sum the count of edge values appearing exactly once on each path (u, v) for u < v.",
+      "story": "You are given a tree, consisting of n vertices. Each edge has an integer value written on it.\n\nLet f(v, u) be the number of values that appear exactly once on the edges of a simple path between vertices v and u.\n\nCalculate the sum of f(v, u) over all pairs of vertices v and u such that 1 ≤ v < u ≤ n.",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 5 · 10⁵) — the number of vertices in the tree.\n\nEach of the next n-1 lines contains three integers v, u and x (1 ≤ v, u, x ≤ n) — the description of an edge: the vertices it connects and the value written on it.\n\nThe given edges form a tree.",
+      "output": "Print a single integer — the sum of f(v, u) over all pairs of vertices v and u such that v < u.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2 1\n1 3 2",
+          "4"
+        ],
+        [
+          "3\n1 2 2\n1 3 2",
+          "2"
+        ],
+        [
+          "5\n1 4 4\n1 2 3\n3 4 4\n4 5 5",
+          "14"
+        ]
+      ]
+    },
+    {
+      "id": "1768E",
+      "contest_id": "1768",
+      "index": "E",
+      "title": "Partial Sorting",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "math",
+        "number theory"
+      ],
+      "ms": 1500,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1768/E",
+      "brief": "Sum min prefix/suffix 2n-sort operations needed to sort every permutation of length 3n, modulo prime M.",
+      "story": "Consider a permutation† p of length 3n. Each time you can do one of the following operations:\n\n- Sort the first 2n elements in increasing order.\n- Sort the last 2n elements in increasing order.\n\nWe can show that every permutation can be made sorted in increasing order using only these operations. Let's call f(p) the minimum number of these operations needed to make the permutation p sorted in increasing order.\n\nGiven n, find the sum of f(p) over all (3n)! permutations p of size 3n.\n\nSince the answer could be very large, output it modulo a prime M.\n\n† A permutation of length n is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, [2,3,1,5,4] is a permutation, but [1,2,2] is not a permutation (2 appears twice in the array), and [1,3,4] is also not a permutation (n=3 but there is 4 in the array).",
+      "input": "The only line of input contains two numbers n and M (1 ≤ n ≤ 10⁶, 10⁸ ≤ M ≤ 10⁹). It is guaranteed that M is a prime number.",
+      "output": "Output the answer modulo M.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 100009067",
+          "9"
+        ],
+        [
+          "2 100000357",
+          "1689"
+        ],
+        [
+          "69 999900997",
+          "193862705"
+        ]
+      ]
+    },
+    {
+      "id": "1849E",
+      "contest_id": "1849",
+      "index": "E",
+      "title": "Max to the Right of Min",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1849/E",
+      "brief": "Given a permutation p, count subarrays p[l..r] where the max index lies strictly right of the min index.",
+      "story": "You are given a permutation p of length n — an array, consisting of integers from 1 to n, all distinct.\n\nLet p[l,r] denote a subarray — an array formed by writing down elements from index l to index r, inclusive.\n\nLet maxpos[l,r] denote the index of the maximum element on p[l,r]. Similarly, let minpos[l,r] denote the index of the minimum element on it.\n\nCalculate the number of subarrays p[l,r] such that maxpos[l,r] > minpos[l,r].",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁶) — the number of elements in the permutation.\n\nThe second line contains n integers p_1, p_2, …, p_n (1 ≤ p_i ≤ n). All p_i are distinct.",
+      "output": "Print a single integer — the number of subarrays p[l,r] such that maxpos[l,r] > minpos[l,r].",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2 3",
+          "3"
+        ],
+        [
+          "6\n5 3 6 1 4 2",
+          "4"
+        ],
+        [
+          "10\n5 1 6 2 8 3 4 10 9 7",
+          "38"
+        ]
+      ]
+    },
+    {
+      "id": "1861E",
+      "contest_id": "1861",
+      "index": "E",
+      "title": "Non-Intersecting Subpermutations",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "implementation",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1861/E",
+      "brief": "Sum over all length-n arrays in 1..k the max non-overlapping k-permutation subarrays, modulo 998244353.",
+      "story": "You are given two integers n and k.\n\nFor an array of length n, let's define its cost as the maximum number of contiguous subarrays of this array that can be chosen so that:\n\n- each element belongs to at most one subarray;\n- the length of each subarray is exactly k;\n- each subarray contains each integer from 1 to k exactly once.\n\nFor example, if n = 10, k = 3 and the array is [1, 2, 1, 3, 2, 3, 2, 3, 1, 3], its cost is 2 because, for example, we can choose the subarrays from the 2-nd element to the 4-th element and from the 7-th element to the 9-th element, and we can show that it's impossible to choose more than 2 subarrays.\n\nCalculate the sum of costs over all arrays of length n consisting of integers from 1 to k, and print it modulo 998244353.",
+      "input": "The only line of the input contains two integers n and k (2 ≤ k ≤ n ≤ 4000).",
+      "output": "Print one integer — the sum of costs of all arrays of length n consisting of integers from 1 to k taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "10 3",
+          "71712"
+        ],
+        [
+          "2 2",
+          "2"
+        ],
+        [
+          "1337 42",
+          "524933698"
+        ]
+      ]
+    },
+    {
+      "id": "1983E",
+      "contest_id": "1983",
+      "index": "E",
+      "title": "I Love Balls",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "math",
+        "probabilities"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1983/E",
+      "brief": "Balls are drawn randomly (k special ones grant an extra turn); find Alice and Bob's expected scores mod 10⁹+7.",
+      "story": "Alice and Bob are playing a game. There are n balls, out of which k are special. Each ball has a value associated with it.\n\nThe players play turn by turn. In each turn, the player randomly picks a ball and adds the value of the ball to their score, which is 0 at the beginning of the game. The selected ball is removed from the game. If the ball was special, the same player takes the next turn if at least one ball is remaining. If the ball picked was not special, the next player plays their turn.\n\nThey play this game until no balls are remaining in the game. Alice plays first.\n\nFind the expected score that both the players have at the end of the game modulo 10⁹+7.…",
+      "input": "There are multiple test cases. The first line of the input contains an integer t, the number of test cases (1 ≤ t ≤ 2 · 10⁵).\n\nEach test case description is on a new line. The first line of the test case contains two integers n and k in the respective order separated by a space (1 ≤ k ≤ n ≤ 4 · 10⁵).…",
+      "output": "Output two integers per test case in a new line, the expected score of Alice and the expected score of Bob modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n5 2\n10 20 5 15 25",
+          "45 30"
+        ],
+        [
+          "5\n1 1\n732507\n2 2\n5817860 5398510\n5 1\n2122894 4951549 2750585 7821535 3214167\n8 4\n1405323 5069867 6883092 6972029 328406 2478975 7628890 9973340\n4 2\n9662050 3566134 3996473 9872255",
+          "732507 0\n11216370 0\n810642660 210218077\n722402997 318336932\n349086489 678010430"
+        ],
+        [
+          "5\n3 3\n1095611 8219204 7773462\n2 1\n8176490 2774103\n3 1\n9178636 5138057 3367761\n12 9\n7597698 6843019 2298534 1522386 4969588 1340345 3967362 9152890 6689668 9986080 4745473 7407325\n10 5\n6986368 2397882 5804127 6980694 3740836 3215836 5195724 3179261 4136769 4544231",
+          "17088277 0\n6862348 4088245\n677038671 340645790\n36949997 29570371\n725118051 321063684"
+        ]
+      ]
+    },
+    {
+      "id": "1989E",
+      "contest_id": "1989",
+      "index": "E",
+      "title": "Distance to Different",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1989/E",
+      "brief": "Count distinct nearest-different-element distance arrays b obtainable from arrays a of length n using 1..k, mod 998244353.",
+      "story": "Consider an array a of n integers, where every element is from 1 to k, and every integer from 1 to k appears at least once.\n\nLet the array b be constructed as follows: for the i-th element of a, b_i is the distance to the closest element in a which is not equal to a_i. In other words, b_i = min(j∈[1,n], a_j≠a_i) |i - j|.\n\nFor example, if a = [1, 1, 2, 3, 3, 3, 3, 1], then b = [2, 1, 1, 1, 2, 2, 1, 1].\n\nCalculate the number of different arrays b you can obtain if you consider all possible arrays a, and print it modulo 998244353.",
+      "input": "The only line of the input contains two integers n and k (2 ≤ n ≤ 2 · 10⁵; 2 ≤ k ≤ min(n, 10)).",
+      "output": "Print one integer — the number of different arrays b you can obtain, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 2",
+          "1"
+        ],
+        [
+          "4 3",
+          "3"
+        ],
+        [
+          "6 2",
+          "20"
+        ]
+      ]
+    },
+    {
+      "id": "962F",
+      "contest_id": "962",
+      "index": "F",
+      "title": "Simple Cycles Edges",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dfs and similar",
+        "graphs",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/962/F",
+      "brief": "List all edges of an undirected simple graph that belong to exactly one simple cycle.",
+      "story": "You are given an undirected graph, consisting of n vertices and m edges. The graph does not necessarily connected. Guaranteed, that the graph does not contain multiple edges (more than one edges between a pair of vertices) or loops (edges from a vertex to itself).\n\nA cycle in a graph is called a simple, if it contains each own vertex exactly once. So simple cycle doesn't allow to visit a vertex more than once in a cycle.\n\nDetermine the edges, which belong to exactly on one simple cycle.",
+      "input": "The first line contain two integers n and m (1 ≤ n ≤ 100 000, 0 ≤ m ≤ min(n · (n - 1) / 2, 100 000)) — the number of vertices and the number of edges.\n\nEach of the following m lines contain two integers u and v (1 ≤ u, v ≤ n, u ≠ v) — the description of the edges.",
+      "output": "In the first line print the number of edges, which belong to exactly one simple cycle.\n\nIn the second line print the indices of edges, which belong to exactly one simple cycle, in increasing order. The edges are numbered from one in the same order as they are given in the input.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3\n1 2\n2 3\n3 1",
+          "3\n1 2 3"
+        ],
+        [
+          "6 7\n2 3\n3 4\n4 2\n1 2\n1 5\n5 6\n6 1",
+          "6\n1 2 3 5 6 7"
+        ],
+        [
+          "5 6\n1 2\n2 3\n2 4\n4 3\n2 5\n5 3",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1670F",
+      "contest_id": "1670",
+      "index": "F",
+      "title": "Jee, You See?",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1670/F",
+      "brief": "Count length-n non-negative integer arrays with sum in [l, r] and bitwise XOR equal to z, modulo 10⁹+7.",
+      "story": "During their training for the ICPC competitions, team \"Jee You See\" stumbled upon a very basic counting problem. After many \"Wrong answer\" verdicts, they finally decided to give up and destroy turn-off the PC. Now they want your help in up-solving the problem.\n\nYou are given 4 integers n, l, r, and z. Count the number of arrays a of length n containing non-negative integers such that:\n\n- l≤ a_1+a_2+…+a_n≤ r, and\n- a_1⊕ a_2 ⊕ …⊕ a_n=z, where ⊕ denotes the bitwise XOR operation.\n\nSince the answer can be large, print it modulo 10⁹+7.",
+      "input": "The only line contains four integers n, l, r, z (1 ≤ n ≤ 1000, 1≤ l≤ r≤ 10¹⁸, 1≤ z≤ 10¹⁸).",
+      "output": "Print the number of arrays a satisfying all requirements modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1 5 1",
+          "13"
+        ],
+        [
+          "4 1 3 2",
+          "4"
+        ],
+        [
+          "2 1 100000 15629",
+          "49152"
+        ]
+      ]
+    },
+    {
+      "id": "1697E",
+      "contest_id": "1697",
+      "index": "E",
+      "title": "Coloring",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "constructive algorithms",
+        "dp"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1697/E",
+      "brief": "Count colorings of n points (Manhattan distance) where same-color pairs form equidistant closer cliques, mod 998244353.",
+      "story": "You are given n points on the plane, the coordinates of the i-th point are (x_i, y_i). No two points have the same coordinates.\n\nThe distance between points i and j is defined as d(i,j) = |x_i - x_j| + |y_i - y_j|.\n\nFor each point, you have to choose a color, represented by an integer from 1 to n. For every ordered triple of different points (a,b,c), the following constraints should be met:\n\n- if a, b and c have the same color, then d(a,b) = d(a,c) = d(b,c);\n- if a and b have the same color, and the color of c is different from the color of a, then d(a,b) < d(a,c) and d(a,b) < d(b,c).\n\nCalculate the number of different ways to choose the colors that meet these constraints.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 100) — the number of points.\n\nThen n lines follow. The i-th of them contains two integers x_i and y_i (0 ≤ x_i, y_i ≤ 10⁸).\n\nNo two points have the same coordinates (i. e. if i ≠ j, then either x_i ≠ x_j or y_i ≠ y_j).",
+      "output": "Print one integer — the number of ways to choose the colors for the points. Since it can be large, print it modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 0\n3 0\n2 1",
+          "9"
+        ],
+        [
+          "5\n1 2\n2 4\n3 4\n4 4\n1 3",
+          "240"
+        ],
+        [
+          "4\n1 0\n3 0\n2 1\n2 0",
+          "24"
+        ]
+      ]
+    },
+    {
+      "id": "1709E",
+      "contest_id": "1709",
+      "index": "E",
+      "title": "XOR Tree",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "dfs and similar",
+        "dsu"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1709/E",
+      "brief": "Find min node value edits on a tree so no simple path has bitwise XOR equal to 0.",
+      "story": "You are given a tree consisting of n vertices. A number is written on each vertex; the number on vertex i is equal to a_i.\n\nRecall that a simple path is a path that visits each vertex at most once. Let the weight of the path be the bitwise XOR of the values written on vertices it consists of. Let's say that a tree is good if no simple path has weight 0.\n\nYou can apply the following operation any number of times (possibly, zero): select a vertex of the tree and replace the value written on it with an arbitrary positive integer. What is the minimum number of times you have to apply this operation in order to make the tree good?",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 2 · 10⁵) — the number of vertices.\n\nThe second line contains n integers a_1, a_2, ..., a_n (1 ≤ a_i < 2³⁰) — the numbers written on vertices.\n\nThen n - 1 lines follow, each containing two integers x and y (1 ≤ x, y ≤ n; x ≠ y) denoting an edge connecting vertex x with vertex y. It is guaranteed that these edges form a tree.",
+      "output": "Print a single integer — the minimum number of times you have to apply the operation in order to make the tree good.",
+      "samples": 3,
+      "tests": [
+        [
+          "6\n3 2 1 3 2 1\n4 5\n3 4\n1 4\n2 1\n6 1",
+          "2"
+        ],
+        [
+          "4\n2 1 1 1\n1 2\n1 3\n1 4",
+          "0"
+        ],
+        [
+          "5\n2 2 2 2 2\n1 2\n2 3\n3 4\n4 5",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1715E",
+      "contest_id": "1715",
+      "index": "E",
+      "title": "Long Way Home",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "divide and conquer",
+        "dp",
+        "geometry"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1715/E",
+      "brief": "Compute shortest paths from city 1 using roads and at most k flights costing (u − v)² each.",
+      "story": "Stanley lives in a country that consists of n cities (he lives in city 1). There are bidirectional roads between some of the cities, and you know how long it takes to ride through each of them. Additionally, there is a flight between each pair of cities, the flight between cities u and v takes (u - v)^2 time.\n\nStanley is quite afraid of flying because of watching \"Sully: Miracle on the Hudson\" recently, so he can take at most k flights. Stanley wants to know the minimum time of a journey to each of the n cities from the city 1.",
+      "input": "In the first line of input there are three integers n, m, and k (2 ≤ n ≤ 10⁵, 1 ≤ m ≤ 10⁵, 1 ≤ k ≤ 20) — the number of cities, the number of roads, and the maximal number of flights Stanley can take.\n\nThe following m lines describe the roads. Each contains three integers u, v, w (1 ≤ u, v ≤ n, u ≠ v, 1 ≤ w ≤ 10⁹) — the cities the road connects and the time it takes to ride through.…",
+      "output": "Print n integers, i-th of which is equal to the minimum time of traveling to city i.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1 2\n1 3 1",
+          "0 1 1"
+        ],
+        [
+          "4 3 1\n1 2 3\n2 4 5\n3 4 7",
+          "0 1 4 6"
+        ],
+        [
+          "2 1 1\n2 1 893746473",
+          "0 1"
+        ]
+      ]
+    },
+    {
+      "id": "1780G",
+      "contest_id": "1780",
+      "index": "G",
+      "title": "Delicious Dessert",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "dsu",
+        "hashing",
+        "math"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1780/G",
+      "brief": "Count substrings of s (with multiplicity) whose occurrence count in s is divisible by their length.",
+      "story": "Today is an important day for chef Tonio — an auditor has arrived in his hometown of Morioh. He has also arrived at Tonio's restaurant and ordered dessert. Tonio has not been prepared for this turn of events.\n\nAs you know, dessert is a string of lowercase English letters. Tonio remembered the rule of desserts — a string s of length n. Any dessert t is delicious if the number of occurrences of t in s as a substring is divisible by the length of t.\n\nNow Tonio wants to know the number of delicious substrings of s. If the substring occurs several times in the string s, then all occurrences must be taken into account.",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 10⁶) — the length of the rule s.\n\nThe second line contains the string s of length n — the rule. The rule consists only of lowercase English letters.",
+      "output": "In a single line print the number of delicious substrings of s.",
+      "samples": 3,
+      "tests": [
+        [
+          "7\nabacaba",
+          "11"
+        ],
+        [
+          "8\nabaababa",
+          "11"
+        ],
+        [
+          "10\ndeadinside",
+          "12"
+        ]
+      ]
+    },
+    {
+      "id": "1794E",
+      "contest_id": "1794",
+      "index": "E",
+      "title": "Labeling the Tree with Distances",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dp",
+        "greedy",
+        "hashing"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1794/E",
+      "brief": "Find all tree vertices x whose distances match a given multiset of n − 1 labels plus one arbitrary label.",
+      "story": "You are given an unweighted tree of n vertices numbered from 1 to n and a list of n-1 integers a_1, a_2, …, a[n-1]. A tree is a connected undirected graph without cycles. You will use each element of the list to label one vertex. No vertex should be labeled twice. You can label the only remaining unlabeled vertex with any integer.\n\nA vertex x is called good if it is possible to do this labeling so that for each vertex i, its label is the distance between x and i. The distance between two vertices s and t on a tree is the minimum number of edges on a path that starts at vertex s and ends at vertex t.\n\nFind all good vertices.",
+      "input": "The first line contains one integer n (2≤ n≤ 2· 10⁵) — the number of vertices in the tree.\n\nThe second line contains n - 1 integers a_1,a_2,…,a[n-1] (0≤ a_i < n) — the given list.\n\nThen, n−1 lines follow. Each of them contains two integers u and v (1≤ u,v≤ n) denoting an edge between vertices u and v. It is guaranteed that the edges form a tree.",
+      "output": "In the first line print the number of good vertices.\n\nIn the second line, print the indices of all good vertices in ascending order.",
+      "samples": 3,
+      "tests": [
+        [
+          "6\n2 1 0 1 2\n1 2\n2 3\n2 4\n4 5\n4 6",
+          "2\n2 4"
+        ],
+        [
+          "5\n1 2 1 2\n1 2\n3 2\n3 4\n5 4",
+          "1\n3"
+        ],
+        [
+          "3\n2 2\n1 2\n2 3",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1826E",
+      "contest_id": "1826",
+      "index": "E",
+      "title": "Walk the Runway",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "data structures",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1826/E",
+      "brief": "Select a subset and order of models whose ratings strictly increase across all m cities to maximize total pay.",
+      "story": "A fashion tour consists of m identical runway shows in different cities. There are n models willing to participate in the tour, numbered from 1 to n. People in different cities have different views on the fashion industry, so they rate each model differently. In particular, people in city i rate model j with rating r[i, j].\n\nYou are to choose some number of k models, and their order, let the chosen models have indices j_1, j_2, …, j_k in the chosen order. In each city, these k models will walk the runway one after another in this order. To make the show exciting, in each city, the ratings of models should be strictly increasing in the order of their performance. More formally, for any city i and index t (2 ≤ t ≤ k), the ratings must satisfy r_{i,j[t - 1]} < r_{i,j_t}.…",
+      "input": "The first line contains two integers m and n (1 ≤ m ≤ 500, 1 ≤ n ≤ 5000) — the number of shows and the number of models willing to participate respectively.\n\nThe second line contains n integers p_j (1 ≤ p_j ≤ 10⁹) — the profit you get inviting the j-th model to the tour.\n\nThe next m lines each contain n integers. Line number i contains n integers r[i, j] (1 ≤ r[i, j] ≤ n) — the ratings of models in city i.",
+      "output": "Output a single integer — the largest total amount of money you can get.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 5\n10 10 10 10 10\n1 2 3 4 5\n1 5 2 3 4\n2 3 4 5 1",
+          "30"
+        ],
+        [
+          "3 5\n10 10 10 10 50\n1 2 3 4 5\n1 5 2 3 4\n2 3 4 5 1",
+          "50"
+        ],
+        [
+          "1 1\n1000000000\n1",
+          "1000000000"
+        ]
+      ]
+    },
+    {
+      "id": "1832D2",
+      "contest_id": "1832",
+      "index": "D2",
+      "title": "Red-Blue Operations (Hard Version)",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "constructive algorithms",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1832/D2",
+      "brief": "Answer q queries: max possible array minimum after k ops (i-th adds i if red→blue, subtracts i if blue→red).",
+      "story": "The only difference between easy and hard versions is the maximum values of n and q.\n\nYou are given an array, consisting of n integers. Initially, all elements are red.\n\nYou can apply the following operation to the array multiple times. During the i-th operation, you select an element of the array; then:\n\n- if the element is red, it increases by i and becomes blue;\n- if the element is blue, it decreases by i and becomes red.\n\nThe operations are numbered from 1, i. e. during the first operation some element is changed by 1 and so on.\n\nYou are asked q queries of the following form:\n\n- given an integer k, what can the largest minimum in the array be if you apply exactly k operations to it?\n\nNote that the operations don't affect the array between queries, all queries are asked on the initial array a.",
+      "input": "The first line contains two integers n and q (1 ≤ n, q ≤ 2 · 10⁵) — the number of elements in the array and the number of queries.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹).\n\nThe third line contains q integers k_1, k_2, …, k_q (1 ≤ k_j ≤ 10⁹).",
+      "output": "For each query, print a single integer — the largest minimum that the array can have after you apply exactly k operations to it.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 10\n5 2 8 4\n1 2 3 4 5 6 7 8 9 10",
+          "3 4 5 6 7 8 8 10 8 12"
+        ],
+        [
+          "5 10\n5 2 8 4 4\n1 2 3 4 5 6 7 8 9 10",
+          "3 4 5 6 7 8 9 8 11 8"
+        ],
+        [
+          "2 5\n2 3\n10 6 8 1 3",
+          "10 7 8 3 3"
+        ]
+      ]
+    },
+    {
+      "id": "1848F",
+      "contest_id": "1848",
+      "index": "F",
+      "title": "Vika and Wiki",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "bitmasks",
+        "combinatorics",
+        "divide and conquer"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1848/F",
+      "brief": "Find min simultaneous ops a_i ← a_i ⊕ a_(i+1 mod n) to make a length-n array all zeros, or print -1.",
+      "story": "Recently, Vika was studying her favorite internet resource - Wikipedia.\n\nOn the expanses of Wikipedia, she read about an interesting mathematical operation bitwise XOR, denoted by ⊕.\n\nVika began to study the properties of this mysterious operation. To do this, she took an array a consisting of n non-negative integers and applied the following operation to all its elements at the same time: a_i = a_i ⊕ a_((i+1) mod n). Here x mod y denotes the remainder of dividing x by y. The elements of the array are numbered starting from 0.\n\nSince it is not enough to perform the above actions once for a complete study, Vika repeats them until the array a becomes all zeros.\n\nDetermine how many of the above actions it will take to make all elements of the array a zero. If this moment never comes, output -1.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 2²⁰) - the length of the array a.\n\nIt is guaranteed that n can be represented as 2^k for some integer k (0 ≤ k ≤ 20).\n\nThe second line contains n integers a_0, a_1, a_2, …, a[n-1] (0 ≤ a_i ≤ 10⁹) - the elements of the array a.",
+      "output": "Output a single number - the minimum number of actions required to make all elements of the array a zero, or -1 if the array a will never become zero.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n1 2 1 2",
+          "2"
+        ],
+        [
+          "2\n0 0",
+          "0"
+        ],
+        [
+          "1\n14",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "1860E",
+      "contest_id": "1860",
+      "index": "E",
+      "title": "Fast Travel Text Editor",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dfs and similar",
+        "graphs",
+        "shortest paths"
+      ],
+      "ms": 5000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1860/E",
+      "brief": "Answer shortest cursor-move queries where you step ±1 or jump to any identical adjacent letter pair.",
+      "story": "You are given a string s, consisting of lowercase Latin letters.\n\nThere's a cursor, initially placed between two adjacent letters of the string. The cursor can't be placed before the first or after the last letter.\n\nIn one move, you can perform one of three actions:\n\n- move a cursor one position to the left (if that doesn't place it before the first letter);\n- move a cursor one position to the right (if that doesn't place it after the last letter);\n- let x be the letter immediately to the left of the cursor, and y be the letter immediately to the right of the cursor. Choose any pair of adjacent letters in the string such that the left of them is x and the right of them is y, and move the cursor to the position between these two letters.…",
+      "input": "The first line contains a string s (2 ≤ |s| ≤ 5 · 10⁴), consisting of lowercase Latin letters.\n\nThe second line contains a single integer m (1 ≤ m ≤ 5 · 10⁴) — the number of queries.\n\nThe i-th of the next m lines contains two integers f and t (1 ≤ f, t ≤ |s| - 1) — the initial and the target positions of the cursor in the i-th query.…",
+      "output": "For each query, print the minimum number of actions required to move the cursor from position f to position t.",
+      "samples": 3,
+      "tests": [
+        [
+          "codecode\n3\n1 7\n3 5\n3 6",
+          "3\n2\n2"
+        ],
+        [
+          "abcdefghij\n3\n1 9\n9 1\n5 5",
+          "8\n8\n0"
+        ],
+        [
+          "aaaaaaaaaaaa\n4\n10 8\n3 7\n6 1\n11 11",
+          "1\n1\n1\n0"
+        ]
+      ]
+    },
+    {
+      "id": "1913E",
+      "contest_id": "1913",
+      "index": "E",
+      "title": "Matrix Problem",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "flows",
+        "graphs"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1913/E",
+      "brief": "Find min cell flips in a binary n × m matrix to hit target row sums A and column sums B, or print -1.",
+      "story": "You are given a matrix a, consisting of n rows by m columns. Each element of the matrix is equal to 0 or 1.\n\nYou can perform the following operation any number of times (possibly zero): choose an element of the matrix and replace it with either 0 or 1.\n\nYou are also given two arrays A and B (of length n and m respectively). After you perform the operations, the matrix should satisfy the following conditions:\n\n1. the number of ones in the i-th row of the matrix should be exactly A_i for every i ∈ [1, n].\n2. the number of ones in the j-th column of the matrix should be exactly B_j for every j ∈ [1, m].\n\nCalculate the minimum number of operations you have to perform.",
+      "input": "The first line contains two integers n and m (2 ≤ n, m ≤ 50).\n\nThen n lines follow. The i-th of them contains m integers a[i,1], a[i,2], …, a[i,m] (0 ≤ a[i,j] ≤ 1).\n\nThe next line contains n integers A_1, A_2, …, A_n (0≤ A_i≤ m).\n\nThe next line contains m integers B_1, B_2, …, B_m (0≤ B_i≤ n).",
+      "output": "Print one integer — the minimum number of operations you have to perform, or -1 if it is impossible.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3\n0 0 0\n0 0 0\n0 0 0\n1 1 1\n1 1 1",
+          "3"
+        ],
+        [
+          "3 3\n1 1 1\n1 1 1\n1 1 1\n3 2 1\n1 2 3",
+          "3"
+        ],
+        [
+          "2 2\n0 0\n0 0\n1 2\n0 1",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "930D",
+      "contest_id": "930",
+      "index": "D",
+      "title": "Game with Tokens",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "games",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/930/D",
+      "brief": "Count starting cells for the white token where black wins a simultaneous grid-capture duel under optimal play.",
+      "story": "Consider the following game for two players. There is one white token and some number of black tokens. Each token is placed on a plane in a point with integer coordinates x and y.\n\nThe players take turn making moves, white starts. On each turn, a player moves all tokens of their color by 1 to up, down, left or right. Black player can choose directions for each token independently.\n\nAfter a turn of the white player the white token can not be in a point where a black token is located. There are no other constraints on locations of the tokens: positions of black tokens can coincide, after a turn of the black player and initially the white token can be in the same point with some black point. If at some moment the white player can't make a move, he loses. If the white player makes 10100500 moves, he wins.…",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of black points.\n\nThe (i + 1)-th line contains two integers xi, yi (−10⁵ ≤ xi, yi ≤ 10⁵) — the coordinates of the point where the i-th black token is initially located.\n\nIt is guaranteed that initial positions of black tokens are distinct.",
+      "output": "Print the number of points where the white token can be located initially, such that if both players play optimally, the black player wins.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n-2 -1\n0 1\n0 -3\n2 -1",
+          "4"
+        ],
+        [
+          "4\n-2 0\n-1 1\n0 -2\n1 -1",
+          "2"
+        ],
+        [
+          "16\n2 1\n1 2\n-1 1\n0 1\n0 0\n1 1\n2 -1\n2 0\n1 0\n-1 -1\n1 -1\n2 2\n0 -1\n-1 0\n0 2\n-1 2",
+          "4"
+        ]
+      ]
+    },
+    {
+      "id": "1508C",
+      "contest_id": "1508",
+      "index": "C",
+      "title": "Complete the MST",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "data structures",
+        "dfs and similar"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1508/C",
+      "brief": "Fill missing edges of a complete graph so total edge XOR is 0 while minimizing the resulting MST weight.",
+      "story": "As a teacher, Riko Hakozaki often needs to help her students with problems from various subjects. Today, she is asked a programming task which goes as follows.\n\nYou are given an undirected complete graph with n nodes, where some edges are pre-assigned with a positive weight while the rest aren't. You need to assign all unassigned edges with non-negative weights so that in the resulting fully-assigned complete graph the XOR sum of all weights would be equal to 0.\n\nDefine the ugliness of a fully-assigned complete graph the weight of its minimum spanning tree, where the weight of a spanning tree equals the sum of weights of its edges. You need to assign the weights so that the ugliness of the resulting graph is as small as possible.\n\nAs a reminder, an undirected complete graph with n nodes contains all edges (u, v) with 1 ≤ u < v ≤ n; such a graph has (n(n-1))/(2) edges.…",
+      "input": "The first line contains two integers n and m (2 ≤ n ≤ 2 · 10⁵, 0 ≤ m ≤ min(2 · 10⁵, (n(n-1))/(2) - 1)) — the number of nodes and the number of pre-assigned edges. The inputs are given so that there is at least one unassigned edge.…",
+      "output": "Print on one line one integer — the minimum ugliness among all weight assignments with XOR sum equal to 0.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 4\n2 1 14\n1 4 14\n3 2 15\n4 3 8",
+          "15"
+        ],
+        [
+          "6 6\n3 6 4\n2 4 1\n4 5 7\n3 4 10\n3 5 1\n5 2 15",
+          "0"
+        ],
+        [
+          "5 6\n2 3 11\n5 3 7\n1 4 10\n2 4 14\n4 3 8\n2 5 6",
+          "6"
+        ]
+      ]
+    },
+    {
+      "id": "1516E",
+      "contest_id": "1516",
+      "index": "E",
+      "title": "Baby Ehab Plays with Permutations",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1516/E",
+      "brief": "For each i = 1..k, count distinct permutations reachable from identity after exactly i swaps, mod 10⁹+7.",
+      "story": "This time around, Baby Ehab will play with permutations. He has n cubes arranged in a row, with numbers from 1 to n written on them. He'll make exactly j operations. In each operation, he'll pick up 2 cubes and switch their positions.\n\nHe's wondering: how many different sequences of cubes can I have at the end? Since Baby Ehab is a turbulent person, he doesn't know how many operations he'll make, so he wants the answer for every possible j between 1 and k.",
+      "input": "The only line contains 2 integers n and k (2 ≤ n ≤ 10⁹, 1 ≤ k ≤ 200) — the number of cubes Baby Ehab has, and the parameter k from the statement.",
+      "output": "Print k space-separated integers. The i-th of them is the number of possible sequences you can end up with if you do exactly i operations. Since this number can be very large, print the remainder when it's divided by 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 3",
+          "1 1 1"
+        ],
+        [
+          "3 2",
+          "3 3"
+        ],
+        [
+          "4 2",
+          "6 12"
+        ]
+      ]
+    },
+    {
+      "id": "1550E",
+      "contest_id": "1550",
+      "index": "E",
+      "title": "Stringforces",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "bitmasks",
+        "brute force",
+        "dp"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1550/E",
+      "brief": "Replace '?' in string s with letters 1..k to maximize the shortest max-run length among all k letters.",
+      "story": "You are given a string s of length n. Each character is either one of the first k lowercase Latin letters or a question mark.\n\nYou are asked to replace every question mark with one of the first k lowercase Latin letters in such a way that the following value is maximized.\n\nLet f_i be the maximum length substring of string s, which consists entirely of the i-th Latin letter. A substring of a string is a contiguous subsequence of that string. If the i-th letter doesn't appear in a string, then f_i is equal to 0.\n\nThe value of a string s is the minimum value among f_i for all i from 1 to k.\n\nWhat is the maximum value the string can have?",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 2 · 10⁵; 1 ≤ k ≤ 17) — the length of the string and the number of first Latin letters used.\n\nThe second line contains a string s, consisting of n characters. Each character is either one of the first k lowercase Latin letters or a question mark.",
+      "output": "Print a single integer — the maximum value of the string after every question mark is replaced with one of the first k lowercase Latin letters.",
+      "samples": 3,
+      "tests": [
+        [
+          "10 2\na??ab????b",
+          "4"
+        ],
+        [
+          "9 4\n?????????",
+          "2"
+        ],
+        [
+          "2 3\n??",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1637F",
+      "contest_id": "1637",
+      "index": "F",
+      "title": "Towers",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "constructive algorithms",
+        "dfs and similar",
+        "dp",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1637/F",
+      "brief": "Place weighted towers on tree vertices so every node lies on a path between two towers of efficiency ≥ h_x; min cost.",
+      "story": "You are given a tree with n vertices numbered from 1 to n. The height of the i-th vertex is h_i. You can place any number of towers into vertices, for each tower you can choose which vertex to put it in, as well as choose its efficiency. Setting up a tower with efficiency e costs e coins, where e > 0.\n\nIt is considered that a vertex x gets a signal if for some pair of towers at the vertices u and v (u ≠ v, but it is allowed that x = u or x = v) with efficiencies e_u and e_v, respectively, it is satisfied that min(e_u, e_v) ≥ h_x and x lies on the path between u and v.\n\nFind the minimum number of coins required to set up towers so that you can get a signal at all vertices.",
+      "input": "The first line contains an integer n (2 ≤ n ≤ 200 000) — the number of vertices in the tree.\n\nThe second line contains n integers h_i (1 ≤ h_i ≤ 10⁹) — the heights of the vertices.\n\nEach of the next n - 1 lines contain a pair of numbers v_i, u_i (1 ≤ v_i, u_i ≤ n) — an edge of the tree. It is guaranteed that the given edges form a tree.",
+      "output": "Print one integer — the minimum required number of coins.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2 1\n1 2\n2 3",
+          "4"
+        ],
+        [
+          "5\n1 3 3 1 3\n1 3\n5 4\n4 3\n2 3",
+          "7"
+        ],
+        [
+          "2\n6 1\n1 2",
+          "12"
+        ]
+      ]
+    },
+    {
+      "id": "1710C",
+      "contest_id": "1710",
+      "index": "C",
+      "title": "XOR Triangle",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "constructive algorithms",
+        "dp"
+      ],
+      "ms": 4000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1710/C",
+      "brief": "Count triples (a, b, c) ≤ n (given in binary) whose pairwise XORs form a non-degenerate triangle, mod 998244353.",
+      "story": "You are given a positive integer n. Since n may be very large, you are given its binary representation.\n\nYou should compute the number of triples (a,b,c) with 0 ≤ a,b,c ≤ n such that a ⊕ b, b ⊕ c, and a ⊕ c are the sides of a non-degenerate triangle.\n\nHere, ⊕ denotes the bitwise XOR operation.\n\nYou should output the answer modulo 998 244 353.\n\nThree positive values x, y, and z are the sides of a non-degenerate triangle if and only if x+y>z, x+z>y, and y+z>x.",
+      "input": "The first and only line contains the binary representation of an integer n (0 < n < 2^{200 000}) without leading zeros.\n\nFor example, the string 10 is the binary representation of the number 2, while the string 1010 represents the number 10.",
+      "output": "Print one integer — the number of triples (a,b,c) satisfying the conditions described in the statement modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "101",
+          "12"
+        ],
+        [
+          "1110",
+          "780"
+        ],
+        [
+          "11011111101010010",
+          "141427753"
+        ]
+      ]
+    },
+    {
+      "id": "1731F",
+      "contest_id": "1731",
+      "index": "F",
+      "title": "Function Sum",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp",
+        "fft"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1731/F",
+      "brief": "Over all length-n arrays in 1..k, sum a_i at indices with fewer smaller elements left than larger right, mod 998244353.",
+      "story": "Suppose you have an integer array a_1, a_2, …, a_n.\n\nLet lsl(i) be the number of indices j (1 ≤ j < i) such that a_j < a_i.\n\nAnalogically, let grr(i) be the number of indices j (i < j ≤ n) such that a_j > a_i.\n\nLet's name position i good in the array a if lsl(i) < grr(i).\n\nFinally, let's define a function f on array a f(a) as the sum of all a_i such that i is good in a.\n\nGiven two integers n and k, find the sum of f(a) over all arrays a of size n such that 1 ≤ a_i ≤ k for all 1 ≤ i ≤ n modulo 998 244 353.",
+      "input": "The first and only line contains two integers n and k (1 ≤ n ≤ 50; 2 ≤ k < 998 244 353).",
+      "output": "Output a single integer — the sum of f over all arrays a of size n modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3",
+          "28"
+        ],
+        [
+          "5 6",
+          "34475"
+        ],
+        [
+          "12 30",
+          "920711694"
+        ]
+      ]
+    },
+    {
+      "id": "1767E",
+      "contest_id": "1767",
+      "index": "E",
+      "title": "Algebra Flash",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "dp",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1767/E",
+      "brief": "Pay per-color costs to activate platforms 1..n so you can jump 1 or 2 steps from 1 to n at minimum cost.",
+      "story": "Huh, is that it? Slightly disappointed, you boot up the game and click on the new gamemode. It says \"Colored platforms\".\n\nThere are n platforms, numbered from 1 to n, placed one after another. There are m colors available in the game, numbered from 1 to m. The i-th platform is colored c_i.\n\nYou start on the platform 1 and want to reach platform n. In one move, you can jump from some platform i to platforms i + 1 or i + 2.\n\nAll platforms are initially deactivated (including platforms 1 and n). For each color j, you can pay x_j coins to activate all platforms of that color.\n\nYou want to activate some platforms so that you could start on an activated platform 1, jump through some activated platforms and reach an activated platform n.\n\nWhat's the smallest amount of coins you can spend to achieve that?",
+      "input": "The first line contains two integers n and m (2 ≤ n ≤ 3 · 10⁵; 1 ≤ m ≤ 40) — the number of platforms and the number of colors, respectively.\n\nThe second line contains n integers c_1, c_2, …, c_n (1 ≤ c_i ≤ m) — the colors of the platforms.\n\nThe third line contains m integers x_1, x_2, …, x_m (1 ≤ x_i ≤ 10⁷) — the cost of activating all platforms of each color.",
+      "output": "Print the smallest amount of coins you can spend to activate some platforms so that you could start on an activated platform 1, jump through some activated platforms and reach an activated platform n.",
+      "samples": 3,
+      "tests": [
+        [
+          "5 3\n1 3 2 3 1\n1 10 100",
+          "11"
+        ],
+        [
+          "5 3\n1 3 2 3 1\n1 200 20",
+          "21"
+        ],
+        [
+          "4 2\n2 2 1 1\n5 5",
+          "10"
+        ]
+      ]
+    },
+    {
+      "id": "1823E",
+      "contest_id": "1823",
+      "index": "E",
+      "title": "Removing Graph",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "dp",
+        "games",
+        "graphs"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1823/E",
+      "brief": "On a 2-regular graph, players delete connected subgraphs of size l..r until stuck; determine the winner.",
+      "story": "Alice and Bob are playing a game on a graph. They have an undirected graph without self-loops and multiple edges. All vertices of the graph have degree equal to 2. The graph may consist of several components. Note that if such graph has n vertices, it will have exactly n edges.\n\nAlice and Bob take turn. Alice goes first. In each turn, the player can choose k (l ≤ k ≤ r; l < r) vertices that form a connected subgraph and erase these vertices from the graph, including all incident edges.\n\nThe player who can't make a step loses.\n\nFor example, suppose they are playing on the given graph with given l = 2 and r = 3:\n\nA valid vertex set for Alice to choose at the first move is one of the following:\n\n- {1, 2}\n- {1, 3}\n- {2, 3}\n- {4, 5}\n- {4, 6}\n- {5, 6}\n- {1, 2, 3}\n- {4, 5, 6}\n\nThen a valid vertex set for Bob to choose at the first move is one of the following:…",
+      "input": "The first line contains three integers n, l and r (3 ≤ n ≤ 2 · 10⁵; 1 ≤ l < r ≤ n) — the number of vertices in the graph, and the constraints on the number of vertices Alice or Bob can choose in one move.\n\nNext n lines contains edges of the graph: one edge per line. The i-th line contains two integers u_i and v_i (1 ≤ u_i, v_i ≤ n; u_i ≠ v_i) — description of the i-th edge.…",
+      "output": "Print Alice (case-insensitive) if Alice wins, or Bob otherwise.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 2 3\n1 2\n2 3\n3 1\n4 5\n5 6\n6 4",
+          "Bob"
+        ],
+        [
+          "6 1 2\n1 2\n2 3\n3 1\n4 5\n5 6\n6 4",
+          "Bob"
+        ],
+        [
+          "12 1 3\n1 2\n2 3\n3 1\n4 5\n5 6\n6 7\n7 4\n8 9\n9 10\n10 11\n11 12\n12 8",
+          "Alice"
+        ]
+      ]
+    },
+    {
+      "id": "1824C",
+      "contest_id": "1824",
+      "index": "C",
+      "title": "LuoTianyi and XOR-Tree",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dfs and similar",
+        "dp",
+        "dsu"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1824/C",
+      "brief": "Find min node value edits on a rooted tree so every root-to-leaf path has bitwise XOR equal to 0.",
+      "story": "LuoTianyi gives you a tree with values in its vertices, and the root of the tree is vertex 1.\n\nIn one operation, you can change the value in one vertex to any non-negative integer.\n\nNow you need to find the minimum number of operations you need to perform to make each path from the root to leaf† has a bitwise XOR value of zero.\n\n†A leaf in a rooted tree is a vertex that has exactly one neighbor and is not a root.",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 10⁵) — the number of vertices in the tree.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ 10⁹), the i-th number represents the value in the i-th vertex.\n\nNext n−1 lines describe the edges of the tree. The i-th line contains two integers u_i and v_i (1 ≤ u_i,v_i ≤ n, u_i ≠ v_i) — the vertices connected by an edge of the tree.…",
+      "output": "Print a single integer — the minimum number of operations.",
+      "samples": 3,
+      "tests": [
+        [
+          "6\n3 5 7 5 8 4\n1 2\n1 3\n1 4\n3 5\n4 6",
+          "3"
+        ],
+        [
+          "8\n7 10 7 16 19 9 16 11\n1 5\n4 2\n6 5\n5 2\n7 2\n2 3\n3 8",
+          "3"
+        ],
+        [
+          "4\n1 2 1 2\n1 2\n2 3\n4 3",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1845E",
+      "contest_id": "1845",
+      "index": "E",
+      "title": "Boxes and Balls",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "implementation",
+        "math"
+      ],
+      "ms": 5000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1845/E",
+      "brief": "Count distinct ball-in-box arrangements reachable from an initial line after exactly k adjacent swaps, mod 10⁹+7.",
+      "story": "There are n boxes placed in a line. The boxes are numbered from 1 to n. Some boxes contain one ball inside of them, the rest are empty. At least one box contains a ball and at least one box is empty.\n\nIn one move, you have to choose a box with a ball inside and an adjacent empty box and move the ball from one box into another. Boxes i and i+1 for all i from 1 to n-1 are considered adjacent to each other. Boxes 1 and n are not adjacent.\n\nHow many different arrangements of balls exist after exactly k moves are performed? Two arrangements are considered different if there is at least one such box that it contains a ball in one of them and doesn't contain a ball in the other one.\n\nSince the answer might be pretty large, print its remainder modulo 10⁹+7.",
+      "input": "The first line contains two integers n and k (2 ≤ n ≤ 1500; 1 ≤ k ≤ 1500) — the number of boxes and the number of moves.\n\nThe second line contains n integers a_1, a_2, …, a_n (a_i ∈ {0, 1}) — 0 denotes an empty box and 1 denotes a box with a ball inside. There is at least one 0 and at least one 1.",
+      "output": "Print a single integer — the number of different arrangements of balls that can exist after exactly k moves are performed, modulo 10⁹+7.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 1\n1 0 1 0",
+          "3"
+        ],
+        [
+          "4 2\n1 0 1 0",
+          "2"
+        ],
+        [
+          "10 6\n1 0 0 1 0 0 0 1 1 1",
+          "69"
+        ]
+      ]
+    },
+    {
+      "id": "1903D2",
+      "contest_id": "1903",
+      "index": "D2",
+      "title": "Maximum And Queries (hard version)",
+      "rating": 2500,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "divide and conquer",
+        "dp",
+        "greedy"
+      ],
+      "ms": 7000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1903/D2",
+      "brief": "Answer q queries: max achievable bitwise AND of array a using at most k_i increments by 1.",
+      "story": "This is the hard version of the problem. The only difference between the two versions is the constraint on n and q, the memory and time limits. You can make hacks only if all versions of the problem are solved.\n\nTheofanis really likes to play with the bits of numbers. He has an array a of size n and an integer k. He can make at most k operations in the array. In each operation, he picks a single element and increases it by 1.\n\nHe found the maximum bitwise AND that array a can have after at most k operations.\n\nTheofanis has put a lot of work into finding this value and was very happy with his result. Unfortunately, Adaś, being the evil person that he is, decided to bully him by repeatedly changing the value of k.\n\nHelp Theofanis by calculating the maximum possible bitwise AND for q different values of k. Note that queries are independent.",
+      "input": "The first line contains two integers n and q (1 ≤ n, q ≤ 10⁶) — the size of the array and the number of queries.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁶) — the elements of the array.\n\nNext q lines describe the queries. The i-th line contains one integer k_i (0 ≤ k_i ≤ 10¹⁸) — the number of operations that can be done in the i-th query.",
+      "output": "For each query, print one integer — the maximum bitwise AND that array a can have after at most k_i operations.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 2\n1 3 7 5\n2\n10",
+          "2\n6"
+        ],
+        [
+          "3 5\n4 0 2\n9\n8\n17\n1\n3",
+          "5\n4\n7\n0\n1"
+        ],
+        [
+          "1 2\n10\n5\n2318381298321",
+          "15\n2318381298331"
+        ]
+      ]
+    },
+    {
+      "id": "914G",
+      "contest_id": "914",
+      "index": "G",
+      "title": "Sum the Fibonacci",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "divide and conquer",
+        "dp",
+        "fft"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/914/G",
+      "brief": "Sum Fib(s_a | s_b) · Fib(s_c) · Fib(s_d ^ s_e) over 5-tuples with s_a & s_b = 0 and OR&c&XOR = 2^i, mod 10⁹+7.",
+      "story": "You are given an array s of n non-negative integers.\n\nA 5-tuple of integers (a, b, c, d, e) is said to be valid if it satisfies the following conditions:\n\n- 1 ≤ a, b, c, d, e ≤ n\n- (sa | sb) & sc & (sd ^ se) = 2ⁱ for some integer i\n- sa & sb = 0\n\nHere, '|' is the bitwise OR, '&' is the bitwise AND and '^' is the bitwise XOR operation.\n\nFind the sum of f(sa|sb) * f(sc) * f(sd^se) over all valid 5-tuples (a, b, c, d, e), where f(i) is the i-th Fibonnaci number (f(0) = 0, f(1) = 1, f(i) = f(i - 1) + f(i - 2)).\n\nSince answer can be is huge output it modulo 10⁹ + 7.",
+      "input": "The first line of input contains an integer n (1 ≤ n ≤ 10⁶).\n\nThe second line of input contains n integers si (0 ≤ si < 2¹⁷).",
+      "output": "Output the sum as described above, modulo 10⁹ + 7",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 2",
+          "32"
+        ],
+        [
+          "3\n7 4 1",
+          "3520"
+        ],
+        [
+          "10\n1 3 0 7 3 7 6 5 7 5",
+          "1235424"
+        ]
+      ]
+    },
+    {
+      "id": "917D",
+      "contest_id": "917",
+      "index": "D",
+      "title": "Stranger Trees",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "math",
+        "matrices",
+        "trees"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/917/D",
+      "brief": "For k = 0..n−1, count labeled n-node trees sharing exactly k edges with a given tree, modulo 10⁹+7.",
+      "story": "Will shares a psychic connection with the Upside Down Monster, so everything the monster knows, Will knows. Suddenly, he started drawing, page after page, non-stop. Joyce, his mom, and Chief Hopper put the drawings together, and they realized, it's a labeled tree!\n\nA tree is a connected acyclic graph. Will's tree has n vertices. Joyce and Hopper don't know what that means, so they're investigating this tree and similar trees. For each k such that 0 ≤ k ≤ n - 1, they're going to investigate all labeled trees with n vertices that share exactly k edges with Will's tree. Two labeled trees are different if and only if there's a pair of vertices (v, u) such that there's an edge between v and u in one tree and not in the other one.…",
+      "input": "The first line of input contains a single integer n (2 ≤ n ≤ 100) — the size of the tree.\n\nThe next n - 1 lines contain the edges of Will's tree. Each line contains two integers v and u (1 ≤ v, u ≤ n, v ≠ u), endpoints of an edge. It is guaranteed that the given graph is a tree.",
+      "output": "Print n integers in one line. i-th integer should be the number of labeled trees with n vertices that share exactly i - 1 edges with Will's tree, modulo 1000000007 = 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 2\n1 3",
+          "0 2 1"
+        ],
+        [
+          "4\n1 2\n2 3\n3 4",
+          "1 7 7 1"
+        ],
+        [
+          "4\n1 2\n1 3\n1 4",
+          "0 9 6 1"
+        ]
+      ]
+    },
+    {
+      "id": "963C",
+      "contest_id": "963",
+      "index": "C",
+      "title": "Cutting Rectangle",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "math",
+        "number theory"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/963/C",
+      "brief": "Count ordered pairs (A, B) whose rectangular grid cut yields the exact given multiset of tile dimensions.",
+      "story": "A rectangle with sides A and B is cut into rectangles with cuts parallel to its sides. For example, if p horizontal and q vertical cuts were made, (p + 1) · (q + 1) rectangles were left after the cutting. After the cutting, rectangles were of n different types. Two rectangles are different if at least one side of one rectangle isn't equal to the corresponding side of the other. Note that the rectangle can't be rotated, this means that rectangles a × b and b × a are considered different if a ≠ b.\n\nFor each type of rectangles, lengths of the sides of rectangles are given along with the amount of the rectangles of this type that were left after cutting the initial rectangle.\n\nCalculate the amount of pairs (A; B) such as the given rectangles could be created by cutting the rectangle with sides of lengths A and B. Note that pairs (A; B) and (B; A) are considered different when A ≠ B.",
+      "input": "The first line consists of a single integer n (1 ≤ n ≤ 2 · 10⁵) — amount of different types of rectangles left after cutting the initial rectangle.\n\nThe next n lines each consist of three integers w_i, h_i, c_i (1 ≤ w_i, h_i, c_i ≤ 10¹²) — the lengths of the sides of the rectangles of this type and the amount of the rectangles of this type.\n\nIt is guaranteed that the rectangles of the different types are different.",
+      "output": "Output one integer — the answer to the problem.",
+      "samples": 3,
+      "tests": [
+        [
+          "1\n1 1 9",
+          "3"
+        ],
+        [
+          "2\n2 3 20\n2 4 40",
+          "6"
+        ],
+        [
+          "2\n1 2 5\n2 3 5",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1503D",
+      "contest_id": "1503",
+      "index": "D",
+      "title": "Flip the Cards",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "2-sat",
+        "constructive algorithms",
+        "data structures",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1503/D",
+      "brief": "Find min flips of two-sided cards (values 1..2n) to sort fronts ascending and backs descending, or print -1.",
+      "story": "There is a deck of n cards. The i-th card has a number a_i on the front and a number b_i on the back. Every integer between 1 and 2n appears exactly once on the cards.\n\nA deck is called sorted if the front values are in increasing order and the back values are in decreasing order. That is, if a_i< a[i+1] and b_i> b[i+1] for all 1≤ i<n.\n\nTo flip a card i means swapping the values of a_i and b_i. You must flip some subset of cards (possibly, none), then put all the cards in any order you like. What is the minimum number of cards you must flip in order to sort the deck?",
+      "input": "The first line contains a single integer n (1≤ n≤ 2· 10⁵) — the number of cards.\n\nThe next n lines describe the cards. The i-th of these lines contains two integers a_i, b_i (1≤ a_i, b_i≤ 2n). Every integer between 1 and 2n appears exactly once.",
+      "output": "If it is impossible to sort the deck, output \"-1\". Otherwise, output the minimum number of flips required to sort the deck.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n3 10\n6 4\n1 9\n5 8\n2 7",
+          "2"
+        ],
+        [
+          "2\n1 2\n3 4",
+          "-1"
+        ],
+        [
+          "3\n1 2\n3 6\n4 5",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "1530F",
+      "contest_id": "1530",
+      "index": "F",
+      "title": "Bingo",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "ms": 7000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1530/F",
+      "brief": "Given independent cell probabilities, compute probability some row, column, or main diagonal completes, mod 31607.",
+      "story": "Getting ready for VK Fest 2021, you prepared a table with n rows and n columns, and filled each cell of this table with some event related with the festival that could either happen or not: for example, whether you will win a prize on the festival, or whether it will rain.\n\nForecasting algorithms used in VK have already estimated the probability for each event to happen. Event in row i and column j will happen with probability a[i, j] · 10⁻⁴. All of the events are mutually independent.\n\nLet's call the table winning if there exists a line such that all n events on it happen. The line could be any horizontal line (cells (i, 1), (i, 2), …, (i, n) for some i), any vertical line (cells (1, j), (2, j), …, (n, j) for some j), the main diagonal (cells (1, 1), (2, 2), …, (n, n)), or the antidiagonal (cells (1, n), (2, n - 1), …, (n, 1)).…",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 21) — the dimensions of the table.\n\nThe i-th of the next n lines contains n integers a[i, 1], a[i, 2], …, a[i, n] (0 < a[i, j] < 10⁴). The probability of event in cell (i, j) to happen is a[i, j] · 10⁻⁴.",
+      "output": "Print the probability that your table will be winning, modulo 31 607.\n\nFormally, let M = 31 607. It can be shown that the answer can be expressed as an irreducible fraction (p)/(q), where p and q are integers and q ≢ 0 (mod M). Output the integer equal to p · q^-1 mod M.…",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n5000 5000\n5000 5000",
+          "5927"
+        ],
+        [
+          "2\n2500 6000\n3000 4000",
+          "24812"
+        ],
+        [
+          "3\n1000 2000 3000\n4000 5000 6000\n7000 8000 9000",
+          "25267"
+        ]
+      ]
+    },
+    {
+      "id": "1580B",
+      "contest_id": "1580",
+      "index": "B",
+      "title": "Mathematics Curriculum",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1580/B",
+      "brief": "Count length-n permutations with exactly k elements having m distinct subarray maxima containing them, mod p.",
+      "story": "Let c_1, c_2, …, c_n be a permutation of integers 1, 2, …, n. Consider all subsegments of this permutation containing an integer x. Given an integer m, we call the integer x good if there are exactly m different values of maximum on these subsegments.\n\nCirno is studying mathematics, and the teacher asks her to count the number of permutations of length n with exactly k good numbers.\n\nUnfortunately, Cirno isn't good at mathematics, and she can't answer this question. Therefore, she asks you for help.\n\nSince the answer may be very big, you only need to tell her the number of permutations modulo p.\n\nA permutation is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, [2,3,1,5,4] is a permutation, but [1,2,2] is not a permutation (2 appears twice in the array) and [1,3,4] is also not a permutation (n=3 but there is 4 in the array).…",
+      "input": "The first line contains four integers n, m, k, p (1 ≤ n ≤ 100, 1 ≤ m ≤ n, 1 ≤ k ≤ n, 1 ≤ p ≤ 10⁹).",
+      "output": "Output the number of permutations modulo p.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 3 2 10007",
+          "4"
+        ],
+        [
+          "6 4 1 769626776",
+          "472"
+        ],
+        [
+          "66 11 9 786747482",
+          "206331312"
+        ]
+      ]
+    },
+    {
+      "id": "1613F",
+      "contest_id": "1613",
+      "index": "F",
+      "title": "Tree Coloring",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "divide and conquer",
+        "fft"
+      ],
+      "ms": 4500,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1613/F",
+      "brief": "Count 1..n node colorings of a rooted tree where no node has color exactly parent_color − 1, mod 998244353.",
+      "story": "You are given a rooted tree consisting of n vertices numbered from 1 to n. The root of the tree is the vertex 1.\n\nYou have to color all vertices of the tree into n colors (also numbered from 1 to n) so that there is exactly one vertex for each color. Let c_i be the color of vertex i, and p_i be the parent of vertex i in the rooted tree. The coloring is considered beautiful if there is no vertex k (k > 1) such that c_k = c_p_k - 1, i. e. no vertex such that its color is less than the color of its parent by exactly 1.\n\nCalculate the number of beautiful colorings, and print it modulo 998244353.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 250000) — the number of vertices in the tree.\n\nThen n-1 lines follow, the i-th line contains two integers x_i and y_i (1 ≤ x_i, y_i ≤ n; x_i ≠ y_i) denoting an edge between the vertex x_i and the vertex y_i. These edges form a tree.",
+      "output": "Print one integer — the number of beautiful colorings, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 2\n3 2\n4 2\n2 5",
+          "42"
+        ],
+        [
+          "5\n1 2\n2 3\n3 4\n4 5",
+          "53"
+        ],
+        [
+          "20\n20 19\n20 4\n12 4\n5 8\n1 2\n20 7\n3 10\n7 18\n11 8\n9 10\n17 10\n1 15\n11 16\n14 11\n18 10\n10 1\n14 2\n13 17\n20 6",
+          "955085064"
+        ]
+      ]
+    },
+    {
+      "id": "1657F",
+      "contest_id": "1657",
+      "index": "F",
+      "title": "Words on Tree",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "2-sat",
+        "dfs and similar",
+        "dsu",
+        "graphs"
+      ],
+      "ms": 9000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1657/F",
+      "brief": "Assign lowercase letters to tree nodes so each path (x_i, y_i) reads s_i forward or backward, or print NO.",
+      "story": "You are given a tree consisting of n vertices, and q triples (x_i, y_i, s_i), where x_i and y_i are integers from 1 to n, and s_i is a string with length equal to the number of vertices on the simple path from x_i to y_i.\n\nYou want to write a lowercase Latin letter on each vertex in such a way that, for each of q given triples, at least one of the following conditions holds:\n\n- if you write out the letters on the vertices on the simple path from x_i to y_i in the order they appear on this path, you get the string s_i;\n- if you write out the letters on the vertices on the simple path from y_i to x_i in the order they appear on this path, you get the string s_i.\n\nFind any possible way to write a letter on each vertex to meet these constraints, or report that it is impossible.",
+      "input": "The first line contains two integers n and q (2 ≤ n ≤ 4 · 10⁵; 1 ≤ q ≤ 4 · 10⁵) — the number of vertices in the tree and the number of triples, respectively.\n\nThen n - 1 lines follow; the i-th of them contains two integers u_i and v_i (1 ≤ u_i, v_i ≤ n; u_i ≠ v_i) — the endpoints of the i-th edge. These edges form a tree.…",
+      "output": "If there is no way to meet the conditions on all triples, print NO. Otherwise, print YES in the first line, and a string of n lowercase Latin letters in the second line; the i-th character of the string should be the letter you write on the i-th vertex. If there are multiple answers, print any of them.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n2 3\n2 1\n2 1 ab\n2 3 bc",
+          "YES\nabc"
+        ],
+        [
+          "3 2\n2 3\n2 1\n2 1 ab\n2 3 cd",
+          "NO"
+        ],
+        [
+          "10 10\n1 2\n1 3\n1 4\n1 5\n1 6\n1 7\n1 8\n1 9\n1 10\n1 2 ab\n1 3 ab\n1 4 ab\n1 5 ab\n1 6 ab\n1 7 ab\n1 8 ab\n1 9 ab\n1 10 ab\n10 2 aba",
+          "YES\nbaaaaaaaaa"
+        ]
+      ]
+    },
+    {
+      "id": "1793E",
+      "contest_id": "1793",
+      "index": "E",
+      "title": "Velepin and Marketing",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "dp",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1793/E",
+      "brief": "Answer q queries: max satisfied readers when releasing k_j books and reader j needs ≥ a_j sharing their book.",
+      "story": "The famous writer Velepin is very productive. Recently, he signed a contract with a well-known publication and now he needs to write k_i books for i-th year. This is not a problem for him at all, he can write as much as he wants about samurai, space, emptiness, insects and werewolves.\n\nHe has n regular readers, each of whom in the i-th year will read one of the k_i books published by Velepin. Readers are very fond of discussing books, so the j-th of them will be satisfied within a year if at least a_j persons read the same book as him (including himself).…",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 3 · 10⁵) — the number of regular readers of Velepin.\n\nThe second line contains n integers a_1, a_2, …, a_n (1 ≤ a_i ≤ n) — the number of necessary readers of the same book for the happiness of the i-th person.\n\nThe third line contains a single integer q (1 ≤ q ≤ 3 · 10⁵) — the number of years to analyze.…",
+      "output": "Print q lines, each of them has exactly one number — the maximum number of people who can be satisfied in j-th a year if Velepin releases k_j books.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 2 2 2 2\n3\n2\n3\n4",
+          "5\n5\n3"
+        ],
+        [
+          "6\n1 2 3 4 5 6\n2\n2\n3",
+          "5\n4"
+        ],
+        [
+          "6\n4 4 1 4 4 4\n3\n2\n3\n4",
+          "6\n5\n1"
+        ]
+      ]
+    },
+    {
+      "id": "1793F",
+      "contest_id": "1793",
+      "index": "F",
+      "title": "Rebrending",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "data structures",
+        "divide and conquer",
+        "implementation"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1793/F",
+      "brief": "Answer q range queries finding the minimum absolute height difference between any two elements in [l_i, r_i].",
+      "story": "Kostya and Zhenya — the creators of the band \"Paper\" — after the release of the legendary album decided to create a new band \"Day movers\", for this they need to find two new people.\n\nThey invited n people to the casting. The casting will last q days. On the ith of the days, Kostya and Zhenya want to find two people on the segment from l_i to r_i who are most suitable for their band. Since \"Day movers\" are doing a modern art, musical skills are not important to them and they look only at other signs: they want the height difference between two people to be as small as possible.\n\nHelp them, and for each day, find the minimum difference in the growth of people from the casting on this segment!",
+      "input": "In the first line you are given two integers n and q (2 ≤ n ≤ 3 · 10⁵, 1 ≤ q ≤ 10⁶) — the number of people who came to the casting and the number of casting days.\n\nIn the second line, you are given n integers a_1, a_2, a_3, …, a_n (1 ≤ a_i ≤ n) — the growth of each of the candidates.\n\nIt is also guaranteed that all a_i are different.…",
+      "output": "Output q lines. In the i-th line there should be a minimum height difference between the two candidates on the segment on the i-th day of casting.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3\n1 3 2\n1 2\n2 3\n1 3",
+          "2\n1\n1"
+        ],
+        [
+          "5 3\n4 1 5 3 2\n1 2\n3 4\n2 4",
+          "3\n2\n2"
+        ],
+        [
+          "7 4\n2 6 1 7 3 5 4\n4 6\n1 2\n3 6\n1 3",
+          "2\n4\n2\n1"
+        ]
+      ]
+    },
+    {
+      "id": "1799G",
+      "contest_id": "1799",
+      "index": "G",
+      "title": "Count Voting",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1799/G",
+      "brief": "Count valid votings where everyone votes outside their team and each person receives c_i votes, mod 998244353.",
+      "story": "There are n people that will participate in voting. Each person has exactly one vote.\n\ni-th person has a team t_i (1 ≤ t_i ≤ n) where t_i = t_j means i, j are in the same team. By the rules each person should vote for the person from the different team. Note that it automatically means that each person can't vote for himself.\n\nEach person knows the number of votes c_i he wants to get. How many possible votings exists, such that each person will get the desired number of votes? Due to this number can be big, find it by modulo 998 244 353.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 200) — the number of people.\n\nThe second line contains n integers c_1, c_2, …, c_n (0 ≤ c_i ≤ n) — desired number of votes. It is guaranteed, that ∑_{i=1}^n c_i = n.\n\nThe third line contains n integers t_1, t_2, …, t_n (1 ≤ t_i ≤ n) — team numbers.",
+      "output": "Print a single integer — the number of possible votings by modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 1 1\n1 2 3",
+          "2"
+        ],
+        [
+          "5\n2 0 1 0 2\n1 2 3 4 5",
+          "10"
+        ],
+        [
+          "5\n1 2 2 0 0\n3 5 4 3 4",
+          "5"
+        ]
+      ]
+    },
+    {
+      "id": "1823F",
+      "contest_id": "1823",
+      "index": "F",
+      "title": "Random Walk",
+      "rating": 2600,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "graphs",
+        "math",
+        "probabilities"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1823/F",
+      "brief": "On a tree random walk from s stopping at t, compute each vertex's expected visit count modulo 998244353.",
+      "story": "You are given a tree consisting of n vertices and n - 1 edges, and each vertex v has a counter c(v) assigned to it.\n\nInitially, there is a chip placed at vertex s and all counters, except c(s), are set to 0; c(s) is set to 1.\n\nYour goal is to place the chip at vertex t. You can achieve it by a series of moves. Suppose right now the chip is placed at the vertex v. In one move, you do the following:\n\n1. choose one of neighbors to of vertex v uniformly at random (to is neighbor of v if and only if there is an edge {v, to} in the tree);\n2. move the chip to vertex to and increase c(to) by 1;\n\nYou'll repeat the move above until you reach the vertex t.\n\nFor each vertex v calculate the expected value of c(v) modulo 998 244 353.",
+      "input": "The first line contains three integers n, s and t (2 ≤ n ≤ 2 · 10⁵; 1 ≤ s, t ≤ n; s ≠ t) — number of vertices in the tree and the starting and finishing vertices.\n\nNext n - 1 lines contain edges of the tree: one edge per line. The i-th line contains two integers u_i and v_i (1 ≤ u_i, v_i ≤ n; u_i ≠ v_i), denoting the edge between the nodes u_i and v_i.\n\nIt's guaranteed that the given edges form a tree.",
+      "output": "Print n numbers: expected values of c(v) modulo 998 244 353 for each v from 1 to n.\n\nFormally, let M = 998 244 353. It can be shown that the answer can be expressed as an irreducible fraction (p)/(q), where p and q are integers and q ≢ 0 (mod M). Output the integer equal to p · q^-1 mod M.…",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1 3\n1 2\n2 3",
+          "2 2 1"
+        ],
+        [
+          "4 1 3\n1 2\n2 3\n1 4",
+          "4 2 1 2"
+        ],
+        [
+          "8 2 6\n6 4\n6 2\n5 4\n3 1\n2 3\n7 4\n8 2",
+          "1 3 2 0 0 1 0 1"
+        ]
+      ]
+    },
+    {
+      "id": "961F",
+      "contest_id": "961",
+      "index": "F",
+      "title": "k-substrings",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "hashing",
+        "string suffix structures"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/961/F",
+      "brief": "For each centered k-substring of s (k = 1..⌈n/2⌉), find its longest odd proper border (or -1).",
+      "story": "You are given a string s consisting of n lowercase Latin letters.\n\nLet's denote k-substring of s as a string subsk = sksk + 1..sn + 1 - k. Obviously, subs1 = s, and there are exactly ⌈n/2⌉ such substrings.\n\nLet's call some string t an odd proper suprefix of a string T iff the following conditions are met:\n\n- |T| > |t|;\n- |t| is an odd number;\n- t is simultaneously a prefix and a suffix of T.\n\nFor evey k-substring (k ∈ [1, ⌈n/2⌉]) of s you have to calculate the maximum length of its odd proper suprefix.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 10⁶) — the length s.\n\nThe second line contains the string s consisting of n lowercase Latin letters.",
+      "output": "Print ⌈n/2⌉ integers. i-th of them should be equal to maximum length of an odd proper suprefix of i-substring of s (or - 1, if there is no such string that is an odd proper suprefix of i-substring).",
+      "samples": 3,
+      "tests": [
+        [
+          "15\nbcabcabcabcabca",
+          "9 7 5 3 1 -1 -1 -1"
+        ],
+        [
+          "24\nabaaabaaaabaaabaaaabaaab",
+          "15 13 11 9 7 5 3 1 1 -1 -1 1"
+        ],
+        [
+          "19\ncabcabbcabcabbcabca",
+          "5 3 1 -1 -1 1 1 -1 -1 -1"
+        ]
+      ]
+    },
+    {
+      "id": "995F",
+      "contest_id": "995",
+      "index": "F",
+      "title": "Cowmpany Cowmpensation",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/995/F",
+      "brief": "Count salary assignments in 1..D on a company tree where no subordinate earns more than their boss, mod 10⁹+7.",
+      "story": "Allen, having graduated from the MOO Institute of Techcowlogy (MIT), has started a startup! Allen is the president of his startup. He also hires n-1 other employees, each of which is assigned a direct superior. If u is a superior of v and v is a superior of w then also u is a superior of w. Additionally, there are no u and v such that u is the superior of v and v is the superior of u. Allen himself has no superior. Allen is employee number 1, and the others are employee numbers 2 through n.\n\nFinally, Allen must assign salaries to each employee in the company including himself. Due to budget constraints, each employee's salary is an integer between 1 and D. Additionally, no employee can make strictly more than his superior.\n\nHelp Allen find the number of ways to assign salaries. As this number may be large, output it modulo 10⁹ + 7.",
+      "input": "The first line of the input contains two integers n and D (1 ≤ n ≤ 3000, 1 ≤ D ≤ 10⁹).\n\nThe remaining n-1 lines each contain a single positive integer, where the i-th line contains the integer p_i (1 ≤ p_i ≤ i). p_i denotes the direct superior of employee i+1.",
+      "output": "Output a single integer: the number of ways to assign salaries modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n1\n1",
+          "5"
+        ],
+        [
+          "3 3\n1\n2",
+          "10"
+        ],
+        [
+          "2 5\n1",
+          "15"
+        ]
+      ]
+    },
+    {
+      "id": "1487G",
+      "contest_id": "1487",
+      "index": "G",
+      "title": "String Counting",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "fft",
+        "math"
+      ],
+      "ms": 10000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1487/G",
+      "brief": "Count length-n strings with no odd palindrome ≥ 3 and letter counts ≤ c_i (each c_i > n/3), mod 998244353.",
+      "story": "You have c_1 letters 'a', c_2 letters 'b', ..., c[26] letters 'z'. You want to build a beautiful string of length n from them (obviously, you cannot use the i-th letter more than c_i times). Each c_i is greater than (n)/(3).\n\nA string is called beautiful if there are no palindromic contiguous substrings of odd length greater than 1 in it. For example, the string \"abacaba\" is not beautiful, it has several palindromic substrings of odd length greater than 1 (for example, \"aca\"). Another example: the string \"abcaa\" is beautiful.\n\nCalculate the number of different strings you can build, and print the answer modulo 998244353.",
+      "input": "The first line contains one integer n (3 ≤ n ≤ 400).\n\nThe second line contains 26 integers c_1, c_2, ..., c[26] ((n)/(3) < c_i ≤ n).",
+      "output": "Print one integer — the number of strings you can build, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2",
+          "422500"
+        ],
+        [
+          "3\n2 2 2 2 2 2 3 3 3 2 2 2 2 2 2 3 3 3 2 2 3 2 2 3 2 2",
+          "16900"
+        ],
+        [
+          "400\n348 322 247 158 209 134 151 267 268 176 214 379 372 291 388 135 147 304 169 149 193 351 380 368 181 340",
+          "287489790"
+        ]
+      ]
+    },
+    {
+      "id": "1574F",
+      "contest_id": "1574",
+      "index": "F",
+      "title": "Occurrences",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dfs and similar",
+        "dp",
+        "dsu"
+      ],
+      "ms": 7000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1574/F",
+      "brief": "Count length-m arrays in 1..k where each given A_i occurs at least as often as all its subarrays, mod 998244353.",
+      "story": "A subarray of array a from index l to the index r is the array [a_l, a[l+1], …, a_r]. The number of occurrences of the array b in the array a is the number of subarrays of a such that they are equal to b.\n\nYou are given n arrays A_1, A_2, …, A_n; the elements of these arrays are integers from 1 to k. You have to build an array a consisting of m integers from 1 to k in such a way that, for every given subarray A_i, the number of occurrences of A_i in the array a is not less than the number of occurrences of each non-empty subarray of A_i in a. Note that if A_i doesn't occur in a, and no subarray of A_i occurs in a, this condition is still met for A_i.\n\nYour task is to calculate the number of different arrays a you can build, and print it modulo 998244353.",
+      "input": "The first line contains three integers n, m and k (1 ≤ n, m, k ≤ 3 · 10⁵) — the number of the given arrays, the desired length of the array a, and the upper bound on the values in the arrays.\n\nThen n lines follow. The i-th line represents the array A_i. The first integer in the i-th line is c_i (1 ≤ c_i ≤ m) — the number of elements in A_i; then, c_i integers from 1 to k follow — the elements of the array A_i.…",
+      "output": "Print one integer — the number of different arrays a you can build, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 4 3\n2 1 2\n1 3",
+          "5"
+        ],
+        [
+          "2 4 3\n2 1 2\n3 3 2 1",
+          "0"
+        ],
+        [
+          "1 42 1337\n2 13 31",
+          "721234447"
+        ]
+      ]
+    },
+    {
+      "id": "1601D",
+      "contest_id": "1601",
+      "index": "D",
+      "title": "Difficult Mountain",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "data structures",
+        "dp",
+        "greedy",
+        "sortings"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1601/D",
+      "brief": "Order alpinists with skill s_i and neatness a_i to maximize how many climb a mountain (diff becomes max(p, a_i)).",
+      "story": "A group of n alpinists has just reached the foot of the mountain. The initial difficulty of climbing this mountain can be described as an integer d.\n\nEach alpinist can be described by two integers s and a, where s is his skill of climbing mountains and a is his neatness.\n\nAn alpinist of skill level s is able to climb a mountain of difficulty p only if p ≤ s. As an alpinist climbs a mountain, they affect the path and thus may change mountain difficulty. Specifically, if an alpinist of neatness a climbs a mountain of difficulty p the difficulty of this mountain becomes max(p, a).\n\nAlpinists will climb the mountain one by one. And before the start, they wonder, what is the maximum number of alpinists who will be able to climb the mountain if they choose the right order. As you are the only person in the group who does programming, you are to answer the question.…",
+      "input": "The first line contains two integers n and d (1 ≤ n ≤ 500 000; 0 ≤ d ≤ 10⁹) — the number of alpinists and the initial difficulty of the mountain.\n\nEach of the next n lines contains two integers s_i and a_i (0 ≤ s_i, a_i ≤ 10⁹) that define the skill of climbing and the neatness of the i-th alpinist.",
+      "output": "Print one integer equal to the maximum number of alpinists who can climb the mountain if they choose the right order to do so.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 2\n2 6\n3 5\n5 7",
+          "2"
+        ],
+        [
+          "3 3\n2 4\n6 4\n4 6",
+          "2"
+        ],
+        [
+          "5 0\n1 5\n4 8\n2 7\n7 6\n3 2",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "1720E",
+      "contest_id": "1720",
+      "index": "E",
+      "title": "Misha and Paintings",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "constructive algorithms",
+        "data structures",
+        "greedy",
+        "implementation"
+      ],
+      "ms": 3500,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1720/E",
+      "brief": "Find min square-submatrix repaint operations on an n × n grid to obtain exactly k distinct integers.",
+      "story": "Misha has a square n × n matrix, where the number in row i and column j is equal to a[i, j]. Misha wants to modify the matrix to contain exactly k distinct integers. To achieve this goal, Misha can perform the following operation zero or more times:\n\n1. choose any square submatrix of the matrix (you choose (x_1,y_1), (x_2,y_2), such that x_1 ≤ x_2, y_1 ≤ y_2, x_2 - x_1 = y_2 - y_1, then submatrix is a set of cells with coordinates (x, y), such that x_1 ≤ x ≤ x_2, y_1 ≤ y ≤ y_2),\n2. choose an integer k, where 1 ≤ k ≤ n^2,\n3. replace all integers in the submatrix with k.\n\nPlease find the minimum number of operations that Misha needs to achieve his goal.",
+      "input": "The first input line contains two integers n and k (1 ≤ n ≤ 500, 1 ≤ k ≤ n^2) — the size of the matrix and the desired amount of distinct elements in the matrix.\n\nThen n lines follows. The i-th of them contains n integers a[i, 1], a[i, 2], …, a[i, n] (1 ≤ a[i,j] ≤ n^2) — the elements of the i-th row of the matrix.",
+      "output": "Output one integer — the minimum number of operations required.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4\n1 1 1\n1 1 2\n3 4 5",
+          "1"
+        ],
+        [
+          "3 2\n2 1 3\n2 1 1\n3 1 2",
+          "2"
+        ],
+        [
+          "3 3\n1 1 1\n1 1 2\n2 2 2",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "1728G",
+      "contest_id": "1728",
+      "index": "G",
+      "title": "Illumination",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "bitmasks",
+        "brute force",
+        "combinatorics"
+      ],
+      "ms": 8000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1728/G",
+      "brief": "Maintain lanterns added one by one, counting power assignments illuminating all m target points, mod 998244353.",
+      "story": "Consider a segment [0, d] of the coordinate line. There are n lanterns and m points of interest in this segment.\n\nFor each lantern, you can choose its power — an integer between 0 and d (inclusive). A lantern with coordinate x illuminates the point of interest with coordinate y if |x - y| is less than or equal to the power of the lantern.\n\nA way to choose the power values for all lanterns is considered valid if every point of interest is illuminated by at least one lantern.\n\nYou have to process q queries. Each query is represented by one integer f_i. To answer the i-th query, you have to:\n\n- add a lantern on coordinate f_i;\n- calculate the number of valid ways to assign power values to all lanterns, and print it modulo 998244353;\n- remove the lantern you just added.",
+      "input": "The first line contains three integers d, n and m (4 ≤ d ≤ 3 · 10⁵; 1 ≤ n ≤ 2 · 10⁵; 1 ≤ m ≤ 16) — the size of the segment, the number of lanterns and the number of points of interest, respectively.\n\nThe second line contains n integers l_1, l_2, …, l_n (1 ≤ l_i ≤ d - 1), where l_i is the coordinate of the i-th lantern.…",
+      "output": "For each query, print one integer — the answer to it, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 1 1\n4\n3\n3\n2 1 5",
+          "48\n47\n47"
+        ],
+        [
+          "6 1 2\n4\n2 5\n2\n1 3",
+          "44\n46"
+        ],
+        [
+          "20 1 2\n11\n15 7\n1\n8",
+          "413"
+        ]
+      ]
+    },
+    {
+      "id": "1792F1",
+      "contest_id": "1792",
+      "index": "F1",
+      "title": "Graph Coloring (easy version)",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "graphs"
+      ],
+      "ms": 5500,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1792/F1",
+      "brief": "Count red/blue edge colorings of K_n with no proper subset both red- and blue-connected, mod 998244353.",
+      "story": "The only difference between the easy and the hard version is the constraint on n.\n\nYou are given an undirected complete graph on n vertices. A complete graph is a graph where each pair of vertices is connected by an edge. You have to paint the edges of the graph into two colors, red and blue (each edge will have one color).\n\nA set of vertices S is red-connected if, for every pair of vertices (v_1, v_2) such that v_1 ∈ S and v_2 ∈ S, there exists a path from v_1 to v_2 that goes only through red edges and vertices from S. Similarly, a set of vertices S is blue-connected if, for every pair of vertices (v_1, v_2) such that v_1 ∈ S and v_2 ∈ S, there exists a path from v_1 to v_2 that goes only through blue edges and vertices from S.\n\nYou have to paint the graph in such a way that:…",
+      "input": "The first (and only) line contains one integer n (3 ≤ n ≤ 5 · 10³).",
+      "output": "Print one integer — the number of ways to paint the graph, taken modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3",
+          "6"
+        ],
+        [
+          "4",
+          "50"
+        ],
+        [
+          "100",
+          "878752271"
+        ]
+      ]
+    },
+    {
+      "id": "1814F",
+      "contest_id": "1814",
+      "index": "F",
+      "title": "Communication Towers",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "divide and conquer",
+        "dsu"
+      ],
+      "ms": 4000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1814/F",
+      "brief": "Output all communication towers reachable from tower 1 along a path sharing at least one common frequency.",
+      "story": "There are n communication towers, numbered from 1 to n, and m bidirectional wires between them. Each tower has a certain set of frequencies that it accepts, the i-th of them accepts frequencies from l_i to r_i.\n\nLet's say that a tower b is accessible from a tower a, if there exists a frequency x and a sequence of towers a=v_1, v_2, …, v_k=b, where consecutive towers in the sequence are directly connected by a wire, and each of them accepts frequency x. Note that accessibility is not transitive, i. e if b is accessible from a and c is accessible from b, then c may not be accessible from a.\n\nYour task is to determine the towers that are accessible from the 1-st tower.",
+      "input": "The first line contains two integers n and m (1 ≤ n ≤ 2 · 10⁵; 0 ≤ m ≤ 4 · 10⁵) — the number of communication towers and the number of wires, respectively.\n\nThen n lines follows, the i-th of them contains two integers l_i and r_i (1 ≤ l_i ≤ r_i ≤ 2 · 10⁵) — the boundaries of the acceptable frequencies for the i-th tower.…",
+      "output": "In a single line, print distinct integers from 1 to n in ascending order — the indices of the communication towers that are accessible from the 1-st tower.",
+      "samples": 3,
+      "tests": [
+        [
+          "6 5\n3 5\n1 2\n2 4\n2 3\n3 3\n4 6\n1 3\n6 1\n3 5\n3 6\n2 3",
+          "1 3 5 6"
+        ],
+        [
+          "3 1\n2 3\n1 4\n1 1\n1 3",
+          "1"
+        ],
+        [
+          "5 5\n1 3\n2 3\n2 2\n3 5\n2 4\n1 2\n2 3\n3 4\n4 1\n4 5",
+          "1 2 3 4 5"
+        ]
+      ]
+    },
+    {
+      "id": "1856E2",
+      "contest_id": "1856",
+      "index": "E2",
+      "title": "PermuTree (hard version)",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "dfs and similar",
+        "dp",
+        "fft"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1856/E2",
+      "brief": "Maximize pairs (u, v) in a rooted tree with a_u < a_lca(u,v) < a_v over all vertex permutations a.",
+      "story": "This is the hard version of the problem. The differences between the two versions are the constraint on n and the time limit. You can make hacks only if both versions of the problem are solved.\n\nYou are given a tree with n vertices rooted at vertex 1.\n\nFor some permutation† a of length n, let f(a) be the number of pairs of vertices (u, v) such that a_u < a_lca(u,v) < a_v. Here, lca(u,v) denotes the lowest common ancestor of vertices u and v.\n\nFind the maximum possible value of f(a) over all permutations a of length n.\n\n† A permutation of length n is an array consisting of n distinct integers from 1 to n in arbitrary order. For example, [2,3,1,5,4] is a permutation, but [1,2,2] is not a permutation (2 appears twice in the array), and [1,3,4] is also not a permutation (n=3 but there is 4 in the array).",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 10⁶).\n\nThe second line contains n - 1 integers p_2,p_3,…,p_n (1 ≤ p_i < i) indicating that there is an edge between vertices i and p_i.",
+      "output": "Output the maximum value of f(a).",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n1 1 3 3",
+          "4"
+        ],
+        [
+          "2\n1",
+          "0"
+        ],
+        [
+          "6\n1 2 2 1 5",
+          "7"
+        ]
+      ]
+    },
+    {
+      "id": "1942F",
+      "contest_id": "1942",
+      "index": "F",
+      "title": "Farmer John's Favorite Function",
+      "rating": 2700,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "data structures",
+        "implementation",
+        "math"
+      ],
+      "ms": 5000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1942/F",
+      "brief": "Process point updates on a_k and output ⌊f(n)⌋ where f(1) = √a_1 and f(i) = √(f(i−1) + a_i).",
+      "story": "Farmer John has an array a of length n. He also has a function f with the following recurrence:\n\n- f(1) = √(a_1);\n- For all i > 1, f(i) = √(f(i-1)+a_i).\n\nNote that f(i) is not necessarily an integer.\n\nHe plans to do q updates to the array. Each update, he gives you two integers k and x and he wants you to set a_k = x. After each update, he wants to know ⌊ f(n) ⌋, where ⌊ t ⌋ denotes the value of t rounded down to the nearest integer.",
+      "input": "The first line contains n and q (1 ≤ n, q ≤ 2 · 10⁵), the length of a and the number of updates he will perform.\n\nThe second line contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10¹⁸).\n\nThe next q lines each contain two integers k and x (1 ≤ k ≤ n, 0 ≤ x ≤ 10¹⁸), the index of the update and the element he will replace a_k with.",
+      "output": "For each update, output an integer, ⌊ f(n) ⌋, on a new line.",
+      "samples": 3,
+      "tests": [
+        [
+          "5 6\n0 14 0 7 6\n1 4\n1 3\n2 15\n4 1\n5 2\n5 8",
+          "3\n2\n3\n2\n1\n3"
+        ],
+        [
+          "15 10\n3364 1623 5435 7 6232 245 7903 3880 9738 577 4598 1868 1112 8066 199\n14 4284\n14 8066\n6 92\n6 245\n2 925\n2 1623\n5 176\n5 6232\n3 1157\n3 5435",
+          "16\n17\n16\n17\n16\n17\n16\n17\n16\n17"
+        ],
+        [
+          "2 2\n386056082462833225 923951085408043421\n1 386056082462833225\n1 386056082462833224",
+          "961223744\n961223743"
+        ]
+      ]
+    },
+    {
+      "id": "1327G",
+      "contest_id": "1327",
+      "index": "G",
+      "title": "Letters and Question Marks",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "dp",
+        "string suffix structures"
+      ],
+      "ms": 4000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1327/G",
+      "brief": "Replace ≤14 '?' in S with distinct letters from a..n to maximize the weighted substring occurrence sum.",
+      "story": "You are given a string S and an array of strings [t_1, t_2, …, t_k]. Each string t_i consists of lowercase Latin letters from a to n; S consists of lowercase Latin letters from a to n and no more than 14 question marks.\n\nEach string t_i has its cost c_i — an integer number. The value of some string T is calculated as ∑(i=1..k) F(T, t_i) · c_i, where F(T, t_i) is the number of occurences of string t_i in T as a substring. For example, F(aaabaaa, aa) = 4.\n\nYou have to replace all question marks in S with pairwise distinct lowercase Latin letters from a to n so the value of S is maximum possible.",
+      "input": "The first line contains one integer k (1 ≤ k ≤ 1000) — the number of strings in the array [t_1, t_2, …, t_k].\n\nThen k lines follow, each containing one string t_i (consisting of lowercase Latin letters from a to n) and one integer c_i (1 ≤ |t_i| ≤ 1000, -10⁶ ≤ c_i ≤ 10⁶). The sum of lengths of all strings t_i does not exceed 1000.…",
+      "output": "Print one integer — the maximum value of S after replacing all question marks with pairwise distinct lowercase Latin letters from a to n.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\nabc -10\na 1\nb 1\nc 3\n?b?",
+          "5"
+        ],
+        [
+          "2\na 1\na 1\n?",
+          "2"
+        ],
+        [
+          "3\na 1\nb 3\nab 4\nab",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "1383E",
+      "contest_id": "1383",
+      "index": "E",
+      "title": "Strange Operation",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "data structures",
+        "dp"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1383/E",
+      "brief": "Count distinct binary strings obtainable by repeatedly merging adjacent bits into max(s_i, s_(i+1)), mod 10⁹+7.",
+      "story": "Koa the Koala has a binary string s of length n. Koa can perform no more than n-1 (possibly zero) operations of the following form:\n\nIn one operation Koa selects positions i and i+1 for some i with 1 ≤ i < |s| and sets s_i to max(s_i, s[i+1]). Then Koa deletes position i+1 from s (after the removal, the remaining parts are concatenated).\n\nNote that after every operation the length of s decreases by 1.\n\nHow many different binary strings can Koa obtain by doing no more than n-1 (possibly zero) operations modulo 10⁹+7 (1000000007)?",
+      "input": "The only line of input contains binary string s (1 ≤ |s| ≤ 10⁶). For all i (1 ≤ i ≤ |s|) s_i = 0 or s_i = 1.",
+      "output": "On a single line print the answer to the problem modulo 10⁹+7 (1000000007).",
+      "samples": 3,
+      "tests": [
+        [
+          "000",
+          "3"
+        ],
+        [
+          "0101",
+          "6"
+        ],
+        [
+          "0001111",
+          "16"
+        ]
+      ]
+    },
+    {
+      "id": "1394D",
+      "contest_id": "1394",
+      "index": "D",
+      "title": "Boboniu and Jianghu",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "dp",
+        "greedy",
+        "sortings",
+        "trees"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1394/D",
+      "brief": "Partition tree edges into non-decreasing-height paths minimizing total endpoint tiredness across all paths.",
+      "story": "Since Boboniu finished building his Jianghu, he has been doing Kungfu on these mountains every day.\n\nBoboniu designs a map for his n mountains. He uses n-1 roads to connect all n mountains. Every pair of mountains is connected via roads.\n\nFor the i-th mountain, Boboniu estimated the tiredness of doing Kungfu on the top of it as t_i. He also estimated the height of each mountain as h_i.\n\nA path is a sequence of mountains M such that for each i (1 ≤ i < |M|), there exists a road between M_i and M[i+1]. Boboniu would regard the path as a challenge if for each i (1≤ i<|M|), h_M_i≤ h_M[i+1].\n\nBoboniu wants to divide all n-1 roads into several challenges. Note that each road must appear in exactly one challenge, but a mountain may appear in several challenges.…",
+      "input": "The first line contains a single integer n (2 ≤ n ≤ 2 · 10⁵), denoting the number of the mountains.\n\nThe second line contains n integers t_1, t_2, …, t_n (1 ≤ t_i ≤ 10⁶), denoting the tiredness for Boboniu to do Kungfu on each mountain.\n\nThe third line contains n integers h_1, h_2, …, h_n (1 ≤ h_i ≤ 10⁶), denoting the height of each mountain.…",
+      "output": "Print one integer: the smallest sum of tiredness of all challenges.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n40 10 30 50 20\n2 3 2 3 1\n1 2\n1 3\n2 4\n2 5",
+          "160"
+        ],
+        [
+          "5\n1000000 1 1 1 1\n1000000 1 1 1 1\n1 2\n1 3\n1 4\n1 5",
+          "4000004"
+        ],
+        [
+          "10\n510916 760492 684704 32545 484888 933975 116895 77095 127679 989957\n402815 705067 705067 705067 623759 103335 749243 138306 138306 844737\n1 2\n3 2\n4 3\n1 5\n6 4\n6 7\n8 7\n8 9\n9 10",
+          "6390572"
+        ]
+      ]
+    },
+    {
+      "id": "1400F",
+      "contest_id": "1400",
+      "index": "F",
+      "title": "x-prime Substrings",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "dfs and similar",
+        "dp",
+        "string suffix structures"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1400/F",
+      "brief": "Erase minimum digits from s so no substring sums to x without containing a proper divisor-sum substring.",
+      "story": "You are given an integer value x and a string s consisting of digits from 1 to 9 inclusive.\n\nA substring of a string is a contiguous subsequence of that string.\n\nLet f(l, r) be the sum of digits of a substring s[l..r].\n\nLet's call substring s[l_1..r_1] x-prime if\n\n- f(l_1, r_1) = x;\n- there are no values l_2, r_2 such that l_1 ≤ l_2 ≤ r_2 ≤ r_1; f(l_2, r_2) ≠ x; x is divisible by f(l_2, r_2).\n\nYou are allowed to erase some characters from the string. If you erase a character, the two resulting parts of the string are concatenated without changing their order.\n\nWhat is the minimum number of characters you should erase from the string so that there are no x-prime substrings in it? If there are no x-prime substrings in the given string s, then print 0.",
+      "input": "The first line contains a string s (1 ≤ |s| ≤ 1000). s contains only digits from 1 to 9 inclusive.\n\nThe second line contains an integer x (1 ≤ x ≤ 20).",
+      "output": "Print a single integer — the minimum number of characters you should erase from the string so that there are no x-prime substrings in it. If there are no x-prime substrings in the given string s, then print 0.",
+      "samples": 3,
+      "tests": [
+        [
+          "116285317\n8",
+          "2"
+        ],
+        [
+          "314159265359\n1",
+          "2"
+        ],
+        [
+          "13\n13",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1404E",
+      "contest_id": "1404",
+      "index": "E",
+      "title": "Bricks",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "flows",
+        "graph matchings",
+        "graphs"
+      ],
+      "ms": 4000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1404/E",
+      "brief": "Find the minimum number of 1×k or k×1 non-overlapping bricks needed to cover all black cells of an n × m grid.",
+      "story": "A brick is defined as a rectangle with integer side lengths with either width 1 or height 1 (or both).\n\nThere is an n× m grid, and each cell is colored either black or white. A tiling is a way to place bricks onto the grid such that each black cell is covered by exactly one brick, and each white cell is not covered by any brick. In other words, bricks are placed on black cells only, cover all black cells, and no two bricks overlap.\n\nAn example tiling of the first test case using 5 bricks. It is possible to do better, using only 4 bricks.\n\nWhat is the minimum number of bricks required to make a valid tiling?",
+      "input": "The first line contains two integers n, m (1≤ n, m≤ 200) — the number of rows and columns, respectively.\n\nThe next n lines describe the grid. The i-th of these lines contains a string of length m, where the j-th character denotes the color of the cell in row i, column j. A black cell is given by \"#\", and a white cell is given by \".\".\n\nIt is guaranteed that there is at least one black cell.",
+      "output": "Output a single integer, the minimum number of bricks required.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 4\n#.##\n####\n##..",
+          "4"
+        ],
+        [
+          "6 6\n######\n##....\n######\n##...#\n##...#\n######",
+          "6"
+        ],
+        [
+          "10 8\n####..##\n#..#.##.\n#..#.###\n####.#.#\n....####\n.###.###\n###.#..#\n########\n###..###\n.##.###.",
+          "18"
+        ]
+      ]
+    },
+    {
+      "id": "1436F",
+      "contest_id": "1436",
+      "index": "F",
+      "title": "Sum Over Subsets",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "math",
+        "number theory"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1436/F",
+      "brief": "Sum (ΣA · ΣB) over all multiset subset pairs B ⊂ A with |B| = |A|−1 and gcd(A) = 1, modulo 998244353.",
+      "story": "You are given a multiset S. Over all pairs of subsets A and B, such that:\n\n- B ⊂ A;\n- |B| = |A| - 1;\n- greatest common divisor of all elements in A is equal to one;\n\nfind the sum of ∑(x∈A)x · ∑(x∈B)x, modulo 998 244 353.",
+      "input": "The first line contains one integer m (1 ≤ m ≤ 10⁵): the number of different values in the multiset S.\n\nEach of the next m lines contains two integers a_i, freq_i (1 ≤ a_i ≤ 10⁵, 1 ≤ freq_i ≤ 10⁹). Element a_i appears in the multiset S freq_i times. All a_i are different.",
+      "output": "Print the required sum, modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\n1 1\n2 1",
+          "9"
+        ],
+        [
+          "4\n1 1\n2 1\n3 1\n6 1",
+          "1207"
+        ],
+        [
+          "1\n1 5",
+          "560"
+        ]
+      ]
+    },
+    {
+      "id": "1652F",
+      "contest_id": "1652",
+      "index": "F",
+      "title": "Minimal String Xoration",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1652/F",
+      "brief": "Given a string s of length 2^n, find the lexicographically minimal string t_i = s_(i ⊕ j) over all j.",
+      "story": "You are given an integer n and a string s consisting of 2^n lowercase letters of the English alphabet. The characters of the string s are s_0s_1s_2… s_(2^n−1).\n\nA string t of length 2^n (whose characters are denoted by t_0t_1t_2… t_(2^n−1)) is a xoration of s if there exists an integer j (0≤ j ≤ 2^n-1) such that, for each 0 ≤ i ≤ 2^n-1, t_i = s_(i⊕j) (where ⊕ denotes the operation bitwise XOR).\n\nFind the lexicographically minimal xoration of s.\n\nA string a is lexicographically smaller than a string b if and only if one of the following holds:\n\n- a is a prefix of b, but a ≠ b;\n- in the first position where a and b differ, the string a has a letter that appears earlier in the alphabet than the corresponding letter in b.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 18).\n\nThe second line contains a string s consisting of 2^n lowercase letters of the English alphabet.",
+      "output": "Print a single line containing the lexicographically minimal xoration of s.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\nacba",
+          "abca"
+        ],
+        [
+          "3\nbcbaaabb",
+          "aabbbcba"
+        ],
+        [
+          "4\nbdbcbccdbdbaaccd",
+          "abdbdccacbdbdccb"
+        ]
+      ]
+    },
+    {
+      "id": "1693D",
+      "contest_id": "1693",
+      "index": "D",
+      "title": "Decinc Dividing",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "brute force",
+        "data structures",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1693/D",
+      "brief": "Count subarrays of permutation p decomposable into one increasing and one decreasing subsequence.",
+      "story": "Let's call an array a of m integers a_1, a_2, …, a_m Decinc if a can be made increasing by removing a decreasing subsequence (possibly empty) from it.\n\n- For example, if a = [3, 2, 4, 1, 5], we can remove the decreasing subsequence [a_1, a_4] from a and obtain a = [2, 4, 5], which is increasing.\n\nYou are given a permutation p of numbers from 1 to n. Find the number of pairs of integers (l, r) with 1 ≤ l ≤ r ≤ n such that p[l … r] (the subarray of p from l to r) is a Decinc array.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 2 · 10⁵) — the size of p.\n\nThe second line contains n integers p_1, p_2, …, p_n (1 ≤ p_i ≤ n, all p_i are distinct) — elements of the permutation.",
+      "output": "Output the number of pairs of integers (l, r) such that p[l … r] (the subarray of p from l to r) is a Decinc array. (1 ≤ l ≤ r ≤ n)",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n2 3 1",
+          "6"
+        ],
+        [
+          "6\n4 5 2 6 1 3",
+          "19"
+        ],
+        [
+          "10\n7 10 1 8 3 9 2 4 6 5",
+          "39"
+        ]
+      ]
+    },
+    {
+      "id": "1863G",
+      "contest_id": "1863",
+      "index": "G",
+      "title": "Swaps",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "graphs",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1863/G",
+      "brief": "Count distinct arrays reachable from a by repeatedly performing swap(a_i, a_(a_i)), modulo 10⁹+7.",
+      "story": "You are given an array of integers a_1, a_2, …, a_n (1 ≤ a_i ≤ n). You can perform the following operation several (possibly, zero) times:\n\n- pick an arbitrary i and perform swap(a_i, a_a_i).\n\nHow many distinct arrays is it possible to attain? Output the answer modulo (10⁹ + 7).",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 10⁶).\n\nThe second line contains n integers a_1, a_2, …, a_n (1≤ a_i≤ n).",
+      "output": "Output the number of attainable arrays modulo (10⁹ + 7).",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1 1 2",
+          "2"
+        ],
+        [
+          "4\n2 1 4 3",
+          "4"
+        ],
+        [
+          "6\n2 3 1 1 1 2",
+          "18"
+        ]
+      ]
+    },
+    {
+      "id": "1913F",
+      "contest_id": "1913",
+      "index": "F",
+      "title": "Palindromic Problem",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "hashing",
+        "string suffix structures"
+      ],
+      "ms": 5000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1913/F",
+      "brief": "Replace at most one letter of s to maximize palindromic substrings; output count and lex-min string.",
+      "story": "You are given a string s of length n, consisting of lowercase Latin letters.\n\nYou are allowed to replace at most one character in the string with an arbitrary lowercase Latin letter.\n\nPrint the lexicographically minimal string that can be obtained from the original string and contains the maximum number of palindromes as substrings. Note that if a palindrome appears more than once as a substring, it is counted the same number of times it appears.\n\nThe string a is lexicographically smaller than the string b if and only if one of the following holds:\n\n- a is a prefix of b, but a ≠ b;\n- in the first position where a and b are different, the string a contains a letter that appears earlier in the alphabet than the corresponding letter in b.",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 3 · 10⁵) — the number of characters in the string.\n\nThe second line contains the string s itself, consisting of exactly n lowercase Latin letters.",
+      "output": "In the first line, print one integer — the maximum number of palindromic substrings that can be obtained using the operation described in the statement at most once.\n\nIn the second line, print the string that can be obtained from s and has the maximum possible number of palindromic substrings.…",
+      "samples": 3,
+      "tests": [
+        [
+          "5\naabaa",
+          "15\naaaaa"
+        ],
+        [
+          "5\naaaaa",
+          "15\naaaaa"
+        ],
+        [
+          "4\nawoo",
+          "7\naooo"
+        ]
+      ]
+    },
+    {
+      "id": "1923F",
+      "contest_id": "1923",
+      "index": "F",
+      "title": "Shrink-Reverse",
+      "rating": 2800,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "brute force",
+        "greedy",
+        "hashing"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1923/F",
+      "brief": "Minimize a binary string's numeric value (mod 10⁹+7) using at most k swaps or strip-leading-zero reverses.",
+      "story": "You are given a binary string s of length n (a string consisting of n characters, and each character is either 0 or 1).\n\nLet's look at s as at a binary representation of some integer, and name that integer as the value of string s. For example, the value of 000 is 0, the value of 01101 is 13, \"100000\" is 32 and so on.\n\nYou can perform at most k operations on s. Each operation should have one of the two following types:\n\n- SWAP: choose two indices i < j in s and swap s_i with s_j;\n- SHRINK-REVERSE: delete all leading zeroes from s and reverse s.\n\nWhat is the minimum value of s you can achieve by performing at most k operations on s?",
+      "input": "The first line contains two integers n and k (2 ≤ n ≤ 5 · 10⁵; 1 ≤ k ≤ n) — the length of the string s and the maximum number of operations.\n\nThe second line contains the string s of length n consisting of characters 0 and/or 1.\n\nAdditional constraint on the input: s contains at least one 1.",
+      "output": "Print a single integer — the minimum value of s you can achieve using no more than k operations. Since the answer may be too large, print it modulo 10⁹ + 7.\n\nNote that you need to minimize the original value, not the remainder.",
+      "samples": 3,
+      "tests": [
+        [
+          "8 2\n10010010",
+          "7"
+        ],
+        [
+          "8 2\n01101000",
+          "7"
+        ],
+        [
+          "30 30\n111111111111111111111111111111",
+          "73741816"
+        ]
+      ]
+    }
+  ]
+}

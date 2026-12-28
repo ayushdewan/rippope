@@ -1,7 +1,7 @@
 namespace rippope
 
 test "write_dev_bundle writes untouched Retina crop, exterior-only callout on screen.png, and round-trip context.json" {
-    provide { std.Unsafe } { provide { std.sys.Host, ui.WindowHost, bgpu.Gpu, std.Log.Null, render.Host, judge.Meter } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, bgpu.Gpu, std.Log.Null, render.Host, judge.Meter } {
         let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
         assert sh.is_open()
         let r = try { render.Renderer.open(true)? } catch { _ => { sh.close(); assert false; return } }

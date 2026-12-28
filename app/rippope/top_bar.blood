@@ -1,10 +1,12 @@
+/// Victorian Foundry Instrument Rail: engraved brass top bar merging seamlessly into the workspace and 3D Z-cutaway.
 namespace rippope
 
+/// Tactile smoked-glass & brass instrument button for rail actions.
 priv fn ghost_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, label: str, hint: str, on: bool, move msg: Msg) {
-    let ink = if on { pal.trim_lit } else { pal.text_primary }
-    let icon_ink = if on { pal.trim_lit } else { pal.text_secondary }
+    let ink = if on { pal.brass_glow } else { pal.text_primary }
+    let icon_ink = if on { pal.brass_glow } else { pal.text_secondary }
     let shell = v.style(if on { button_ghost_on_style(pal) } else { button_ghost_style(pal) })
-    let text = v.style(text_style(ink, 13.5, ui.FACE_MEDIUM))
+    let text = v.style(text_style(ink, 13.5, FACE_DISPLAY))
     let key_st = v.style(text_style(pal.text_muted, TYPE_SMALL, ui.FACE_REGULAR))
     v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: shell }) { v =>
         v.on_click(move msg)
@@ -20,10 +22,232 @@ priv fn ghost_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, l
     }
 }
 
+/// Rounded brass-and-ink capsule instrument pill for primary rail navigation.
+priv fn pill_button(mut v: ui.View<Msg>, pal: Palette, key: str, symbol: str, label: str, hint: str, on: bool, move msg: Msg) {
+    let ink = if on { pal.brass_glow } else { pal.text_primary }
+    let icon_ink = if on { pal.brass_glow } else { pal.trim_lit }
+    let shell = v.style(pill_tab_style(pal, on))
+    let text = v.style(text_style(ink, 13.5, FACE_DISPLAY))
+    let key_st = v.style(text_style(pal.text_muted, TYPE_SMALL, ui.FACE_REGULAR))
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0, style: shell }) { v =>
+        v.on_click(move msg)
+        if !symbol.is_empty() {
+            v.system_symbol("sym", symbol, 14.0, 11.0, 2u8, ui.IconTint.Color { color: icon_ink })
+        }
+        if !label.is_empty() {
+            v.text("lbl", label, text)
+        }
+        if !hint.is_empty() {
+            v.text("hint", hint, key_st)
+        }
+    }
+}
+
+/// Delicate vertical engraved brass separator between rail clusters.
+priv fn rail_divider(mut v: ui.View<Msg>, pal: Palette, key: str) {
+    v.col(key, ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 18.0 } }) { v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 1.0, w: 1.0, h: 16.0 }, fill: ui.Color.with_alpha(pal.ink, 0.80) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 1.0, y: 1.0, w: 1.0, h: 16.0 }, fill: ui.Color.with_alpha(pal.trim, 0.58) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.5, y: 8.0, w: 2.0, h: 2.0 }, fill: pal.trim_lit, radius: 1.0 })
+    }
+}
+
+/// Engraved brass `Rippope` emblem with faceted foundry diamond crest.
+priv fn draw_brand_emblem(mut v: ui.View<Msg>, pal: Palette) {
+    let brand = v.style(text_style(pal.brass_glow, 22.0, FACE_DISPLAY))
+    v.row("brand_emblem", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0 }) { v =>
+        v.col("crest", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 14.0 } }) { v =>
+            let m = Mesh.new(1.0)
+            let cx: f32 = 5.0
+            let cy: f32 = 7.0
+            let c = ui.canvas.Pt.new(cx, cy)
+            let top = ui.canvas.Pt.new(cx, 0.8)
+            let right = ui.canvas.Pt.new(9.6, cy)
+            let bot = ui.canvas.Pt.new(cx, 13.2)
+            let left = ui.canvas.Pt.new(0.4, cy)
+            m.wedge(c, left, top, pal.brass_glow, pal.trim_lit, pal.brass_glow)
+            m.wedge(c, top, right, pal.brass_glow, pal.trim_lit, pal.trim)
+            m.wedge(c, right, bot, pal.trim_lit, pal.trim, pal.trim_dark)
+            m.wedge(c, bot, left, pal.trim_lit, pal.trim_dark, pal.trim)
+            v.tris(m.tris)
+        }
+        v.text("brand", "Rippope", brand)
+    }
+}
+
+/// Short Victorian district name for the top instrument rail.
+priv fn rail_district_name(s: AppState, chapter: u64) -> str {
+    if chapter == 0 {
+        "Red Hook"
+    } else if chapter < s.world.lib.chapters.len() {
+        s.world.lib.chapters[chapter].realm.clone()
+    } else {
+        "London"
+    }
+}
+
+/// Short Roman numeral label for 8-room Wing pagination (0 -> "I", 1 -> "II", ...).
+priv fn wing_roman(wing: u64) -> str {
+    match wing {
+        0 => "I",
+        1 => "II",
+        2 => "III",
+        3 => "IV",
+        4 => "V",
+        5 => "VI",
+        6 => "VII",
+        7 => "VIII",
+        _ => "${wing + 1}",
+    }
+}
+
+/// Active wing index for floor `f` given a focused room `room_idx`.
+priv fn active_wing_of(f: campaign.Floor, room_idx: u64) -> u64 {
+    if room_idx >= f.first && room_idx < f.first + f.count { f.wing_of(room_idx) } else { 0u64 }
+}
+
+/// Active district + stratum/Z-elevation telemetry label and accent color for a floor in Map view.
+priv fn floor_telemetry(s: AppState, fi: u64, pal: Palette) -> (str, ui.Color) {
+    if s.world.campaign.floors.is_empty() {
+        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
+    }
+    let idx = if fi < s.world.campaign.floors.len() { fi } else { 0u64 }
+    let f = s.world.campaign.floors[idx]
+    let district = rail_district_name(s, f.chapter)
+    let stratum = s.world.campaign.floor_stratum(idx, s.world.lib)
+    let family = s.world.campaign.floor_stratum_family(idx, s.world.lib)
+    let wing_tag = if f.wing_count() > 1 {
+        let w = active_wing_of(f, s.map.selected)
+        " · Wing ${wing_roman(w)}"
+    } else {
+        ""
+    }
+    let (elev, tone) = match f.zone() {
+        .TrainingFloor => (
+            if !stratum.is_empty() { "Z=0 · ${stratum}" } else { "Z=0 · Syntax Looms" },
+            pal.trim_lit,
+        ),
+        .DeepVault => (
+            if f.chapter == 0 {
+                if !stratum.is_empty() {
+                    "Z=${f.z_level()} · ${stratum}${wing_tag}"
+                } else {
+                    "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+                }
+            } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
+                "Z=${f.z_level()} · ${family}${wing_tag}"
+            } else {
+                "Z=${f.z_level()}${wing_tag}"
+            },
+            if f.chapter == 0 { rgb(0xC084FCu32) } else { s.world.hue(f.chapter) },
+        ),
+        .DemonBasement => (
+            if f.chapter == 0 {
+                if !stratum.is_empty() {
+                    "Z=${f.z_level()} · ${stratum}${wing_tag}"
+                } else {
+                    "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+                }
+            } else if f.depth == 0 {
+                if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
+                    "Z=0 · ${family}${wing_tag}"
+                } else {
+                    "Z=0${wing_tag}"
+                }
+            } else if !family.is_empty() && family != s.world.lib.chapters[f.chapter].title {
+                "Z=${f.z_level()} · ${family}${wing_tag}"
+            } else {
+                "Z=${f.z_level()}${wing_tag}"
+            },
+            if f.chapter == 0 { pal.accent } else { s.world.hue(f.chapter) },
+        ),
+    }
+    ("${district} · ${elev}", tone)
+}
+
+/// Compact district + stratum/Z-elevation telemetry for the active problem in Editor view.
+priv fn editor_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
+    if s.world.campaign.floors.is_empty() {
+        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
+    }
+    let fi = s.world.campaign.floor_of(s.world.room)
+    let f = s.world.campaign.floors[fi]
+    let district = rail_district_name(s, f.chapter)
+    if f.is_training_floor() {
+        let stratum = s.world.campaign.floor_stratum(fi, s.world.lib)
+        let lbl = if !stratum.is_empty() { "Z=0 · ${stratum}" } else { "Z=0 · Syntax Looms" }
+        return ("${district} · ${lbl}", pal.trim_lit)
+    }
+    if f.chapter == 0 {
+        let stratum = s.world.campaign.floor_stratum(fi, s.world.lib)
+        let tone = if f.zone() == .DeepVault { rgb(0xC084FCu32) } else { pal.accent }
+        let wing_tag = if f.wing_count() > 1 {
+            " · W${active_wing_of(f, s.world.room) + 1}/${f.wing_count()}"
+        } else {
+            ""
+        }
+        let lbl = if !stratum.is_empty() {
+            "Z=${f.z_level()} · ${stratum}${wing_tag}"
+        } else {
+            "Z=${f.z_level()} · B${f.depth}${wing_tag}"
+        }
+        return ("${district} · ${lbl}", tone)
+    }
+    let elev = if f.depth == 0 { "Z=0" } else { "Z=${f.z_level()}" }
+    ("${district} · ${elev}", s.world.hue(f.chapter))
+}
+
+/// Active district + Z-elevation telemetry label and accent color for Map view.
+priv fn map_telemetry(s: AppState, pal: Palette) -> (str, ui.Color) {
+    if s.world.campaign.floors.is_empty() {
+        return ("Red Hook · Z=0 · Syntax Looms", pal.trim_lit)
+    }
+    let fi = if s.map.view_floor < s.world.campaign.floors.len() { s.map.view_floor } else { 0u64 }
+    let f = s.world.campaign.floors[fi]
+    let district = rail_district_name(s, f.chapter)
+    if s.map.lens == .London {
+        let tone = if f.chapter == 0 { pal.trim_lit } else { s.world.hue(f.chapter) }
+        return ("Victorian London · ${district}", tone)
+    }
+    floor_telemetry(s, fi, pal)
+}
+
+/// Diegetic brass-rimmed telemetry readout showing active district and Z-elevation on the rail.
+priv fn draw_map_telemetry(mut v: ui.View<Msg>, pal: Palette, label: str, tone: ui.Color) {
+    let shell = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(tint(pal.bg_glass, tone, 0.10), 0.72)),
+        border: .Some(ui.Color.with_alpha(tone, 0.56)),
+        border_w: 1.0,
+        radius: 14.0,
+        pad: ui.Insets.xy(11.0, 4.0),
+    })
+    let text = v.style(text_style(pal.text_primary, 13.0, FACE_DISPLAY))
+    v.row("loc_readout", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0, style: shell }) { v =>
+        v.col("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 } }) { v =>
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: 0.5, y: 0.5, w: 6.0, h: 6.0 },
+                fill: tone,
+                radius: 3.0,
+                border_w: 1.0,
+                border_color: pal.ink,
+            })
+        }
+        v.text("loc_lbl", label, text)
+    }
+}
+
 /// Everything the bar shows. It is drawn again when this changes.
-priv fn bar_key(s: AppState) -> u64 {
+priv fn bar_key(s: AppState, wide: bool) -> u64 {
     let key = mix_key(s.world.room, s.world.campaign.solved_count())
-    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.is_testing(s.world.room, s.look.now_ns), s.left_open, s.right_open, s.look.dev, s.dev.is_overlay()] {
+    key = mix_key(key, s.world.lib.problems.len())
+    key = mix_key(key, s.map.view_floor)
+    key = mix_key(key, s.map.selected)
+    key = mix_key(key, match s.map.lens {
+        .Cutaway => 0u64,
+        .Floor => 1u64,
+        .London => 2u64,
+    })
+    for flag in [s.view == .Map, s.view == .Debug, s.prefs.open, s.run.is_testing(s.world.room, s.look.now_ns), s.left_open, s.right_open, s.look.dev, s.dev.is_overlay(), wide] {
         key = mix_key(key, if flag { 1 } else { 0 })
     }
     let lang_id = s.edit.ed.lang.spec().id
@@ -36,24 +260,47 @@ priv fn bar_key(s: AppState) -> u64 {
 pub fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
     let pal = s.look.pal
     let p = s.world.problem()
-    let bar = v.style(ui.Style {
-        bg: .Some(tint(pal.bg_codex, pal.trim, 0.06)),
-        pad: ui.Insets.xy(16.0, 6.0),
+    let in_map = s.view == .Map
+    let wide = v.vp().w >= 1160.0
+    let bar = v.style(if in_map {
+        ui.Style {
+            bg: .Some(render.made_of(tint(pal.bg_app, pal.trim, 0.035), .Slate)),
+            pad: ui.Insets.xy(16.0, 5.0),
+        }
+    } else {
+        instrument_bar_style(pal)
     })
-    let brand = v.style(text_style(pal.accent, 23.0, FACE_DISPLAY))
-    let title = v.style(text_style(pal.text_secondary, 15.0, ui.FACE_MEDIUM))
+    let title = v.style(text_style(pal.text_secondary, 15.0, FACE_DISPLAY))
     let run = v.style(button_primary_style(pal))
     let stop = v.style(button_danger_style(pal))
 
-    v.row_rev("top_bar", bar_key(s), ui.Box { w: .Fill, h: .Fixed { pt: TOP_BAR_H }, align: .Center, justify: .SpaceBetween, gap: 10.0, style: bar }) { v =>
+    v.row_rev("top_bar", bar_key(s, wide), ui.Box { w: .Fill, h: .Fixed { pt: TOP_BAR_H }, align: .Center, justify: .SpaceBetween, gap: 10.0, style: bar }) { v =>
+        // Subtle foundry rail bezel: top brass catchlight, bottom ink recess, and machined corner rivets.
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 4000.0, h: 1.0 }, fill: ui.Color.with_alpha(pal.trim, 0.36) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: TOP_BAR_H - 1.0, w: 4000.0, h: 1.0 }, fill: ui.Color.with_alpha(pal.ink, 0.78) })
+        rivet(mut v, pal, 5.0, 5.0, 3.5, .Start, .Start)
+        rivet(mut v, pal, 5.0, -5.0, 3.5, .Start, .End)
+        rivet(mut v, pal, -5.0, 5.0, 3.5, .End, .Start)
+        rivet(mut v, pal, -5.0, -5.0, 3.5, .End, .End)
+
         v.row("left_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { v =>
-            v.text("brand", "Rippope", brand)
-            ghost_button(mut v, pal, "map_btn", "map.fill", "Map ${s.world.campaign.solved_count()}/${s.world.lib.problems.len()}", "", s.view == .Map, .ToggleMap)
-            if s.view != .Editor {
+            draw_brand_emblem(mut v, pal)
+            rail_divider(mut v, pal, "brand_sep")
+            let map_label = "Atlas  ${s.world.campaign.solved_count()}/${s.world.lib.problems.len()}"
+            pill_button(mut v, pal, "map_btn", "map.fill", map_label, "", in_map, .ToggleMap)
+            if in_map {
+                let (loc_label, loc_tone) = map_telemetry(s, pal)
+                draw_map_telemetry(mut v, pal, loc_label, loc_tone)
+            } else if s.view == .Debug {
+                rail_divider(mut v, pal, "title_sep")
                 v.text("prob_title", p.title, title)
             } else {
                 ghost_button(mut v, pal, "toggle_left", "sidebar.left", "", "", s.left_open, .ToggleLeft)
                 ghost_button(mut v, pal, "toggle_right", "sidebar.right", "", "", s.right_open, .ToggleRight)
+                if wide {
+                    let (loc_label, loc_tone) = editor_telemetry(s, pal)
+                    draw_map_telemetry(mut v, pal, loc_label, loc_tone)
+                }
             }
         }
         v.row("actions_group", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 7.0 }) { v =>
@@ -61,11 +308,16 @@ pub fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
             if s.view == .Editor {
                 ghost_button(mut v, pal, "fmt_btn", "text.alignleft", "Format", "⌘⇧F", false, .Edit { msg: .Format })
             }
-            ghost_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug", "⌘⇧D", s.view == .Debug, .ToggleDebug)
+            if !in_map {
+                ghost_button(mut v, pal, "debug_btn", "ladybug.fill", "Debug", "⌘⇧D", s.view == .Debug, .ToggleDebug)
+            } else {
+                pill_button(mut v, pal, "code_btn", "arrow.uturn.backward", "Code", "⌘M", false, .ToggleMap)
+            }
             if s.look.dev {
                 ghost_button(mut v, pal, "dev_btn", "viewfinder", "Inspect", "⌘⇧I", s.dev.is_overlay(), .Dev { msg: .Toggle })
             }
             ghost_button(mut v, pal, "prefs_btn", "gearshape.fill", "", "⌘,", s.prefs.open, .Prefs { msg: .Show { open: true } })
+            rail_divider(mut v, pal, "run_sep")
             if s.run.is_testing(s.world.room, s.look.now_ns) {
                 v.button_styled("run_btn", "Stop ⌘.", stop, .Run { msg: .Stop })
             } else {

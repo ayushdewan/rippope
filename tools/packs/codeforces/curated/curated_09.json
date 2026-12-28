@@ -1,0 +1,3509 @@
+{
+  "shard": 9,
+  "source_district_id": 9,
+  "source_district_slug": "strings",
+  "source_district_title": "Fleet Street Press",
+  "count": 100,
+  "district_counts": {
+    "4": 1,
+    "7": 1,
+    "9": 91,
+    "10": 4,
+    "12": 3
+  },
+  "tier_counts": {
+    "Journeyman 1200–1500": 28,
+    "Artificer 1600–1900": 30,
+    "Master 2000+": 42
+  },
+  "problems": [
+    {
+      "id": "708A",
+      "contest_id": "708",
+      "index": "A",
+      "title": "Letters Cyclic Shift",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/708/A",
+      "brief": "Shift every letter of one non-empty substring backward cyclically ('a'→'z') to minimize the string lexicographically.",
+      "story": "You are given a non-empty string s consisting of lowercase English letters. You have to pick exactly one non-empty substring of s and shift all its letters 'z' → 'y' → 'x' → … → 'b' → 'a' → 'z'. In other words, each character is replaced with the previous character of English alphabet and 'a' is replaced with 'z'.\n\nWhat is the lexicographically minimum string that can be obtained from s by performing this shift exactly once?",
+      "input": "The only line of the input contains the string s (1 ≤ |s| ≤ 100 000) consisting of lowercase English letters.",
+      "output": "Print the lexicographically minimum string that can be obtained from s by shifting letters of exactly one non-empty substring.",
+      "samples": 2,
+      "tests": [
+        [
+          "codeforces",
+          "bncdenqbdr"
+        ],
+        [
+          "abacaba",
+          "aaacaba"
+        ]
+      ]
+    },
+    {
+      "id": "722B",
+      "contest_id": "722",
+      "index": "B",
+      "title": "Verse Pattern",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/722/B",
+      "brief": "Check whether each of n lines contains exactly pᵢ syllables, counting vowels a, e, i, o, u, y.",
+      "story": "You are given a text consisting of n lines. Each line contains some space-separated words, consisting of lowercase English letters.\n\nWe define a syllable as a string that contains exactly one vowel and any arbitrary number (possibly none) of consonants. In English alphabet following letters are considered to be vowels: 'a', 'e', 'i', 'o', 'u' and 'y'.\n\nEach word of the text that contains at least one vowel can be divided into syllables. Each character should be a part of exactly one syllable. For example, the word \"mamma\" can be divided into syllables as \"ma\" and \"mma\", \"mam\" and \"ma\", and \"mamm\" and \"a\". Words that consist of only consonants should be ignored.…",
+      "input": "The first line of the input contains a single integer n (1 ≤ n ≤ 100) — the number of lines in the text.\n\nThe second line contains integers p1, ..., pn (0 ≤ pi ≤ 100) — the verse pattern.\n\nNext n lines contain the text itself. Text consists of lowercase English letters and spaces. It's guaranteed that all lines are non-empty, each line starts and ends with a letter and words are separated by exactly one space.…",
+      "output": "If the given text matches the given verse pattern, then print \"YES\" (without quotes) in the only line of the output. Otherwise, print \"NO\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n2 2 3\nintel\ncode\nch allenge",
+          "YES"
+        ],
+        [
+          "4\n1 2 3 1\na\nbcdefghi\njklmnopqrstu\nvwxyz",
+          "NO"
+        ],
+        [
+          "4\n13 11 15 15\nto be or not to be that is the question\nwhether tis nobler in the mind to suffer\nthe slings and arrows of outrageous fortune\nor to take arms against a sea of troubles",
+          "YES"
+        ]
+      ]
+    },
+    {
+      "id": "928A",
+      "contest_id": "928",
+      "index": "A",
+      "title": "Login Verification",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/928/A",
+      "brief": "Determine if a candidate login avoids collision with n existing logins ignoring case and O/0, 1/l/I confusables.",
+      "story": "When registering in a social network, users are allowed to create their own convenient login to make it easier to share contacts, print it on business cards, etc.\n\nLogin is an arbitrary sequence of lower and uppercase latin letters, digits and underline symbols («_»). However, in order to decrease the number of frauds and user-inattention related issues, it is prohibited to register a login if it is similar with an already existing login. More precisely, two logins s and t are considered similar if we can transform s to t via a sequence of operations of the following types:\n\n- transform lowercase letters to uppercase and vice versa;\n- change letter «O» (uppercase latin letter) to digit «0» and vice versa;\n- change digit «1» (one) to any letter among «l» (lowercase latin «L»), «I» (uppercase latin «i») and vice versa, or change one of these letters to other.…",
+      "input": "The first line contains a non-empty string s consisting of lower and uppercase latin letters, digits and underline symbols («_») with length not exceeding 50 — the login itself.\n\nThe second line contains a single integer n (1 ≤ n ≤ 1 000) — the number of existing logins.…",
+      "output": "Print «Yes» (without quotes), if user can register via this login, i.e. none of the existing logins is similar with it.\n\nOtherwise print «No» (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "1_wat\n2\n2_wat\nwat_1",
+          "Yes"
+        ],
+        [
+          "000\n3\n00\nooA\noOo",
+          "No"
+        ],
+        [
+          "_i_\n3\n__i_\n_1_\nI",
+          "No"
+        ]
+      ]
+    },
+    {
+      "id": "1023A",
+      "contest_id": "1023",
+      "index": "A",
+      "title": "Single Wildcard Pattern Matching",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1023/A",
+      "brief": "Check if pattern s (with at most one '*' wildcard matching any substring) can match lowercase string t.",
+      "story": "You are given two strings s and t. The string s consists of lowercase Latin letters and at most one wildcard character '*', the string t consists only of lowercase Latin letters. The length of the string s equals n, the length of the string t equals m.\n\nThe wildcard character '*' in the string s (if any) can be replaced with an arbitrary sequence (possibly empty) of lowercase Latin letters. No other character of s can be replaced with anything. If it is possible to replace a wildcard character '*' in s to obtain a string t, then the string t matches the pattern s.\n\nFor example, if s=\"aba*aba\" then the following strings match it \"abaaba\", \"abacaba\" and \"abazzzaba\", but the following strings do not match: \"ababa\", \"abcaaba\", \"codeforces\", \"aba1aba\", \"aba?aba\".\n\nIf the given string t matches the given string s, print \"YES\", otherwise print \"NO\".",
+      "input": "The first line contains two integers n and m (1 ≤ n, m ≤ 2 · 10⁵) — the length of the string s and the length of the string t, respectively.\n\nThe second line contains string s of length n, which consists of lowercase Latin letters and at most one wildcard character '*'.\n\nThe third line contains string t of length m, which consists only of lowercase Latin letters.",
+      "output": "Print \"YES\" (without quotes), if you can obtain the string t from the string s. Otherwise print \"NO\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "6 10\ncode*s\ncodeforces",
+          "YES"
+        ],
+        [
+          "6 5\nvk*cup\nvkcup",
+          "YES"
+        ],
+        [
+          "1 1\nv\nk",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "1076A",
+      "contest_id": "1076",
+      "index": "A",
+      "title": "Minimizing the String",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1076/A",
+      "brief": "Remove at most one character from string s to produce the lexicographically smallest possible string.",
+      "story": "You are given a string s consisting of n lowercase Latin letters.\n\nYou have to remove at most one (i.e. zero or one) character of this string in such a way that the string you obtain will be lexicographically smallest among all strings that can be obtained using this operation.\n\nString s = s_1 s_2 … s_n is lexicographically smaller than string t = t_1 t_2 … t_m if n < m and s_1 = t_1, s_2 = t_2, …, s_n = t_n or there exists a number p such that p ≤ min(n, m) and s_1 = t_1, s_2 = t_2, …, s[p-1] = t[p-1] and s_p < t_p.\n\nFor example, \"aaa\" is smaller than \"aaaa\", \"abb\" is smaller than \"abc\", \"pqr\" is smaller than \"z\".",
+      "input": "The first line of the input contains one integer n (2 ≤ n ≤ 2 · 10⁵) — the length of s.\n\nThe second line of the input contains exactly n lowercase Latin letters — the string s.",
+      "output": "Print one string — the smallest possible lexicographically string that can be obtained by removing at most one character from the string s.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\naaa",
+          "aa"
+        ],
+        [
+          "5\nabcda",
+          "abca"
+        ]
+      ]
+    },
+    {
+      "id": "1185B",
+      "contest_id": "1185",
+      "index": "B",
+      "title": "Email from Polycarp",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1185/B",
+      "brief": "For n word pairs (s, t), check whether t can result from typing s with sticky keys repeating characters.",
+      "story": "Methodius received an email from his friend Polycarp. However, Polycarp's keyboard is broken, so pressing a key on it once may cause the corresponding symbol to appear more than once (if you press a key on a regular keyboard, it prints exactly one symbol).\n\nFor example, as a result of typing the word \"hello\", the following words could be printed: \"hello\", \"hhhhello\", \"hheeeellllooo\", but the following could not be printed: \"hell\", \"helo\", \"hhllllooo\".\n\nNote, that when you press a key, the corresponding symbol must appear (possibly, more than once). The keyboard is broken in a random manner, it means that pressing the same key you can get the different number of letters in the result.\n\nFor each word in the letter, Methodius has guessed what word Polycarp actually wanted to write, but he is not sure about it, so he asks you to help him.…",
+      "input": "The first line of the input contains one integer n (1 ≤ n ≤ 10⁵) — the number of pairs to check. Further input contains n descriptions of pairs.\n\nThe first line of each description contains a single non-empty word s consisting of lowercase Latin letters. The second line of the description contains a single non-empty word t consisting of lowercase Latin letters. The lengths of both strings are not greater than 10⁶.…",
+      "output": "Output n lines. In the i-th line for the i-th pair of words s and t print YES if the word t could be printed by typing the word s. Otherwise, print NO.",
+      "samples": 2,
+      "tests": [
+        [
+          "4\nhello\nhello\nhello\nhelloo\nhello\nhlllloo\nhello\nhelo",
+          "YES\nYES\nNO\nNO"
+        ],
+        [
+          "5\naa\nbb\ncodeforces\ncodeforce\npolycarp\npoolycarpp\naaaa\naaaab\nabcdefghijklmnopqrstuvwxyz\nzabcdefghijklmnopqrstuvwxyz",
+          "NO\nNO\nYES\nNO\nNO"
+        ]
+      ]
+    },
+    {
+      "id": "1305B",
+      "contest_id": "1305",
+      "index": "B",
+      "title": "Kuroni and Simple Strings",
+      "rating": 1200,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "strings",
+        "two pointers"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1305/B",
+      "brief": "Repeatedly remove simple '('ᵏ + ')'ᵏ subsequences from a bracket string using the minimum number of operations.",
+      "story": "Now that Kuroni has reached 10 years old, he is a big boy and doesn't like arrays of integers as presents anymore. This year he wants a Bracket sequence as a Birthday present. More specifically, he wants a bracket sequence so complex that no matter how hard he tries, he will not be able to remove a simple subsequence!\n\nWe say that a string formed by n characters '(' or ')' is simple if its length n is even and positive, its first (n)/(2) characters are '(', and its last (n)/(2) characters are ')'. For example, the strings () and (()) are simple, while the strings )( and ()() are not simple.…",
+      "input": "The only line of input contains a string s (1 ≤ |s| ≤ 1000) formed by characters '(' and ')', where |s| is the length of s.",
+      "output": "In the first line, print an integer k — the minimum number of operations you have to apply. Then, print 2k lines describing the operations in the following format:\n\nFor each operation, print a line containing an integer m — the number of characters in the subsequence you will remove.…",
+      "samples": 3,
+      "tests": [
+        [
+          "(()((",
+          "1\n2\n1 3"
+        ],
+        [
+          ")(",
+          "0"
+        ],
+        [
+          "(()())",
+          "1\n4\n1 2 5 6"
+        ]
+      ]
+    },
+    {
+      "id": "508B",
+      "contest_id": "508",
+      "index": "B",
+      "title": "Anton and currency you all know",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "math",
+        "strings"
+      ],
+      "ms": 500,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/508/B",
+      "brief": "Swap exactly two digits of an odd integer n to produce the largest possible even integer, or print -1.",
+      "story": "Berland, 2016. The exchange rate of currency you all know against the burle has increased so much that to simplify the calculations, its fractional part was neglected and the exchange rate is now assumed to be an integer.\n\nReliable sources have informed the financier Anton of some information about the exchange rate of currency you all know against the burle for tomorrow. Now Anton knows that tomorrow the exchange rate will be an even number, which can be obtained from the present rate by swapping exactly two distinct digits in it. Of all the possible values that meet these conditions, the exchange rate for tomorrow will be the maximum possible. It is guaranteed that today the exchange rate is an odd positive integer n. Help Anton to determine the exchange rate of currency you all know for tomorrow!",
+      "input": "The first line contains an odd positive integer n — the exchange rate of currency you all know for today. The length of number n's representation is within range from 2 to 10⁵, inclusive. The representation of n doesn't contain any leading zeroes.",
+      "output": "If the information about tomorrow's exchange rate is inconsistent, that is, there is no integer that meets the condition, print -1.\n\nOtherwise, print the exchange rate of currency you all know against the burle for tomorrow.…",
+      "samples": 3,
+      "tests": [
+        [
+          "527",
+          "572"
+        ],
+        [
+          "4573",
+          "3574"
+        ],
+        [
+          "1357997531",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "798B",
+      "contest_id": "798",
+      "index": "B",
+      "title": "Mike and strings",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/798/B",
+      "brief": "Find the minimum cyclic left-shifts across n equal-length strings to make all of them identical, or print -1.",
+      "story": "Mike has n strings s1, s2, ..., sn each consisting of lowercase English letters. In one move he can choose a string si, erase the first character and append it to the end of the string. For example, if he has the string \"coolmike\", in one move he can transform it into the string \"oolmikec\".\n\nNow Mike asks himself: what is minimal number of moves that he needs to do in order to make all the strings equal?",
+      "input": "The first line contains integer n (1 ≤ n ≤ 50) — the number of strings.\n\nThis is followed by n lines which contain a string each. The i-th line corresponding to string si. Lengths of strings are equal. Lengths of each string is positive and don't exceed 50.",
+      "output": "Print the minimal number of moves Mike needs in order to make all the strings equal or print -1 if there is no solution.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\nxzzwo\nzwoxz\nzzwox\nxzzwo",
+          "5"
+        ],
+        [
+          "2\nmolzv\nlzvmo",
+          "2"
+        ],
+        [
+          "3\nkc\nkc\nkc",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1029A",
+      "contest_id": "1029",
+      "index": "A",
+      "title": "Many Equal Substrings",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1029/A",
+      "brief": "Build the shortest string containing exactly k (possibly overlapping) substring occurrences of t.",
+      "story": "You are given a string t consisting of n lowercase Latin letters and an integer number k.\n\nLet's define a substring of some string s with indices from l to r as s[l … r].\n\nYour task is to construct such string s of minimum possible length that there are exactly k positions i such that s[i … i + n - 1] = t. In other words, your task is to construct such string s of minimum possible length that there are exactly k substrings of s equal to t.\n\nIt is guaranteed that the answer is always unique.",
+      "input": "The first line of the input contains two integers n and k (1 ≤ n, k ≤ 50) — the length of the string t and the number of substrings.\n\nThe second line of the input contains the string t consisting of exactly n lowercase Latin letters.",
+      "output": "Print such string s of minimum possible length that there are exactly k substrings of s equal to t.\n\nIt is guaranteed that the answer is always unique.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 4\naba",
+          "ababababa"
+        ],
+        [
+          "3 2\ncat",
+          "catcat"
+        ]
+      ]
+    },
+    {
+      "id": "1037C",
+      "contest_id": "1037",
+      "index": "C",
+      "title": "Equalize",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1037/C",
+      "brief": "Equalize binary strings a and b using bit flips (cost 1) or swaps (cost |i − j|) at minimum total cost.",
+      "story": "You are given two binary strings a and b of the same length. You can perform the following two operations on the string a:\n\n- Swap any two bits at indices i and j respectively (1 ≤ i, j ≤ n), the cost of this operation is |i - j|, that is, the absolute difference between i and j.\n- Select any arbitrary index i (1 ≤ i ≤ n) and flip (change 0 to 1 or 1 to 0) the bit at this index. The cost of this operation is 1.\n\nFind the minimum cost to make the string a equal to b. It is not allowed to modify string b.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁶) — the length of the strings a and b.\n\nThe second and third lines contain strings a and b respectively.\n\nBoth strings a and b have length n and contain only '0' and '1'.",
+      "output": "Output the minimum cost to make the string a equal to b.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n100\n001",
+          "2"
+        ],
+        [
+          "4\n0101\n0011",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "1096B",
+      "contest_id": "1096",
+      "index": "B",
+      "title": "Substring Removal",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "combinatorics",
+        "math",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1096/B",
+      "brief": "Count ways (mod 998244353) to erase one non-empty substring so all remaining characters are equal.",
+      "story": "You are given a string s of length n consisting only of lowercase Latin letters.\n\nA substring of a string is a contiguous subsequence of that string. So, string \"forces\" is substring of string \"codeforces\", but string \"coder\" is not.\n\nYour task is to calculate the number of ways to remove exactly one substring from this string in such a way that all remaining characters are equal (the number of distinct characters either zero or one).\n\nIt is guaranteed that there is at least two different characters in s.\n\nNote that you can remove the whole string and it is correct. Also note that you should remove at least one character.\n\nSince the answer can be rather large (not very large though) print it modulo 998244353.\n\nIf you are Python programmer, consider using PyPy instead of Python when you submit your code.",
+      "input": "The first line of the input contains one integer n (2 ≤ n ≤ 2 · 10⁵) — the length of the string s.\n\nThe second line of the input contains the string s of length n consisting only of lowercase Latin letters.\n\nIt is guaranteed that there is at least two different characters in s.",
+      "output": "Print one integer — the number of ways modulo 998244353 to remove exactly one substring from s in such way that all remaining characters are equal.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\nabaa",
+          "6"
+        ],
+        [
+          "7\naacdeee",
+          "6"
+        ],
+        [
+          "2\naz",
+          "3"
+        ]
+      ]
+    },
+    {
+      "id": "1178B",
+      "contest_id": "1178",
+      "index": "B",
+      "title": "WOW Factor",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1178/B",
+      "brief": "Count subsequences equal to 'wow' in a string of 'v' and 'o', where each adjacent pair 'vv' forms a 'w'.",
+      "story": "Recall that string a is a subsequence of a string b if a can be obtained from b by deletion of several (possibly zero or all) characters. For example, for the string a=\"wowwo\", the following strings are subsequences: \"wowwo\", \"wowo\", \"oo\", \"wow\", \"\", and others, but the following are not subsequences: \"owoo\", \"owwwo\", \"ooo\".\n\nThe wow factor of a string is the number of its subsequences equal to the word \"wow\". Bob wants to write a string that has a large wow factor. However, the \"w\" key on his keyboard is broken, so he types two \"v\"s instead.\n\nLittle did he realise that he may have introduced more \"w\"s than he thought. Consider for instance the string \"ww\". Bob would type it as \"vvvv\", but this string actually contains three occurrences of \"w\":\n\n- \"vvvv\"\n- \"vvvv\"\n- \"vvvv\"\n\nFor example, the wow factor of the word \"vvvovvv\" equals to four because there are four wows:…",
+      "input": "The input contains a single non-empty string s, consisting only of characters \"v\" and \"o\". The length of s is at most 10⁶.",
+      "output": "Output a single integer, the wow factor of s.",
+      "samples": 2,
+      "tests": [
+        [
+          "vvvovvv",
+          "4"
+        ],
+        [
+          "vvovooovovvovoovoovvvvovovvvov",
+          "100"
+        ]
+      ]
+    },
+    {
+      "id": "1182B",
+      "contest_id": "1182",
+      "index": "B",
+      "title": "Plus from Picture",
+      "rating": 1300,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "dfs and similar",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1182/B",
+      "brief": "Check whether all '*' cells in an h×w grid form a single strict '+' cross with four non-empty arms.",
+      "story": "You have a given picture with size w × h. Determine if the given picture has a single \"+\" shape or not. A \"+\" shape is described below:\n\n- A \"+\" shape has one center nonempty cell.\n- There should be some (at least one) consecutive non-empty cells in each direction (left, right, up, down) from the center. In other words, there should be a ray in each direction.\n- All other cells are empty.\n\nFind out if the given picture has single \"+\" shape.",
+      "input": "The first line contains two integers h and w (1 ≤ h, w ≤ 500) — the height and width of the picture.\n\nThe i-th of the next h lines contains string s_i of length w consisting \".\" and \"*\" where \".\" denotes the empty space and \"*\" denotes the non-empty space.",
+      "output": "If the given picture satisfies all conditions, print \"YES\". Otherwise, print \"NO\".\n\nYou can output each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "5 6\n......\n..*...\n.****.\n..*...\n..*...",
+          "YES"
+        ],
+        [
+          "3 5\n..*..\n****.\n.*...",
+          "NO"
+        ],
+        [
+          "7 7\n.......\n...*...\n..****.\n...*...\n...*...\n.......\n.*.....",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "518B",
+      "contest_id": "518",
+      "index": "B",
+      "title": "Tanya and Postcard",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/518/B",
+      "brief": "Match message s from newspaper letters t to maximize exact-case matches ('YAY!'), then wrong-case matches ('WHOOPS').",
+      "story": "Little Tanya decided to present her dad a postcard on his Birthday. She has already created a message — string s of length n, consisting of uppercase and lowercase English letters. Tanya can't write yet, so she found a newspaper and decided to cut out the letters and glue them into the postcard to achieve string s. The newspaper contains string t, consisting of uppercase and lowercase English letters. We know that the length of string t greater or equal to the length of the string s.\n\nThe newspaper may possibly have too few of some letters needed to make the text and too many of some other letters. That's why Tanya wants to cut some n letters out of the newspaper and make a message of length exactly n, so that it looked as much as possible like s.…",
+      "input": "The first line contains line s (1 ≤ |s| ≤ 2·10⁵), consisting of uppercase and lowercase English letters — the text of Tanya's message.\n\nThe second line contains line t (|s| ≤ |t| ≤ 2·10⁵), consisting of uppercase and lowercase English letters — the text written in the newspaper.\n\nHere |a| means the length of the string a.",
+      "output": "Print two integers separated by a space:\n\n- the first number is the number of times Tanya shouts \"YAY!\" while making the message,\n- the second number is the number of times Tanya says \"WHOOPS\" while making the message.",
+      "samples": 3,
+      "tests": [
+        [
+          "AbC\nDCbA",
+          "3 0"
+        ],
+        [
+          "ABC\nabc",
+          "0 3"
+        ],
+        [
+          "abacaba\nAbaCaBA",
+          "3 4"
+        ]
+      ]
+    },
+    {
+      "id": "525B",
+      "contest_id": "525",
+      "index": "B",
+      "title": "Pasha and String",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "math",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/525/B",
+      "brief": "Apply m symmetric segment reversals [aᵢ, |s|−aᵢ+1] to string s and print the final string.",
+      "story": "Pasha got a very beautiful string s for his birthday, the string consists of lowercase Latin letters. The letters in the string are numbered from 1 to |s| from left to right, where |s| is the length of the given string.\n\nPasha didn't like his present very much so he decided to change it. After his birthday Pasha spent m days performing the following transformations on his string — each day he chose integer ai and reversed a piece of string (a segment) from position ai to position |s| - ai + 1. It is guaranteed that 2·ai ≤ |s|.\n\nYou face the following task: determine what Pasha's string will look like after m days.",
+      "input": "The first line of the input contains Pasha's string s of length from 2 to 2·10⁵ characters, consisting of lowercase Latin letters.\n\nThe second line contains a single integer m (1 ≤ m ≤ 10⁵) — the number of days when Pasha changed his string.\n\nThe third line contains m space-separated elements ai (1 ≤ ai; 2·ai ≤ |s|) — the position from which Pasha started transforming the string on the i-th day.",
+      "output": "In the first line of the output print what Pasha's string s will look like after m days.",
+      "samples": 3,
+      "tests": [
+        [
+          "abcdef\n1\n2",
+          "aedcbf"
+        ],
+        [
+          "vwxyz\n2\n2 2",
+          "vwxyz"
+        ],
+        [
+          "abcdef\n3\n1 2 3",
+          "fbdcea"
+        ]
+      ]
+    },
+    {
+      "id": "612C",
+      "contest_id": "612",
+      "index": "C",
+      "title": "Replace To Make Regular Bracket Sequence",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "expression parsing",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/612/C",
+      "brief": "Count minimum same-type bracket replacements to make a four-kind bracket string regular, or print Impossible.",
+      "story": "You are given string s consists of opening and closing brackets of four kinds <>, {}, [], (). There are two types of brackets: opening and closing. You can replace any bracket by another of the same type. For example, you can replace < by the bracket {, but you can't replace it by ) or >.\n\nThe following definition of a regular bracket sequence is well-known, so you can be familiar with it.\n\nLet's define a regular bracket sequence (RBS). Empty string is RBS. Let s1 and s2 be a RBS then the strings <s1>s2, {s1}s2, [s1]s2, (s1)s2 are also RBS.\n\nFor example the string \"[[(){}]<>]\" is RBS, but the strings \"[)()\" and \"][()()\" are not.\n\nDetermine the least number of replaces to make the string s RBS.",
+      "input": "The only line contains a non empty string s, consisting of only opening and closing brackets of four kinds. The length of s does not exceed 10⁶.",
+      "output": "If it's impossible to get RBS from s print Impossible.\n\nOtherwise print the least number of replaces needed to get RBS from s.",
+      "samples": 3,
+      "tests": [
+        [
+          "[<}){}",
+          "2"
+        ],
+        [
+          "{()}[]",
+          "0"
+        ],
+        [
+          "]]",
+          "Impossible"
+        ]
+      ]
+    },
+    {
+      "id": "697B",
+      "contest_id": "697",
+      "index": "B",
+      "title": "Barnicle",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "implementation",
+        "math",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/697/B",
+      "brief": "Convert a scientific-notation decimal number a.deb (0 ≤ d < 10¹⁰⁰, 0 ≤ b ≤ 100) into plain decimal form.",
+      "story": "Barney is standing in a bar and starring at a pretty girl. He wants to shoot her with his heart arrow but he needs to know the distance between him and the girl to make his shot accurate.\n\nBarney asked the bar tender Carl about this distance value, but Carl was so busy talking to the customers so he wrote the distance value (it's a real number) on a napkin. The problem is that he wrote it in scientific notation. The scientific notation of some real number x is the notation of form AeB, where A is a real number and B is an integer and x = A × 10^B is true. In our case A is between 0 and 9 and B is non-negative.…",
+      "input": "The first and only line of input contains a single string of form a.deb where a, d and b are integers and e is usual character 'e' (0 ≤ a ≤ 9, 0 ≤ d < 10¹⁰⁰, 0 ≤ b ≤ 100) — the scientific notation of the desired distance value.\n\na and b contain no leading zeros and d contains no trailing zeros (but may be equal to 0). Also, b can not be non-zero if a is zero.",
+      "output": "Print the only real number x (the desired distance value) in the only line in its decimal notation.\n\nThus if x is an integer, print it's integer value without decimal part and decimal point and without leading zeroes.…",
+      "samples": 3,
+      "tests": [
+        [
+          "8.549e2",
+          "854.9"
+        ],
+        [
+          "8.549e3",
+          "8549"
+        ],
+        [
+          "0.33e0",
+          "0.33"
+        ]
+      ]
+    },
+    {
+      "id": "954B",
+      "contest_id": "954",
+      "index": "B",
+      "title": "String Typing",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/954/B",
+      "brief": "Minimize operations to type string s by appending one char per step and copying the current string once.",
+      "story": "You are given a string s consisting of n lowercase Latin letters. You have to type this string using your keyboard.\n\nInitially, you have an empty string. Until you type the whole string, you may perform the following operation:\n\n- add a character to the end of the string.\n\nBesides, at most once you may perform one additional operation: copy the string and append it to itself.\n\nFor example, if you have to type string abcabca, you can type it in 7 operations if you type all the characters one by one. However, you can type it in 5 operations if you type the string abc first and then copy it and type the last character.\n\nIf you have to type string aaaaaaaaa, the best option is to type 4 characters one by one, then copy the string, and then type the remaining character.\n\nPrint the minimum number of operations you need to type the given string.",
+      "input": "The first line of the input containing only one integer number n (1 ≤ n ≤ 100) — the length of the string you have to type. The second line containing the string s consisting of n lowercase Latin letters.",
+      "output": "Print one integer number — the minimum number of operations you need to type the given string.",
+      "samples": 2,
+      "tests": [
+        [
+          "7\nabcabca",
+          "5"
+        ],
+        [
+          "8\nabcdefgh",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "958D1",
+      "contest_id": "958",
+      "index": "D1",
+      "title": "Hyperspace Jump (easy)",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "expression parsing",
+        "math"
+      ],
+      "ms": 5000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/958/D1",
+      "brief": "Parse m jump coordinates (a+b)/c and report for each ship how many share that exact rational coordinate.",
+      "story": "The Rebel fleet is on the run. It consists of m ships currently gathered around a single planet. Just a few seconds ago, the vastly more powerful Empire fleet has appeared in the same solar system, and the Rebels will need to escape into hyperspace. In order to spread the fleet, the captain of each ship has independently come up with the coordinate to which that ship will jump. In the obsolete navigation system used by the Rebels, this coordinate is given as the value of an arithmetic expression of the form (a + b) / c.\n\nTo plan the future of the resistance movement, Princess Heidi needs to know, for each ship, how many ships are going to end up at the same coordinate after the jump. You are her only hope!",
+      "input": "The first line of the input contains a single integer m (1 ≤ m ≤ 200 000) – the number of ships. The next m lines describe one jump coordinate each, given as an arithmetic expression. An expression has the form (a+b)/c. Namely, it consists of: an opening parenthesis (, a positive integer a of up to two decimal digits, a plus sign +, a positive integer b of up to two decimal digits, a closing parenthesis ), a slash…",
+      "output": "Print a single line consisting of m space-separated integers. The i-th integer should be equal to the number of ships whose coordinate is equal to that of the i-th ship (including the i-th ship itself).",
+      "samples": 1,
+      "tests": [
+        [
+          "4\n(99+98)/97\n(26+4)/10\n(12+33)/15\n(5+1)/7",
+          "1 2 2 1"
+        ]
+      ]
+    },
+    {
+      "id": "1845C",
+      "contest_id": "1845",
+      "index": "C",
+      "title": "Strong Password",
+      "rating": 1400,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "dp",
+        "greedy",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1845/C",
+      "brief": "Decide if some m-digit password with lᵢ ≤ dᵢ ≤ rᵢ fails to appear as a subsequence of string s.",
+      "story": "Monocarp finally got the courage to register on ForceCoders. He came up with a handle but is still thinking about the password.\n\nHe wants his password to be as strong as possible, so he came up with the following criteria:\n\n- the length of the password should be exactly m;\n- the password should only consist of digits from 0 to 9;\n- the password should not appear in the password database (given as a string s) as a subsequence (not necessarily contiguous).\n\nMonocarp also came up with two strings of length m: l and r, both consisting only of digits from 0 to 9. He wants the i-th digit of his password to be between l_i and r_i, inclusive.\n\nDoes there exist a password that fits all criteria?",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 10⁴) — the number of testcases.\n\nThe first line of each testcase contains a string s (1 ≤ |s| ≤ 3 · 10⁵), consisting only of digits from 0 to 9 — the password database.\n\nThe second line contains a single integer m (1 ≤ m ≤ 10) — the required length of the password.…",
+      "output": "For each testcase, print \"YES\" if there exists a password that fits all criteria. Print \"NO\" otherwise.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n88005553535123456\n2\n50\n56\n123412341234\n3\n111\n444\n1234\n4\n4321\n4321\n459\n2\n49\n59\n00010\n2\n10\n11",
+          "YES\nNO\nYES\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "676C",
+      "contest_id": "676",
+      "index": "C",
+      "title": "Vasya and String",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "dp",
+        "strings",
+        "two pointers"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/676/C",
+      "brief": "Change at most k characters in an 'a'/'b' string to maximize the longest substring of identical letters.",
+      "story": "High school student Vasya got a string of length n as a birthday present. This string consists of letters 'a' and 'b' only. Vasya denotes beauty of the string as the maximum length of a substring (consecutive subsequence) consisting of equal letters.\n\nVasya can change no more than k characters of the original string. What is the maximum beauty of the string he can achieve?",
+      "input": "The first line of the input contains two integers n and k (1 ≤ n ≤ 100 000, 0 ≤ k ≤ n) — the length of the string and the maximum number of characters to change.\n\nThe second line contains the string, consisting of letters 'a' and 'b' only.",
+      "output": "Print the only integer — the maximum beauty of the string Vasya can achieve by changing no more than k characters.",
+      "samples": 2,
+      "tests": [
+        [
+          "4 2\nabba",
+          "4"
+        ],
+        [
+          "8 1\naabaabaa",
+          "5"
+        ]
+      ]
+    },
+    {
+      "id": "677C",
+      "contest_id": "677",
+      "index": "C",
+      "title": "Vanya and Label",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/677/C",
+      "brief": "Count pairs of base-64 words of length |s| whose bitwise AND equals s, modulo 10⁹+7.",
+      "story": "While walking down the street Vanya saw a label \"Hide&Seek\". Because he is a programmer, he used & as a bitwise AND for these two words represented as a integers in base 64 and got new word. Now Vanya thinks of some string s and wants to know the number of pairs of words of length |s| (length of s), such that their bitwise AND is equal to s. As this number can be large, output it modulo 10⁹ + 7.\n\nTo represent the string as a number in numeral system with base 64 Vanya uses the following rules:\n\n- digits from '0' to '9' correspond to integers from 0 to 9;\n- letters from 'A' to 'Z' correspond to integers from 10 to 35;\n- letters from 'a' to 'z' correspond to integers from 36 to 61;\n- letter '-' correspond to integer 62;\n- letter '_' correspond to integer 63.",
+      "input": "The only line of the input contains a single word s (1 ≤ |s| ≤ 100 000), consisting of digits, lowercase and uppercase English letters, characters '-' and '_'.",
+      "output": "Print a single integer — the number of possible pairs of words, such that their bitwise AND is equal to string s modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "z",
+          "3"
+        ],
+        [
+          "V_V",
+          "9"
+        ],
+        [
+          "Codeforces",
+          "130653412"
+        ]
+      ]
+    },
+    {
+      "id": "701C",
+      "contest_id": "701",
+      "index": "C",
+      "title": "They Are Everywhere",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "strings",
+        "two pointers"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/701/C",
+      "brief": "Find the shortest contiguous substring containing every distinct character type appearing in s.",
+      "story": "Sergei B., the young coach of Pokemons, has found the big house which consists of n flats ordered in a row from left to right. It is possible to enter each flat from the street. It is possible to go out from each flat. Also, each flat is connected with the flat to the left and the flat to the right. Flat number 1 is only connected with the flat number 2 and the flat number n is only connected with the flat number n - 1.\n\nThere is exactly one Pokemon of some type in each of these flats. Sergei B. asked residents of the house to let him enter their flats in order to catch Pokemons. After consulting the residents of the house decided to let Sergei B. enter one flat from the street, visit several flats and then go out from some flat. But they won't let him visit the same flat more than once.…",
+      "input": "The first line contains the integer n (1 ≤ n ≤ 100 000) — the number of flats in the house.\n\nThe second line contains the row s with the length n, it consists of uppercase and lowercase letters of English alphabet, the i-th letter equals the type of Pokemon, which is in the flat number i.",
+      "output": "Print the minimum number of flats which Sergei B. should visit in order to catch Pokemons of all types which there are in the house.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\nAaA",
+          "2"
+        ],
+        [
+          "7\nbcAAcbc",
+          "3"
+        ],
+        [
+          "6\naaBCCe",
+          "5"
+        ]
+      ]
+    },
+    {
+      "id": "940C",
+      "contest_id": "940",
+      "index": "C",
+      "title": "Phone Numbers",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/940/C",
+      "brief": "Find the lexicographically smallest string t of length k using letters of s with t > s.",
+      "story": "And where the are the phone numbers?\n\nYou are given a string s consisting of lowercase English letters and an integer k. Find the lexicographically smallest string t of length k, such that its set of letters is a subset of the set of letters of s and s is lexicographically smaller than t.\n\nIt's guaranteed that the answer exists.\n\nNote that the set of letters is a set, not a multiset. For example, the set of letters of abadaba is {a, b, d}.\n\nString p is lexicographically smaller than string q, if p is a prefix of q, is not equal to q or there exists i, such that pi < qi and for all j < i it is satisfied that pj = qj. For example, abc is lexicographically smaller than abcd , abd is lexicographically smaller than abec, afa is not lexicographically smaller than ab and a is not lexicographically smaller than a.",
+      "input": "The first line of input contains two space separated integers n and k (1 ≤ n, k ≤ 100 000) — the length of s and the required length of t.\n\nThe second line of input contains the string s consisting of n lowercase English letters.",
+      "output": "Output the string t conforming to the requirements above.\n\nIt's guaranteed that the answer exists.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3\nabc",
+          "aca"
+        ],
+        [
+          "3 2\nabc",
+          "ac"
+        ],
+        [
+          "3 3\nayy",
+          "yaa"
+        ]
+      ]
+    },
+    {
+      "id": "1102D",
+      "contest_id": "1102",
+      "index": "D",
+      "title": "Balanced Ternary String",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1102/D",
+      "brief": "Make a ternary string have equal counts of '0', '1', '2' with minimum edits, breaking ties lexicographically.",
+      "story": "You are given a string s consisting of exactly n characters, and each character is either '0', '1' or '2'. Such strings are called ternary strings.\n\nYour task is to replace minimum number of characters in this string with other characters to obtain a balanced ternary string (balanced ternary string is a ternary string such that the number of characters '0' in this string is equal to the number of characters '1', and the number of characters '1' (and '0' obviously) is equal to the number of characters '2').\n\nAmong all possible balanced ternary strings you have to obtain the lexicographically (alphabetically) smallest.\n\nNote that you can neither remove characters from the string nor add characters to the string. Also note that you can replace the given characters only with characters '0', '1' and '2'.\n\nIt is guaranteed that the answer exists.",
+      "input": "The first line of the input contains one integer n (3 ≤ n ≤ 3 · 10⁵, n is divisible by 3) — the number of characters in s.\n\nThe second line contains the string s consisting of exactly n characters '0', '1' and '2'.",
+      "output": "Print one string — the lexicographically (alphabetically) smallest balanced ternary string which can be obtained from the given one with minimum number of replacements.\n\nBecause n is divisible by 3 it is obvious that the answer exists. And it is obvious that there is only one possible answer.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n121",
+          "021"
+        ],
+        [
+          "6\n000000",
+          "001122"
+        ],
+        [
+          "6\n211200",
+          "211200"
+        ]
+      ]
+    },
+    {
+      "id": "1181B",
+      "contest_id": "1181",
+      "index": "B",
+      "title": "Split a Number",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1181/B",
+      "brief": "Split an l-digit integer into two positive parts without leading zeros to minimize their decimal sum.",
+      "story": "Dima worked all day and wrote down on a long paper strip his favorite number n consisting of l digits. Unfortunately, the strip turned out to be so long that it didn't fit in the Dima's bookshelf.\n\nTo solve the issue, Dima decided to split the strip into two non-empty parts so that each of them contains a positive integer without leading zeros. After that he will compute the sum of the two integers and write it down on a new strip.\n\nDima wants the resulting integer to be as small as possible, because it increases the chances that the sum will fit it in the bookshelf. Help Dima decide what is the minimum sum he can obtain.",
+      "input": "The first line contains a single integer l (2 ≤ l ≤ 100 000) — the length of the Dima's favorite number.\n\nThe second line contains the positive integer n initially written on the strip: the Dima's favorite number.\n\nThe integer n consists of exactly l digits and it does not contain leading zeros. Dima guarantees, that there is at least one valid way to split the strip.",
+      "output": "Print a single integer — the smallest number Dima can obtain.",
+      "samples": 2,
+      "tests": [
+        [
+          "7\n1234567",
+          "1801"
+        ],
+        [
+          "3\n101",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "1307C",
+      "contest_id": "1307",
+      "index": "C",
+      "title": "Cow and Message",
+      "rating": 1500,
+      "tier": "Journeyman 1200–1500",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "dp",
+        "math",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1307/C",
+      "brief": "Find the maximum occurrence count of any subsequence whose indices form an arithmetic progression.",
+      "story": "Bessie the cow has just intercepted a text that Farmer John sent to Burger Queen! However, Bessie is sure that there is a secret message hidden inside.\n\nThe text is a string s of lowercase Latin letters. She considers a string t as hidden in string s if t exists as a subsequence of s whose indices form an arithmetic progression. For example, the string aab is hidden in string aaabb because it occurs at indices 1, 3, and 5, which form an arithmetic progression with a common difference of 2. Bessie thinks that any hidden string that occurs the most times is the secret message. Two occurrences of a subsequence of S are distinct if the sets of indices are different. Help her find the number of occurrences of the secret message!…",
+      "input": "The first line contains a string s of lowercase Latin letters (1 ≤ |s| ≤ 10⁵) — the text that Bessie intercepted.",
+      "output": "Output a single integer — the number of occurrences of the secret message.",
+      "samples": 3,
+      "tests": [
+        [
+          "aaabb",
+          "6"
+        ],
+        [
+          "usaco",
+          "1"
+        ],
+        [
+          "lol",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "600A",
+      "contest_id": "600",
+      "index": "A",
+      "title": "Extract Numbers",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/600/A",
+      "brief": "Split s on ',' and ';' into canonical non-negative integers without leading zeros and all remaining tokens.",
+      "story": "You are given string s. Let's call word any largest sequence of consecutive symbols without symbols ',' (comma) and ';' (semicolon). For example, there are four words in string \"aba,123;1a;0\": \"aba\", \"123\", \"1a\", \"0\". A word can be empty: for example, the string s=\";;\" contains three empty words separated by ';'.\n\nYou should find all words in the given string that are nonnegative INTEGER numbers without leading zeroes and build by them new string a. String a should contain all words that are numbers separating them by ',' (the order of numbers should remain the same as in the string s). By all other words you should build string b in the same way (the order of numbers should remain the same as in the string s).\n\nHere strings \"101\", \"0\" are INTEGER numbers, but \"01\" and \"1.0\" are not.…",
+      "input": "The only line of input contains the string s (1 ≤ |s| ≤ 10⁵). The string contains only symbols '.' (ASCII 46), ',' (ASCII 44), ';' (ASCII 59), digits, lowercase and uppercase latin letters.",
+      "output": "Print the string a to the first line and string b to the second line. Each string should be surrounded by quotes (ASCII 34).\n\nIf there are no words that are numbers print dash (ASCII 45) on the first line. If all words are numbers print dash on the second line.",
+      "samples": 3,
+      "tests": [
+        [
+          "aba,123;1a;0",
+          "\"123,0\"\n\"aba,1a\""
+        ],
+        [
+          "1;;01,a0,",
+          "\"1\"\n\",01,a0,\""
+        ],
+        [
+          "1",
+          "\"1\"\n-"
+        ]
+      ]
+    },
+    {
+      "id": "691B",
+      "contest_id": "691",
+      "index": "B",
+      "title": "s-palindrome",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/691/B",
+      "brief": "Check if string s is an 's-palindrome' whose reversed second half visually mirrors its first half.",
+      "story": "Let's call a string \"s-palindrome\" if it is symmetric about the middle of the string. For example, the string \"oHo\" is \"s-palindrome\", but the string \"aa\" is not. The string \"aa\" is not \"s-palindrome\", because the second half of it is not a mirror reflection of the first half.\n\nEnglish alphabet\n\nYou are given a string s. Check if the string is \"s-palindrome\".",
+      "input": "The only line contains the string s (1 ≤ |s| ≤ 1000) which consists of only English letters.",
+      "output": "Print \"TAK\" if the string s is \"s-palindrome\" and \"NIE\" otherwise.",
+      "samples": 3,
+      "tests": [
+        [
+          "oXoxoXo",
+          "TAK"
+        ],
+        [
+          "bod",
+          "TAK"
+        ],
+        [
+          "ER",
+          "NIE"
+        ]
+      ]
+    },
+    {
+      "id": "832B",
+      "contest_id": "832",
+      "index": "B",
+      "title": "Petya and Exam",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/832/B",
+      "brief": "Answer n queries checking if each word matches a pattern with '?' (good letter) and one '*' (bad letters).",
+      "story": "It's hard times now. Today Petya needs to score 100 points on Informatics exam. The tasks seem easy to Petya, but he thinks he lacks time to finish them all, so he asks you to help with one..\n\nThere is a glob pattern in the statements (a string consisting of lowercase English letters, characters \"?\" and \"*\"). It is known that character \"*\" occurs no more than once in the pattern.\n\nAlso, n query strings are given, it is required to determine for each of them if the pattern matches it or not.\n\nEverything seemed easy to Petya, but then he discovered that the special pattern characters differ from their usual meaning.…",
+      "input": "The first line contains a string with length from 1 to 26 consisting of distinct lowercase English letters. These letters are good letters, all the others are bad.\n\nThe second line contains the pattern — a string s of lowercase English letters, characters \"?\" and \"*\" (1 ≤ |s| ≤ 10⁵). It is guaranteed that character \"*\" occurs in s no more than once.…",
+      "output": "Print n lines: in the i-th of them print \"YES\" if the pattern matches the i-th query string, and \"NO\" otherwise.\n\nYou can choose the case (lower or upper) for each letter arbitrary.",
+      "samples": 2,
+      "tests": [
+        [
+          "ab\na?a\n2\naaa\naab",
+          "YES\nNO"
+        ],
+        [
+          "abc\na?a?a*\n4\nabacaba\nabaca\napapa\naaaaax",
+          "NO\nYES\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "904C",
+      "contest_id": "904",
+      "index": "C",
+      "title": "Shockers",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/904/C",
+      "brief": "Count avoidable electric shocks occurring after the secret letter is already uniquely deduced.",
+      "story": "Valentin participates in a show called \"Shockers\". The rules are quite easy: jury selects one letter which Valentin doesn't know. He should make a small speech, but every time he pronounces a word that contains the selected letter, he receives an electric shock. He can make guesses which letter is selected, but for each incorrect guess he receives an electric shock too. The show ends when Valentin guesses the selected letter correctly.\n\nValentin can't keep in mind everything, so he could guess the selected letter much later than it can be uniquely determined and get excessive electric shocks. Excessive electric shocks are those which Valentin got after the moment the selected letter can be uniquely determined. You should find out the number of excessive electric shocks.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁵) — the number of actions Valentin did.\n\nThe next n lines contain descriptions of his actions, each line contains description of one action. Each action can be of one of three types:…",
+      "output": "Output a single integer — the number of electric shocks that Valentin could have avoided if he had told the selected letter just after it became uniquely determined.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\n! abc\n. ad\n. b\n! cd\n? c",
+          "1"
+        ],
+        [
+          "8\n! hello\n! codeforces\n? c\n. o\n? d\n? h\n. l\n? e",
+          "2"
+        ],
+        [
+          "7\n! ababahalamaha\n? a\n? b\n? a\n? b\n? a\n? h",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1045I",
+      "contest_id": "1045",
+      "index": "I",
+      "title": "Palindrome Pairs",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "hashing",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1045/I",
+      "brief": "Count unordered pairs of strings whose concatenation can be rearranged into a palindrome.",
+      "story": "After learning a lot about space exploration, a little girl named Ana wants to change the subject.\n\nAna is a girl who loves palindromes (string that can be read the same backwards as forward). She has learned how to check for a given string whether it's a palindrome or not, but soon she grew tired of this problem, so she came up with a more interesting one and she needs your help to solve it:\n\nYou are given an array of strings which consist of only small letters of the alphabet. Your task is to find how many palindrome pairs are there in the array. A palindrome pair is a pair of strings such that the following condition holds: at least one permutation of the concatenation of the two strings is a palindrome.…",
+      "input": "The first line contains a positive integer N (1 ≤ N ≤ 100 000), representing the length of the input array.\n\nEach of the next N lines contains a string (consisting of lowercase English letters from 'a' to 'z') — an element of the input array.\n\nThe total number of characters in the input array will be less than 1 000 000.",
+      "output": "Output one number, representing how many palindrome pairs there are in the array.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\naa\nbb\ncd",
+          "1"
+        ],
+        [
+          "6\naab\nabcac\ndffe\ned\naa\naade",
+          "6"
+        ]
+      ]
+    },
+    {
+      "id": "1175B",
+      "contest_id": "1175",
+      "index": "B",
+      "title": "Catch Overflow!",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "expression parsing",
+        "implementation"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1175/B",
+      "brief": "Evaluate nested 'for n' / 'end' / 'add' commands starting from x=0, reporting OVERFLOW!!! if x ≥ 2³².",
+      "story": "You are given a function f written in some basic language. The function accepts an integer value, which is immediately written into some variable x. x is an integer variable and can be assigned values from 0 to 2³²-1. The function contains three types of commands:\n\n- for n — for loop;\n- end — every command between \"for n\" and corresponding \"end\" is executed n times;\n- add — adds 1 to x.\n\nAfter the execution of these commands, value of x is returned.\n\nEvery \"for n\" is matched with \"end\", thus the function is guaranteed to be valid. \"for n\" can be immediately followed by \"end\".\"add\" command can be outside of any for loops.\n\nNotice that \"add\" commands might overflow the value of x! It means that the value of x becomes greater than 2³²-1 after some \"add\" command.\n\nNow you run f(0) and wonder if the resulting value of x is correct or some overflow made it incorrect.…",
+      "input": "The first line contains a single integer l (1 ≤ l ≤ 10⁵) — the number of lines in the function.\n\nEach of the next l lines contains a single command of one of three types:\n\n- for n (1 ≤ n ≤ 100) — for loop;\n- end — every command between \"for n\" and corresponding \"end\" is executed n times;\n- add — adds 1 to x.",
+      "output": "If overflow happened during execution of f(0), then output \"OVERFLOW!!!\", otherwise print the resulting value of x.",
+      "samples": 3,
+      "tests": [
+        [
+          "9\nadd\nfor 43\nend\nfor 10\nfor 15\nadd\nend\nadd\nend",
+          "161"
+        ],
+        [
+          "2\nfor 62\nend",
+          "0"
+        ],
+        [
+          "11\nfor 100\nfor 100\nfor 100\nfor 100\nfor 100\nadd\nend\nend\nend\nend\nend",
+          "OVERFLOW!!!"
+        ]
+      ]
+    },
+    {
+      "id": "1321C",
+      "contest_id": "1321",
+      "index": "C",
+      "title": "Remove Adjacent",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "constructive algorithms",
+        "greedy",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1321/C",
+      "brief": "Maximize removals from string s when a letter may be deleted only if adjacent to its previous alphabet letter.",
+      "story": "You are given a string s consisting of lowercase Latin letters. Let the length of s be |s|. You may perform several operations on this string.\n\nIn one operation, you can choose some index i and remove the i-th character of s (s_i) if at least one of its adjacent characters is the previous letter in the Latin alphabet for s_i. For example, the previous letter for b is a, the previous letter for s is r, the letter a has no previous letters. Note that after each removal the length of the string decreases by one. So, the index i should satisfy the condition 1 ≤ i ≤ |s| during each operation.\n\nFor the character s_i adjacent characters are s[i-1] and s[i+1]. The first and the last characters of s both have only one adjacent character (unless |s| = 1).\n\nConsider the following example. Let s= bacabcab.…",
+      "input": "The first line of the input contains one integer |s| (1 ≤ |s| ≤ 100) — the length of s.\n\nThe second line of the input contains one string s consisting of |s| lowercase Latin letters.",
+      "output": "Print one integer — the maximum possible number of characters you can remove if you choose the sequence of moves optimally.",
+      "samples": 3,
+      "tests": [
+        [
+          "8\nbacabcab",
+          "4"
+        ],
+        [
+          "4\nbcda",
+          "3"
+        ],
+        [
+          "6\nabbbbb",
+          "5"
+        ]
+      ]
+    },
+    {
+      "id": "1537E1",
+      "contest_id": "1537",
+      "index": "E1",
+      "title": "Erase and Extend (Easy Version)",
+      "rating": 1600,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "brute force",
+        "dp",
+        "greedy"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1537/E1",
+      "brief": "Find the lexicographically smallest length-k string formed by truncating s from the right and doubling it.",
+      "story": "This is the easy version of the problem. The only difference is the constraints on n and k. You can make hacks only if all versions of the problem are solved.\n\nYou have a string s, and you can do two types of operations on it:\n\n- Delete the last character of the string.\n- Duplicate the string: s:=s+s, where + denotes concatenation.\n\nYou can use each operation any number of times (possibly none).\n\nYour task is to find the lexicographically smallest string of length exactly k that can be obtained by doing these operations on string s.\n\nA string a is lexicographically smaller than a string b if and only if one of the following holds:\n\n- a is a prefix of b, but a≠ b;\n- In the first position where a and b differ, the string a has a letter that appears earlier in the alphabet than the corresponding letter in b.",
+      "input": "The first line contains two integers n, k (1 ≤ n, k ≤ 5000) — the length of the original string s and the length of the desired string.\n\nThe second line contains the string s, consisting of n lowercase English letters.",
+      "output": "Print the lexicographically smallest string of length k that can be obtained by doing the operations on string s.",
+      "samples": 2,
+      "tests": [
+        [
+          "8 16\ndbcadabc",
+          "dbcadabcdbcadabc"
+        ],
+        [
+          "4 5\nabcd",
+          "aaaaa"
+        ]
+      ]
+    },
+    {
+      "id": "490C",
+      "contest_id": "490",
+      "index": "C",
+      "title": "Hacking Cypher",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "math",
+        "number theory",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/490/C",
+      "brief": "Cut an up-to-10⁶-digit key into two positive parts (no leading zeros) divisible by a and b respectively.",
+      "story": "Polycarpus participates in a competition for hacking into a new secure messenger. He's almost won.\n\nHaving carefully studied the interaction protocol, Polycarpus came to the conclusion that the secret key can be obtained if he properly cuts the public key of the application into two parts. The public key is a long integer which may consist of even a million digits!\n\nPolycarpus needs to find such a way to cut the public key into two nonempty parts, that the first (left) part is divisible by a as a separate number, and the second (right) part is divisible by b as a separate number. Both parts should be positive integers that have no leading zeros. Polycarpus knows values a and b.\n\nHelp Polycarpus and find any suitable method to cut the public key.",
+      "input": "The first line of the input contains the public key of the messenger — an integer without leading zeroes, its length is in range from 1 to 10⁶ digits. The second line contains a pair of space-separated positive integers a, b (1 ≤ a, b ≤ 108).",
+      "output": "In the first line print \"YES\" (without the quotes), if the method satisfying conditions above exists. In this case, next print two lines — the left and right parts after the cut. These two parts, being concatenated, must be exactly identical to the public key.…",
+      "samples": 3,
+      "tests": [
+        [
+          "116401024\n97 1024",
+          "YES\n11640\n1024"
+        ],
+        [
+          "284254589153928171911281811000\n1009 1000",
+          "YES\n2842545891539\n28171911281811000"
+        ],
+        [
+          "120\n12 1",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "559B",
+      "contest_id": "559",
+      "index": "B",
+      "title": "Equivalent Strings",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "divide and conquer",
+        "hashing",
+        "sortings",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/559/B",
+      "brief": "Check if two equal-length strings are recursively equivalent under optional swapping of their halves.",
+      "story": "Today on a lecture about strings Gerald learned a new definition of string equivalency. Two strings a and b of equal length are called equivalent in one of the two cases:\n\n1. They are equal.\n2. If we split string a into two halves of the same size a1 and a2, and string b into two halves of the same size b1 and b2, then one of the following is correct: a1 is equivalent to b1, and a2 is equivalent to b2 a1 is equivalent to b2, and a2 is equivalent to b1\n\nAs a home task, the teacher gave two strings to his students and asked to determine if they are equivalent.\n\nGerald has already completed this home task. Now it's your turn!",
+      "input": "The first two lines of the input contain two strings given by the teacher. Each of them has the length from 1 to 200 000 and consists of lowercase English letters. The strings have the same length.",
+      "output": "Print \"YES\" (without the quotes), if these two strings are equivalent, and \"NO\" (without the quotes) otherwise.",
+      "samples": 2,
+      "tests": [
+        [
+          "aaba\nabaa",
+          "YES"
+        ],
+        [
+          "aabb\nabab",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "632C",
+      "contest_id": "632",
+      "index": "C",
+      "title": "The Smallest String Concatenation",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "sortings",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/632/C",
+      "brief": "Order n strings to make their concatenation lexicographically smallest.",
+      "story": "You're given a list of n strings a1, a2, ..., an. You'd like to concatenate them together in some order such that the resulting string would be lexicographically smallest.\n\nGiven the list of strings, output the lexicographically smallest concatenation.",
+      "input": "The first line contains integer n — the number of strings (1 ≤ n ≤ 5·10⁴).\n\nEach of the next n lines contains one string ai (1 ≤ |ai| ≤ 50) consisting of only lowercase English letters. The sum of string lengths will not exceed 5·10⁴.",
+      "output": "Print the only string a — the lexicographically smallest string concatenation.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\nabba\nabacaba\nbcd\ner",
+          "abacabaabbabcder"
+        ],
+        [
+          "5\nx\nxx\nxxa\nxxaa\nxxaaa",
+          "xxaaaxxaaxxaxxx"
+        ],
+        [
+          "3\nc\ncb\ncba",
+          "cbacbc"
+        ]
+      ]
+    },
+    {
+      "id": "797C",
+      "contest_id": "797",
+      "index": "C",
+      "title": "Minimal string",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/797/C",
+      "brief": "Transfer chars from s through stack t into u to make u lexicographically smallest once s and t empty.",
+      "story": "Petya recieved a gift of a string s with length up to 10⁵ characters for his birthday. He took two more empty strings t and u and decided to play a game. This game has two possible moves:\n\n- Extract the first character of s and append t with this character.\n- Extract the last character of t and append u with this character.\n\nPetya wants to get strings s and t empty and string u lexicographically minimal.\n\nYou should write a program that will help Petya win the game.",
+      "input": "First line contains non-empty string s (1 ≤ |s| ≤ 10⁵), consisting of lowercase English letters.",
+      "output": "Print resulting string u.",
+      "samples": 2,
+      "tests": [
+        [
+          "cab",
+          "abc"
+        ],
+        [
+          "acdb",
+          "abdc"
+        ]
+      ]
+    },
+    {
+      "id": "827A",
+      "contest_id": "827",
+      "index": "A",
+      "title": "String Reconstruction",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "greedy",
+        "sortings",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/827/A",
+      "brief": "Reconstruct the lexicographically smallest string satisfying n lists of required substring positions.",
+      "story": "Ivan had string s consisting of small English letters. However, his friend Julia decided to make fun of him and hid the string s. Ivan preferred making a new string to finding the old one.\n\nIvan knows some information about the string s. Namely, he remembers, that string ti occurs in string s at least ki times or more, he also remembers exactly ki positions where the string ti occurs in string s: these positions are xi, 1, xi, 2, ..., xi, ki. He remembers n such strings ti.\n\nYou are to reconstruct lexicographically minimal string s such that it fits all the information Ivan remembers. Strings ti and string s consist of small English letters only.",
+      "input": "The first line contains single integer n (1 ≤ n ≤ 10⁵) — the number of strings Ivan remembers.\n\nThe next n lines contain information about the strings. The i-th of these lines contains non-empty string ti, then positive integer ki, which equal to the number of times the string ti occurs in string s, and then ki distinct positive integers xi, 1, xi, 2, ..., xi, ki in increasing order — positions, in which…",
+      "output": "Print lexicographically minimal string that fits all the information Ivan remembers.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\na 4 1 3 5 7\nab 2 1 5\nca 1 4",
+          "abacaba"
+        ],
+        [
+          "1\na 1 3",
+          "aaa"
+        ],
+        [
+          "3\nab 1 1\naba 1 3\nab 2 3 5",
+          "ababab"
+        ]
+      ]
+    },
+    {
+      "id": "1153C",
+      "contest_id": "1153",
+      "index": "C",
+      "title": "Serval and Parenthesis Sequence",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1153/C",
+      "brief": "Fill '?' in a bracket string so no proper non-empty prefix is balanced while the whole string is valid.",
+      "story": "Serval soon said goodbye to Japari kindergarten, and began his life in Japari Primary School.\n\nIn his favorite math class, the teacher taught him the following interesting definitions.\n\nA parenthesis sequence is a string, containing only characters \"(\" and \")\".\n\nA correct parenthesis sequence is a parenthesis sequence that can be transformed into a correct arithmetic expression by inserting characters \"1\" and \"+\" between the original characters of the sequence. For example, parenthesis sequences \"()()\", \"(())\" are correct (the resulting expressions are: \"(1+1)+(1+1)\", \"((1+1)+1)\"), while \")(\" and \")\" are not. Note that the empty string is a correct parenthesis sequence by definition.…",
+      "input": "The first line contains a single integer |s| (1≤ |s|≤ 3 · 10⁵), the length of the string.\n\nThe second line contains a string s, containing only \"(\", \")\" and \"?\".",
+      "output": "A single line contains a string representing the answer.\n\nIf there are many solutions, any of them is acceptable.\n\nIf there is no answer, print a single line containing \":(\" (without the quotes).",
+      "samples": 2,
+      "tests": [
+        [
+          "6\n(?????",
+          "(()())"
+        ],
+        [
+          "10\n(???(???(?",
+          ":("
+        ]
+      ]
+    },
+    {
+      "id": "1219C",
+      "contest_id": "1219",
+      "index": "C",
+      "title": "Periodic integer number",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1219/C",
+      "brief": "Find the smallest periodic integer with period length L strictly greater than A (up to 10¹⁰⁰⁰⁰⁰).",
+      "story": "Alice became interested in periods of integer numbers. We say positive X integer number is periodic with length L if there exists positive integer number P with L digits such that X can be written as PPPP…P. For example:\n\nX = 123123123 is periodic number with length L = 3 and L = 9\n\nX = 42424242 is periodic number with length L = 2,L = 4 and L = 8\n\nX = 12345 is periodic number with length L = 5\n\nFor given positive period length L and positive integer number A, Alice wants to find smallest integer number X strictly greater than A that is periodic with length L.",
+      "input": "First line contains one positive integer number L (1 ≤ L ≤ 10⁵) representing length of the period. Second line contains one positive integer number A (1 ≤ A ≤ 10^(100 000)).",
+      "output": "One positive integer number representing smallest positive number that is periodic with length L and is greater than A.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\n123456",
+          "124124"
+        ],
+        [
+          "3\n12345",
+          "100100"
+        ]
+      ]
+    },
+    {
+      "id": "1268A",
+      "contest_id": "1268",
+      "index": "A",
+      "title": "Long Beautiful Integer",
+      "rating": 1700,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1268/A",
+      "brief": "Find the smallest integer y ≥ x (with at least n digits) satisfying bᵢ = bᵢ₊ₖ for all valid indices i.",
+      "story": "You are given an integer x of n digits a_1, a_2, …, a_n, which make up its decimal notation in order from left to right.\n\nAlso, you are given a positive integer k < n.\n\nLet's call integer b_1, b_2, …, b_m beautiful if b_i = b[i+k] for each i, such that 1 ≤ i ≤ m - k.\n\nYou need to find the smallest beautiful integer y, such that y ≥ x.",
+      "input": "The first line of input contains two integers n, k (2 ≤ n ≤ 200 000, 1 ≤ k < n): the number of digits in x and k.\n\nThe next line of input contains n digits a_1, a_2, …, a_n (a_1 ≠ 0, 0 ≤ a_i ≤ 9): digits of x.",
+      "output": "In the first line print one integer m: the number of digits in y.\n\nIn the next line print m digits b_1, b_2, …, b_m (b_1 ≠ 0, 0 ≤ b_i ≤ 9): digits of y.",
+      "samples": 2,
+      "tests": [
+        [
+          "3 2\n353",
+          "3\n353"
+        ],
+        [
+          "4 2\n1234",
+          "4\n1313"
+        ]
+      ]
+    },
+    {
+      "id": "600C",
+      "contest_id": "600",
+      "index": "C",
+      "title": "Make Palindrome",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "greedy",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/600/C",
+      "brief": "Apply the minimum character edits so s can be permuted into the lexicographically smallest palindrome.",
+      "story": "A string is called palindrome if it reads the same from left to right and from right to left. For example \"kazak\", \"oo\", \"r\" and \"mikhailrubinchikkihcniburliahkim\" are palindroms, but strings \"abb\" and \"ij\" are not.\n\nYou are given string s consisting of lowercase Latin letters. At once you can choose any position in the string and change letter in that position to any other lowercase letter. So after each changing the length of the string doesn't change. At first you can change some letters in s. Then you can permute the order of letters as you want. Permutation doesn't count as changes.\n\nYou should obtain palindrome with the minimal number of changes. If there are several ways to do that you should get the lexicographically (alphabetically) smallest palindrome. So firstly you should minimize the number of changes and then minimize the palindrome lexicographically.",
+      "input": "The only line contains string s (1 ≤ |s| ≤ 2·10⁵) consisting of only lowercase Latin letters.",
+      "output": "Print the lexicographically smallest palindrome that can be obtained with the minimal number of changes.",
+      "samples": 2,
+      "tests": [
+        [
+          "aabc",
+          "abba"
+        ],
+        [
+          "aabcd",
+          "abcba"
+        ]
+      ]
+    },
+    {
+      "id": "691C",
+      "contest_id": "691",
+      "index": "C",
+      "title": "Exponential notation",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "implementation",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/691/C",
+      "brief": "Format a positive decimal string (up to 10⁶ chars) in normalized scientific notation aEb.",
+      "story": "You are given a positive decimal number x.\n\nYour task is to convert it to the \"simple exponential notation\".\n\nLet x = a·10^b, where 1 ≤ a < 10, then in general case the \"simple exponential notation\" looks like \"aEb\". If b equals to zero, the part \"Eb\" should be skipped. If a is an integer, it should be written without decimal point. Also there should not be extra zeroes in a and b.",
+      "input": "The only line contains the positive decimal number x. The length of the line will not exceed 10⁶. Note that you are given too large number, so you can't use standard built-in data types \"float\", \"double\" and other.",
+      "output": "Print the only line — the \"simple exponential notation\" of the given number x.",
+      "samples": 3,
+      "tests": [
+        [
+          "16",
+          "1.6E1"
+        ],
+        [
+          "01.23400",
+          "1.234"
+        ],
+        [
+          ".100",
+          "1E-1"
+        ]
+      ]
+    },
+    {
+      "id": "778B",
+      "contest_id": "778",
+      "index": "B",
+      "title": "Bitwise Formula",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "dfs and similar",
+        "expression parsing"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/778/B",
+      "brief": "Given n m-bit bitwise assignments using variable '?', find the m-bit inputs minimizing and maximizing their sum.",
+      "story": "Bob recently read about bitwise operations used in computers: AND, OR and XOR. He have studied their properties and invented a new game.\n\nInitially, Bob chooses integer m, bit depth of the game, which means that all numbers in the game will consist of m bits. Then he asks Peter to choose some m-bit number. After that, Bob computes the values of n variables. Each variable is assigned either a constant m-bit number or result of bitwise operation. Operands of the operation may be either variables defined before, or the number, chosen by Peter. After that, Peter's score equals to the sum of all variable values.\n\nBob wants to know, what number Peter needs to choose to get the minimum possible score, and what number he needs to choose to get the maximum possible score. In both cases, if there are several ways to get the same score, find the minimum number, which he can choose.",
+      "input": "The first line contains two integers n and m, the number of variables and bit depth, respectively (1 ≤ n ≤ 5000; 1 ≤ m ≤ 1000).\n\nThe following n lines contain descriptions of the variables. Each line describes exactly one variable. Description has the following format: name of a new variable, space, sign \":=\", space, followed by one of:…",
+      "output": "In the first line output the minimum number that should be chosen by Peter, to make the sum of all variable values minimum possible, in the second line output the minimum number that should be chosen by Peter, to make the sum of all variable values maximum possible.…",
+      "samples": 2,
+      "tests": [
+        [
+          "3 3\na := 101\nb := 011\nc := ? XOR b",
+          "011\n100"
+        ],
+        [
+          "5 1\na := 1\nbb := 0\ncx := ? OR a\nd := ? XOR ?\ne := d AND bb",
+          "0\n0"
+        ]
+      ]
+    },
+    {
+      "id": "1109B",
+      "contest_id": "1109",
+      "index": "B",
+      "title": "Sasha and One More Name",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "hashing",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1109/B",
+      "brief": "Find the minimum cuts to rearrange palindrome s into a different palindrome, or print Impossible.",
+      "story": "Reading books is one of Sasha's passions. Once while he was reading one book, he became acquainted with an unusual character. The character told about himself like that: \"Many are my names in many countries. Mithrandir among the Elves, Tharkûn to the Dwarves, Olórin I was in my youth in the West that is forgotten, in the South Incánus, in the North Gandalf; to the East I go not.\"\n\nAnd at that moment Sasha thought, how would that character be called in the East? In the East all names are palindromes. A string is a palindrome if it reads the same backward as forward. For example, such strings as \"kazak\", \"oo\" and \"r\" are palindromes, but strings \"abb\" and \"ij\" are not.…",
+      "input": "The first line contains one string s (1 ≤ |s| ≤ 5 000) — the initial name, which consists only of lowercase Latin letters. It is guaranteed that s is a palindrome.",
+      "output": "Print one integer k — the minimum number of cuts needed to get a new name, or \"Impossible\" (without quotes).",
+      "samples": 3,
+      "tests": [
+        [
+          "nolon",
+          "2"
+        ],
+        [
+          "otto",
+          "1"
+        ],
+        [
+          "qqqq",
+          "Impossible"
+        ]
+      ]
+    },
+    {
+      "id": "1290B",
+      "contest_id": "1290",
+      "index": "B",
+      "title": "Irreducible Anagrams",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "constructive algorithms",
+        "data structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1290/B",
+      "brief": "Answer q queries asking whether substring s[l..r] has at least one irreducible anagram.",
+      "story": "Let's call two strings s and t anagrams of each other if it is possible to rearrange symbols in the string s to get a string, equal to t.\n\nLet's consider two strings s and t which are anagrams of each other. We say that t is a reducible anagram of s if there exists an integer k ≥ 2 and 2k non-empty strings s_1, t_1, s_2, t_2, …, s_k, t_k that satisfy the following conditions:\n\n1. If we write the strings s_1, s_2, …, s_k in order, the resulting string will be equal to s;\n2. If we write the strings t_1, t_2, …, t_k in order, the resulting string will be equal to t;\n3. For all integers i between 1 and k inclusive, s_i and t_i are anagrams of each other.\n\nIf such strings don't exist, then t is said to be an irreducible anagram of s. Note that these notions are only defined when s and t are anagrams of each other.…",
+      "input": "The first line contains a string s, consisting of lowercase English characters (1 ≤ |s| ≤ 2 · 10⁵).\n\nThe second line contains a single integer q (1 ≤ q ≤ 10⁵) — the number of queries.\n\nEach of the following q lines contain two integers l and r (1 ≤ l ≤ r ≤ |s|), representing a query for the substring of s formed by characters from the l-th to the r-th.",
+      "output": "For each query, print a single line containing \"Yes\" (without quotes) if the corresponding substring has at least one irreducible anagram, and a single line containing \"No\" (without quotes) otherwise.",
+      "samples": 2,
+      "tests": [
+        [
+          "aaaaa\n3\n1 1\n2 4\n5 5",
+          "Yes\nNo\nYes"
+        ],
+        [
+          "aabbbbbbc\n6\n1 2\n2 4\n2 2\n1 9\n5 7\n3 5",
+          "No\nYes\nYes\nYes\nNo\nNo"
+        ]
+      ]
+    },
+    {
+      "id": "1446B",
+      "contest_id": "1446",
+      "index": "B",
+      "title": "Catching Cheaters",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1446/B",
+      "brief": "Maximize 4·LCS(C,D) − |C| − |D| over all pairs of substrings C of A and D of B.",
+      "story": "You are given two strings A and B representing essays of two students who are suspected cheaters. For any two strings C, D we define their similarity score S(C,D) as 4· LCS(C,D) - |C| - |D|, where LCS(C,D) denotes the length of the Longest Common Subsequence of strings C and D.\n\nYou believe that only some part of the essays could have been copied, therefore you're interested in their substrings.\n\nCalculate the maximal similarity score over all pairs of substrings. More formally, output maximal S(C, D) over all pairs (C, D), where C is some substring of A, and D is some substring of B.\n\nIf X is a string, |X| denotes its length.\n\nA string a is a substring of a string b if a can be obtained from b by deletion of several (possibly, zero or all) characters from the beginning and several (possibly, zero or all) characters from the end.…",
+      "input": "The first line contains two positive integers n and m (1 ≤ n, m ≤ 5000) — lengths of the two strings A and B.\n\nThe second line contains a string consisting of n lowercase Latin letters — string A.\n\nThe third line contains a string consisting of m lowercase Latin letters — string B.",
+      "output": "Output maximal S(C, D) over all pairs (C, D), where C is some substring of A, and D is some substring of B.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 5\nabba\nbabab",
+          "5"
+        ],
+        [
+          "8 10\nbbbbabab\nbbbabaaaaa",
+          "12"
+        ],
+        [
+          "7 7\nuiibwws\nqhtkxcn",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1635D",
+      "contest_id": "1635",
+      "index": "D",
+      "title": "Infinite Set",
+      "rating": 1800,
+      "tier": "Artificer 1600–1900",
+      "district_id": 10,
+      "tags": [
+        "bitmasks",
+        "dp",
+        "math",
+        "matrices"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1635/D",
+      "brief": "Count integers < 2ᵖ (mod 10⁹+7) generated from array a by rules x→2x+1 and x→4x.",
+      "story": "You are given an array a consisting of n distinct positive integers.\n\nLet's consider an infinite integer set S which contains all integers x that satisfy at least one of the following conditions:\n\n1. x = a_i for some 1 ≤ i ≤ n.\n2. x = 2y + 1 and y is in S.\n3. x = 4y and y is in S.\n\nFor example, if a = [1,2] then the 10 smallest elements in S will be {1,2,3,4,5,7,8,9,11,12}.\n\nFind the number of elements in S that are strictly smaller than 2ᵖ. Since this number may be too large, print it modulo 10⁹ + 7.",
+      "input": "The first line contains two integers n and p (1 ≤ n, p ≤ 2 · 10⁵).\n\nThe second line contains n integers a_1,a_2,…,a_n (1 ≤ a_i ≤ 10⁹).\n\nIt is guaranteed that all the numbers in a are distinct.",
+      "output": "Print a single integer, the number of elements in S that are strictly smaller than 2ᵖ. Remember to print it modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 4\n6 1",
+          "9"
+        ],
+        [
+          "4 7\n20 39 5 200",
+          "14"
+        ],
+        [
+          "2 200000\n48763 1000000000",
+          "448201910"
+        ]
+      ]
+    },
+    {
+      "id": "1144E",
+      "contest_id": "1144",
+      "index": "E",
+      "title": "Median String",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "bitmasks",
+        "math",
+        "number theory",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1144/E",
+      "brief": "Find the middle string lexicographically between equal-length lowercase strings s and t.",
+      "story": "You are given two strings s and t, both consisting of exactly k lowercase Latin letters, s is lexicographically less than t.\n\nLet's consider list of all strings consisting of exactly k lowercase Latin letters, lexicographically not less than s and not greater than t (including s and t) in lexicographical order. For example, for k=2, s=\"az\" and t=\"bf\" the list will be [\"az\", \"ba\", \"bb\", \"bc\", \"bd\", \"be\", \"bf\"].\n\nYour task is to print the median (the middle element) of this list. For the example above this will be \"bc\".\n\nIt is guaranteed that there is an odd number of strings lexicographically not less than s and not greater than t.",
+      "input": "The first line of the input contains one integer k (1 ≤ k ≤ 2 · 10⁵) — the length of strings.\n\nThe second line of the input contains one string s consisting of exactly k lowercase Latin letters.\n\nThe third line of the input contains one string t consisting of exactly k lowercase Latin letters.\n\nIt is guaranteed that s is lexicographically less than t.…",
+      "output": "Print one string consisting exactly of k lowercase Latin letters — the median (the middle element) of list of strings of length k lexicographically not less than s and not greater than t.",
+      "samples": 3,
+      "tests": [
+        [
+          "2\naz\nbf",
+          "bc"
+        ],
+        [
+          "5\nafogk\nasdji",
+          "alvuw"
+        ],
+        [
+          "6\nnijfvj\ntvqhwp",
+          "qoztvz"
+        ]
+      ]
+    },
+    {
+      "id": "1147B",
+      "contest_id": "1147",
+      "index": "B",
+      "title": "Chladni Figure",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1147/B",
+      "brief": "Check if m chords among n evenly spaced circle points stay identical under some non-trivial rotation.",
+      "story": "Inaka has a disc, the circumference of which is n units. The circumference is equally divided by n points numbered clockwise from 1 to n, such that points i and i + 1 (1 ≤ i < n) are adjacent, and so are points n and 1.\n\nThere are m straight segments on the disc, the endpoints of which are all among the aforementioned n points.\n\nInaka wants to know if her image is rotationally symmetrical, i.e. if there is an integer k (1 ≤ k < n), such that if all segments are rotated clockwise around the center of the circle by k units, the new image will be the same as the original one.",
+      "input": "The first line contains two space-separated integers n and m (2 ≤ n ≤ 100 000, 1 ≤ m ≤ 200 000) — the number of points and the number of segments, respectively.\n\nThe i-th of the following m lines contains two space-separated integers a_i and b_i (1 ≤ a_i, b_i ≤ n, a_i ≠ b_i) that describe a segment connecting points a_i and b_i.\n\nIt is guaranteed that no segments coincide.",
+      "output": "Output one line — \"Yes\" if the image is rotationally symmetrical, and \"No\" otherwise (both excluding quotation marks).\n\nYou can output each letter in any case (upper or lower).",
+      "samples": 3,
+      "tests": [
+        [
+          "12 6\n1 3\n3 7\n5 7\n7 11\n9 11\n11 3",
+          "Yes"
+        ],
+        [
+          "9 6\n4 5\n5 6\n7 8\n8 9\n1 2\n2 3",
+          "Yes"
+        ],
+        [
+          "10 3\n1 2\n3 2\n7 2",
+          "No"
+        ]
+      ]
+    },
+    {
+      "id": "1183H",
+      "contest_id": "1183",
+      "index": "H",
+      "title": "Subsequences (hard version)",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1183/H",
+      "brief": "Pick k distinct subsequences of s to minimize total cost ∑(n − |t|), or print -1 if fewer than k exist.",
+      "story": "The only difference between the easy and the hard versions is constraints.\n\nA subsequence is a string that can be derived from another string by deleting some or no symbols without changing the order of the remaining symbols. Characters to be deleted are not required to go successively, there can be any gaps between them. For example, for the string \"abaca\" the following strings are subsequences: \"abaca\", \"aba\", \"aaa\", \"a\" and \"\" (empty string). But the following strings are not subsequences: \"aabaca\", \"cb\" and \"bcaa\".\n\nYou are given a string s consisting of n lowercase Latin letters.\n\nIn one move you can take any subsequence t of the given string and add it to the set S. The set S can't contain duplicates. This move costs n - |t|, where |t| is the length of the added subsequence (i.e. the price equals to the number of the deleted characters).…",
+      "input": "The first line of the input contains two integers n and k (1 ≤ n ≤ 100, 1 ≤ k ≤ 10¹²) — the length of the string and the size of the set, correspondingly.\n\nThe second line of the input contains a string s consisting of n lowercase Latin letters.",
+      "output": "Print one integer — if it is impossible to obtain the set S of size k, print -1. Otherwise, print the minimum possible total cost to do it.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 5\nasdf",
+          "4"
+        ],
+        [
+          "5 6\naaaaa",
+          "15"
+        ],
+        [
+          "5 7\naaaaa",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "1238D",
+      "contest_id": "1238",
+      "index": "D",
+      "title": "AB-string",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "combinatorics",
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1238/D",
+      "brief": "Count substrings of an 'A'/'B' string where every character belongs to a palindrome of length ≥ 2.",
+      "story": "The string t_1t_2 … t_k is good if each letter of this string belongs to at least one palindrome of length greater than 1.\n\nA palindrome is a string that reads the same backward as forward. For example, the strings A, BAB, ABBA, BAABBBAAB are palindromes, but the strings AB, ABBBAA, BBBA are not.\n\nHere are some examples of good strings:\n\n- t = AABBB (letters t_1, t_2 belong to palindrome t_1 … t_2 and letters t_3, t_4, t_5 belong to palindrome t_3 … t_5);\n- t = ABAA (letters t_1, t_2, t_3 belong to palindrome t_1 … t_3 and letter t_4 belongs to palindrome t_3 … t_4);\n- t = AAAAA (all letters belong to palindrome t_1 … t_5);\n\nYou are given a string s of length n, consisting of only letters A and B.\n\nYou have to calculate the number of good substrings of string s.",
+      "input": "The first line contains one integer n (1 ≤ n ≤ 3 · 10⁵) — the length of the string s.\n\nThe second line contains the string s, consisting of letters A and B.",
+      "output": "Print one integer — the number of good substrings of string s.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\nAABBB",
+          "6"
+        ],
+        [
+          "3\nAAA",
+          "3"
+        ],
+        [
+          "7\nAAABABB",
+          "15"
+        ]
+      ]
+    },
+    {
+      "id": "1430E",
+      "contest_id": "1430",
+      "index": "E",
+      "title": "String Reversal",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "greedy",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1430/E",
+      "brief": "Compute the minimum number of adjacent character swaps needed to reverse string s.",
+      "story": "You are given a string s. You have to reverse it — that is, the first letter should become equal to the last letter before the reversal, the second letter should become equal to the second-to-last letter before the reversal — and so on. For example, if your goal is to reverse the string \"abddea\", you should get the string \"aeddba\". To accomplish your goal, you can swap the neighboring elements of the string.\n\nYour task is to calculate the minimum number of swaps you have to perform to reverse the given string.",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 200 000) — the length of s.\n\nThe second line contains s — a string consisting of n lowercase Latin letters.",
+      "output": "Print one integer — the minimum number of swaps of neighboring elements you have to perform to reverse the string.",
+      "samples": 3,
+      "tests": [
+        [
+          "5\naaaza",
+          "2"
+        ],
+        [
+          "6\ncbaabc",
+          "0"
+        ],
+        [
+          "9\nicpcsguru",
+          "30"
+        ]
+      ]
+    },
+    {
+      "id": "1895D",
+      "contest_id": "1895",
+      "index": "D",
+      "title": "XOR Construction",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 10,
+      "tags": [
+        "bitmasks",
+        "constructive algorithms",
+        "data structures",
+        "math"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1895/D",
+      "brief": "Construct a permutation b of 0..n−1 such that bᵢ ⊕ bᵢ₊₁ = aᵢ for all 1 ≤ i < n.",
+      "story": "You are given n-1 integers a_1, a_2, …, a[n-1].\n\nYour task is to construct an array b_1, b_2, …, b_n such that:\n\n- every integer from 0 to n-1 appears in b exactly once;\n- for every i from 1 to n-1, b_i ⊕ b[i+1] = a_i (where ⊕ denotes the bitwise XOR operator).",
+      "input": "The first line contains one integer n (2 ≤ n ≤ 2 · 10⁵).\n\nThe second line contains n-1 integers a_1, a_2, …, a[n-1] (0 ≤ a_i ≤ 2n).\n\nAdditional constraint on the input: it's always possible to construct at least one valid array b from the given sequence a.",
+      "output": "Print n integers b_1, b_2, …, b_n. If there are multiple such arrays, you may print any of them.",
+      "samples": 2,
+      "tests": [
+        [
+          "4\n2 1 2",
+          "0 2 3 1"
+        ],
+        [
+          "6\n1 6 1 4 1",
+          "2 3 5 4 0 1"
+        ]
+      ]
+    },
+    {
+      "id": "1902E",
+      "contest_id": "1902",
+      "index": "E",
+      "title": "Collapsing Strings",
+      "rating": 1900,
+      "tier": "Artificer 1600–1900",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "strings",
+        "trees"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1902/E",
+      "brief": "Compute ∑ᵢ∑ⱼ |C(sᵢ, sⱼ)| where C cancels matching adjacent tail/head characters across n strings.",
+      "story": "You are given n strings s_1, s_2, …, s_n, consisting of lowercase Latin letters. Let |x| be the length of string x.\n\nLet a collapse C(a, b) of two strings a and b be the following operation:\n\n- if a is empty, C(a, b) = b;\n- if b is empty, C(a, b) = a;\n- if the last letter of a is equal to the first letter of b, then C(a, b) = C(a[1..|a|−1], b[2..|b|]), where s[l,r] is the substring of s from the l-th letter to the r-th one;\n- otherwise, C(a, b) = a + b, i. e. the concatenation of two strings.\n\nCalculate ∑(i=1..n) ∑(j=1..n) |C(s_i, s_j)|.",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 10⁶).\n\nEach of the next n lines contains a string s_i (1 ≤ |s_i| ≤ 10⁶), consisting of lowercase Latin letters.\n\nThe total length of the strings doesn't exceed 10⁶.",
+      "output": "Print a single integer — ∑(i=1..n) ∑(j=1..n) |C(s_i, s_j)|.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\naba\nab\nba",
+          "20"
+        ],
+        [
+          "5\nabab\nbabx\nxab\nxba\nbab",
+          "126"
+        ]
+      ]
+    },
+    {
+      "id": "629C",
+      "contest_id": "629",
+      "index": "C",
+      "title": "Famil Door and Brackets",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/629/C",
+      "brief": "Count bracket pairs (p, q) (mod 10⁹+7) making p + s + q a valid bracket sequence of length n.",
+      "story": "As Famil Door’s birthday is coming, some of his friends (like Gabi) decided to buy a present for him. His friends are going to buy a string consisted of round brackets since Famil Door loves string of brackets of length n more than any other strings!\n\nThe sequence of round brackets is called valid if and only if:\n\n1. the total number of opening brackets is equal to the total number of closing brackets;\n2. for any prefix of the sequence, the number of opening brackets is greater or equal than the number of closing brackets.\n\nGabi bought a string s of length m (m ≤ n) and want to complete it to obtain a valid sequence of brackets of length n. He is going to pick some strings p and q consisting of round brackets and merge them in a string p + s + q, that is add the string p at the beginning of the string s and string q at the end of the string s.…",
+      "input": "First line contains n and m (1 ≤ m ≤ n ≤ 100 000, n - m ≤ 2000) — the desired length of the string and the length of the string bought by Gabi, respectively.\n\nThe second line contains string s of length m consisting of characters '(' and ')' only.",
+      "output": "Print the number of pairs of string p and q such that p + s + q is a valid sequence of round brackets modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 1\n(",
+          "4"
+        ],
+        [
+          "4 4\n(())",
+          "1"
+        ],
+        [
+          "4 3\n(((",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "758D",
+      "contest_id": "758",
+      "index": "D",
+      "title": "Ability To Convert",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 7,
+      "tags": [
+        "constructive algorithms",
+        "dp",
+        "greedy",
+        "math"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/758/D",
+      "brief": "Find the smallest decimal integer x whose base-n digits concatenated as decimals equal string k.",
+      "story": "Alexander is learning how to convert numbers from the decimal system to any other, however, he doesn't know English letters, so he writes any number only as a decimal number, it means that instead of the letter A he will write the number 10. Thus, by converting the number 475 from decimal to hexadecimal system, he gets 11311 (475 = 1·16² + 13·16¹ + 11·16⁰). Alexander lived calmly until he tried to convert the number back to the decimal number system.\n\nAlexander remembers that he worked with little numbers so he asks to find the minimum decimal number so that by converting it to the system with the base n he will get the number k.",
+      "input": "The first line contains the integer n (2 ≤ n ≤ 10⁹). The second line contains the integer k (0 ≤ k < 10⁶⁰), it is guaranteed that the number k contains no more than 60 symbols. All digits in the second line are strictly less than n.\n\nAlexander guarantees that the answer exists and does not exceed 10¹⁸.\n\nThe number k doesn't contain leading zeros.",
+      "output": "Print the number x (0 ≤ x ≤ 10¹⁸) — the answer to the problem.",
+      "samples": 3,
+      "tests": [
+        [
+          "13\n12",
+          "12"
+        ],
+        [
+          "16\n11311",
+          "475"
+        ],
+        [
+          "20\n999",
+          "3789"
+        ]
+      ]
+    },
+    {
+      "id": "1083B",
+      "contest_id": "1083",
+      "index": "B",
+      "title": "The Fair Nut and Strings",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1083/B",
+      "brief": "Pick k binary strings of length n in [s, t] to maximize the number of distinct prefixes among them.",
+      "story": "Recently, the Fair Nut has written k strings of length n, consisting of letters \"a\" and \"b\". He calculated c — the number of strings that are prefixes of at least one of the written strings. Every string was counted only one time.\n\nThen, he lost his sheet with strings. He remembers that all written strings were lexicographically not smaller than string s and not bigger than string t. He is interested: what is the maximum value of c that he could get.\n\nA string a is lexicographically smaller than a string b if and only if one of the following holds:\n\n- a is a prefix of b, but a ≠ b;\n- in the first position where a and b differ, the string a has a letter that appears earlier in the alphabet than the corresponding letter in b.",
+      "input": "The first line contains two integers n and k (1 ≤ n ≤ 5 · 10⁵, 1 ≤ k ≤ 10⁹).\n\nThe second line contains a string s (|s| = n) — the string consisting of letters \"a\" and \"b.\n\nThe third line contains a string t (|t| = n) — the string consisting of letters \"a\" and \"b.\n\nIt is guaranteed that string s is lexicographically not bigger than t.",
+      "output": "Print one number — maximal value of c.",
+      "samples": 3,
+      "tests": [
+        [
+          "2 4\naa\nbb",
+          "6"
+        ],
+        [
+          "3 3\naba\nbba",
+          "8"
+        ],
+        [
+          "4 5\nabbb\nbaaa",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "1200E",
+      "contest_id": "1200",
+      "index": "E",
+      "title": "Compress Words",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "hashing",
+        "implementation",
+        "string suffix structures"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1200/E",
+      "brief": "Merge n words left-to-right, collapsing the longest suffix-prefix overlap at each concatenation.",
+      "story": "Amugae has a sentence consisting of n words. He want to compress this sentence into one word. Amugae doesn't like repetitions, so when he merges two words into one word, he removes the longest prefix of the second word that coincides with a suffix of the first word. For example, he merges \"sample\" and \"please\" into \"samplease\".\n\nAmugae will merge his sentence left to right (i.e. first merge the first two words, then merge the result with the third word and so on). Write a program that prints the compressed word after the merging process ends.",
+      "input": "The first line contains an integer n (1 ≤ n ≤ 10⁵), the number of the words in Amugae's sentence.\n\nThe second line contains n words separated by single space. Each words is non-empty and consists of uppercase and lowercase English letters and digits ('A', 'B', ..., 'Z', 'a', 'b', ..., 'z', '0', '1', ..., '9'). The total length of the words does not exceed 10⁶.",
+      "output": "In the only line output the compressed word after the merging process ends as described in the problem.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\nI want to order pizza",
+          "Iwantorderpizza"
+        ],
+        [
+          "5\nsample please ease in out",
+          "sampleaseinout"
+        ]
+      ]
+    },
+    {
+      "id": "1204D1",
+      "contest_id": "1204",
+      "index": "D1",
+      "title": "Kirk and a Binary String (easy version)",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "greedy",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1204/D1",
+      "brief": "Maximize zeros in binary string t matching every substring's LNDS length of binary string s.",
+      "story": "The only difference between easy and hard versions is the length of the string. You can hack this problem only if you solve both problems.\n\nKirk has a binary string s (a string which consists of zeroes and ones) of length n and he is asking you to find a binary string t of the same length which satisfies the following conditions:\n\n- For any l and r (1 ≤ l ≤ r ≤ n) the length of the longest non-decreasing subsequence of the substring s_ls[l+1] … s_r is equal to the length of the longest non-decreasing subsequence of the substring t_lt[l+1] … t_r;\n- The number of zeroes in t is the maximum possible.\n\nA non-decreasing subsequence of a string p is a sequence of indices i_1, i_2, …, i_k such that i_1 < i_2 < … < i_k and p_i_1 ≤ p_i_2 ≤ … ≤ p_i_k. The length of the subsequence is k.\n\nIf there are multiple substrings which satisfy the conditions, output any.",
+      "input": "The first line contains a binary string of length not more than 2 000.",
+      "output": "Output a binary string which satisfied the above conditions. If there are many such strings, output any of them.",
+      "samples": 3,
+      "tests": [
+        [
+          "110",
+          "010"
+        ],
+        [
+          "010",
+          "010"
+        ],
+        [
+          "0001111",
+          "0000000"
+        ]
+      ]
+    },
+    {
+      "id": "1416C",
+      "contest_id": "1416",
+      "index": "C",
+      "title": "XOR Inverse",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 10,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1416/C",
+      "brief": "Choose the smallest x ≥ 0 minimizing the inversion count of array (aᵢ ⊕ x).",
+      "story": "You are given an array a consisting of n non-negative integers. You have to choose a non-negative integer x and form a new array b of size n according to the following rule: for all i from 1 to n, b_i = a_i ⊕ x (⊕ denotes the operation bitwise XOR).\n\nAn inversion in the b array is a pair of integers i and j such that 1 ≤ i < j ≤ n and b_i > b_j.\n\nYou should choose x in such a way that the number of inversions in b is minimized. If there are several options for x — output the smallest one.",
+      "input": "First line contains a single integer n (1 ≤ n ≤ 3 · 10⁵) — the number of elements in a.\n\nSecond line contains n space-separated integers a_1, a_2, ..., a_n (0 ≤ a_i ≤ 10⁹), where a_i is the i-th element of a.",
+      "output": "Output two integers: the minimum possible number of inversions in b, and the minimum possible value of x, which achieves those number of inversions.",
+      "samples": 3,
+      "tests": [
+        [
+          "4\n0 1 3 2",
+          "1 0"
+        ],
+        [
+          "9\n10 7 9 10 7 5 5 3 5",
+          "4 14"
+        ],
+        [
+          "3\n8 10 3",
+          "0 8"
+        ]
+      ]
+    },
+    {
+      "id": "1426F",
+      "contest_id": "1426",
+      "index": "F",
+      "title": "Number of Subsequences",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1426/F",
+      "brief": "Sum the count of 'abc' subsequences over all 3ᵏ ways to fill '?' in s with 'a', 'b', or 'c' (mod 10⁹+7).",
+      "story": "You are given a string s consisting of lowercase Latin letters \"a\", \"b\" and \"c\" and question marks \"?\".\n\nLet the number of question marks in the string s be k. Let's replace each question mark with one of the letters \"a\", \"b\" and \"c\". Here we can obtain all 3ᵏ possible strings consisting only of letters \"a\", \"b\" and \"c\". For example, if s =\"ac?b?c\" then we can obtain the following strings: [\"acabac\", \"acabbc\", \"acabcc\", \"acbbac\", \"acbbbc\", \"acbbcc\", \"accbac\", \"accbbc\", \"accbcc\"].\n\nYour task is to count the total number of subsequences \"abc\" in all resulting strings. Since the answer can be very large, print it modulo 10⁹ + 7.…",
+      "input": "The first line of the input contains one integer n (3 ≤ n ≤ 200 000) — the length of s.\n\nThe second line of the input contains the string s of length n consisting of lowercase Latin letters \"a\", \"b\" and \"c\" and question marks\"?\".",
+      "output": "Print the total number of subsequences \"abc\" in all strings you can obtain if you replace all question marks with letters \"a\", \"b\" and \"c\", modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "6\nac?b?c",
+          "24"
+        ],
+        [
+          "7\n???????",
+          "2835"
+        ],
+        [
+          "9\ncccbbbaaa",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1618F",
+      "contest_id": "1618",
+      "index": "F",
+      "title": "Reverse",
+      "rating": 2000,
+      "tier": "Master 2000+",
+      "district_id": 10,
+      "tags": [
+        "bitmasks",
+        "constructive algorithms",
+        "dfs and similar",
+        "implementation"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1618/F",
+      "brief": "Decide if x can reach y by repeatedly appending 0/1 in binary, reversing, and stripping leading zeros.",
+      "story": "You are given two positive integers x and y. You can perform the following operation with x: write it in its binary form without leading zeros, add 0 or 1 to the right of it, reverse the binary form and turn it into a decimal number which is assigned as the new value of x.\n\nFor example:\n\n- 34 can be turned into 81 via one operation: the binary form of 34 is 100010, if you add 1, reverse it and remove leading zeros, you will get 1010001, which is the binary form of 81.\n- 34 can be turned into 17 via one operation: the binary form of 34 is 100010, if you add 0, reverse it and remove leading zeros, you will get 10001, which is the binary form of 17.\n- 81 can be turned into 69 via one operation: the binary form of 81 is 1010001, if you add 0, reverse it and remove leading zeros, you will get 1000101, which is the binary form of 69.…",
+      "input": "The only line of the input contains two integers x and y (1 ≤ x, y ≤ 10¹⁸).",
+      "output": "Print YES if you can make x equal to y and NO if you can't.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3",
+          "YES"
+        ],
+        [
+          "7 4",
+          "NO"
+        ],
+        [
+          "2 8",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "762C",
+      "contest_id": "762",
+      "index": "C",
+      "title": "Two strings",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "hashing",
+        "strings",
+        "two pointers"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/762/C",
+      "brief": "Delete the shortest contiguous substring from b so the remainder is a subsequence of a, or print '-'.",
+      "story": "You are given two strings a and b. You have to remove the minimum possible number of consecutive (standing one after another) characters from string b in such a way that it becomes a subsequence of string a. It can happen that you will not need to remove any characters at all, or maybe you will have to remove all of the characters from b and make it empty.\n\nSubsequence of string s is any such string that can be obtained by erasing zero or more characters (not necessarily consecutive) from string s.",
+      "input": "The first line contains string a, and the second line — string b. Both of these strings are nonempty and consist of lowercase letters of English alphabet. The length of each string is no bigger than 10⁵ characters.",
+      "output": "On the first line output a subsequence of string a, obtained from b by erasing the minimum number of consecutive characters.\n\nIf the answer consists of zero characters, output «-» (a minus sign).",
+      "samples": 3,
+      "tests": [
+        [
+          "hi\nbob",
+          "-"
+        ],
+        [
+          "abca\naccepted",
+          "ac"
+        ],
+        [
+          "abacaba\nabcdcba",
+          "abcba"
+        ]
+      ]
+    },
+    {
+      "id": "899F",
+      "contest_id": "899",
+      "index": "F",
+      "title": "Letters Removing",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/899/F",
+      "brief": "Process m range deletions of character c on positions [l, r] and print the surviving string.",
+      "story": "Petya has a string of length n consisting of small and large English letters and digits.\n\nHe performs m operations. Each operation is described with two integers l and r and a character c: Petya removes from the string all characters c on positions between l and r, inclusive. It's obvious that the length of the string remains the same or decreases after each operation.\n\nFind how the string will look like after Petya performs all m operations.",
+      "input": "The first string contains two integers n and m (1 ≤ n, m ≤ 2·10⁵) — the length of the string and the number of operations.\n\nThe second line contains the string of length n, consisting of small and large English letters and digits. Positions in the string are enumerated from 1.…",
+      "output": "Print the string Petya will obtain after performing all m operations. If the strings becomes empty after all operations, print an empty line.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 2\nabac\n1 3 a\n2 2 c",
+          "b"
+        ],
+        [
+          "3 2\nA0z\n1 3 0\n1 1 z",
+          "Az"
+        ],
+        [
+          "10 4\nagtFrgF4aF\n2 5 g\n4 9 F\n1 5 4\n1 7 a",
+          "tFrg4"
+        ]
+      ]
+    },
+    {
+      "id": "1056E",
+      "contest_id": "1056",
+      "index": "E",
+      "title": "Check Transcription",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "data structures",
+        "hashing",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1056/E",
+      "brief": "Count pairs of distinct non-empty strings (r₀, r₁) whose substitution for 0/1 in binary s yields t.",
+      "story": "One of Arkady's friends works at a huge radio telescope. A few decades ago the telescope has sent a signal s towards a faraway galaxy. Recently they've received a response t which they believe to be a response from aliens! The scientists now want to check if the signal t is similar to s.\n\nThe original signal s was a sequence of zeros and ones (everyone knows that binary code is the universe-wide language). The returned signal t, however, does not look as easy as s, but the scientists don't give up! They represented t as a sequence of English letters and say that t is similar to s if you can replace all zeros in s with some string r_0 and all ones in s with some other string r_1 and obtain t. The strings r_0 and r_1 must be different and non-empty.…",
+      "input": "The first line contains a string s (2 ≤ |s| ≤ 10⁵) consisting of zeros and ones — the original signal.\n\nThe second line contains a string t (1 ≤ |t| ≤ 10⁶) consisting of lowercase English letters only — the received signal.\n\nIt is guaranteed, that the string s contains at least one '0' and at least one '1'.",
+      "output": "Print a single integer — the number of pairs of strings r_0 and r_1 that transform s to t.\n\nIn case there are no such pairs, print 0.",
+      "samples": 2,
+      "tests": [
+        [
+          "01\naaaaaa",
+          "4"
+        ],
+        [
+          "001\nkokokokotlin",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "1112D",
+      "contest_id": "1112",
+      "index": "D",
+      "title": "Compress String",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1112/D",
+      "brief": "Partition s into chunks costing a (single char) or b (substring seen earlier) to minimize total cost.",
+      "story": "Suppose you are given a string s of length n consisting of lowercase English letters. You need to compress it using the smallest possible number of coins.\n\nTo compress the string, you have to represent s as a concatenation of several non-empty strings: s = t_1 t_2 … t_k. The i-th of these strings should be encoded with one of the two ways:\n\n- if |t_i| = 1, meaning that the current string consists of a single character, you can encode it paying a coins;\n- if t_i is a substring of t_1 t_2 … t[i - 1], then you can encode it paying b coins.\n\nA string x is a substring of a string y if x can be obtained from y by deletion of several (possibly, zero or all) characters from the beginning and several (possibly, zero or all) characters from the end.\n\nSo your task is to calculate the minimum possible number of coins you need to spend in order to compress the given string s.",
+      "input": "The first line contains three positive integers, separated by spaces: n, a and b (1 ≤ n, a, b ≤ 5000) — the length of the string, the cost to compress a one-character string and the cost to compress a string that appeared before.\n\nThe second line contains a single string s, consisting of n lowercase English letters.",
+      "output": "Output a single integer — the smallest possible number of coins you need to spend to compress s.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 3 1\naba",
+          "7"
+        ],
+        [
+          "4 1 1\nabcd",
+          "4"
+        ],
+        [
+          "4 10 1\naaaa",
+          "12"
+        ]
+      ]
+    },
+    {
+      "id": "1163D",
+      "contest_id": "1163",
+      "index": "D",
+      "title": "Mysterious Code",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1163/D",
+      "brief": "Fill '*' in string c with lowercase letters to maximize occ(c', s) − occ(c', t).",
+      "story": "During a normal walk in the forest, Katie has stumbled upon a mysterious code! However, the mysterious code had some characters unreadable. She has written down this code as a string c consisting of lowercase English characters and asterisks (\"*\"), where each of the asterisks denotes an unreadable character. Excited with her discovery, Katie has decided to recover the unreadable characters by replacing each asterisk with arbitrary lowercase English letter (different asterisks might be replaced with different letters).…",
+      "input": "The first line contains string c (1 ≤ |c| ≤ 1000) — the mysterious code . It is guaranteed that c consists of lowercase English characters and asterisks \"*\" only.\n\nThe second and third line contain strings s and t respectively (1 ≤ |s|, |t| ≤ 50, s ≠ t). It is guaranteed that s and t consist of lowercase English characters only.",
+      "output": "Print a single integer — the largest possible value of f(c', s) - f(c', t) of the recovered code.",
+      "samples": 3,
+      "tests": [
+        [
+          "*****\nkatie\nshiro",
+          "1"
+        ],
+        [
+          "caat\ncaat\na",
+          "-1"
+        ],
+        [
+          "*a*\nbba\nb",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1409F",
+      "contest_id": "1409",
+      "index": "F",
+      "title": "Subsequences of Length Two",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1409/F",
+      "brief": "Change at most k characters of s to maximize subsequence occurrences of length-2 string t.",
+      "story": "You are given two strings s and t consisting of lowercase Latin letters. The length of t is 2 (i.e. this string consists only of two characters).\n\nIn one move, you can choose any character of s and replace it with any lowercase Latin letter. More formally, you choose some i and replace s_i (the character at the position i) with some character from 'a' to 'z'.\n\nYou want to do no more than k replacements in such a way that maximizes the number of occurrences of t in s as a subsequence.\n\nRecall that a subsequence is a sequence that can be derived from the given sequence by deleting zero or more elements without changing the order of the remaining elements.",
+      "input": "The first line of the input contains two integers n and k (2 ≤ n ≤ 200; 0 ≤ k ≤ n) — the length of s and the maximum number of moves you can make. The second line of the input contains the string s consisting of n lowercase Latin letters. The third line of the input contains the string t consisting of two lowercase Latin letters.",
+      "output": "Print one integer — the maximum possible number of occurrences of t in s as a subsequence if you replace no more than k characters in s optimally.",
+      "samples": 3,
+      "tests": [
+        [
+          "4 2\nbbaa\nab",
+          "3"
+        ],
+        [
+          "7 3\nasddsaf\nsd",
+          "10"
+        ],
+        [
+          "15 6\nqwertyhgfdsazxc\nqa",
+          "16"
+        ]
+      ]
+    },
+    {
+      "id": "1411D",
+      "contest_id": "1411",
+      "index": "D",
+      "title": "Grime Zoo",
+      "rating": 2100,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1411/D",
+      "brief": "Replace '?' in a binary string with 0/1 to minimize x·#('01' subseq) + y·#('10' subseq).",
+      "story": "Currently, XXOC's rap is a string consisting of zeroes, ones, and question marks. Unfortunately, haters gonna hate. They will write x angry comments for every occurrence of subsequence 01 and y angry comments for every occurrence of subsequence 10. You should replace all the question marks with 0 or 1 in such a way that the number of angry comments would be as small as possible.\n\nString b is a subsequence of string a, if it can be obtained by removing some characters from a. Two occurrences of a subsequence are considered distinct if sets of positions of remaining characters are distinct.",
+      "input": "The first line contains string s — XXOC's rap (1 ≤ |s| ≤ 10⁵). The second line contains two integers x and y — the number of angry comments XXOC will recieve for every occurrence of 01 and 10 accordingly (0 ≤ x, y ≤ 10⁶).",
+      "output": "Output a single integer — the minimum number of angry comments.",
+      "samples": 3,
+      "tests": [
+        [
+          "0?1\n2 3",
+          "4"
+        ],
+        [
+          "?????\n13 37",
+          "0"
+        ],
+        [
+          "?10?\n239 7",
+          "28"
+        ]
+      ]
+    },
+    {
+      "id": "25E",
+      "contest_id": "25",
+      "index": "E",
+      "title": "Test",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "hashing",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/25/E",
+      "brief": "Find the minimum length of a string containing all three given strings s₁, s₂, s₃ as substrings.",
+      "story": "Sometimes it is hard to prepare tests for programming problems. Now Bob is preparing tests to new problem about strings — input data to his problem is one string. Bob has 3 wrong solutions to this problem. The first gives the wrong answer if the input data contains the substring s1, the second enters an infinite loop if the input data contains the substring s2, and the third requires too much memory if the input data contains the substring s3. Bob wants these solutions to fail single test. What is the minimal length of test, which couldn't be passed by all three Bob's solutions?",
+      "input": "There are exactly 3 lines in the input data. The i-th line contains string si. All the strings are non-empty, consists of lowercase Latin letters, the length of each string doesn't exceed 10⁵.",
+      "output": "Output one number — what is minimal length of the string, containing s1, s2 and s3 as substrings.",
+      "samples": 2,
+      "tests": [
+        [
+          "ab\nbc\ncd",
+          "4"
+        ],
+        [
+          "abacaba\nabaaba\nx",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "476E",
+      "contest_id": "476",
+      "index": "E",
+      "title": "Dreamoon and Strings",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/476/E",
+      "brief": "For every x from 0 to |s|, maximize non-overlapping occurrences of p after deleting x characters from s.",
+      "story": "Dreamoon has a string s and a pattern string p. He first removes exactly x characters from s obtaining string s' as a result. Then he calculates occ(s', p) that is defined as the maximal number of non-overlapping substrings equal to p that can be found in s'. He wants to make this number as big as possible.\n\nMore formally, let's define ans(x) as the maximum value of occ(s', p) over all s' obtained by removing exactly x characters from s. Dreamoon wants to know ans(x) for all x from 0 to |s| where |s| denotes the length of string s.",
+      "input": "The first line of the input contains the string s (1 ≤ |s| ≤ 2 000).\n\nThe second line of the input contains the string p (1 ≤ |p| ≤ 500).\n\nBoth strings will only consist of lower case English letters.",
+      "output": "Print |s| + 1 space-separated integers in a single line representing the ans(x) for all x from 0 to |s|.",
+      "samples": 2,
+      "tests": [
+        [
+          "aaaaa\naa",
+          "2 2 1 1 0 0"
+        ],
+        [
+          "axbaxxb\nab",
+          "0 1 1 2 1 1 0 0"
+        ]
+      ]
+    },
+    {
+      "id": "802H",
+      "contest_id": "802",
+      "index": "H",
+      "title": "Fake News (medium)",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/802/H",
+      "brief": "Construct strings s and p such that p appears as a subsequence of s exactly n times (1 ≤ n ≤ 10⁶).",
+      "story": "Thanks to your help, Heidi is confident that no one can fool her. She has now decided to post some fake news on the HC2 Facebook page. However, she wants to be able to communicate to the HC2 committee that the post is fake, using some secret phrase hidden in the post as a subsequence. To make this method foolproof, she wants the phrase to appear n times in the post. She is asking you to design a post (string) s and a hidden phrase p such that p appears in s as a subsequence exactly n times.",
+      "input": "The first and only line of input contains a single integer n (1 ≤ n ≤ 1 000 000).",
+      "output": "The output should contain two nonempty strings s and p separated by a single space. Each string should be composed of letters (a-z and A-Z: both lowercase and uppercase are allowed) and have length at most 200. The number of occurrences of p in s as a subsequence should be exactly n.…",
+      "samples": 3,
+      "tests": [
+        [
+          "2",
+          "hHheidi Hei"
+        ],
+        [
+          "4",
+          "bbbba ba"
+        ],
+        [
+          "6",
+          "aaabb ab"
+        ]
+      ]
+    },
+    {
+      "id": "1303E",
+      "contest_id": "1303",
+      "index": "E",
+      "title": "Erase Subsequences",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1303/E",
+      "brief": "Decide whether t can be built by erasing up to two subsequences from s and appending them in order.",
+      "story": "You are given a string s. You can build new string p from s using the following operation no more than two times:\n\n1. choose any subsequence s_i_1, s_i_2, …, s_i_k where 1 ≤ i_1 < i_2 < … < i_k ≤ |s|;\n2. erase the chosen subsequence from s (s can become empty);\n3. concatenate chosen subsequence to the right of the string p (in other words, p = p + s_i_1s_i_2… s_i_k).\n\nOf course, initially the string p is empty.\n\nFor example, let s = ababcd. At first, let's choose subsequence s_1 s_4 s_5 = abc — we will get s = bad and p = abc. At second, let's choose s_1 s_2 = ba — we will get s = d and p = abcba. So we can build abcba from ababcd.\n\nCan you build a given string t using the algorithm above?",
+      "input": "The first line contains the single integer T (1 ≤ T ≤ 100) — the number of test cases.\n\nNext 2T lines contain test cases — two per test case. The first line contains string s consisting of lowercase Latin letters (1 ≤ |s| ≤ 400) — the initial string.\n\nThe second line contains string t consisting of lowercase Latin letters (1 ≤ |t| ≤ |s|) — the string you'd like to build.…",
+      "output": "Print T answers — one per test case. Print YES (case insensitive) if it's possible to build t and NO (case insensitive) otherwise.",
+      "samples": 1,
+      "tests": [
+        [
+          "4\nababcd\nabcba\na\nb\ndefi\nfed\nxyz\nx",
+          "YES\nNO\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "1336C",
+      "contest_id": "1336",
+      "index": "C",
+      "title": "Kaavi and Magic Spell",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1336/C",
+      "brief": "Count ways (mod 998244353) to prepend/append chars of S to form a string starting with prefix T.",
+      "story": "Kaavi, the mysterious fortune teller, deeply believes that one's fate is inevitable and unavoidable. Of course, she makes her living by predicting others' future. While doing divination, Kaavi believes that magic spells can provide great power for her to see the future.\n\nKaavi has a string T of length m and all the strings with the prefix T are magic spells. Kaavi also has a string S of length n and an empty string A.\n\nDuring the divination, Kaavi needs to perform a sequence of operations. There are two different operations:\n\n- Delete the first character of S and add it at the front of A.\n- Delete the first character of S and add it at the back of A.…",
+      "input": "The first line contains a string S of length n (1 ≤ n ≤ 3000).\n\nThe second line contains a string T of length m (1 ≤ m ≤ n).\n\nBoth strings contain only lowercase Latin letters.",
+      "output": "The output contains only one integer — the answer modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "abab\nba",
+          "12"
+        ],
+        [
+          "defineintlonglong\nsignedmain",
+          "0"
+        ],
+        [
+          "rotator\nrotator",
+          "4"
+        ]
+      ]
+    },
+    {
+      "id": "1575H",
+      "contest_id": "1575",
+      "index": "H",
+      "title": "Holiday Wall Ornaments",
+      "rating": 2200,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1575/H",
+      "brief": "For each k ∈ [0, n−m+1], find min bit flips in a so binary b occurs exactly k times as a substring.",
+      "story": "The Winter holiday will be here soon. Mr. Chanek wants to decorate his house's wall with ornaments. The wall can be represented as a binary string a of length n. His favorite nephew has another binary string b of length m (m ≤ n).\n\nMr. Chanek's nephew loves the non-negative integer k. His nephew wants exactly k occurrences of b as substrings in a.\n\nHowever, Mr. Chanek does not know the value of k. So, for each k (0 ≤ k ≤ n - m + 1), find the minimum number of elements in a that have to be changed such that there are exactly k occurrences of b in a.\n\nA string s occurs exactly k times in t if there are exactly k different pairs (p,q) such that we can obtain s by deleting p characters from the beginning and q characters from the end of t.",
+      "input": "The first line contains two integers n and m (1 ≤ m ≤ n ≤ 500) — size of the binary string a and b respectively.\n\nThe second line contains a binary string a of length n.\n\nThe third line contains a binary string b of length m.",
+      "output": "Output n - m + 2 integers — the (k+1)-th integer denotes the minimal number of elements in a that have to be changed so there are exactly k occurrences of b as a substring in a.",
+      "samples": 1,
+      "tests": [
+        [
+          "9 3\n100101011\n101",
+          "1 1 0 1 6 -1 -1 -1"
+        ]
+      ]
+    },
+    {
+      "id": "149E",
+      "contest_id": "149",
+      "index": "E",
+      "title": "Martian Strings",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "string suffix structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/149/E",
+      "brief": "Count patterns obtainable by concatenating two non-empty disjoint substrings of uppercase string s.",
+      "story": "During the study of the Martians Petya clearly understood that the Martians are absolutely lazy. They like to sleep and don't like to wake up.\n\nImagine a Martian who has exactly n eyes located in a row and numbered from the left to the right from 1 to n. When a Martian sleeps, he puts a patch on each eye (so that the Martian morning doesn't wake him up). The inner side of each patch has an uppercase Latin letter. So, when a Martian wakes up and opens all his eyes he sees a string s consisting of uppercase Latin letters. The string's length is n.…",
+      "input": "The first line contains a non-empty string s consisting of uppercase Latin letters. The strings' length is n (2 ≤ n ≤ 10⁵). The second line contains an integer m (1 ≤ m ≤ 100) — the number of beautiful words. Next m lines contain the beautiful words pi, consisting of uppercase Latin letters. Their length is from 1 to 1000. All beautiful strings are pairwise different.",
+      "output": "Print the single integer — the number of different beautiful strings the Martian can see this morning.",
+      "samples": 1,
+      "tests": [
+        [
+          "ABCBABA\n2\nBAAB\nABBA",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "808G",
+      "contest_id": "808",
+      "index": "G",
+      "title": "Anthem of Berland",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/808/G",
+      "brief": "Replace '?' in s with lowercase letters to maximize overlapping substring occurrences of t.",
+      "story": "Berland has a long and glorious history. To increase awareness about it among younger citizens, King of Berland decided to compose an anthem.\n\nThough there are lots and lots of victories in history of Berland, there is the one that stand out the most. King wants to mention it in the anthem as many times as possible.\n\nHe has already composed major part of the anthem and now just needs to fill in some letters. King asked you to help him with this work.\n\nThe anthem is the string s of no more than 10⁵ small Latin letters and question marks. The most glorious victory is the string t of no more than 10⁵ small Latin letters. You should replace all the question marks with small Latin letters in such a way that the number of occurrences of string t in string s is maximal.\n\nNote that the occurrences of string t in s can overlap. Check the third example for clarification.",
+      "input": "The first line contains string of small Latin letters and question marks s (1 ≤ |s| ≤ 10⁵).\n\nThe second line contains string of small Latin letters t (1 ≤ |t| ≤ 10⁵).\n\nProduct of lengths of strings |s|·|t| won't exceed 107.",
+      "output": "Output the maximum number of occurrences of string t you can achieve by replacing all the question marks in string s with small Latin letters.",
+      "samples": 3,
+      "tests": [
+        [
+          "winlose???winl???w??\nwin",
+          "5"
+        ],
+        [
+          "glo?yto?e??an?\nor",
+          "3"
+        ],
+        [
+          "??c?????\nabcab",
+          "2"
+        ]
+      ]
+    },
+    {
+      "id": "937E",
+      "contest_id": "937",
+      "index": "E",
+      "title": "Lock Puzzle",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "constructive algorithms",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": true,
+      "url": "https://codeforces.com/problemset/problem/937/E",
+      "brief": "Transform s into t using at most 6100 suffix-shift-and-reverse operations, or print -1.",
+      "story": "Welcome to another task about breaking the code lock! Explorers Whitfield and Martin came across an unusual safe, inside of which, according to rumors, there are untold riches, among which one can find the solution of the problem of discrete logarithm!\n\nOf course, there is a code lock is installed on the safe. The lock has a screen that displays a string of n lowercase Latin letters. Initially, the screen displays string s. Whitfield and Martin found out that the safe will open when string t will be displayed on the screen.…",
+      "input": "The first line contains an integer n, the length of the strings s and t (1 ≤ n ≤ 2 000).\n\nAfter that, there are two strings s and t, consisting of n lowercase Latin letters each.",
+      "output": "If it is impossible to get string t from string s using no more than 6100 operations «shift», print a single number - 1.\n\nOtherwise, in the first line output the number of operations k (0 ≤ k ≤ 6100).…",
+      "samples": 2,
+      "tests": [
+        [
+          "6\nabacbb\nbabcba",
+          "4\n6 3 2 3"
+        ],
+        [
+          "3\naba\nbba",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "985F",
+      "contest_id": "985",
+      "index": "F",
+      "title": "Isomorphic Strings",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "hashing",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/985/F",
+      "brief": "Answer m queries asking whether two equal-length substrings of s are character-isomorphic.",
+      "story": "You are given a string s of length n consisting of lowercase English letters.\n\nFor two given strings s and t, say S is the set of distinct characters of s and T is the set of distinct characters of t. The strings s and t are isomorphic if their lengths are equal and there is a one-to-one mapping (bijection) f between S and T for which f(si) = ti. Formally:\n\n1. f(si) = ti for any index i,\n2. for any character x ∈ S there is exactly one character y ∈ T that f(x) = y,\n3. for any character y ∈ T there is exactly one character x ∈ S that f(x) = y.\n\nFor example, the strings \"aababc\" and \"bbcbcz\" are isomorphic. Also the strings \"aaaww\" and \"wwwaa\" are isomorphic. The following pairs of strings are not isomorphic: \"aab\" and \"bbb\", \"test\" and \"best\".…",
+      "input": "The first line contains two space-separated integers n and m (1 ≤ n ≤ 2·10⁵, 1 ≤ m ≤ 2·10⁵) — the length of the string s and the number of queries.\n\nThe second line contains string s consisting of n lowercase English letters.\n\nThe following m lines contain a single query on each line: xi, yi and leni (1 ≤ xi, yi ≤ n, 1 ≤ leni ≤ n - max(xi, yi) + 1) — the description of the pair of the substrings to check.",
+      "output": "For each query in a separate line print \"YES\" if substrings s[xi... xi + leni - 1] and s[yi... yi + leni - 1] are isomorphic and \"NO\" otherwise.",
+      "samples": 1,
+      "tests": [
+        [
+          "7 4\nabacaba\n1 1 1\n1 4 2\n2 1 3\n2 4 3",
+          "YES\nYES\nNO\nYES"
+        ]
+      ]
+    },
+    {
+      "id": "1065E",
+      "contest_id": "1065",
+      "index": "E",
+      "title": "Side Transmutations",
+      "rating": 2300,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "combinatorics",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1065/E",
+      "brief": "Count distinct length-n strings over alphabet A (mod 998244353) under prefix/suffix reversal swaps.",
+      "story": "Consider some set of distinct characters A and some string S, consisting of exactly n characters, where each character is present in A.\n\nYou are given an array of m integers b (b_1 < b_2 < … < b_m).\n\nYou are allowed to perform the following move on the string S:\n\n1. Choose some valid i and set k = b_i;\n2. Take the first k characters of S = Pr_k;\n3. Take the last k characters of S = Su_k;\n4. Substitute the first k characters of S with the reversed Su_k;\n5. Substitute the last k characters of S with the reversed Pr_k.\n\nFor example, let's take a look at S = \"abcdefghi\" and k = 2. Pr_2 = \"ab\", Su_2 = \"hi\". Reversed Pr_2 = \"ba\", Su_2 = \"ih\". Thus, the resulting S is \"ihcdefgba\".\n\nThe move can be performed arbitrary number of times (possibly zero). Any i can be selected multiple times over these moves.…",
+      "input": "The first line contains three integers n, m and |A| (2 ≤ n ≤ 10⁹, 1 ≤ m ≤ min(n/2, 2 · 10⁵), 1 ≤ |A| ≤ 10⁹) — the length of the strings, the size of the array b and the size of the set A, respectively.\n\nThe second line contains m integers b_1, b_2, …, b_m (1 ≤ b_i ≤ n/2, b_1 < b_2 < … < b_m).",
+      "output": "Print a single integer — the number of distinct strings of length n with characters from set A modulo 998244353.",
+      "samples": 3,
+      "tests": [
+        [
+          "3 1 2\n1",
+          "6"
+        ],
+        [
+          "9 2 26\n2 3",
+          "150352234"
+        ],
+        [
+          "12 3 1\n2 5 6",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "452E",
+      "contest_id": "452",
+      "index": "E",
+      "title": "Three strings",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "data structures",
+        "dsu",
+        "string suffix structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/452/E",
+      "brief": "For each length l, count triples of equal length-l substrings across s₁, s₂, s₃ (mod 10⁹+7).",
+      "story": "You are given three strings (s1, s2, s3). For each integer l (1 ≤ l ≤ min(|s1|, |s2|, |s3|) you need to find how many triples (i1, i2, i3) exist such that three strings sk[ik... ik + l - 1] (k = 1, 2, 3) are pairwise equal. Print all found numbers modulo 1000000007 (10⁹ + 7).\n\nSee notes if you are not sure about some of the denotions used in the statement.",
+      "input": "First three lines contain three non-empty input strings. The sum of lengths of all strings is no more than 3·10⁵. All strings consist only of lowercase English letters.",
+      "output": "You need to output min(|s1|, |s2|, |s3|) numbers separated by spaces — answers for the problem modulo 1000000007 (10⁹ + 7).",
+      "samples": 2,
+      "tests": [
+        [
+          "abc\nbc\ncbc",
+          "3 1"
+        ],
+        [
+          "abacaba\nabac\nabcd",
+          "11 2 0 0"
+        ]
+      ]
+    },
+    {
+      "id": "467D",
+      "contest_id": "467",
+      "index": "D",
+      "title": "Fedor and Essay",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 4,
+      "tags": [
+        "dfs and similar",
+        "dp",
+        "graphs",
+        "hashing"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/467/D",
+      "brief": "Rewrite essay words via directed synonym rules to minimize total 'r'/'R' count, then total length.",
+      "story": "After you had helped Fedor to find friends in the «Call of Soldiers 3» game, he stopped studying completely. Today, the English teacher told him to prepare an essay. Fedor didn't want to prepare the essay, so he asked Alex for help. Alex came to help and wrote the essay for Fedor. But Fedor didn't like the essay at all. Now Fedor is going to change the essay using the synonym dictionary of the English language.\n\nFedor does not want to change the meaning of the essay. So the only change he would do: change a word from essay to one of its synonyms, basing on a replacement rule from the dictionary. Fedor may perform this operation any number of times.…",
+      "input": "The first line contains a single integer m (1 ≤ m ≤ 10⁵) — the number of words in the initial essay. The second line contains words of the essay. The words are separated by a single space. It is guaranteed that the total length of the words won't exceed 10⁵ characters.…",
+      "output": "Print two integers — the minimum number of letters «R» in an optimal essay and the minimum length of an optimal essay.",
+      "samples": 2,
+      "tests": [
+        [
+          "3\nAbRb r Zz\n4\nxR abRb\naA xr\nzz Z\nxr y",
+          "2 6"
+        ],
+        [
+          "2\nRuruRu fedya\n1\nruruRU fedor",
+          "1 10"
+        ]
+      ]
+    },
+    {
+      "id": "710F",
+      "contest_id": "710",
+      "index": "F",
+      "title": "String Set Queries",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "data structures",
+        "hashing",
+        "interactive"
+      ],
+      "ms": 3000,
+      "mb": 768,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/710/F",
+      "brief": "Online process m add, delete, and total-substring-occurrence queries on a dynamic string set.",
+      "story": "You should process m queries over a set D of strings. Each query is one of three kinds:\n\n1. Add a string s to the set D. It is guaranteed that the string s was not added before.\n2. Delete a string s from the set D. It is guaranteed that the string s is in the set D.\n3. For the given string s find the number of occurrences of the strings from the set D. If some string p from D has several occurrences in s you should count all of them.\n\nNote that you should solve the problem in online mode. It means that you can't read the whole input at once. You can read each query only after writing the answer for the last query of the third type. Use functions fflush in C++ and BufferedWriter.flush in Java languages after each writing in your program.",
+      "input": "The first line contains integer m (1 ≤ m ≤ 3·10⁵) — the number of queries.\n\nEach of the next m lines contains integer t (1 ≤ t ≤ 3) and nonempty string s — the kind of the query and the string to process. All strings consist of only lowercase English letters.\n\nThe sum of lengths of all strings in the input will not exceed 3·10⁵.",
+      "output": "For each query of the third kind print the only integer c — the desired number of occurrences in the string s.",
+      "samples": 2,
+      "tests": [
+        [
+          "5\n1 abc\n3 abcabc\n2 abc\n1 aba\n3 abababc",
+          "2\n2"
+        ],
+        [
+          "10\n1 abc\n1 bcd\n1 abcd\n3 abcd\n2 abcd\n3 abcd\n2 bcd\n3 abcd\n2 abc\n3 abcd",
+          "3\n2\n1\n0"
+        ]
+      ]
+    },
+    {
+      "id": "756D",
+      "contest_id": "756",
+      "index": "D",
+      "title": "Bacterial Melee",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "combinatorics",
+        "dp",
+        "string suffix structures"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/756/D",
+      "brief": "Count distinct strings (mod 10⁹+7) formed by repeated adjacent-overwrite steps from s.",
+      "story": "Julia is conducting an experiment in her lab. She placed several luminescent bacterial colonies in a horizontal testtube. Different types of bacteria can be distinguished by the color of light they emit. Julia marks types of bacteria with small Latin letters \"a\", ..., \"z\".\n\nThe testtube is divided into n consecutive regions. Each region is occupied by a single colony of a certain bacteria type at any given moment. Hence, the population of the testtube at any moment can be described by a string of n Latin characters.…",
+      "input": "The first line contains an integer n — the number of regions in the testtube (1 ≤ n ≤ 5 000).\n\nThe second line contains n small Latin letters that describe the initial population of the testtube.",
+      "output": "Print one number — the answer to the problem modulo 10⁹ + 7.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\naaa",
+          "1"
+        ],
+        [
+          "2\nab",
+          "3"
+        ],
+        [
+          "4\nbabb",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "825F",
+      "contest_id": "825",
+      "index": "F",
+      "title": "String Compression",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dp",
+        "hashing",
+        "string suffix structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/825/F",
+      "brief": "Compress s into minimal-length concatenation of decimal-repeat chunks cᵢ·sᵢ.",
+      "story": "Ivan wants to write a letter to his friend. The letter is a string s consisting of lowercase Latin letters.\n\nUnfortunately, when Ivan started writing the letter, he realised that it is very long and writing the whole letter may take extremely long time. So he wants to write the compressed version of string s instead of the string itself.\n\nThe compressed version of string s is a sequence of strings c1, s1, c2, s2, ..., ck, sk, where ci is the decimal representation of number ai (without any leading zeroes) and si is some string consisting of lowercase Latin letters. If Ivan writes string s1 exactly a1 times, then string s2 exactly a2 times, and so on, the result will be string s.…",
+      "input": "The only line of input contains one string s consisting of lowercase Latin letters (1 ≤ |s| ≤ 8000).",
+      "output": "Output one integer number — the minimum possible length of a compressed version of s.",
+      "samples": 3,
+      "tests": [
+        [
+          "aaaaaaaaaa",
+          "3"
+        ],
+        [
+          "abcab",
+          "6"
+        ],
+        [
+          "cczabababab",
+          "7"
+        ]
+      ]
+    },
+    {
+      "id": "873F",
+      "contest_id": "873",
+      "index": "F",
+      "title": "Forbidden Indices",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "dsu",
+        "string suffix structures",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/873/F",
+      "brief": "Maximize |a|·f(a) over substrings a, where f(a) counts occurrences not ending at forbidden indices.",
+      "story": "You are given a string s consisting of n lowercase Latin letters. Some indices in this string are marked as forbidden.\n\nYou want to find a string a such that the value of |a|·f(a) is maximum possible, where f(a) is the number of occurrences of a in s such that these occurrences end in non-forbidden indices. So, for example, if s is aaaa, a is aa and index 3 is forbidden, then f(a) = 2 because there are three occurrences of a in s (starting in indices 1, 2 and 3), but one of them (starting in index 2) ends in a forbidden index.\n\nCalculate the maximum possible value of |a|·f(a) you can get.",
+      "input": "The first line contains an integer number n (1 ≤ n ≤ 200000) — the length of s.\n\nThe second line contains a string s, consisting of n lowercase Latin letters.\n\nThe third line contains a string t, consisting of n characters 0 and 1. If i-th character in t is 1, then i is a forbidden index (otherwise i is not forbidden).",
+      "output": "Print the maximum possible value of |a|·f(a).",
+      "samples": 3,
+      "tests": [
+        [
+          "5\nababa\n00100",
+          "5"
+        ],
+        [
+          "5\nababa\n00000",
+          "6"
+        ],
+        [
+          "5\nababa\n11111",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1055D",
+      "contest_id": "1055",
+      "index": "D",
+      "title": "Refactoring",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "greedy",
+        "implementation",
+        "strings"
+      ],
+      "ms": 1000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1055/D",
+      "brief": "Find one pair (s, t) whose first-occurrence replacement transforms every wᵢ into w'ᵢ, or print NO.",
+      "story": "Alice has written a program and now tries to improve its readability. One of the ways to improve readability is to give sensible names to the variables, so now Alice wants to rename some variables in her program. In her IDE there is a command called \"massive refactoring\", which can replace names of many variable in just one run. To use it, Alice needs to select two strings s and t and after that for each variable the following algorithm is performed: if the variable's name contains s as a substring, then the first (and only first) occurrence of s is replaced with t. If the name doesn't contain s, then this variable's name stays the same.…",
+      "input": "The first line contains the only integer n (1 ≤ n ≤ 3000) — the number of variables in Alice's program.\n\nThe following n lines contain the initial names of variables w_1, w_2, …, w_n, one per line. After that, n more lines go, the i-th of them contains the target name w'_i for the i-th variable. It is guaranteed that 1 ≤ |w_i| = |w'_i| ≤ 3000.…",
+      "output": "If it is impossible to rename all variables with one call of \"massive refactoring\", print \"NO\" (quotes for clarity).\n\nOtherwise, on the first line print \"YES\" (quotes for clarity) and on the following lines print s and t (1 ≤ |s|, |t| ≤ 5000), which should be used for replacement.…",
+      "samples": 3,
+      "tests": [
+        [
+          "1\ntopforces\ncodecoder",
+          "YES\ntopforces\ncodecoder"
+        ],
+        [
+          "3\nbab\ncac\ncdc\nbdb\ncdc\ncdc",
+          "YES\na\nd"
+        ],
+        [
+          "2\nyou\nshal\nnot\npass",
+          "NO"
+        ]
+      ]
+    },
+    {
+      "id": "1080E",
+      "contest_id": "1080",
+      "index": "E",
+      "title": "Sonya and Matrix Beauty",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "strings"
+      ],
+      "ms": 1500,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1080/E",
+      "brief": "Count submatrices whose rows can each be permuted so every row and column is a palindrome.",
+      "story": "Sonya had a birthday recently. She was presented with the matrix of size n× m and consist of lowercase Latin letters. We assume that the rows are numbered by integers from 1 to n from bottom to top, and the columns are numbered from 1 to m from left to right.\n\nLet's call a submatrix (i_1, j_1, i_2, j_2) (1≤ i_1≤ i_2≤ n; 1≤ j_1≤ j_2≤ m) elements a[ij] of this matrix, such that i_1≤ i≤ i_2 and j_1≤ j≤ j_2. Sonya states that a submatrix is beautiful if we can independently reorder the characters in each row (not in column) so that all rows and columns of this submatrix form palindromes.\n\nLet's recall that a string is called palindrome if it reads the same from left to right and from right to left. For example, strings abacaba, bcaacb, a are palindromes while strings abca, acbba, ab are not.…",
+      "input": "The first line contains two integers n and m (1≤ n, m≤ 250) — the matrix dimensions.\n\nEach of the next n lines contains m lowercase Latin letters.",
+      "output": "Print one integer — the number of beautiful submatrices.",
+      "samples": 3,
+      "tests": [
+        [
+          "1 3\naba",
+          "4"
+        ],
+        [
+          "2 3\naca\naac",
+          "11"
+        ],
+        [
+          "3 5\naccac\naaaba\ncccaa",
+          "43"
+        ]
+      ]
+    },
+    {
+      "id": "1129C",
+      "contest_id": "1129",
+      "index": "C",
+      "title": "Morse Code",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "binary search",
+        "data structures",
+        "dp",
+        "hashing"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1129/C",
+      "brief": "After each of m appended bits, count distinct decodable non-empty Morse code substrings (mod 10⁹+7).",
+      "story": "In Morse code, an letter of English alphabet is represented as a string of some length from 1 to 4. Moreover, each Morse code representation of an English letter contains only dots and dashes. In this task, we will represent a dot with a \"0\" and a dash with a \"1\".\n\nBecause there are 2¹+2²+2³+2⁴ = 30 strings with length 1 to 4 containing only \"0\" and/or \"1\", not all of them correspond to one of the 26 English letters. In particular, each string of \"0\" and/or \"1\" of length at most 4 translates into a distinct English letter, except the following four strings that do not correspond to any English alphabet: \"0011\", \"0101\", \"1110\", and \"1111\".…",
+      "input": "The first line contains an integer m (1 ≤ m ≤ 3 000) — the number of modifications to S.\n\nEach of the next m lines contains either a \"0\" (representing a dot) or a \"1\" (representing a dash), specifying which character should be appended to S.",
+      "output": "Print m lines, the i-th of which being the answer after the i-th modification to S.",
+      "samples": 3,
+      "tests": [
+        [
+          "3\n1\n1\n1",
+          "1\n3\n7"
+        ],
+        [
+          "5\n1\n0\n1\n0\n1",
+          "1\n4\n10\n22\n43"
+        ],
+        [
+          "9\n1\n1\n0\n0\n0\n1\n1\n0\n1",
+          "1\n3\n10\n24\n51\n109\n213\n421\n833"
+        ]
+      ]
+    },
+    {
+      "id": "1202E",
+      "contest_id": "1202",
+      "index": "E",
+      "title": "You Are Given Some Strings...",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "brute force",
+        "string suffix structures",
+        "strings"
+      ],
+      "ms": 3000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1202/E",
+      "brief": "Compute ∑ᵢ∑ⱼ occ(t, sᵢ + sⱼ) over n pattern strings and text t.",
+      "story": "You are given a string t and n strings s_1, s_2, …, s_n. All strings consist of lowercase Latin letters.\n\nLet f(t, s) be the number of occurrences of string s in string t. For example, f('aaabacaa', 'aa') = 3, and f('ababa', 'aba') = 2.\n\nCalculate the value of ∑(i=1..n) ∑(j=1..n) f(t, s_i + s_j), where s + t is the concatenation of strings s and t. Note that if there are two pairs i_1, j_1 and i_2, j_2 such that s_i_1 + s_j_1 = s_i_2 + s_j_2, you should include both f(t, s_i_1 + s_j_1) and f(t, s_i_2 + s_j_2) in answer.",
+      "input": "The first line contains string t (1 ≤ |t| ≤ 2 · 10⁵).\n\nThe second line contains integer n (1 ≤ n ≤ 2 · 10⁵).\n\nEach of next n lines contains string s_i (1 ≤ |s_i| ≤ 2 · 10⁵).\n\nIt is guaranteed that ∑(i=1..n) |s_i| ≤ 2 · 10⁵. All strings consist of lowercase English letters.",
+      "output": "Print one integer — the value of ∑(i=1..n) ∑(j=1..n) f(t, s_i + s_j).",
+      "samples": 2,
+      "tests": [
+        [
+          "aaabacaa\n2\na\naa",
+          "5"
+        ],
+        [
+          "aaabacaa\n4\na\na\na\nb",
+          "33"
+        ]
+      ]
+    },
+    {
+      "id": "1469E",
+      "contest_id": "1469",
+      "index": "E",
+      "title": "A Bit Similar",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "bitmasks",
+        "brute force",
+        "hashing",
+        "string suffix structures"
+      ],
+      "ms": 2000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1469/E",
+      "brief": "Find the lexicographically smallest binary string of length k matching every length-k substring of s in ≥1 bit.",
+      "story": "Let's call two strings a and b (both of length k) a bit similar if they have the same character in some position, i. e. there exists at least one i ∈ [1, k] such that a_i = b_i.\n\nYou are given a binary string s of length n (a string of n characters 0 and/or 1) and an integer k. Let's denote the string s[i..j] as the substring of s starting from the i-th character and ending with the j-th character (that is, s[i..j] = s_i s[i + 1] s[i + 2] … s[j - 1] s_j).\n\nLet's call a binary string t of length k beautiful if it is a bit similar to all substrings of s having length exactly k; that is, it is a bit similar to s[1..k], s[2..k+1], …, s[n-k+1..n].…",
+      "input": "The first line contains one integer q (1 ≤ q ≤ 10000) — the number of test cases. Each test case consists of two lines.\n\nThe first line of each test case contains two integers n and k (1 ≤ k ≤ n ≤ 10⁶). The second line contains the string s, consisting of n characters (each character is either 0 or 1).\n\nIt is guaranteed that the sum of n over all test cases does not exceed 10⁶.",
+      "output": "For each test case, print the answer as follows:\n\n- if it is impossible to construct a beautiful string, print one line containing the string NO (note: exactly in upper case, you can't print No, for example);\n- otherwise, print two lines.…",
+      "samples": 1,
+      "tests": [
+        [
+          "7\n4 2\n0110\n4 2\n1001\n9 3\n010001110\n9 3\n101110001\n10 3\n0101110001\n10 10\n1111111111\n11 10\n11111111110",
+          "YES\n11\nYES\n00\nYES\n010\nYES\n101\nNO\nYES\n0000000001\nYES\n0000000010"
+        ]
+      ]
+    },
+    {
+      "id": "1499E",
+      "contest_id": "1499",
+      "index": "E",
+      "title": "Chaotic Merge",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "combinatorics",
+        "dp",
+        "math",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1499/E",
+      "brief": "Sum chaotic merges (no equal adjacent chars) over all non-empty substrings of x and y (mod 998244353).",
+      "story": "You are given two strings x and y, both consist only of lowercase Latin letters. Let |s| be the length of string s.\n\nLet's call a sequence a a merging sequence if it consists of exactly |x| zeros and exactly |y| ones in some order.\n\nA merge z is produced from a sequence a by the following rules:\n\n- if a_i=0, then remove a letter from the beginning of x and append it to the end of z;\n- if a_i=1, then remove a letter from the beginning of y and append it to the end of z.\n\nTwo merging sequences a and b are different if there is some position i such that a_i ≠ b_i.\n\nLet's call a string z chaotic if for all i from 2 to |z| z[i-1] ≠ z_i.\n\nLet s[l,r] for some 1 ≤ l ≤ r ≤ |s| be a substring of consecutive letters of s, starting from position l and ending at position r inclusive.…",
+      "input": "The first line contains a string x (1 ≤ |x| ≤ 1000).\n\nThe second line contains a string y (1 ≤ |y| ≤ 1000).\n\nBoth strings consist only of lowercase Latin letters.",
+      "output": "Print a single integer — the sum of f(l_1, r_1, l_2, r_2) over 1 ≤ l_1 ≤ r_1 ≤ |x| and 1 ≤ l_2 ≤ r_2 ≤ |y| modulo 998 244 353.",
+      "samples": 3,
+      "tests": [
+        [
+          "aaa\nbb",
+          "24"
+        ],
+        [
+          "code\nforces",
+          "1574"
+        ],
+        [
+          "aaaaa\naaa",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "1679E",
+      "contest_id": "1679",
+      "index": "E",
+      "title": "Typical Party in Dorm",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 9,
+      "tags": [
+        "bitmasks",
+        "combinatorics",
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1679/E",
+      "brief": "Answer q queries summing palindromic substrings across all fills of '?' from a given 17-letter subset.",
+      "story": "Today is a holiday in the residence hall — Oleh arrived, in honor of which the girls gave him a string. Oleh liked the gift a lot, so he immediately thought up and offered you, his best friend, the following problem.\n\nYou are given a string s of length n, which consists of the first 17 lowercase Latin letters {a, b, c, …, p, q} and question marks. And q queries. Each query is defined by a set of pairwise distinct lowercase first 17 letters of the Latin alphabet, which can be used to replace the question marks in the string s.\n\nThe answer to the query is the sum of the number of distinct substrings that are palindromes over all strings that can be obtained from the original string s by replacing question marks with available characters. The answer must be calculated modulo 998 244 353.…",
+      "input": "The first line contains a single integer n (1 ≤ n ≤ 1 000) — the length of the string s.\n\nThe second line contains the string s, which consists of n lowercase Latin letters and question marks. It is guaranteed that all letters in the string belong to the set {a, b, c, …, p, q}.\n\nThe third line contains a single integer q (1 ≤ q ≤ 2 · 10⁵) — the number of queries.…",
+      "output": "For each query print one number — the total numbers of palindromic substrings in all strings that can be obtained from the string s, modulo 998 244 353.",
+      "samples": 2,
+      "tests": [
+        [
+          "7\nab??aba\n8\na\nb\nab\nabc\nabcd\nabcde\nabcdef\nabcdefg",
+          "14\n13\n55\n105\n171\n253\n351\n465"
+        ],
+        [
+          "11\n???????????\n6\nabcdefghijklmnopq\necpnkhbmlidgfjao\nolehfan\ncodef\nglhf\nq",
+          "900057460\n712815817\n839861037\n756843750\n70840320\n66"
+        ]
+      ]
+    },
+    {
+      "id": "1720D2",
+      "contest_id": "1720",
+      "index": "D2",
+      "title": "Xor-Subsequence (hard version)",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "dp",
+        "strings"
+      ],
+      "ms": 2000,
+      "mb": 512,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1720/D2",
+      "brief": "Find the longest subsequence where a_{b_p} ⊕ b_{p+1} < a_{b_{p+1}} ⊕ b_p for all consecutive pairs.",
+      "story": "It is the hard version of the problem. The only difference is that in this version a_i ≤ 10⁹.\n\nYou are given an array of n integers a_0, a_1, a_2, … a[n - 1]. Bryap wants to find the longest beautiful subsequence in the array.\n\nAn array b = [b_0, b_1, …, b[m-1]], where 0 ≤ b_0 < b_1 < … < b[m - 1] < n, is a subsequence of length m of the array a.\n\nSubsequence b = [b_0, b_1, …, b[m-1]] of length m is called beautiful, if the following condition holds:\n\n- For any p (0 ≤ p < m - 1) holds: a_b_p ⊕ b[p+1] < a_{b[p+1]} ⊕ b_p.\n\nHere a ⊕ b denotes the bitwise XOR of a and b. For example, 2 ⊕ 4 = 6 and 3 ⊕ 1=2.\n\nBryap is a simple person so he only wants to know the length of the longest such subsequence. Help Bryap and find the answer to his question.",
+      "input": "The first line contains a single integer t (1 ≤ t ≤ 10⁵) — the number of test cases. The description of the test cases follows.\n\nThe first line of each test case contains a single integer n (2 ≤ n ≤ 3 · 10⁵) — the length of the array.\n\nThe second line of each test case contains n integers a_0,a_1,...,a[n-1] (0 ≤ a_i ≤ 10⁹) — the elements of the array.…",
+      "output": "For each test case print a single integer — the length of the longest beautiful subsequence.",
+      "samples": 1,
+      "tests": [
+        [
+          "3\n2\n1 2\n5\n5 2 4 3 1\n10\n3 8 8 2 9 1 6 2 8 3",
+          "2\n3\n6"
+        ]
+      ]
+    },
+    {
+      "id": "1750E",
+      "contest_id": "1750",
+      "index": "E",
+      "title": "Bracket Cost",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "binary search",
+        "data structures",
+        "divide and conquer",
+        "dp"
+      ],
+      "ms": 2000,
+      "mb": 256,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1750/E",
+      "brief": "Sum the minimum cyclic-shift and insertion cost to balance every non-empty substring of bracket string s.",
+      "story": "Daemon Targaryen decided to stop looking like a Metin2 character. He turned himself into the most beautiful thing, a bracket sequence.\n\nFor a bracket sequence, we can do two kind of operations:\n\n- Select one of its substrings and cyclic shift it to the right. For example, after a cyclic shift to the right, \"(())\" will become \")(()\";\n- Insert any bracket, opening '(' or closing ')', wherever you want in the sequence.\n\nWe define the cost of a bracket sequence as the minimum number of such operations to make it balanced.\n\nGiven a bracket sequence s of length n, find the sum of costs across all its (n(n+1))/(2) non-empty substrings. Note that for each substring we calculate the cost independently.…",
+      "input": "Each test consists of multiple test cases. The first line contains a single integer t (1 ≤ t ≤ 10⁵) — the number of test cases. The description of test cases follows.\n\nThe first line of each test case contains a single integer n (1 ≤ n ≤ 2 · 10⁵) — the length of the bracket sequence.…",
+      "output": "For each test case, print a single integer — the sum of costs of all substrings of s.",
+      "samples": 1,
+      "tests": [
+        [
+          "5\n1\n)\n4\n)()(\n3\n())\n5\n(((((\n10\n)(())))())",
+          "1\n9\n6\n35\n112"
+        ]
+      ]
+    },
+    {
+      "id": "1777F",
+      "contest_id": "1777",
+      "index": "F",
+      "title": "Comfortably Numb",
+      "rating": 2400,
+      "tier": "Master 2000+",
+      "district_id": 12,
+      "tags": [
+        "bitmasks",
+        "data structures",
+        "divide and conquer",
+        "strings"
+      ],
+      "ms": 8000,
+      "mb": 1024,
+      "has_custom_checker": false,
+      "url": "https://codeforces.com/problemset/problem/1777/F",
+      "brief": "Maximize subarray numbness: max(a[l..r]) ⊕ XOR(a[l..r]) across all non-empty subarrays.",
+      "story": "You are given an array a consisting of n non-negative integers.\n\nThe numbness of a subarray a_l, a[l+1], …, a_r (for arbitrary l ≤ r) is defined as max(a_l, a[l+1], …, a_r) ⊕ (a_l ⊕ a[l+1] ⊕ … ⊕ a_r), where ⊕ denotes the bitwise XOR operation.\n\nFind the maximum numbness over all subarrays.",
+      "input": "Each test contains multiple test cases. The first line contains the number of test cases t (1 ≤ t ≤ 1000). The description of the test cases follows.\n\nThe first line of each test case contains a single integer n (1 ≤ n ≤ 2 · 10⁵).\n\nThe second line of each test case contains n integers a_1, a_2, …, a_n (0 ≤ a_i ≤ 10⁹).\n\nIt is guaranteed that the sum of n over all test cases does not exceed 2 · 10⁵.",
+      "output": "For each test case, print one integer — the maximum numbness over all subarrays of the given array.",
+      "samples": 1,
+      "tests": [
+        [
+          "2\n5\n1 2 3 4 5\n3\n10 47 52",
+          "7\n47"
+        ]
+      ]
+    }
+  ]
+}

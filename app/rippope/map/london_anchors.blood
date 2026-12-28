@@ -1,0 +1,152 @@
+/// Camera-projected normalized `(u, v)` anchors and district metadata for the Blender-rendered
+/// Victorian London 3D city diorama (`resources/props/london_atlas.webp`), synced verbatim from
+/// `resources/3d/london_anchors.json`.
+///
+/// Convention: `u` runs `0.0 -> 1.0` left-to-right; `v` runs `0.0 -> 1.0` top-to-bottom.
+/// Camera: 1600x1000 (16:10), 42mm, target `(0.35, -1.3, 1.2)`, distance `30.5`, az `4.5°`, el `29°`.
+namespace rippope.map
+
+const LONDON_WIDTH: f32 = 1600.0
+const LONDON_HEIGHT: f32 = 1000.0
+
+/// Native aspect ratio (`width / height`) of the Blender London diorama plate (`1600x1000` -> `1.6`).
+pub fn london_aspect() -> f32 {
+    LONDON_WIDTH / LONDON_HEIGHT
+}
+
+/// Largest `16:10` rect that fits inside `(canvas_w, canvas_h)` without cropping, centered.
+pub fn london_fit_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    let aspect = london_aspect()
+    let (w, h) = if canvas_w / std.num.max(canvas_h, 1.0) > aspect {
+        (canvas_h * aspect, canvas_h)
+    } else {
+        (canvas_w, canvas_w / aspect)
+    }
+    ui.Rect {
+        x: (canvas_w - w) * 0.5,
+        y: (canvas_h - h) * 0.5,
+        w,
+        h,
+    }
+}
+
+/// Smallest `16:10` rect that completely covers `(canvas_w, canvas_h)` edge-to-edge, centered.
+pub fn london_cover_rect(canvas_w: f32, canvas_h: f32) -> ui.Rect {
+    let aspect = london_aspect()
+    let (w, h) = if canvas_w / std.num.max(canvas_h, 1.0) > aspect {
+        (canvas_w, canvas_w / aspect)
+    } else {
+        (canvas_h * aspect, canvas_h)
+    }
+    ui.Rect {
+        x: (canvas_w - w) * 0.5,
+        y: (canvas_h - h) * 0.5,
+        w,
+        h,
+    }
+}
+
+/// Maps a normalized `(u, v)` plate anchor into canvas-local `(x, y)` points for `plate`.
+pub fn london_uv_to_xy(plate: ui.Rect, u: f32, v: f32) -> (f32, f32) {
+    (plate.x + u * plate.w, plate.y + v * plate.h)
+}
+
+/// Projected `(u, v)` beacon anchor for Victorian London district `chapter` (`0..12`).
+pub fn london_plate_uv(chapter: u64) -> (f32, f32) {
+    let a = london_district_anchor(chapter)
+    (a.u, a.v)
+}
+
+/// Maps district `chapter` (`0..12`) directly into canvas-local `(x, y)` points inside `plate`.
+pub fn london_plate_xy(plate: ui.Rect, chapter: u64) -> (f32, f32) {
+    let (u, v) = london_plate_uv(chapter)
+    london_uv_to_xy(plate, u, v)
+}
+
+/// Projected street-level `(u, v)` plinth base anchor for Victorian London district `chapter` (`0..12`).
+pub fn london_plate_base_uv(chapter: u64) -> (f32, f32) {
+    let a = london_district_base_anchor(chapter)
+    (a.u, a.v)
+}
+
+/// Maps district `chapter`'s street-level base (`0..12`) into canvas-local `(x, y)` inside `plate`.
+pub fn london_plate_base_xy(plate: ui.Rect, chapter: u64) -> (f32, f32) {
+    let (u, v) = london_plate_base_uv(chapter)
+    london_uv_to_xy(plate, u, v)
+}
+
+/// Difficulty / rating band badge text for Victorian London district `chapter` (`0..12`).
+pub fn london_district_rating_band(chapter: u64) -> str {
+    match chapter {
+        0 => "Syntax + CSES 400",
+        1 => "CF 800–2000",
+        2 => "CF 1000–2200",
+        3 => "CF 1000–2400",
+        4 => "CF 1100–2400",
+        5 => "CF 1200–2400",
+        6 => "CF 1200–2500",
+        7 => "CF 900–2400",
+        8 => "CF 1300–2500",
+        9 => "CF 1200–2400",
+        10 => "CF 900–2200",
+        11 => "CF 1200–2500",
+        12 => "CF 2000–2800",
+        _ => "CF 800–2800",
+    }
+}
+
+/// One-sentence Victorian lore blurb for London district `chapter` (`0..12`).
+pub fn london_district_lore(chapter: u64) -> str {
+    match chapter {
+        0 => "Gaslit Jacquard looms clatter on the sunlit Z=0 mill floor above ten subterranean dungeon basements sealing all four hundred CSES trials.",
+        1 => "Twin-gabled river mills where brass sieves and greedy gear-trains separate grain, gold, and optimal schedules by order alone.",
+        2 => "A vaulted crystal arcade where brokers halve every bid with sliding brass shutters until exact equilibrium snaps into focus.",
+        3 => "Inside Westminster's golden belfry, interlocking pendulums memorize every prior chime so no subproblem is ever struck twice.",
+        4 => "Soot-brick viaducts and subterranean steam tunnels weave London's shortest routes, union-find junctions, and pressurized flow lines.",
+        5 => "Beneath emerald wrought-iron glasshouses, ancient specimen canopies branch by centroid, heavy-light path, and lowest common ancestor.",
+        6 => "Granite counting-house bastions guard nested brass segment cabinets that audit range sums and hash-sealed ledgers in logarithmic time.",
+        7 => "Under a verdigris copper dome astride the Prime Meridian, astronomers align primes, congruences, and Fourier epicycles across the night sky.",
+        8 => "Behind Portland-stone colonnades, gilded presses strike exact permutations, inclusion-exclusion tallies, and sovereign wagers modulo prime.",
+        9 => "Ink-stained linotype halls match prefixes, suffix automata, and nested grammars at midnight before the morning gazette goes to print.",
+        10 => "An octagonal copper relay tower clicks with XOR switches, parity signals, and live interactive dispatches spanning every London dock.",
+        11 => "Slag-lit blast furnaces cast convex iron hulls and forge Sprague-Grundy stratagems for two-player duels on the foundry floor.",
+        12 => "A dark-stone gothic fortress crowning the eastern Thames headland where only grandmaster syntheses of every craft withstand the beacon's trial.",
+        _ => "A fog-draped Victorian London district awaiting cartographic survey.",
+    }
+}
+
+priv fn london_district_anchor(chapter: u64) -> AnchorUV {
+    match chapter {
+        0 => AnchorUV { u: 0.25888, v: 0.32295 },
+        1 => AnchorUV { u: 0.38576, v: 0.31332 },
+        2 => AnchorUV { u: 0.50670, v: 0.27745 },
+        3 => AnchorUV { u: 0.55011, v: 0.37539 },
+        4 => AnchorUV { u: 0.37393, v: 0.54985 },
+        5 => AnchorUV { u: 0.48064, v: 0.65168 },
+        6 => AnchorUV { u: 0.64169, v: 0.54832 },
+        7 => AnchorUV { u: 0.18121, v: 0.51866 },
+        8 => AnchorUV { u: 0.28227, v: 0.66868 },
+        9 => AnchorUV { u: 0.68181, v: 0.30924 },
+        10 => AnchorUV { u: 0.32029, v: 0.22733 },
+        11 => AnchorUV { u: 0.72065, v: 0.65989 },
+        _ => AnchorUV { u: 0.83012, v: 0.29393 },
+    }
+}
+
+priv fn london_district_base_anchor(chapter: u64) -> AnchorUV {
+    match chapter {
+        0 => AnchorUV { u: 0.26632, v: 0.43239 },
+        1 => AnchorUV { u: 0.38881, v: 0.40833 },
+        2 => AnchorUV { u: 0.50652, v: 0.37467 },
+        3 => AnchorUV { u: 0.54891, v: 0.45884 },
+        4 => AnchorUV { u: 0.37786, v: 0.65310 },
+        5 => AnchorUV { u: 0.48138, v: 0.77399 },
+        6 => AnchorUV { u: 0.63675, v: 0.66394 },
+        7 => AnchorUV { u: 0.19382, v: 0.65114 },
+        8 => AnchorUV { u: 0.29090, v: 0.79538 },
+        9 => AnchorUV { u: 0.67628, v: 0.41741 },
+        10 => AnchorUV { u: 0.32626, v: 0.34836 },
+        11 => AnchorUV { u: 0.71033, v: 0.80994 },
+        _ => AnchorUV { u: 0.81440, v: 0.46410 },
+    }
+}
