@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Builds pkg/content/packs_data.blood, the problems the game has, from the folders in tools/packs.
+"""Builds pkg/content/packs_data.blood and trials_data.blood, the problems the game has, from the folders in tools/packs.
 
 usage: tools/build_pack.py                         build from what is here
        tools/build_pack.py --assemble-cf           merge tools/packs/codeforces/curated/curated_*.json, then build
        tools/build_pack.py --check examples.json   also compare the reference solutions with {task: [[input, output]]}
        tools/build_pack.py --fetch cses            first get the task index from the site again
+       tools/build_pack.py --fetch codeforces      first get the official ratings, solver counts and tags again
 
 A pack is a folder with:
   pack.json     its id, name, site and chapters. A chapter may open `after` another, and names two kinds of foes
@@ -12,6 +13,10 @@ A pack is a folder with:
   briefs.tsv    a line about each problem, written for this game
   written.json  problems with a statement of their own, and tests written by hand
   trials.py     made inputs and the reference solutions that answer them, and which checker judges a problem
+  tests.json    more hidden tests by problem, each an input and its answer
+  ratings.tsv   estimated ratings and tags, where the site has none (cses, by way of tools/reorganize_redhook.py)
+  official.tsv  the site's own ratings and tags (codeforces, used by --assemble-cf)
+  checkers.tsv  which checker judges a problem (codeforces, used by --assemble-cf)
 """
 import html
 import importlib.util
@@ -25,6 +30,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKS = ROOT / "tools" / "packs"
 OUT = ROOT / "pkg" / "content" / "packs_data.blood"
+TRIALS_OUT = ROOT / "pkg" / "content" / "trials_data.blood"
 
 PACK_ORDER = ["redhook", "cses", "codeforces"]
 ROOMS_PER_FLOOR = 8
@@ -59,7 +65,39 @@ def fetch_cses(folder):
     (folder / "index.tsv").write_text(f"# chapter\tid\ttime limit ms\tmemory limit MB\ttitle\n{text}\n")
 
 
-FETCH = {"cses": fetch_cses}
+def fetch_codeforces(folder):
+    """Gets the official rating, solver count and every tag of the problems in the pack."""
+    result = json.loads(get("https://codeforces.com/api/problemset.problems"))["result"]
+    solvers = {(p["contestId"], p["index"]): p["solvedCount"] for p in result["problemStatistics"]}
+    by_id, by_name = {}, {}
+    for p in result["problems"]:
+        by_id[f"{p['contestId']}{p['index']}"] = p
+        by_name.setdefault(p["name"].strip().lower(), []).append(p)
+    lines = ["# id\tlisted as\trating\tsolvers\ttags"]
+    for line in (folder / "index.tsv").read_text().splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        _, pid, _, _, title = line.split("\t")
+        p = by_id.get(pid)
+        if p is None:
+            # A problem two contests share is listed under one of them only.
+            contest = split_cf_id(pid)[0]
+            p = min(by_name.get(title.lower(), []), key=lambda q: abs(q["contestId"] - contest), default=None)
+        if p is None or "rating" not in p:
+            sys.exit(f"Codeforces lists no rating for {pid} {title!r}")
+        # `*special` marks contests with rules of their own and says nothing about the problem.
+        tags = [t for t in p["tags"] if not t.startswith("*")]
+        lines.append("\t".join([pid, f"{p['contestId']}{p['index']}", str(p["rating"]), str(solvers[p["contestId"], p["index"]]), ",".join(tags)]))
+    (folder / "official.tsv").write_text("\n".join(lines) + "\n")
+
+
+FETCH = {"cses": fetch_cses, "codeforces": fetch_codeforces}
+
+
+def table(path):
+    """The rows of a tab-separated file by their first column."""
+    rows = [line.split("\t") for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")]
+    return {r[0]: r[1:] for r in rows}
 
 
 def trials_of(folder):
@@ -156,6 +194,9 @@ def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
     assert [int(d["chapter"]) for d in cf_districts] == list(range(1, 13)), "london_districts.json must define chapters 1..12"
 
     cf_dir = PACKS / "codeforces"
+    official = table(cf_dir / "official.tsv")
+    checkers = table(cf_dir / "checkers.tsv")
+    trials = json.loads((cf_dir / "tests.json").read_text())
     curated_dir = cf_dir / "curated"
     curated_files = [curated_dir / f"curated_{i:02d}.json" for i in range(1, 13)]
     missing = [f.name for f in curated_files if not f.exists()]
@@ -187,11 +228,9 @@ def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
             title = re.sub(r"^[A-Z]\d?\.\s+", "", title).strip()
             if not title:
                 continue
-            try:
-                rating = int(round(float(raw.get("rating") or 1200)))
-            except (TypeError, ValueError):
-                rating = 1200
-            rating = max(800, min(3500, rating))
+            _, rating, _, tags = official[pid]
+            rating = int(rating)
+            tags = tags.split(",")
             try:
                 ms = int(round(float(raw.get("ms") or 2000)))
             except (TypeError, ValueError):
@@ -202,15 +241,6 @@ def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
             except (TypeError, ValueError):
                 mb = 256
             mb = max(64, min(1024, mb))
-
-            raw_tags = raw.get("tags") or []
-            tags = []
-            for t in raw_tags:
-                s = clean_inline(t, 28).lower()
-                if s and s not in tags:
-                    tags.append(s)
-                if len(tags) == 4:
-                    break
 
             brief = clean_inline(raw.get("brief", ""), 150)
             story_src = raw.get("story") if raw.get("story") is not None else raw.get("statement_snippet", "")
@@ -227,7 +257,10 @@ def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
                         tests.append([t_in, t_out])
                 if len(tests) == max_tests:
                     break
-            if len(tests) >= 2:
+            shown = {given for given, _ in tests}
+            if any(given.strip() not in shown for given, _ in trials.get(pid, [])):
+                samples = len(tests)
+            elif len(tests) >= 2:
                 raw_samples = int(raw.get("samples") or 1)
                 samples = min(max(1, raw_samples), len(tests) - 1)
             elif len(tests) == 1:
@@ -300,6 +333,8 @@ def assemble_codeforces(max_story_chars=720, max_io_chars=300, max_tests=2):
                 "tags": rec["tags"],
                 "stratum": rec["stratum"],
             }
+            if pid in checkers:
+                w["checker"] = checkers[pid][0]
             if rec["story"]:
                 w["story"] = rec["story"]
             if rec["input"]:
@@ -413,6 +448,7 @@ def build(folder, examples):
                 problem["stratum"] = meta["stratum"]
             if meta.get("tags"):
                 problem["tags"] = meta["tags"]
+            problem["rating"] = meta["estimated_rating"]
         problems.append(tidy(problem))
 
     assert len({p["id"] for p in problems}) == len(problems)
@@ -433,17 +469,37 @@ def ordered_pack_folders():
     return folders
 
 
-def write_packs_data(examples):
-    built = [build(folder, examples) for folder in ordered_pack_folders()]
+def write_const(path, name, says, data):
+    """Writes `data` as JSON into a string constant and returns the size of the file."""
     # A raw string ends at `"#`, which mazes are full of.
-    text = json.dumps([pack for pack, _ in built], ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
-    OUT.write_text(
-        f'/// Generated by tools/build_pack.py: every pack in tools/packs, as JSON. See `content.PackData`.\n'
-        f'namespace content\n\n'
-        f'pub const PACKS_DATA: str = r#"{text}"#\n'
-    )
-    size_bytes = OUT.stat().st_size
-    print(f"wrote {OUT.relative_to(ROOT)}: {size_bytes // 1024} KB ({size_bytes:,} bytes)")
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
+    path.write_text(f'/// Generated by tools/build_pack.py: {says}\nnamespace content\n\npub const {name}: str = r#"{text}"#\n')
+    size_bytes = path.stat().st_size
+    print(f"wrote {path.relative_to(ROOT)}: {size_bytes // 1024} KB ({size_bytes:,} bytes)")
+    return size_bytes
+
+
+def hidden_trials(packs):
+    """Every tests.json: more hidden tests by problem, without those the pack shows already."""
+    out = {}
+    for folder, pack in packs:
+        path = folder / "tests.json"
+        more = json.loads(path.read_text()) if path.exists() else {}
+        for p in pack["problems"]:
+            shown = {given.strip() for given, *_ in p.get("tests", [])}
+            tests = [t for t in more.get(p["id"], []) if t[0].strip() not in shown]
+            if tests:
+                out[f"{pack['id']}/{p['id']}"] = tests
+    return out
+
+
+def write_packs_data(examples):
+    folders = ordered_pack_folders()
+    built = [build(folder, examples) for folder in folders]
+    size_bytes = write_const(OUT, "PACKS_DATA", "every pack in tools/packs, as JSON. See `content.PackData`.", [pack for pack, _ in built])
+    trials = hidden_trials([(folder, pack) for folder, (pack, _) in zip(folders, built)])
+    write_const(TRIALS_OUT, "TRIALS_DATA", "hidden tests from each pack's tests.json, by problem, as JSON.", trials)
+    print(f"{sum(map(len, trials.values()))} more hidden tests for {len(trials)} problems")
     return size_bytes, any(bad for _, bad in built)
 
 

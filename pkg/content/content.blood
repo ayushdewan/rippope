@@ -49,7 +49,7 @@ pub struct Problem {
     pub hidden_cases: Vec<judge.TestCaseInput>,
     /// Starter code of its own, by language.
     pub starters: Vec<(str, str)>,
-    /// Difficulty rating (0 if unrated, or Codeforces rating e.g. 800..2600).
+    /// Difficulty on the Codeforces scale (800 and up), or 0 if unrated. An estimate outside the Codeforces pack.
     pub rating: u64,
     /// Algorithmic topic tags (e.g. "dp", "graphs", "greedy").
     pub tags: Vec<str>,
@@ -117,12 +117,13 @@ struct ProblemData {
 /// Reads every pack that comes with the app.
 pub fn load() -> Library {
     // The data is part of the program, and a test reads it all.
-    read(PACKS_DATA) ?? Library { packs: [], chapters: [], problems: [] }
+    read(PACKS_DATA, TRIALS_DATA) ?? Library { packs: [], chapters: [], problems: [] }
 }
 
-/// Reads packs from JSON. Nothing if any of it makes no sense.
-fn read(json: str) -> Option<Library> {
+/// Reads packs from JSON, and `trials`, which holds more hidden tests by problem. Nothing if any of it makes no sense.
+fn read(json: str, trials: str = "{}") -> Option<Library> {
     let packs: Vec<PackData> = try { std.json.decode<Vec<PackData>>(json)? } catch { _ => return .None }
+    let more: Map<str, Vec<Vec<str>>> = try { std.json.decode<Map<str, Vec<Vec<str>>>>(trials)? } catch { _ => return .None }
     let lib = Library { packs: [], chapters: [], problems: [] }
     for p in packs {
         let first = lib.chapters.len()
@@ -162,6 +163,12 @@ fn read(json: str) -> Option<Library> {
                 let label = if d.tests[i].len() > 2 { d.tests[i][2].clone() } else { "${if is_hidden { "Hidden" } else { "Sample" }} #${i + 1}" }
                 let case = judge.TestCaseInput { label: move label, input: d.tests[i][0].clone(), expected: d.tests[i][1].clone(), is_hidden }
                 if is_hidden { problem.hidden_cases.push(move case) } else { problem.samples.push(move case) }
+            }
+            if more.remove(problem.id) is .Some(tests) {
+                for t in tests {
+                    let label = "Hidden #${problem.samples.len() + problem.hidden_cases.len() + 1}"
+                    problem.hidden_cases.push(judge.TestCaseInput { label: move label, input: t[0].clone(), expected: t[1].clone(), is_hidden: true })
+                }
             }
             lib.problems.push(move problem)
         }

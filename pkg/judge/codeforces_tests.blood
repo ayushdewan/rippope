@@ -1,0 +1,54 @@
+namespace judge
+
+/// Whether the checker takes `good`, and turns `bad` down.
+priv fn tells_apart(checker: Checker, input: str, expected: str, good: str, bad: str) -> bool {
+    check_answer(checker, input, expected, expected) && check_answer(checker, input, expected, good) && !check_answer(checker, input, expected, bad)
+}
+
+test "answers may differ in case, by a hair, or in the order of their lines" {
+    assert tells_apart(.AnyCase, "2", "YES\nNo", "yes\nNO", "yes\nyes")
+    assert tells_apart(.Close, "1", "0.5 -3", "0.5000001 -3.0", "0.51 -3")
+    assert !check_answer(.Close, "1", "0.5", "nan") && !check_answer(.Close, "1", "0.5", "half")
+    assert tells_apart(.LooselyClose, "1", "20000", "20001.5", "20003")
+    assert tells_apart(.AnyOrder, "1", "2\n1 2\n3 4", "2\n3 4\n1  2", "2\n3 1\n2 4")
+}
+
+test "checkers for strings and numbers follow the statement" {
+    assert tells_apart(.RedBlackDigits, "1\n2 2 3\n66", "RB", "BR", "RR")
+    assert tells_apart(.BrokenStreaks, "1\n6 4 2", "RRBRBR", "RBRRBR", "RRRBRB")
+    assert tells_apart(.MostPalindromes, "3\nabc", "4\naba", "4\naac", "4\nabc")
+    assert tells_apart(.XorNeighbors, "4\n1 3 1", "0 1 2 3", "1 0 3 2", "0 1 3 2")
+    assert tells_apart(.ShoeShuffle, "2\n4\n1 1 1 1\n1\n5", "2 1 4 3\n-1", "4 3 2 1\n-1", "1 2 4 3\n-1")
+    assert tells_apart(.CentralCell, "2\n1 2\nBB\n1 3\nBBB", "1 1\n1 2", "1 2\n1 2", "1 1\n1 1")
+    assert tells_apart(.DistinctSum, "6", "3\n1 2 3", "3\n3 1 2", "3\n2 2 2")
+    assert tells_apart(.Shortened, "abca\naca", "aca", "aca", "acb")
+    assert tells_apart(.SplitKey, "1224\n2 4", "YES\n12\n24", "YES\n122\n4", "YES\n1\n224")
+    assert check_answer(.TwoSortedColors, "3\nbab", "YES\n010", "YES\n101") && !check_answer(.TwoSortedColors, "3\nbab", "YES\n010", "YES\n000")
+}
+
+test "checkers for graphs and trees follow the statement" {
+    assert tells_apart(.PrimePaths, "1\n3\n1 2\n1 3", "2 3", "5 2", "3 5")
+    assert tells_apart(.WordsOnTree, "2 1\n1 2\n1 2 ab", "YES\nab", "YES\nba", "YES\naa")
+    assert tells_apart(.DownwardPaths, "1\n3\n1 1 1", "2\n2\n1 2\n1\n3", "2\n1\n2\n2\n1 3", "2\n2\n2 1\n1\n3")
+    assert tells_apart(.HeavenlyTree, "1\n3 1\n1 2 3", "1 3\n3 2", "3 1\n1 2", "1 2\n2 3")
+    assert tells_apart(.CrossingRoutes, "4 4\n1 2\n2 4\n1 3\n3 4", "2\n1 2 4\n4 3 1", "2\n1 3 4\n4 2 1", "2\n1 2 4\n4 2 1")
+    // A longer way round is no answer, though both arrive.
+    assert !check_answer(.CrossingRoutes, "3 3\n1 2\n2 3\n1 3", "1\n1 3\n3 1", "3\n1 2 1 3\n3 1 2 1")
+    assert tells_apart(.SteadyFlow, "3 3\n1 2 5\n2 3 5\n1 3 1", "0\n0\n0", "0 0 0", "0\n1\n0")
+}
+
+test "checkers for games and trips play them through" {
+    assert tells_apart(.WinningCut, "2 3 0", "FIRST\n1 0 1 3", "FIRST\n1 3 1 0", "FIRST\n1 0 1 2")
+    assert tells_apart(.ScooterTrip, "3\n--C\nCC-", "4\nDRIVE 1\nPICKUP\nDRIVE 3\nDROPOFF", "4\nDRIVE 2\nPICKUP\nDRIVE 3\nDROPOFF", "2\nDRIVE 2\nPICKUP")
+    // Going right takes a light there, and so does coming back.
+    assert check_answer(.LightsOut, "2 1 1\n1 1\n0 0", "YES\nR2L2", "YES\nR212L2") && !check_answer(.LightsOut, "2 1 1\n1 1\n0 0", "YES\nR2L2", "YES\n2R2L")
+    let piles = "5\n{1,2,3}\n{1,2},{3}\n{1},{2,3}\n{1},{2},{3}\n{1,3},{2}"
+    assert tells_apart(.ToyPiles, "3", piles, "5\n{1,2,3}\n{1},{2,3}\n{1,2},{3}\n{1},{2},{3}\n{1,3},{2}", "5\n{1,2,3}\n{1,2},{3}\n{2,3},{1}\n{1},{2},{3}\n{1,3},{2}")
+    // All the toys lie in one pile at first.
+    assert !check_answer(.ToyPiles, "2", "2\n{1,2}\n{1},{2}", "2\n{1},{2}\n{1,2}")
+}
+
+test "only the word for it is right when there is no answer" {
+    assert check_answer(.PaintedSquares, "2 2\n0 1\n1 1", "-1", "-1") && !check_answer(.PaintedSquares, "2 2\n0 1\n1 1", "-1", "0")
+    assert check_answer(.SharedPaths, "2\n1 2", "No", "NO") && !check_answer(.WinningCut, "2 2 0", "SECOND", "FIRST\n1 0 1 2")
+}

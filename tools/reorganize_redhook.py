@@ -27,26 +27,26 @@ STRATA_OUT = REDHOOK_DIR / "cses_strata.json"
 
 ROOMS_PER_WING = 8
 
-# Calibrated CF-equivalent rating bands (min_rating, max_rating) and clean tag slug per CSES chapter index 0..17.
-CSES_TOPIC_META = {
-    0: ("Introductory", "introductory", 800, 1500),
-    1: ("Sorting & Searching", "sorting", 1000, 1800),
-    2: ("Sliding Window", "sliding-window", 1200, 1900),
-    3: ("Dynamic Programming", "dp", 1200, 2000),
-    4: ("Graph Algorithms", "graphs", 1200, 2100),
-    5: ("Range Queries", "range-queries", 1300, 2200),
-    6: ("Tree Algorithms", "trees", 1400, 2200),
-    7: ("Mathematics", "math", 1300, 2300),
-    8: ("Bitwise Operations", "bitmasks", 1400, 2200),
-    9: ("String Algorithms", "strings", 1500, 2400),
-    10: ("Geometry", "geometry", 1500, 2300),
-    11: ("Construction", "constructive", 1600, 2200),
-    12: ("Interactive", "interactive", 1600, 2200),
-    13: ("Advanced Techniques", "advanced", 1800, 2500),
-    14: ("Advanced Graphs", "graphs", 1800, 2500),
-    15: ("Counting", "combinatorics", 1900, 2600),
-    16: ("Additional Problems I", "additional", 1800, 2600),
-    17: ("Additional Problems II", "additional", 2100, 2800),
+# The name of each CSES chapter by its index.
+CSES_TOPICS = {
+    0: "Introductory",
+    1: "Sorting & Searching",
+    2: "Sliding Window",
+    3: "Dynamic Programming",
+    4: "Graph Algorithms",
+    5: "Range Queries",
+    6: "Tree Algorithms",
+    7: "Mathematics",
+    8: "Bitwise Operations",
+    9: "String Algorithms",
+    10: "Geometry",
+    11: "Construction",
+    12: "Interactive",
+    13: "Advanced Techniques",
+    14: "Advanced Graphs",
+    15: "Counting",
+    16: "Additional Problems I",
+    17: "Additional Problems II",
 }
 
 # EXACTLY 10 unique Red Hook Dungeon Basements (depth=1..10, Z=-1..-10) partitioning all 18 CSES chapters
@@ -82,12 +82,15 @@ def load_module(name, path):
     return mod
 
 
-def round100(val):
-    return int(round(val / 100.0) * 100)
+def load_ratings():
+    """The estimated rating and the topic tags of every CSES problem, from ratings.tsv."""
+    rows = [line.split("\t") for line in (CSES_DIR / "ratings.tsv").read_text().splitlines() if line and not line.startswith("#")]
+    return {pid: (int(rating), tags.split(",")) for pid, rating, _solvers, tags in rows}
 
 
 def build_cses_strata():
     cses_pack = json.loads((CSES_DIR / "pack.json").read_text())
+    ratings = load_ratings()
     cses_written = json.loads((CSES_DIR / "written.json").read_text())
     cses_trials_mod = load_module("cses_trials", CSES_DIR / "trials.py")
     cses_trials = {str(k): v for k, v in cses_trials_mod.answers().items()}
@@ -131,14 +134,13 @@ def build_cses_strata():
         basement_rows = []
         topic_names = []
         for ch_idx in ch_indices:
-            cses_ch_name, _, _, _ = CSES_TOPIC_META[ch_idx]
+            cses_ch_name = CSES_TOPICS[ch_idx]
             assert cses_ch_name == cses_pack["chapters"][ch_idx]["title"], (
                 f"Chapter name mismatch at {ch_idx}: {cses_ch_name} vs {cses_pack['chapters'][ch_idx]['title']}"
             )
             topic_names.append(cses_ch_name)
             ch_list = rows_by_chapter[ch_idx]
-            for pos_in_ch, row in enumerate(ch_list):
-                basement_rows.append((row, pos_in_ch, len(ch_list)))
+            basement_rows.extend(ch_list)
 
         count = len(basement_rows)
         wing_count = math.ceil(count / ROOMS_PER_WING)
@@ -146,10 +148,9 @@ def build_cses_strata():
         basement_ratings = []
         basement_trials = 0
 
-        for slot, ((ch_idx, pid, ms, mb, title), pos_in_ch, ch_total) in enumerate(basement_rows):
-            cses_ch_name, tag_slug, r_min, r_max = CSES_TOPIC_META[ch_idx]
-            frac = pos_in_ch / max(1, ch_total - 1)
-            est_rating = round100(r_min + frac * (r_max - r_min))
+        for slot, (ch_idx, pid, ms, mb, title) in enumerate(basement_rows):
+            cses_ch_name = CSES_TOPICS[ch_idx]
+            est_rating, topic_tags = ratings[pid]
 
             has_trials = (pid in cses_written) or (pid in cses_trials)
             checker = cses_checkers.get(pid, "")
@@ -179,7 +180,7 @@ def build_cses_strata():
                 "b_label": stratum_name,
                 "cses_chapter": cses_ch_name,
                 "cses_chapter_index": ch_idx,
-                "tags": ["cses", tag_slug],
+                "tags": ["cses", *topic_tags],
                 "estimated_rating": est_rating,
                 "has_local_trials": has_trials,
                 "checker": checker,

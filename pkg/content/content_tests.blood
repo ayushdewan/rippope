@@ -22,7 +22,7 @@ test "the packs that come with the app can be read, and every test has what it n
     for i in 0..lib.problems.len() {
         let p = lib.problems[i]
         assert seen.insert(p.id.clone())
-        assert !p.title.is_empty()
+        assert !p.title.is_empty() && p.rating >= 800 && !p.tags.is_empty()
         // Chapters come in order, which the floors are cut from.
         assert p.chapter >= chapter
         chapter = p.chapter
@@ -47,14 +47,14 @@ test "the packs that come with the app can be read, and every test has what it n
             cses_count += 1
         } else {
             assert pack_id == "cf" && p.chapter >= 1 && p.chapter <= 12
-            assert p.rating >= 800 && !p.tags.is_empty() && !p.stratum.is_empty()
+            assert !p.stratum.is_empty()
             assert p.has_trials() && !p.samples.is_empty()
             assert lib.url(p).starts_with("https://codeforces.com/problemset/problem/")
             cf_count += 1
         }
     }
     assert redhook_count == 8 && cses_count == 400 && cf_count == 1200
-    assert cses_with_trials == 203 && checked == 18
+    assert cses_with_trials == 203 && checked == 191
     assert per_chapter[0] == 408
     for ch in 1..13u64 {
         assert per_chapter[ch] >= 80
@@ -70,6 +70,26 @@ test "stored answers pass their own checkers" {
             }
         }
     }
+}
+
+test "a broken answer is wrong or right, and nothing worse" {
+    let junk = ["", "-1", "0", "YES", "NO", "1", "99999999999999999999", "-5 -5 -5 -5", "1000000", "YES\n1000000000 7", "é ü", "2\n1 1\n1 1", "FIRST\n0 0 0 0", "3\n1 2 3 4 5 6 7 8 9"]
+    for p in load().problems {
+        if p.checker != .Exact {
+            for text in junk {
+                let _ = judge.check_answer(p.checker, p.samples[0].input, p.samples[0].expected, text)
+            }
+        }
+    }
+}
+
+test "more hidden tests join those of their problem" {
+    let pack = r#"[{"id":"a","name":"A","site":"a.org","address":"https://a.org/{id}","chapters":[{"title":"t","realm":"r","hue":1,"foes":["x"]}],"problems":[{"id":"1","chapter":0,"title":"P","ms":1000,"mb":64,"samples":1,"tests":[["1","2"]]},{"id":"2","chapter":0,"title":"Q","ms":1000,"mb":64}]}]"#
+    let .Some(lib) = read(pack, r#"{"a/1":[["3","4"],["5","6"]]}"#) else { assert false; return }
+    let p = lib.problems[0]
+    assert p.samples.len() == 1 && p.hidden_cases.len() == 2 && lib.problems[1].hidden_cases.is_empty()
+    assert p.hidden_cases[1].label == "Hidden #3" && p.hidden_cases[1].expected == "6" && p.hidden_cases[1].is_hidden
+    assert read(pack, "[]").is_none()
 }
 
 test "a problem has its own starter or one made for its language" {

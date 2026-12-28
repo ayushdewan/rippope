@@ -251,7 +251,18 @@ For headless captures, run `./build/rippope --dev-capture X,Y,W,H --dev-comment 
 
 Problems come in packs, one folder each in `tools/packs`, and are known by ids such as `cses/1068`.
 `tools/build_pack.py` turns them into `pkg/content/packs_data.blood`; its first lines say what a pack holds. Each problem
-names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`.
+names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood` and
+`pkg/judge/codeforces.blood`.
+
+Every problem has a rating on the Codeforces scale and topic tags. Those of Codeforces problems are the official ones, in
+`tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES has no ratings, so
+the ones in `tools/packs/cses/ratings.tsv` are estimates, and the game shows them with a `~`.
+
+The hidden tests of Codeforces problems are in `tools/packs/codeforces/tests.json`. They come from
+[open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces) and
+[CodeContests+](https://huggingface.co/datasets/ByteDance-Seed/Code-Contests-Plus), both licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only small tests were taken, so a slow solution can pass here and
+still time out on codeforces.com. CodeContests+ tests that known-right solutions fail were left out.
 
 `tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
 in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are

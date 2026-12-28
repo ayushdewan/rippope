@@ -869,3 +869,37 @@ test "in the window, cards are chosen and entered with the pointer, and London i
         sh.close()
     }
 }
+
+/// Judges `code` in the room of problem `id`: the verdict, and how many tests it passed out of all.
+priv fn judge_in(mut app: AppState, id: str, code: str) -> (judge.Verdict, u64, u64) needs { std.sys.Host, judge.Meter } {
+    let room = app.world.lib.find(id) ?? 0
+    app.enter(room)
+    app.edit.ed.set_text(code)
+    app.run_code()
+    app.perform_headless()
+    let .Some(rep) = app.run.reports[room] else { return (.CompileError, 0, 0) }
+    (rep.overall, rep.passed, rep.total)
+}
+
+test "a Codeforces room runs its hidden tests and takes any right answer" {
+    provide { std.sys.Host, judge.Meter } {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        // The sum of the positive numbers, less the smallest odd one if that sum is even.
+        let right = "#include <bits/stdc++.h>\nusing namespace std;\nint main() { int n, s = 0, low = 1e9; cin >> n; while (n--) { int a; cin >> a; if (a > 0) s += a; if (a % 2) low = min(low, abs(a)); } cout << (s % 2 ? s : s - low); }\n"
+        let (verdict, passed, total) = judge_in(mut app, "cf/797B", right)
+        assert verdict == .Accepted && passed == total && total > 20
+        // Forgetting that a positive odd number can be left out passes both samples. Only hidden tests tell.
+        let (verdict, passed, total) = judge_in(mut app, "cf/797B", right.replace("abs(a)", "a < 0 ? -a : 10000"))
+        assert verdict == .WrongAnswer && passed >= 2 && passed < total
+
+        // Everyone takes the shoes of the one before or of the one after. At most one of these is the stored answer.
+        let shuffle = "#include <bits/stdc++.h>\nusing namespace std;\nint main() { int t; cin >> t; while (t--) { int n; cin >> n; vector<int> a(n), p(n); for (int& x : a) cin >> x; bool ok = true; for (int l = 0, r; l < n; l = r) { r = l; while (r < n && a[r] == a[l]) r++; int k = r - l; if (k == 1) ok = false; for (int i = 0; i < k; i++) p[l + i] = l + (i + STEP) % k + 1; } if (!ok) cout << -1; else for (int x : p) cout << x << ' '; cout << '\\n'; } }\n"
+        for step in ["1", "k - 1"] {
+            let (verdict, passed, total) = judge_in(mut app, "cf/1691B", shuffle.replace("STEP", step))
+            assert verdict == .Accepted && passed == total
+        }
+        let (verdict, _, _) = judge_in(mut app, "cf/1691B", shuffle.replace("STEP", "0"))
+        assert verdict == .WrongAnswer
+    }
+}

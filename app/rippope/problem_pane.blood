@@ -76,13 +76,18 @@ priv fn problem_stratum_pill(w: World, pal: Palette) -> (str, ui.Color) {
     ("${district} · ${f.lift_name()}", hue)
 }
 
+/// The rating of a problem, with a `~` if it is an estimate. Only Codeforces rates its own problems.
+pub fn rating_text(lib: content.Library, p: content.Problem) -> str {
+    if lib.pack_of(p).id == "cf" { "${p.rating}" } else { "~${p.rating}" }
+}
+
 /// Rating badge + stratum/elevation pill, wrapping onto two rows if `text_w` is tight.
 priv fn draw_meta_pills(w: World, pal: Palette, text_w: f32, mut v: ui.View<Msg>) {
     let p = w.problem()
     let (stratum_lbl, stratum_tone) = problem_stratum_pill(w, pal)
     let stratum_st = v.style(stratum_pill_style(pal, stratum_tone))
     if p.rating > 0 {
-        let rating_lbl = "★ ${p.rating}"
+        let rating_lbl = "★ ${rating_text(w.lib, p)}"
         let rating_st = v.style(rating_badge_style(pal, p.rating))
         let rating_w = v.measure_text(rating_lbl, font(TYPE_SMALL, ui.FACE_SEMIBOLD)) + 16.0
         let stratum_w = v.measure_text(stratum_lbl, font(10.5, ui.FACE_SEMIBOLD)) + 16.0

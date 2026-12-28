@@ -223,12 +223,23 @@ test "pointing anywhere at a district finds it, and nothing where there is none"
     }
 }
 
-test "a card tells the rating and the topics, and never the tags that all of a pack share" {
+test "ratings tell estimates apart, and topics leave out the tags that all of a pack share" {
     let lib = content.load()
     for p in lib.problems {
         let topics = topics_of(p)
         assert !topics.is_empty() && !topics.contains("cses") && !topics.contains("syntax")
-        assert grade_of(lib, p) == (if p.rating > 0 { "${p.rating}" } else if p.id.starts_with("redhook/") { "Lesson" } else { "CSES" })
+        assert rippope.rating_text(lib, p) == (if p.id.starts_with("cf/") { "${p.rating}" } else { "~${p.rating}" })
+    }
+    // A machine tells both ends of its ratings, wherever its easiest and hardest problems are in the row.
+    for f in campaign.State.new(lib).floors {
+        for k in 0..f.machine_count() {
+            let (first, count) = f.machine(k)
+            let (range, _, lowest, hardest) = machine_range(lib, f, k)
+            assert range.starts_with(lowest) && range.starts_with("~") == (f.chapter == 0) && range.ends_with("${hardest}")
+            for idx in first..first + count {
+                assert lib.problems[idx].rating <= hardest
+            }
+        }
     }
 }
 
