@@ -34,7 +34,28 @@ const sidebar = (c) => {
     c.stroke();
 };
 
+const line = (c, width, ...paths) => {
+    c.beginPath();
+    for (const [x, y, ...rest] of paths) {
+        c.moveTo(x, y);
+        for (let i = 0; i < rest.length; i += 2) c.lineTo(rest[i], rest[i + 1]);
+    }
+    c.lineWidth = width;
+    c.lineCap = c.lineJoin = 'round';
+    c.stroke();
+};
+
 export const ICONS = {
+    'arrow.uturn.backward': (c) => {
+        line(c, 2.2, [8.4, 4.6, 4.2, 8.8, 8.4, 13]);
+        c.beginPath();
+        c.moveTo(4.6, 8.8);
+        c.lineTo(14.6, 8.8);
+        c.arc(14.6, 13.8, 5, -Math.PI / 2, Math.PI / 2);
+        c.lineTo(9.4, 18.8);
+        c.stroke();
+    },
+    viewfinder: (c) => line(c, 2, [4, 8.4, 4, 4, 8.4, 4], [15.6, 4, 20, 4, 20, 8.4], [20, 15.6, 20, 20, 15.6, 20], [8.4, 20, 4, 20, 4, 15.6]),
     'sidebar.left': sidebar,
     'sidebar.right': mirrored(sidebar),
     'chevron.left.forwardslash.chevron.right': (c) => {

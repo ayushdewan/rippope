@@ -11,7 +11,7 @@ const utf8 = new TextDecoder();
 const SYSTEM = 'system-ui, sans-serif';
 const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 const WEIGHTS = { 1: 500, 2: 600, 3: 700, 5: 300 };
-const FILES = { 16: 'FiraCode', 17: 'STIXTwoMath', 18: 'STIXTwoTextItalic', 19: 'Grenze', 20: 'FiraCodePlain' };
+const FILES = { 16: 'FiraCode', 17: 'STIXTwoMath', 18: 'STIXTwoTextItalic', 19: 'Grenze', 20: 'FiraCodePlain', 21: 'GrenzeMedium', 22: 'GrenzeMediumItalic' };
 
 export async function loadFonts() {
     await Promise.all(Object.values(FILES).map(async (name) => {

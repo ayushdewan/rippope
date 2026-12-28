@@ -180,7 +180,7 @@ tools/build_web.py
 python3 -m http.server -d build/web 8000
 ```
 
-`build/web` is a static site of about 5 MB that any web server can host, over HTTPS or on localhost. It needs `uv`
+`build/web` is a static site of about 40 MB that any web server can host, over HTTPS or on localhost. It needs `uv`
 and `wasm-ld` (`brew install lld`) to build, and a browser with WebGPU to run.
 
 It is the same app: `app/web` compiles it to WebAssembly, and `web/` gives it a page. bgpu cannot draw in a browser

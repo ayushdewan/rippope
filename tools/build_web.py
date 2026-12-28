@@ -84,7 +84,8 @@ def build_fonts():
     save_font(TTFont(fonts / "FiraCode-Regular.ttf"), "FiraCode")
     # Program output is shown exactly as printed.
     save_font(TTFont(fonts / "FiraCode-Regular.ttf"), "FiraCodePlain", without=("calt", "liga"))
-    save_font(lining(TTFont(fonts / "Grenze-SemiBold.ttf")), "Grenze")
+    for cut, name in (("SemiBold", "Grenze"), ("Medium", "GrenzeMedium"), ("MediumItalic", "GrenzeMediumItalic")):
+        save_font(lining(TTFont(fonts / f"Grenze-{cut}.ttf")), name)
     codes = {c for a, b in MATH_RANGES for c in range(a, b)}
     save_font(TTFont(io.BytesIO(fetched("STIXTwoMath"))), "STIXTwoMath", codes)
     italic = instancer.instantiateVariableFont(TTFont(io.BytesIO(fetched("STIXTwoTextItalic"))), {"wght": 400})
@@ -95,13 +96,21 @@ def build_fonts():
 
 def _encode_sprite(path_str):
     path = pathlib.Path(path_str)
-    size = FOE if path.stem.startswith("foe_") else SPRITE
-    Image.frombytes("RGBA", size, path.read_bytes()).save(OUT / "art" / f"{path.stem}.webp", quality=92, method=6)
+    pixels = path.read_bytes()
+    # Packing hundreds of frames takes minutes, so each is kept under what it was made from.
+    kept = ROOT / "build" / "sprites" / f"{path.stem}-{hashlib.sha256(pixels).hexdigest()[:16]}.webp"
+    if not kept.exists():
+        size = FOE if path.stem.startswith("foe_") else SPRITE
+        new = kept.with_suffix(".new")
+        Image.frombytes("RGBA", size, pixels).save(new, "WEBP", quality=92, method=6)
+        new.rename(kept)
+    shutil.copy(kept, OUT / "art" / f"{path.stem}.webp")
     return path.stem
 
 
 def build_art():
     rgba_paths = sorted((RESOURCES / "sprites").glob("*.rgba"))
+    (ROOT / "build" / "sprites").mkdir(parents=True, exist_ok=True)
     workers = max(1, min(os.cpu_count() or 4, 8))
     with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
         names = list(pool.map(_encode_sprite, [str(p) for p in rgba_paths]))

@@ -100,6 +100,9 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
         upright: rippope.FACE_MATH, italic: rippope.FACE_MATH_ITALIC, scale: rippope.MATH_SCALE,
         math_rise: baseline_rise(sh, rippope.FACE_MATH), prose_rise: baseline_rise(sh, ui.FACE_REGULAR),
     }
+    app.look.paper_faces = rippope.MathFaces {
+        prose: rippope.FACE_LABEL, line: 1.28, prose_rise: baseline_rise(sh, rippope.FACE_LABEL), ..app.look.math_faces
+    }
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
     let hero_banks: Vec<Vec<ui.ImageId>> = []
@@ -271,8 +274,17 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
             s.w.invalidate()
         }
         perform(mut s)
+        if rippope.steer_panels(mut s.app, mut s.w) {
+            s.w.invalidate()
+        }
         let kind = s.w.step_host(s.app, mut s.sh)
-        if !(kind is ui.engine.FrameKind.Idle) || stepped || must_draw != 0 {
+        // A new layout can move the panels or change how far they go.
+        let steered = rippope.steer_panels(mut s.app, mut s.w)
+        if steered {
+            s.w.invalidate()
+            let _ = s.w.step_host(s.app, mut s.sh)
+        }
+        if !(kind is ui.engine.FrameKind.Idle) || stepped || steered || must_draw != 0 {
             draw(mut s, w)
         }
         let wait = s.app.ms_until_frame(s.w.wants_frame(), now_ns)
