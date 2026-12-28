@@ -235,11 +235,14 @@ pub fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
                 ghost_button(mut v, pal, "dev_btn", "viewfinder", "Inspect", "⌘⇧I", s.dev.is_overlay(), .Dev { msg: .Toggle })
             }
             ghost_button(mut v, pal, "prefs_btn", "gearshape.fill", "", "⌘,", s.prefs.open, .Prefs { msg: .Show { open: true } })
-            rail_divider(mut v, pal, "run_sep")
-            if s.run.is_testing(s.world.room, s.look.now_ns) {
-                v.button_styled("run_btn", "Stop ⌘.", stop, .Run { msg: .Stop })
-            } else {
-                v.button_styled("run_btn", "Run ⌘↵", run, .RunCode)
+            // The map shows no code to run.
+            if !in_map {
+                rail_divider(mut v, pal, "run_sep")
+                if s.run.is_testing(s.world.room, s.look.now_ns) {
+                    v.button_styled("run_btn", "Stop ⌘.", stop, .Run { msg: .Stop })
+                } else {
+                    v.button_styled("run_btn", "Run ⌘↵", run, .RunCode)
+                }
             }
         }
     }

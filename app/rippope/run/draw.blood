@@ -215,6 +215,7 @@ priv fn draw_scoreboard(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
         draw_gems(mut v, s, world, look, pal, total)
         if total > GEMS_IN_ROW {
             draw_row_turner(mut v, s, world, look, pal, total)
+            v.spacer("air", .Fill, .Fixed { pt: 6.0 })
         }
     }
 }
@@ -360,6 +361,9 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, kept: Vec<lang.L
                     draw_scoreboard(mut v, s, world, look, pal, custom.len())
                     draw_smudged(mut v, s, world, look)
                 }
+                // Cards that are scrolled pass under this line.
+                v.rect("head_rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)) }) })
+                v.decorative()
             }
             v.scroll("tc_scroll", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: table }) { v =>
                 if !s.is_running(world.room) {

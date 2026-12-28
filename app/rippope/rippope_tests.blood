@@ -386,14 +386,14 @@ test "panes that are kept from frame to frame change with what they show" {
     assert w.rect_of(solved).is_some()
 }
 
-/// Draws until the statement and its scrollbar agree.
-priv fn settle_statement(mut app: AppState, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell) {
+/// Draws until both panels have come to rest.
+priv fn settle_panels(mut app: AppState, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell) {
     for _ in 0..3u64 {
-        let _ = steer_statement(mut app, mut w)
+        let _ = steer_panels(mut app, mut w)
         w.invalidate()
         let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
     }
-    assert !steer_statement(mut app, mut w)
+    assert !steer_panels(mut app, mut w)
 }
 
 test "a long statement has a scrollbar that shows where it is and can be dragged" {
@@ -402,7 +402,7 @@ test "a long statement has a scrollbar that shows where it is and can be dragged
     let sh = ui.FakeShell {}
     let .Some(poman) = app.world.lib.find("cf/1411E") else { assert false; return }
     app.enter(poman)
-    settle_statement(mut app, mut w, mut sh)
+    settle_panels(mut app, mut w, mut sh)
     let s = app.statement
     let (top, h) = s.thumb()
     assert s.at == 0.0 && s.most > 100.0 && s.top > 100.0 && top == s.top + BAR_MARGIN && h < s.height - BAR_MARGIN * 2.0
@@ -411,7 +411,7 @@ test "a long statement has a scrollbar that shows where it is and can be dragged
     let x = bar.x + bar.w * 0.5
     w.input(mut app, ui.Input.Down { x, y: bar.y + top + 5.0 })
     w.input(mut app, ui.Input.Move { x, y: bar.y + top + 2000.0 })
-    settle_statement(mut app, mut w, mut sh)
+    settle_panels(mut app, mut w, mut sh)
     assert app.statement.at == s.most && app.statement.held == .Some(5.0)
     let (low, _) = app.statement.thumb()
     assert std.f32.abs(low + h - (s.top + s.height - BAR_MARGIN)) < 0.1
@@ -420,14 +420,57 @@ test "a long statement has a scrollbar that shows where it is and can be dragged
 
     // The wheel over the text moves the bar as well.
     w.input(mut app, ui.Input.Wheel { x: 100.0, y: bar.y + s.top + 100.0, dy: -60.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
-    settle_statement(mut app, mut w, mut sh)
+    settle_panels(mut app, mut w, mut sh)
     assert std.f32.abs(app.statement.at - (s.most - 60.0)) < 0.1
 
     // Another problem starts at its top, and a short one needs no bar.
     let .Some(hello) = app.world.lib.find("redhook/001") else { assert false; return }
     app.enter(hello)
-    settle_statement(mut app, mut w, mut sh)
+    settle_panels(mut app, mut w, mut sh)
     assert app.statement.at == 0.0
+}
+
+test "the test cards of a newly opened problem start at the top, whatever was scrolled before" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 640.0)
+    let sh = ui.FakeShell {}
+    let .Some(alchemy) = app.world.lib.find("cf/912A") else { assert false; return }
+    let .Some(votes) = app.world.lib.find("cf/1173A") else { assert false; return }
+    app.enter(alchemy)
+    settle_panels(mut app, mut w, mut sh)
+    let cards = ui.key("root").child("page").child("workspace").child("right_col").child("right_pane").child("tc_scroll")
+    let at = w.rect_of(cards) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    w.input(mut app, ui.Input.Wheel { x: at.x + 100.0, y: at.y + 60.0, dy: 90.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: false })
+    settle_panels(mut app, mut w, mut sh)
+    assert w.scroll_of(cards) > 30.0
+    app.enter(votes)
+    settle_panels(mut app, mut w, mut sh)
+    assert w.scroll_of(cards) == 0.0
+
+    // Cards that all fit again are not left scrolled.
+    w.input(mut app, ui.Input.Wheel { x: at.x + 100.0, y: at.y + 60.0, dy: 90.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: false })
+    w.input(mut app, ui.Input.Resize { width: 1320.0, height: 1200.0 })
+    settle_panels(mut app, mut w, mut sh)
+    assert w.scroll_of(cards) == 0.0
+}
+
+test "code is run from the editor and not from the map" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let run_btn = ui.key("root").child("page").child("top_bar").child("actions_group").child("run_btn")
+    settle_panels(mut app, mut w, mut sh)
+    assert w.rect_of(run_btn).is_some()
+    app.on(Msg.ToggleMap, mut ui.Cmds.new<Msg>())
+    settle_panels(mut app, mut w, mut sh)
+    assert app.view == .Map && w.rect_of(run_btn).is_none()
+    w.input(mut app, ui.Input.Key { key: ui.KeyIn.Enter, mods: ui.Mods { cmd: true } })
+    assert app.run.busy.is_none() && app.view == .Map
+    app.on(Msg.ToggleMap, mut ui.Cmds.new<Msg>())
+    settle_panels(mut app, mut w, mut sh)
+    assert w.rect_of(run_btn).is_some()
+    w.input(mut app, ui.Input.Key { key: ui.KeyIn.Enter, mods: ui.Mods { cmd: true } })
+    assert app.run.busy.is_some()
 }
 
 test "lists and paragraphs of a statement are told apart" {

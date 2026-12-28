@@ -354,7 +354,7 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
         if frame == 4 {
             app.statement.on(.Wheel { dy: (std.num.parse_u64(find_arg_value(args, "--down") ?? "") ?? 0).to_f32() })
         }
-        if steer_statement(mut app, mut w) {
+        if steer_panels(mut app, mut w) {
             w.invalidate()
         }
     }
@@ -703,13 +703,13 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             if !app.dev.is_frozen() && frozen_frame.is_some() {
                 frozen_frame = .None
             }
-            if steer_statement(mut app, mut w) || moved || answered || asked {
+            if steer_panels(mut app, mut w) || moved || answered || asked {
                 w.invalidate()
             }
 
             let kind = w.step_host(app, mut sh)
             // A new layout can move the statement or change its length.
-            let steered = steer_statement(mut app, mut w)
+            let steered = steer_panels(mut app, mut w)
             if steered {
                 w.invalidate()
                 let _ = w.step_host(app, mut sh)

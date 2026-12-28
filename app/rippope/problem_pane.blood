@@ -85,7 +85,7 @@ pub fn StatementScroll.on(mut s: StatementScroll, msg: StatementBar) {
 }
 
 /// Moves the statement to where its scrollbar wants it, and notes where it is. True when the scrollbar has to be drawn again.
-pub fn steer_statement(mut app: AppState, mut w: ui.Scene<Msg>) -> bool {
+fn steer_statement(mut app: AppState, mut w: ui.Scene<Msg>) -> bool {
     let id = statement_scroll_id()
     let .Some(text) = w.rect_of(id) else { return false }
     let .Some(bar) = w.rect_of(statement_bar_id()) else { return false }
