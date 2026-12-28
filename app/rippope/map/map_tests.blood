@@ -313,6 +313,25 @@ test "a building opens whole, and its machines, floors and lift answer to the po
     assert s.lens == .London
 }
 
+test "every machine has a name of its own on its floor, and none is called after a problem" {
+    let lib = content.load()
+    let c = campaign.State.new(lib)
+    for f in c.floors {
+        let names: Vec<str> = []
+        for k in 0..f.machine_count() {
+            let name = machine_name(f.chapter, f.depth, k)
+            assert !name.is_empty() && !names.contains(name)
+            let (first, count) = f.machine(k)
+            for idx in first..first + count {
+                assert lib.problems[idx].title != name
+            }
+            names.push(name)
+        }
+    }
+    assert machine_name(0, 1, 0) == "Edge-Runner Mill" && machine_name(12, 2, 7) == "Plate Chest"
+    assert machine_name(0, 11, 0) == "" && machine_name(4, 3, 0) == "" && machine_name(13, 0, 0) == ""
+}
+
 test "machines count from left to right, and the back row comes first" {
     for slot in 0..3u64 {
         for k in 0..8u64 {
@@ -332,6 +351,7 @@ test "a building of three floors always shows the same machines, whichever floor
         let floors = c.chapter_floors(ch)
         for fi in floors {
             s.show(c.floors[fi].first, c)
+            s.look_closer(false)
             assert cutaway_visible_floors(c, fi) == floors
             let cards = settled_cards(s, c, 1320.0, 794.0)
             assert cards.len() == 24
@@ -402,12 +422,40 @@ test "the camera moves in on a floor and back out, and one step leads back to Lo
     assert update(mut s, .View { floor: 2 }, c, mut out) == .None
     assert s.trip == 4
 
-    // Coming out of a room returns to where the camera went in, unless that was on another floor.
-    s.look_closer(true)
-    s.show(c.floors[2].first, c)
-    assert s.close
-    s.show(0, c)
-    assert !s.close && s.view_floor == 0
+}
+
+test "the map opens at the machine of the room one comes from, wherever it was left" {
+    let c = campaign.State.new(content.load())
+    let out = rippope.Outbox.new()
+    let w: f32 = 1320.0
+    let h: f32 = 794.0
+    let far = c.chapter_first_floor(3) ?? 0
+    for idx in [2u64, c.floors[1].first + 7, c.floors[far].first + 3] {
+        let f = c.floors[c.floor_of(idx)]
+        for left in 0..4u64 {
+            let s = State.new()
+            s.show(idx, c)
+            if left == 1 {
+                // All of the building.
+                let _ = update(mut s, .ZoomOut, c, mut out)
+            } else if left == 2 {
+                // The city, pulled along by hand.
+                let _ = update(mut s, .SetLens { lens: .London }, c, mut out)
+                let _ = update(mut s, .Press { x: 700.0, y: 420.0, w, h }, c, mut out)
+                let _ = update(mut s, .Drag { x: 980.0, y: 560.0, w, h }, c, mut out)
+                assert s.roam.is_some()
+            } else if left == 3 {
+                // Another problem in another building.
+                let _ = update(mut s, .View { floor: c.chapter_first_floor(5) ?? 0 }, c, mut out)
+            }
+            s.show(idx, c)
+            assert s.lens == .Cutaway && s.close && s.roam.is_none() && s.selected == idx && s.view_floor == c.floor_of(idx)
+            let plate = cutaway_plate_rect(w, h)
+            let cards = machine_cards(s, c, wanted_eye(s, .Cutaway, c, plate, w, h).sees(plate, .Cutaway, w, h), w, h)
+            let .Some(list) = open_list(s, c, cards, w, h) else { assert false; return }
+            assert list.machine == f.machine_of(idx) && idx >= list.first && idx < list.first + list.count
+        }
+    }
 }
 
 test "the camera moves in on a district and enters it, and a click that hits nothing leaves the city whole" {

@@ -10,7 +10,7 @@ pub struct MachineCard {
     /// Where the machine's marker is, which the card hangs from or over.
     pub x: f32,
     pub y: f32,
-    /// Whether the card has room for two lines.
+    /// Whether the card has room for its name.
     pub full: bool,
 }
 
@@ -24,6 +24,8 @@ pub struct MachineList {
 }
 
 const CARD_H: f32 = 37.0
+/// Height of the line that the kinds of problems have to themselves where the ratings take the last one.
+const CARD_LINE_H: f32 = 13.0
 const CHIP_H: f32 = 19.0
 /// Above the markers of the back row and below those of the front row, in heights of the plate.
 const CARD_OVER_DV: f32 = 0.083
@@ -89,10 +91,13 @@ priv fn machine_range(lib: content.Library, f: campaign.Floor, k: u64) -> (str, 
     }
 }
 
-/// Whether the machines of `floor` hold problems of too few kinds to be told apart by them, as in Red Hook, where a floor is
-/// about one thing. They are called after their first problem then.
-priv fn named_by_problem(c: campaign.State, floor: u64) -> bool {
-    c.floors[floor].chapter == 0
+/// Whether the cards of `floor` have a line for the ratings of its problems. Nobody has rated the ones in Red Hook.
+priv fn tells_ratings(c: campaign.State, floor: u64) -> bool {
+    c.floors[floor].chapter != 0
+}
+
+priv fn full_card_h(c: campaign.State, floor: u64) -> f32 {
+    if tells_ratings(c, floor) { CARD_H + CARD_LINE_H } else { CARD_H }
 }
 
 /// Where machine `k` of the floor in bay `slot` stands. They count from left to right, the back row first.
@@ -113,7 +118,7 @@ pub fn machine_cards(s: State, c: campaign.State, seen: ui.Rect, w: f32, h: f32)
     // Between the front row of a floor and the back row of the next one there has to be room for a card of each.
     let (_, front) = machine_uv(0, 5)
     let (_, next_back) = machine_uv(1, 1)
-    let roomy = (next_back - CARD_OVER_DV - front - CARD_UNDER_DV) * seen.h >= CARD_H + 3.0
+    let roomy = (next_back - CARD_OVER_DV - front - CARD_UNDER_DV) * seen.h >= CARD_H + (if tells_ratings(c, s.view_floor) { 8.0 } else { 3.0 })
     for si in 0..vis.len() {
         let here = vis[si] == s.view_floor
         if !here && !far {
@@ -122,7 +127,15 @@ pub fn machine_cards(s: State, c: campaign.State, seen: ui.Rect, w: f32, h: f32)
         let f = c.floors[vis[si]]
         let full = here || roomy
         let wide = std.num.clamp(pitch - 9.0, 72.0, if full { 204.0 } else { 132.0 })
-        let tall = if full { CARD_H } else { CHIP_H }
+        let tall = if full { full_card_h(c, vis[si]) } else { CHIP_H }
+        // A line more makes the string to the marker shorter, and leaves the next floor's cards alone.
+        let (back_up, front_up): (f32, f32) = if !full || !tells_ratings(c, vis[si]) {
+            (0.0, 0.0)
+        } else if roomy {
+            (4.0, 12.0)
+        } else {
+            (13.0, 4.0)
+        }
         // The plate leans a little to the right; the cards of a row are level all the same.
         let (_, back_v) = machine_uv(si, 1)
         let (_, front_v) = machine_uv(si, 5)
@@ -131,7 +144,8 @@ pub fn machine_cards(s: State, c: campaign.State, seen: ui.Rect, w: f32, h: f32)
             let (x, y) = cutaway_uv_to_xy(seen, u, v)
             // Small cards of a back row leave a gap to the full ones over them.
             let gap: f32 = if k < 4 && !full { 14.0 } else { 0.0 }
-            let top = seen.y + seen.h * (if k < 4 { back_v - CARD_OVER_DV } else { front_v + CARD_UNDER_DV }) + gap
+            let line = if k < 4 { seen.h * (back_v - CARD_OVER_DV) - back_up } else { seen.h * (front_v + CARD_UNDER_DV) - front_up }
+            let top = seen.y + line + gap
             let left = std.num.max(x - wide * 0.5, MAP_SIDEBAR_W + 24.0)
             let right = x + wide * 0.5
             // The folio covers the corner.
@@ -356,10 +370,20 @@ fn paint_machine_cards(s: State, world: rippope.World, cards: Vec<MachineCard>, 
     }
 }
 
+/// How large a pip is, and how far from one to the next.
+priv fn pip_size(small: bool) -> (f32, f32) {
+    if small { (4.8, 6.6) } else { (6.0, 8.4) }
+}
+
+priv fn pips_w(count: u64, small: bool) -> f32 {
+    let (size, step) = pip_size(small)
+    (count - 1).to_f32() * step + size
+}
+
 /// One little plate, or a `small` one, for each of the machine's problems, ending at `right`. Returns where they begin.
 priv fn paint_pips(c: campaign.State, first: u64, count: u64, small: bool, right: f32, mid: f32, mut v: ui.View<rippope.Msg>) -> f32 {
-    let (size, step): (f32, f32) = if small { (4.8, 6.6) } else { (6.0, 8.4) }
-    let left = right - (count - 1).to_f32() * step - size
+    let (size, step) = pip_size(small)
+    let left = right - pips_w(count, small)
     for i in 0..count {
         let at = ui.Rect { x: left + i.to_f32() * step, y: mid - size * 0.5, w: size, h: size }
         let (fill, edge) = match c.status(first + i) {
@@ -393,21 +417,27 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ho
     for kind in c.machine_kinds(card.floor, card.machine) {
         kinds.push(spelled(kind))
     }
-    // What it is called, and what the second line says beside the pips.
-    let by_problem = named_by_problem(c, card.floor)
+    let name = machine_name(f.chapter, f.depth, card.machine)
+    if name.is_empty() {
+        name = if kinds.is_empty() { "Machine ${card.machine + 1}" } else { capital(kinds[0]) }
+    }
+    // What the last line says beside the pips.
+    let rated = tells_ratings(c, card.floor)
     let (range, short_range, lowest, hardest) = machine_range(world.lib, f, card.machine)
-    let line = if !range.is_empty() { range } else if kinds.is_empty() { grade_of(world.lib, world.lib.problems[first]) } else { kinds[0].clone() }
+    let line = if rated { range } else if kinds.is_empty() { grade_of(world.lib, world.lib.problems[first]) } else { kinds[0].clone() }
     // The state's sign on the left, and a margin on the right.
     let around: f32 = 26.0
 
+    // Under the pointer a card has room for all it has to say.
+    let whole = card.full || hovered
     let at = card.at
     if hovered {
-        let name_w = v.measure_text(if by_problem { world.lib.problems[first].title } else { std.text.join(kinds, ", ") }, name_font)
-        let need = std.num.max(if card.full { name_w } else { 0.0 }, v.measure_text(line, grade_font) + 8.0 + count.to_f32() * 8.4) + around + 4.0
-        if need > at.w {
-            let left = std.num.max(at.x - (need - at.w) * 0.5, MAP_SIDEBAR_W + 24.0)
-            at = ui.Rect { x: std.num.min(left, w - need - 14.0), y: at.y, w: need, h: at.h }
-        }
+        let kinds_w = if rated { v.measure_text(std.text.join(kinds, ", "), kind_font) } else { 0.0 }
+        let line_w = v.measure_text(line, grade_font) + 8.0 + count.to_f32() * 8.4
+        let need = std.num.max(std.num.max(v.measure_text(name, name_font), kinds_w), line_w) + around + 4.0
+        let wide = std.num.max(need, at.w)
+        let left = std.num.max(at.x - (wide - at.w) * 0.5, MAP_SIDEBAR_W + 24.0)
+        at = ui.Rect { x: std.num.min(left, w - wide - 14.0), y: at.y, w: wide, h: full_card_h(c, card.floor) }
     }
     let inside = at.w - around
     if inside < 20.0 {
@@ -433,13 +463,20 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ho
     paint_sign(mut v, st, at.x + 6.0, at.y + at.h * 0.5)
 
     let x = at.x + 22.0
-    if card.full {
-        let name = if by_problem { fitted(mut v, world.lib.problems[first].title, name_font, inside) } else { capital(fitted_topics(mut v, kinds, name_font, inside)) }
-        let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x, y: at.y + 2.5, w: inside + 3.0, h: 17.0 }, color: if sealed { faded } else { sepia }, font: name_font })
+    if whole {
+        // Where the folio cuts a card short, a smaller hand gets more of the name in.
+        let font = if v.measure_text(name, name_font) > inside { rippope.font(10.6, rippope.FACE_DISPLAY) } else { name_font }
+        let _ = v.paint_text(fitted(mut v, name, font, inside), ui.PaintText { at: ui.Rect { x, y: at.y + 2.5, w: inside + 3.0, h: 17.0 }, color: if sealed { faded } else { sepia }, font })
+        if rated {
+            let _ = v.paint_text(fitted_topics(mut v, kinds, kind_font, inside), ui.PaintText { at: ui.Rect { x, y: at.y + 18.5, w: inside + 3.0, h: 14.5 }, color: faded, font: kind_font })
+        }
     }
-    let line_y = if card.full { at.y + 19.0 } else { at.y + 2.5 }
-    // Where the folio cuts a card short, how hard it is matters more than the pips.
-    let pips = if count > 1 && at.w >= 88.0 { paint_pips(c, first, count, count > 5 || card.at.w < 160.0, at.x + at.w - 7.0, line_y + 7.2, mut v) } else { at.x + at.w - 4.0 }
+    let line_y = if whole { at.y + at.h - 18.0 } else { at.y + 2.5 }
+    // There, how hard it is and what it is about matter more than the pips.
+    let small = count > 5 || card.at.w < 160.0
+    let beside = at.w - 34.0 - pips_w(count, small)
+    let least = if hardest > 0 { v.measure_text("${lowest}", grade_font) } else { 40.0 }
+    let pips = if count > 1 && beside >= least { paint_pips(c, first, count, small, at.x + at.w - 7.0, line_y + 7.2, mut v) } else { at.x + at.w - 4.0 }
     let line_w = pips - 5.0 - x
     if line_w > 16.0 {
         let (font, ink) = if hardest > 0 { (grade_font, grade_ink(hardest)) } else { (kind_font, faded) }

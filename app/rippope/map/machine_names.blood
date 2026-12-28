@@ -1,0 +1,111 @@
+/// What the machines in the pictures are called.
+namespace rippope.map
+
+/// Eight to a floor: the back row from left to right, then the front row. First the floors of Red Hook, then the three of
+/// every other building. The pictures are built in `tools/blender`, which says what stands where.
+const MACHINE_NAMES: [str; 376] = [
+    // Red Hook, Syntax Looms
+    "Warping Mill", "Sizing Frame", "Jacquard Loom", "Carpet Loom", "Baling Table", "Inspection Table", "Power Loom", "Dobby Loom",
+    // B1
+    "Edge-Runner Mill", "Dash Wheel", "Dye Copper", "Drying Rails", "Bleaching Cistern", "Indigo Vats", "Winch Vat", "Mangle",
+    // B2
+    "Bale Breaker", "Scutcher", "Carding Engine", "Drawing Frame", "Bundling Press", "Reeling Swift", "Ring Frame", "Roving Frame",
+    // B3
+    "Wheel Cutter", "Turret Clock", "Difference Engine", "Card Cutter", "Treadle Lathe", "Engraving Bench", "Escapement Bench", "Dial Bench",
+    // B4
+    "Timbered Heading", "Penstock Gates", "Storm Drain", "Gas Retorts", "Lamp Store", "Drainage Pump", "Gas Valves", "Gas Purifiers",
+    // B5
+    "Sewing Frame", "Standing Press", "Board Shears", "Card Index", "Folding Table", "Marbling Trough", "Gold Tooling", "Swatch Books",
+    // B6
+    "Lead Chamber", "Pot Still", "Worm Tub", "Retort Furnace", "Sulphur Heap", "Soap Pan", "Bluestone Tanks", "Assay Balance",
+    // B7
+    "Linotype", "Paper Reel", "Web Press", "Hand Press", "Type Case", "Imposing Stone", "Drawing Table", "Guillotine",
+    // B8
+    "Lancashire Boiler", "Beam Engine", "Flywheel", "Riveting Bay", "Coal Tub", "Valve Board", "Feed Pump", "Wheel Lathe",
+    // B9
+    "Coal Wagon", "Tank Engine", "Turntable Crane", "Booking Office", "Bookstall", "Signal Levers", "Waiting Bench", "Parcel Scales",
+    // B10
+    "Bandsaw", "Organ Pipes", "Organ Frame", "Wardrobe", "Pole Lathe", "Veneer Press", "Lime-Wood Angel", "Sofa Trestles",
+    // Sorting Mills, Z=0
+    "Sack Hoist", "Millstones", "Stone Crane", "Bolting Reel", "Wheat Heap", "Winnowing Fan", "Jigging Sieves", "Sack Scales",
+    // Z=-1
+    "Dusting Devil", "Wool Bins", "Baling Press", "Bale Crane", "Rag Cutters", "Grading Table", "Rag Pens", "Weighbridge",
+    // Z=-2
+    "Cask Gantry", "Penstock", "Water Gate", "Treadwheel", "Loading Barrow", "Spare Wheel", "Tally Crates", "Sack Truck",
+    // Shutterglass Exchange, Z=0
+    "Stock Tickers", "Board Steps", "Crier's Rostrum", "Cashier's Cage", "Despatch Tubes", "Trading Ring", "Auction Block", "Glass Samples",
+    // Z=-1
+    "Lens Grinder", "Lighthouse Lens", "Portrait Studio", "Darkroom", "Telescope", "Shutter Bench", "Studio Camera", "Magic Lantern",
+    // Z=-2
+    "Batch Bins", "Pot Furnace", "Crown Disc", "Annealing Lehr", "Cullet Bins", "Marver", "Flattening Table", "Pane Crates",
+    // Big Ben Clockworks, Z=0
+    "Hour Bell", "Quarter Bells", "Motion Work", "Gas Battery", "Keeper's Desk", "Winding Winch", "Going Train", "Striking Train",
+    // Z=-1
+    "Tuning Mill", "Wheel Cutter", "Dial Trestle", "Regulators", "Wheel Blanks", "Turning Bench", "Gilding Trestles", "Turret Clock",
+    // Z=-2
+    "Bell Furnace", "Casting Ladle", "Great Pendulum", "Clock Weights", "Ingot Scales", "Loam Mould", "Raw Bell", "Clapper Forge",
+    // Thames Railworks, Z=0
+    "Express Engine", "Coal Tender", "Carriage", "Mail Van", "Bookstall", "Luggage Barrow", "Ticket Barrier", "Lever Frame",
+    // Z=-1
+    "Boiler Cradle", "Travelling Crane", "Steam Hammer", "Wheel Lathe", "Polishing Bench", "Paint Trestles", "Fitters' Bench", "Wheelsets",
+    // Z=-2
+    "Tank Engine", "Carriage", "Tunnel Rings", "Tunnel Shield", "Platform Lamp", "Ticket Gate", "Spoil Skip", "Pumping Engine",
+    // Kew Conservatory, Z=0
+    "Banana Grove", "Great Palm", "Spiral Stair", "Fern Grotto", "Cycad Trolley", "Orchid Stand", "Lily Pool", "Cactus Rockery",
+    // Z=-1
+    "Herbarium", "Titan Arum", "Seed Drawers", "Wardian Cases", "Cloche Frame", "Grafting Bench", "Microscopes", "Potting Bench",
+    // Z=-2
+    "Root Cellar", "Copper Still", "Percolators", "Saddle Boiler", "Petal Baskets", "Perfume Bench", "Apothecary", "Circulating Pump",
+    // Royal Ledger Vaults, Z=0
+    "Governor's Fire", "Cashiers' Grille", "Bullion Balance", "Cashier's Rostrum", "Merchants' Globe", "Round Settee", "Writing Table", "Bullion Chest",
+    // Z=-1
+    "Pneumatic Tubes", "Labelled Drawers", "Difference Engine", "Ledger Racks", "Stock Ticker", "Ledger Desk", "Double Desk", "Copying Press",
+    // Z=-2
+    "Gold Racks", "Strong Room", "Vault Door", "Coin Cage", "Strongboxes", "Coin Table", "Gold Trolley", "Safe Bench",
+    // Greenwich Observatory, Z=0
+    "Transit Circle", "Great Refractor", "Photoheliograph", "Sidereal Clock", "Comet Seeker", "Spectroscope", "Celestial Globe", "Chart Table",
+    // Z=-1
+    "Chronometers", "Great Globe", "Rating Oven", "Sextant Bench", "Packing Table", "Ship's Compass", "Dividing Engine", "Treadle Lathe",
+    // Z=-2
+    "Chart Library", "Tide Predictor", "Grand Orrery", "Seismograph", "Almanac Press", "Logarithm Desk", "Difference Engine", "Computers' Table",
+    // Royal Mint, Z=0
+    "Tumbling Drum", "Lever Press", "Beam Press", "Inspection Band", "Treasure Trolley", "Bag Scales", "Tellers' Table", "Coin Balances",
+    // Z=-1
+    "Rolling Mill", "Finishing Rolls", "Blank Cutter", "Annealing Furnace", "Scissel Bundles", "Die Bench", "Reducing Machine", "Edge Marker",
+    // Z=-2
+    "Crucible Shelf", "Pot Furnaces", "Ingot Moulds", "Ingot Room", "Ash Sieves", "Acid Flasks", "Assay Balance", "Assay Muffle",
+    // Fleet Street Press, Z=0
+    "Editor's Desk", "Linotype", "Type Cases", "Galley Press", "File Stand", "Typewriters", "Engraver's Block", "Imposing Stone",
+    // Z=-1
+    "Reel Stand", "Rotary Press", "Folder", "Despatch Chute", "Plate Truck", "Folding Table", "Flatbed Press", "Bundle Trolley",
+    // Z=-2
+    "Mill Engine", "Casting Box", "Reel Stack", "Paper Vat", "Ink Vats", "Plate Shaver", "Reel Bogie", "Hollander Beater",
+    // Telegraph Switchboard, Z=0
+    "Switchboard", "Needle Telegraph", "Morse Inker", "Pneumatic Tubes", "Duty Desk", "Dial Telegraph", "Hughes Printer", "Message Counter",
+    // Z=-1
+    "Steam Engine", "Dynamo", "Switch Panel", "Daniell Cells", "Winding Bench", "Arc Lamp", "Galvanometers", "Vitriol Tub",
+    // Z=-2
+    "Stranding Machine", "Rubber Press", "Cable Tank", "Cable Sheave", "Wire Drawbench", "Tar Trough", "Test Bench", "Buoy Store",
+    // Westminster Foundry, Z=0
+    "Drawing Board", "Bandsaw", "Wheel Pattern", "Pattern Lathe", "Tracing Desk", "Lofting Board", "Column Trestles", "Varnish Bench",
+    // Z=-1
+    "Sand Mill", "Cupola", "Crane Ladle", "Finished Castings", "Core Bench", "Moulding Flask", "Shake-Out Pit", "Grindstone",
+    // Z=-2
+    "Puddling Furnace", "Porter Bar", "Steam Hammer", "Rolling Mill", "Nailers' Hearth", "Smith's Anvil", "Anchor Blocks", "Chain Forge",
+    // Thames Citadel, Z=0
+    "Mosaic Scaffold", "Great Organ", "Organ Bellows", "Pulpit", "Tesserae Trays", "Marble Star", "Choir Stalls", "Eagle Lectern",
+    // Z=-1
+    "Power Loom", "Beam Engine", "Telescope", "Great Clock", "Model Engine", "Hand Press", "Porcelain Vase", "Copper Still",
+    // Z=-2
+    "Sheer Legs", "Nelson's Tomb", "Wellington's Tomb", "Treasury Gates", "Brass Rubbing", "Carved Capital", "Knight's Effigy", "Plate Chest",
+]
+
+/// The name of machine `k` on the floor `depth` floors down in a building, or nothing if there is no picture of that floor.
+pub fn machine_name(chapter: u64, depth: u64, k: u64) -> str {
+    let floors: u64 = if chapter == 0 { 11 } else { 3 }
+    if depth >= floors || k >= 8 {
+        return ""
+    }
+    let row = if chapter == 0 { depth } else { 11 + (chapter - 1) * 3 + depth }
+    if row * 8 + k < 376 { MACHINE_NAMES[row * 8 + k].clone() } else { "" }
+}

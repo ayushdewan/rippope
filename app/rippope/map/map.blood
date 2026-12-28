@@ -83,12 +83,13 @@ pub fn State.new() -> State {
     }
 }
 
-/// Puts the hero in room `idx` and shows its floor.
+/// Puts the hero in room `idx` and the camera in front of its machine, wherever on the map it was before.
 pub fn State.show(mut s: State, idx: u64, c: campaign.State) {
     clear_hover(mut s)
     s.grip = .None
-    // Coming back out of a room leaves the camera where it went in.
-    s.close = s.close && c.floor_of(idx) == s.view_floor
+    s.lens = .Cutaway
+    s.came_from = .Cutaway
+    s.look_closer(true)
     s.selected = idx
     s.view_floor = c.floor_of(idx)
 }
