@@ -7,15 +7,22 @@ priv fn code_key(shelf: vault.Shelf, p: content.Problem, l: lang.Language) -> st
     vault.code_key(shelf, p.id, l.ext())
 }
 
-/// Key of the draft in the editor.
-fn AppState.open_key(s: AppState) -> str {
-    code_key(.Drafts, s.world.problem(), s.edit.ed.lang)
+/// Key of the newest code for a problem. A duel has drafts of its own.
+priv fn AppState.draft_key(s: AppState, idx: u64, l: lang.Language) -> str {
+    let p = s.world.lib.problems[idx]
+    if s.duel is .Some(d) && d.room == idx { vault.duel_key(d.id, p.id, l.ext()) } else { code_key(.Drafts, p, l) }
 }
 
-/// The newest code for a problem: its draft, else the code that passed, else the starter.
+/// Key of the draft in the editor.
+fn AppState.open_key(s: AppState) -> str {
+    s.draft_key(s.world.room, s.edit.ed.lang)
+}
+
+/// The newest code for a problem: its draft, else the code that passed, else the starter. In a duel nothing from before it.
 pub fn AppState.draft(s: AppState, idx: u64, l: lang.Language) -> str {
     let p = s.world.lib.problems[idx]
-    s.vault.text(code_key(.Drafts, p, l)) ?? s.solution(idx, l) ?? s.world.lib.starter(p, l)
+    let passed: Option<str> = if s.match_in(idx).is_empty() { s.solution(idx, l) } else { .None }
+    s.vault.text(s.draft_key(idx, l)) ?? passed ?? s.world.lib.starter(p, l)
 }
 
 /// Puts the open problem's draft in the editor.
@@ -43,9 +50,12 @@ pub fn AppState.solution(s: AppState, idx: u64, l: lang.Language) -> Option<str>
     s.vault.text(code_key(.Solutions, s.world.lib.problems[idx], l))
 }
 
-/// Languages with passing code for the open problem.
+/// Languages with passing code for the open problem. None while a duel is on in it, which starts everyone from nothing.
 fn AppState.solved_in(s: AppState) -> Vec<lang.Language> {
     let out: Vec<lang.Language> = []
+    if s.is_dueling_here() {
+        return out
+    }
     for l in lang.ALL {
         if s.solution(s.world.room, l).is_some() {
             out.push(l)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useConvex } from "convex/react";
-import { CloudBridge, type SyncState } from "../bridge/cloudBridge";
+import { CloudBridge, type ActiveDuel, type SyncState } from "../bridge/cloudBridge";
 import { mountRippopeHost } from "../engine/host";
 
 interface RippopeStageProps {
@@ -8,7 +8,9 @@ interface RippopeStageProps {
   readonly isAuthenticated: boolean;
   readonly tokenRef: RefObject<string | null>;
   readonly overlayOpenRef: RefObject<boolean>;
+  readonly duel: ActiveDuel | null;
   readonly onRequireAuth: () => void;
+  readonly onOpenArena: () => void;
   readonly onSyncStateChange: (state: SyncState) => void;
 }
 
@@ -17,13 +19,16 @@ export function RippopeStage({
   isAuthenticated,
   tokenRef,
   overlayOpenRef,
+  duel,
   onRequireAuth,
+  onOpenArena,
   onSyncStateChange,
 }: RippopeStageProps) {
   const convex = useConvex();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const keysRef = useRef<HTMLTextAreaElement | null>(null);
   const wordRef = useRef<HTMLDivElement | null>(null);
+  const bridgeRef = useRef<CloudBridge | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,8 +41,10 @@ export function RippopeStage({
       isAuthenticated,
       getAccessToken: () => tokenRef.current,
       onRequireAuth,
+      onOpenArena,
       onSyncStateChange,
     });
+    bridgeRef.current = bridge;
 
     const mounted = mountRippopeHost({
       canvas,
@@ -48,9 +55,17 @@ export function RippopeStage({
     });
 
     return () => {
+      bridgeRef.current = null;
       mounted.unmount();
     };
-  }, [convex, siteUrl, isAuthenticated, tokenRef, overlayOpenRef, onRequireAuth, onSyncStateChange]);
+  }, [convex, siteUrl, isAuthenticated, tokenRef, overlayOpenRef, onRequireAuth, onOpenArena, onSyncStateChange]);
+
+  // Runs after the bridge above is there, also when that was made anew.
+  const matchId = duel?.matchId ?? null;
+  const problemId = duel?.problemId ?? null;
+  useEffect(() => {
+    bridgeRef.current?.setDuel(matchId && problemId ? { matchId, problemId } : null);
+  }, [convex, isAuthenticated, matchId, problemId]);
 
   return (
     <>

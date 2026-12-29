@@ -15,6 +15,8 @@ extern service Page {
     /// Stops the judge (0), or the debugger (1).
     fn stop(which: u32) = "rippope_web_stop"
     fn open_url(url: [u8]) = "rippope_web_open_url"
+    /// Shows the duelling amphitheatre, where a rival is found for a duel. That comes via `rippope_web_duel`.
+    fn open_arena() = "rippope_web_open_arena"
     /// Asks for the clipboard. If the visitor allows it, the text comes to `paste`.
     fn ask_paste() = "rippope_web_ask_paste"
     /// Shapes a frame's text and icons, keeps the letters for `draw`, and returns how many there are.
@@ -46,6 +48,15 @@ struct Job {
     trace_input: str = "",
     limit_ms: u64 = 1000,
     memory_limit_mb: u64 = 512,
+    /// The duel it counts in, by the id from `DuelAnswer`, or nothing.
+    match_id: str = "",
+}
+
+/// The duel that is on, or nothing once it is over.
+@derive(std.Json)
+struct DuelAnswer {
+    match_id: str = "",
+    problem_id: str = "",
 }
 
 @derive(std.Json)

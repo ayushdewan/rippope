@@ -2,6 +2,7 @@ import {
   LIMITS,
   type JoinCode,
   type LangId,
+  type Matchmaking,
   type MatchFinishReason,
   type MatchFormat,
 } from "./protocol";
@@ -330,11 +331,48 @@ export function maxEloWindow(waitedMs: number): number {
   return Math.min(600, 150 + steps * 50);
 }
 
-export function findBestOpponent<IdType extends string, UserId extends string>(args: {
+export interface PairingArgs<IdType extends string, UserId extends string> {
   readonly me: QueueTicketView<IdType, UserId>;
   readonly candidates: readonly QueueTicketView<IdType, UserId>[];
   readonly now: number;
-}): { readonly opponent: QueueTicketView<IdType, UserId>; readonly sharedLangs: LangId[] } | null {
+}
+
+export interface Pairing<IdType extends string, UserId extends string> {
+  readonly opponent: QueueTicketView<IdType, UserId>;
+  readonly sharedLangs: LangId[];
+}
+
+/** Finds `me` an opponent the way `matchmaking` says, or nobody yet. A new way to pair players is a new case here. */
+export function pickOpponent<IdType extends string, UserId extends string>(
+  matchmaking: Matchmaking,
+  args: PairingArgs<IdType, UserId>,
+  rng: () => number = Math.random,
+): Pairing<IdType, UserId> | null {
+  switch (matchmaking) {
+    case "random":
+      return findRandomOpponent(args, rng);
+    case "elo":
+      return findBestOpponent(args);
+  }
+}
+
+/** Anyone who shares a language, each as likely as the next. */
+export function findRandomOpponent<IdType extends string, UserId extends string>(
+  args: PairingArgs<IdType, UserId>,
+  rng: () => number,
+): Pairing<IdType, UserId> | null {
+  const fitting: Pairing<IdType, UserId>[] = [];
+  for (const opponent of args.candidates) {
+    if (opponent.userId === args.me.userId) continue;
+    const sharedLangs = intersectLangs(args.me.allowedLangs, opponent.allowedLangs);
+    if (sharedLangs.length > 0) fitting.push({ opponent, sharedLangs });
+  }
+  return fitting.length > 0 ? fitting[Math.floor(rng() * fitting.length)] : null;
+}
+
+export function findBestOpponent<IdType extends string, UserId extends string>(
+  args: PairingArgs<IdType, UserId>,
+): Pairing<IdType, UserId> | null {
   let best: { opponent: QueueTicketView<IdType, UserId>; sharedLangs: LangId[]; diff: number } | null = null;
   const myWindow = maxEloWindow(args.now - args.me.enqueuedAt);
 

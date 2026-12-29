@@ -1,4 +1,5 @@
-"""Traces what the city's picture shows of each London district, for the app to outline the one under the pointer.
+"""Traces what the city's picture shows of each London district and of the duelling amphitheatre, for the app to outline the
+one under the pointer.
 
     Blender -b resources/3d/victorian_london.blend --factory-startup -P tools/blender/outline_districts.py [-- --preview out.png --seen seen.npy]
 
@@ -21,8 +22,9 @@ W, H = lc.RES_X, lc.RES_Y
 OWNERS = [
     ("RH_Mini_", [0]), ("CM_Mills_", [1]), ("LDN_Shutterglass_", [2]), ("CM_BigBen_", [3]), ("LDN_Railworks_", [4]),
     ("Cons_", [5]), ("Vaults_", [6]), ("ObsMint_", [7, 8]), ("LDN_Press_", [9]), ("LDN_Telegraph_", [10]),
-    ("LDN_FA_Foundry_", [11]), ("LDN_FA_Citadel_", [12]),
+    ("LDN_FA_Foundry_", [11]), ("LDN_FA_Citadel_", [12]), ("Arena_", [13]), ("ArenaFine_", [13]),
 ]
+ARENA = 13       # no district, but outlined like one; `ARENA_OUTLINE` in `app/rippope/map/amphitheatre.blood`
 CLOSE = 7        # gaps up to about twice this many pixels are closed
 CLOSE_MORE = {4: 13, 10: 17}   # the station's forecourt behind the Mint's chimneys, the telegraph's lattice mast
 SMOOTH = 3       # spikes and corners smaller than this go
@@ -59,7 +61,7 @@ def look():
             hit, at, _, _, obj, _ = scene.ray_cast(deps, eye, turn @ Vector((x, y, -1.0)))
             if hit and obj.name in owner:
                 chapters = owner[obj.name]
-                seen[py, px] = min(chapters, key=lambda c: (at.x - lc.DISTRICTS[c].x) ** 2 + (at.y - lc.DISTRICTS[c].y) ** 2)
+                seen[py, px] = chapters[0] if len(chapters) == 1 else min(chapters, key=lambda c: (at.x - lc.DISTRICTS[c].x) ** 2 + (at.y - lc.DISTRICTS[c].y) ** 2)
     return seen
 
 
@@ -167,7 +169,7 @@ def triangles(points):
 
 
 def blood(outlines):
-    out = ["/// What the city's picture shows of each London district: its outline as `(u, v)` pairs running clockwise, in ten-thousandths",
+    out = ["/// What the city's picture shows of each London district, and last of the duelling amphitheatre: its outline as `(u, v)` pairs running clockwise, in ten-thousandths",
            "/// of the picture, and the triangles that fill it, as indices into those pairs.",
            "/// Written by `tools/blender/outline_districts.py`; do not edit by hand.", "namespace rippope.map", ""]
     def table(name, doc, rows):
@@ -213,10 +215,10 @@ def main():
         if kept:
             np.save(kept, seen)
     outlines = []
-    for ci in range(13):
+    for ci in range(ARENA + 1):
         pts = simplify(soften(trace(tidy(seen == ci, CLOSE_MORE.get(ci, CLOSE), ci in SPIKES))))
         outlines.append((pts, triangles(pts)))
-        print(f"district {ci}: {int((seen == ci).sum())} px seen, {len(pts)} corners, {len(outlines[-1][1])} triangles")
+        print(f"{'amphitheatre' if ci == ARENA else f'district {ci}'}: {int((seen == ci).sum())} px seen, {len(pts)} corners, {len(outlines[-1][1])} triangles")
     (ROOT / "app/rippope/map/london_outlines.blood").write_text(blood(outlines))
     if "--preview" in args:
         preview(args[args.index("--preview") + 1], seen, outlines)

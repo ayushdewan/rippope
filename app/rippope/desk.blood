@@ -163,6 +163,8 @@ pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engi
                     std.sys.IoError { .. } => app.out.say("Could not open ${url}"),
                 }
             },
+            // The desktop has no way to other players.
+            .OpenArena => {},
             .Haptic => {
                 if sh.has_cap(ui.CAP_HAPTICS) {
                     let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { LangId } from "./protocol";
 import {
   applyAcceptedClaim,
   computeEloUpdate,
   findBestOpponent,
   generateJoinCode,
   maxEloWindow,
+  pickOpponent,
   pointsForFormat,
   resolveTimeoutOutcome,
   selectMatchProblems,
@@ -216,6 +218,38 @@ describe("matchEngine Elo and matchmaking queue", () => {
 
     expect(maxEloWindow(0)).toBe(150);
     expect(maxEloWindow(120_000)).toBe(600);
+  });
+
+  it("pairs at random with anyone who shares a language, whatever the ratings", () => {
+    const ticket = (id: string, rating: number, allowedLangs: LangId[]) => ({
+      id, userId: `u${id}`, rating, allowedLangs, enqueuedAt: 0,
+    });
+    const me = ticket("me", 1500, ["cpp", "python"]);
+    const candidates = [
+      ticket("me", 1500, ["cpp"]),
+      ticket("novice", 400, ["cpp"]),
+      ticket("rustacean", 1500, ["rust"]),
+      ticket("master", 2600, ["python", "rust"]),
+    ];
+    const args = { me, candidates, now: 0 };
+    const picks = [0, 0.49, 0.5, 0.999].map((x) => pickOpponent("random", args, () => x)?.opponent.id);
+    expect(picks).toEqual(["novice", "novice", "master", "master"]);
+    expect(pickOpponent("random", args, () => 0.999)?.sharedLangs).toEqual(["python"]);
+
+    // Neither oneself nor someone without a common language will do.
+    expect(pickOpponent("random", { ...args, candidates: [candidates[0], candidates[2]] })).toBeNull();
+    expect(pickOpponent("random", { ...args, candidates: [] })).toBeNull();
+  });
+
+  it("pairs by rating once matchmaking is set to elo, wider the longer someone waits", () => {
+    const base = { allowedLangs: ["cpp" as const], enqueuedAt: 0 };
+    const me = { id: "me", userId: "uMe", rating: 1500, ...base };
+    const far = { id: "far", userId: "uFar", rating: 1900, ...base };
+    const close = { id: "close", userId: "uClose", rating: 1560, ...base };
+    expect(pickOpponent("elo", { me, candidates: [far, close], now: 0 })?.opponent.id).toBe("close");
+    expect(pickOpponent("elo", { me, candidates: [far], now: 0 })).toBeNull();
+    // Asking again after a minute with the same ticket finds what was too far at first.
+    expect(pickOpponent("elo", { me, candidates: [far], now: 60_000 })?.opponent.id).toBe("far");
   });
 
   it("generates unambiguous 6-char join codes", () => {

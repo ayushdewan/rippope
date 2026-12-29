@@ -3,6 +3,7 @@ import { components } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 
+import { displayNameOf, usernameOf } from "./lib/names";
 import { LIMITS } from "./lib/protocol";
 
 const vUsernamePasswordMethod = v.object({
@@ -51,14 +52,10 @@ export const current = query({
     if (!userId) return null;
     const user = await ctx.db.get(userId);
     if (!user) return null;
-    const username =
-      user.username ??
-      (await ctx.runQuery(components.authUsername.public.getUsername, { userId })) ??
-      undefined;
     return {
       userId,
-      username: username ?? null,
-      displayName: user.displayName ?? username ?? "Artificer",
+      username: await usernameOf(ctx, user),
+      displayName: await displayNameOf(ctx, user),
       isAnonymous: user.isAnonymous,
       rating: user.rating ?? LIMITS.defaultEloRating,
       wins: user.wins ?? 0,

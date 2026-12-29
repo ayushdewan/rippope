@@ -11,24 +11,28 @@ import {
 } from "./_generated/server";
 import {
   clampMatchDurationMs,
-  findBestOpponent,
   generateJoinCode,
   normalizeAllowedLangs,
   normalizeProblemCount,
+  pickOpponent,
   pointsForFormat,
   resolveTimeoutOutcome,
   selectMatchProblems,
   targetScoreForPoints,
+  type QueueTicketView,
 } from "./lib/matchEngine";
 import {
   cancelMatchTimer,
   finalizeMatchTx,
   hasPendingPreBuzzerOfficialJobs,
 } from "./lib/matchSettlement";
+import { displayNameOf } from "./lib/names";
 import {
   getProblemMeta,
   LIMITS,
+  listMatchProblems,
   listTrialProblems,
+  MATCHMAKING,
   parseJoinCode,
   vLangId,
   vMatchFormat,
@@ -385,6 +389,11 @@ export const forfeitMatch = mutation({
   },
 });
 
+/**
+ * Looks for an opponent, and waits in the queue if there is none. Whoever waits has to ask again after
+ * `askAgainInMs`: that keeps the ticket alive, so nobody is paired with a player who left, and it looks through
+ * the queue once more, which matchmaking that gets less picky over time relies on.
+ */
 export const enqueueRanked = mutation({
   args: {
     format: vMatchFormat,
@@ -404,22 +413,30 @@ export const enqueueRanked = mutation({
       return { status: "matched" as const, matchId: liveMatch._id };
     }
 
-    const existingTicket = await ctx.db
+    const now = Date.now();
+    const allowedLangs = normalizeAllowedLangs(args.allowedLangs);
+    const rating = user.rating ?? LIMITS.defaultEloRating;
+    const ticket = {
+      format: args.format,
+      rating,
+      allowedLangs,
+      expiresAt: now + LIMITS.matchQueueTtlMs,
+    };
+
+    const open = await ctx.db
       .query("matchQueue")
       .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "searching"))
-      .first();
-    const now = Date.now();
-    if (existingTicket && existingTicket.expiresAt > now) {
-      if (existingTicket.format === args.format) {
-        return { status: "searching" as const, ticketId: existingTicket._id };
+      .collect();
+    let mine: Doc<"matchQueue"> | null = null;
+    for (const t of open) {
+      if (!mine && t.format === args.format && t.expiresAt > now) {
+        mine = t;
+      } else {
+        await ctx.db.patch(t._id, { status: t.expiresAt > now ? "cancelled" : "expired" });
       }
-      await ctx.db.patch(existingTicket._id, { status: "cancelled" });
-    } else if (existingTicket) {
-      await ctx.db.patch(existingTicket._id, { status: "expired" });
     }
+    const enqueuedAt = mine?.enqueuedAt ?? now;
 
-    const allowedLangs = normalizeAllowedLangs(args.allowedLangs);
-    const myRating = user.rating ?? LIMITS.defaultEloRating;
     const searching = await ctx.db
       .query("matchQueue")
       .withIndex("by_format_status_rating", (q) =>
@@ -427,13 +444,14 @@ export const enqueueRanked = mutation({
       )
       .take(50);
 
-    const activeCandidates = [];
+    const candidates: QueueTicketView<Id<"matchQueue">, Id<"users">>[] = [];
     for (const row of searching) {
+      if (row.userId === userId) continue;
       if (row.expiresAt <= now) {
         await ctx.db.patch(row._id, { status: "expired" });
         continue;
       }
-      activeCandidates.push({
+      candidates.push({
         id: row._id,
         userId: row.userId,
         rating: row.rating,
@@ -442,109 +460,88 @@ export const enqueueRanked = mutation({
       });
     }
 
-    const paired = findBestOpponent({
-      me: {
-        id: "self" as Id<"matchQueue">,
-        userId,
-        rating: myRating,
-        allowedLangs,
-        enqueuedAt: now,
-      },
-      candidates: activeCandidates,
+    const paired = pickOpponent(MATCHMAKING, {
+      me: { id: "self" as Id<"matchQueue">, userId, rating, allowedLangs, enqueuedAt },
+      candidates,
       now,
     });
 
-    if (paired) {
-      const problemCount = normalizeProblemCount(args.format);
-      const points = pointsForFormat(args.format, problemCount);
-      const targetScore = targetScoreForPoints(args.format, points);
-      const durationMs = clampMatchDurationMs(args.format);
-      const countdownMs = LIMITS.matchCountdownMs;
-
-      const matchId = await ctx.db.insert("matches", {
-        format: args.format,
-        visibility: "ranked",
-        status: "countdown",
-        hostUserId: paired.opponent.userId,
-        allowedLangs: paired.sharedLangs,
-        allowCustomRuns: true,
-        allowDebugger: false,
-        durationMs,
-        countdownMs,
-        targetScore,
-        problemCount,
-        problems: [],
-        createdAt: now,
-        countdownStartedAt: now,
-      });
-
-      const timerId = await ctx.scheduler.runAfter(
-        countdownMs,
-        internal.matches.beginActiveMatch,
-        { matchId },
-      );
-      await ctx.db.patch(matchId, { scheduledTimerId: timerId });
-
-      const oppUser = await ctx.db.get(paired.opponent.userId);
-      await ctx.db.insert("matchParticipants", {
-        matchId,
-        userId: paired.opponent.userId,
-        seat: 0,
-        ready: true,
-        score: 0,
-        solvedCount: 0,
-        attempts: 0,
-        ratingBefore: oppUser?.rating ?? paired.opponent.rating,
-        joinedAt: now,
-      });
-      await ctx.db.insert("matchParticipants", {
-        matchId,
+    if (!paired) {
+      if (mine) {
+        await ctx.db.patch(mine._id, ticket);
+        return { status: "searching" as const, ticketId: mine._id, askAgainInMs: LIMITS.matchQueueBeatMs };
+      }
+      const ticketId = await ctx.db.insert("matchQueue", {
+        ...ticket,
         userId,
-        seat: 1,
-        ready: true,
-        score: 0,
-        solvedCount: 0,
-        attempts: 0,
-        ratingBefore: myRating,
-        joinedAt: now,
+        status: "searching",
+        enqueuedAt,
       });
-
-      await ctx.db.patch(paired.opponent.id, { status: "matched", matchId });
-      await ctx.db.insert("matchQueue", {
-        userId,
-        format: args.format,
-        status: "matched",
-        rating: myRating,
-        allowedLangs: paired.sharedLangs,
-        matchId,
-        enqueuedAt: now,
-        expiresAt: now + LIMITS.matchQueueTtlMs,
-      });
-
-      await ctx.db.insert("matchEvents", {
-        matchId,
-        event: { kind: "match_created", format: args.format, visibility: "ranked" },
-        createdAt: now,
-      });
-      await ctx.db.insert("matchEvents", {
-        matchId,
-        event: { kind: "countdown_started", startsAt: now + countdownMs },
-        createdAt: now,
-      });
-
-      return { status: "matched" as const, matchId };
+      return { status: "searching" as const, ticketId, askAgainInMs: LIMITS.matchQueueBeatMs };
     }
 
-    const ticketId = await ctx.db.insert("matchQueue", {
-      userId,
+    const problemCount = normalizeProblemCount(args.format);
+    const countdownMs = LIMITS.matchCountdownMs;
+    const matchId = await ctx.db.insert("matches", {
       format: args.format,
-      status: "searching",
-      rating: myRating,
-      allowedLangs,
-      enqueuedAt: now,
-      expiresAt: now + LIMITS.matchQueueTtlMs,
+      visibility: "ranked",
+      status: "countdown",
+      hostUserId: paired.opponent.userId,
+      allowedLangs: paired.sharedLangs,
+      allowCustomRuns: true,
+      allowDebugger: false,
+      durationMs: clampMatchDurationMs(args.format),
+      countdownMs,
+      targetScore: targetScoreForPoints(args.format, pointsForFormat(args.format, problemCount)),
+      problemCount,
+      problems: [],
+      createdAt: now,
+      countdownStartedAt: now,
     });
-    return { status: "searching" as const, ticketId };
+    const timerId = await ctx.scheduler.runAfter(
+      countdownMs,
+      internal.matches.beginActiveMatch,
+      { matchId },
+    );
+    await ctx.db.patch(matchId, { scheduledTimerId: timerId });
+
+    // Whoever waited longer sits on the blue side.
+    const oppUser = await ctx.db.get(paired.opponent.userId);
+    const seats = [
+      { userId: paired.opponent.userId, seat: 0 as const, ratingBefore: oppUser?.rating ?? paired.opponent.rating },
+      { userId, seat: 1 as const, ratingBefore: rating },
+    ];
+    for (const s of seats) {
+      await ctx.db.insert("matchParticipants", {
+        ...s,
+        matchId,
+        ready: true,
+        score: 0,
+        solvedCount: 0,
+        attempts: 0,
+        joinedAt: now,
+      });
+    }
+
+    await ctx.db.patch(paired.opponent.id, { status: "matched", matchId });
+    if (mine) {
+      await ctx.db.patch(mine._id, { ...ticket, status: "matched", matchId });
+    } else {
+      await ctx.db.insert("matchQueue", { ...ticket, userId, status: "matched", matchId, enqueuedAt });
+    }
+
+    await ctx.db.insert("matchEvents", {
+      matchId,
+      event: { kind: "match_created", format: args.format, visibility: "ranked" },
+      createdAt: now,
+    });
+    await ctx.db.insert("matchEvents", {
+      matchId,
+      event: { kind: "countdown_started", startsAt: now + countdownMs },
+      createdAt: now,
+    });
+
+    return { status: "matched" as const, matchId };
   },
 });
 
@@ -582,7 +579,7 @@ export const watchMatch = query({
           return {
             userId: p.userId,
             seat: p.seat,
-            displayName: u?.displayName ?? u?.username ?? "Artificer",
+            displayName: await displayNameOf(ctx, u),
             avatarUrl: u?.avatarUrl ?? null,
             ready: p.ready,
             score: p.score,
@@ -604,6 +601,7 @@ export const watchMatch = query({
       ? match.problems.map((p) => ({
           problemId: p.problemId,
           title: getProblemMeta(p.problemId)?.title ?? p.problemId,
+          rating: getProblemMeta(p.problemId)?.rating ?? 0,
           points: p.points,
           claimedBy: p.claimedBy ?? null,
           claimedAt: p.claimedAt ?? null,
@@ -791,7 +789,9 @@ export const beginActiveMatch = internalMutation({
 
     const solvedByA = new Set(solvesA.map((s) => s.problemId));
     const solvedByB = new Set(solvesB.map((s) => s.problemId));
-    const trialCandidates = listTrialProblems().map(({ problemId, meta }) => ({
+    // A host who chose a chapter gets all of it, however hard.
+    const pool = match.chapterFilter === undefined ? listMatchProblems() : listTrialProblems();
+    const trialCandidates = pool.map(({ problemId, meta }) => ({
       problemId,
       chapter: meta.chapter,
     }));

@@ -20,6 +20,9 @@ pub enum Effect {
     /// Asks what is on it. Answered with `AppState.pasted`.
     AskPaste,
     OpenUrl { url: str },
+    /// Shows the duelling amphitheatre, where a rival is found for a duel. Only asked of hosts that set `map.State.duels`,
+    /// which answer with `AppState.begin_duel` once there is one.
+    OpenArena,
     Haptic,
     CommitDevNote { seq: u64, rect: ui.Rect, comment: str },
 }
@@ -81,7 +84,7 @@ pub fn AppState.perform_headless(mut s: AppState) needs { std.sys.Fs, std.sys.Pr
                     s.traced(move t)
                 }
             },
-            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .Haptic | .CommitDevNote { .. } => {},
+            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .OpenArena | .Haptic | .CommitDevNote { .. } => {},
         }
     }
 }

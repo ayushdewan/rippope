@@ -1,8 +1,26 @@
-# The Royal Duelling Amphitheatre: art for 1v1 matches
+# The Royal Duelling Amphitheatre: 1v1 matches
 
-A venue for matches between two players, drawn in the style of the 3D Victorian map. This is art and positions only: nothing in
-the app opens it yet, and it contains no match logic. It was drawn to fit the backend on `feat/convex-web-backend`
-(`convex/matches.ts`, `convex/lib/matchEngine.ts`) as of commit `c0c5858`.
+The venue for matches between two players, on the map of London. Click it in the browser version to be paired with another player:
+both get the same problem, and the first to pass every test wins. The desktop app shows it but has no way to other players.
+
+## How a duel goes through the code
+
+| Step | Where |
+| --- | --- |
+| The building on the map: outline, marker, plate, click | `app/rippope/map/amphitheatre.blood`, which asks the host with `Effect.OpenArena` |
+| Panel over the cutaway, and the clock in the top bar | `web/src/duel/ArenaPanel.tsx`, `web/src/duel/DuelBar.tsx` |
+| Queueing, and following the match through reloads | `web/src/duel/useDuel.ts` |
+| Queue, pairing, countdown, result | `convex/matches.ts` (`enqueueRanked`, `beginActiveMatch`, `watchMatch`) |
+| The duel's room, starter code and own drafts (`matches/<id>/...`) | `app/rippope/duel.blood`, told by the page through `rippope_web_duel` |
+
+**Who meets whom** is up to `MATCHMAKING` in `convex/lib/protocol.ts`. `"random"` takes anyone who waits and shares a language.
+`"elo"` takes the closest rating, within a window that widens the longer someone waits. Both are in `pickOpponent` in
+`convex/lib/matchEngine.ts`, which is the place for another way of pairing. Ratings already change after every duel, also after random ones.
+
+Whoever waits asks again every 20 seconds (`matchQueueBeatMs`), and a ticket nobody renews is void after two minutes. Problems come
+from those rated 800 to 1600 (`matchProblemMinRating`, `matchProblemMaxRating`).
+
+## The art
 
 | What | Where |
 | --- | --- |
@@ -48,14 +66,15 @@ The names are painted on the ladder. The bands are only a suggestion around the 
 | II, copper | Journeyman | 1200 to 1399 |
 | I, iron | Apprentice | below 1200 |
 
-## Showing it in the app
+## Good to know
 
-1. Add `"cutaway_arena"` to `PROP_FILES` in `app/rippope/props.blood` (and its count). It is left out for now so that nobody loads a
-   picture that is not shown. `cutaway_crop` in `app/rippope/map/cutaway_anchors.blood` already knows it.
-2. The floors, the lift and its shaft line up with the twelve district buildings, so the map's floor zoom and lift work unchanged.
-3. The arena is not a chapter. `london_districts` and the campaign must stay at chapters 0 to 12, so give it its own way in from the map.
-4. In the city view the Kew Conservatory label covers the left of the arena's dome. A label at the arena's `uv` fits above it; check the pair
-   at small window sizes.
+1. The page shows the cutaway itself, from `art/cutaway_arena.webp`. To show it inside the app too, add `"cutaway_arena"` to `PROP_FILES`
+   in `app/rippope/props.blood` (and its count). `cutaway_crop` in `app/rippope/map/cutaway_anchors.blood` already knows it.
+2. The floors, the lift and its shaft line up with the twelve district buildings, so the map's floor zoom and lift would work unchanged.
+3. The arena is not a chapter. `london_districts` and the campaign must stay at chapters 0 to 12. Its outline is row 13 of
+   `london_outlines.blood`, which `tools/blender/outline_districts.py` writes.
+4. The districts' labels keep clear of the arena's dome (`arena_sight`), which the Kew Conservatory label would cover otherwise.
+5. Of the board only the clock and the two race lanes are live. Scores and shields matter once lockout matches can be started here.
 
 To render again after changing a model:
 

@@ -212,10 +212,14 @@ priv fn best_spot(x: f32, y: f32, wide: f32, taken: Vec<ui.Rect>, w: f32, h: f32
     best
 }
 
+fn holds(r: ui.Rect, x: f32, y: f32) -> bool {
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
 /// The district whose plate is at `(x, y)`.
 pub fn plate_at(plates: Vec<DistrictPlate>, x: f32, y: f32) -> Option<u64> {
     for p in plates {
-        if x >= p.at.x && x < p.at.x + p.at.w && y >= p.at.y && y < p.at.y + p.at.h {
+        if holds(p.at, x, y) {
             return .Some(p.chapter)
         }
     }
@@ -259,7 +263,12 @@ fn shown_plates(s: State, world: rippope.World, seen: ui.Rect, w: f32, h: f32, m
         wide.push(plate_width(world, ci, ci == chosen, mut v))
         slim.push(v.measure_text(district_crest_name(world, ci), plate_name_font()) + PLATE_AROUND)
     }
-    district_plates(wide, slim, seen, city_panels(s, world, w, h), w, h)
+    let taken = city_panels(s, world, w, h)
+    if arena_plate(s, seen, taken, w, h, mut v) is .Some(at) {
+        taken.push(at)
+    }
+    taken.push(arena_sight(seen))
+    district_plates(wide, slim, seen, taken, w, h)
 }
 
 /// Draws either all plates but the one of the district under the pointer or, `on_top`, only that one: ribbons of paper that

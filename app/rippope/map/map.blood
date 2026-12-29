@@ -11,6 +11,10 @@ pub struct State {
     pub hovered_machine: Option<(u64, u64)>,
     pub hovered_chapter: Option<u64>,
     pub hovered_floor: Option<u64>,
+    /// Whether the pointer is on the duelling amphitheatre.
+    pub hovered_arena: bool,
+    /// Whether the host can find a rival for a duel. It says so when it opens the app.
+    pub duels: bool,
     /// Room the hero stands in / currently inspected in the floating Problem Folio.
     pub selected: u64,
     pub london_cam: Cam3D,
@@ -76,6 +80,8 @@ pub fn State.new() -> State {
         hovered_machine: .None,
         hovered_chapter: .None,
         hovered_floor: .None,
+        hovered_arena: false,
+        duels: false,
         selected: 0,
         london_cam: Cam3D.london_default(),
         cutaway_cam: Cam3D.cutaway_default(),
@@ -104,6 +110,18 @@ priv fn clear_hover(mut s: State) {
     s.hovered_machine = .None
     s.hovered_chapter = .None
     s.hovered_floor = .None
+    s.hovered_arena = false
+}
+
+/// Asks the host to open the amphitheatre, if it can.
+priv fn State.open_arena(s: State, mut out: rippope.Outbox) {
+    if s.duels {
+        out.ask(.OpenArena)
+        out.play(.MapUnlock, 0.60, 1.0)
+    } else {
+        out.say("Duels with other players are held in the browser version")
+        out.play(.UiClick, 0.60, 0.92)
+    }
 }
 
 /// Goes to machine `k` of `floor` and opens the list of its problems, or steps back if that is open already.
@@ -200,7 +218,8 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
                     s.hovered = .None
                     s.hovered_machine = .None
                     s.hovered_floor = .None
-                    s.hovered_chapter = hit_test_london(s.london_cam, c, x, y, w, h)
+                    s.hovered_arena = hit_test_arena(s.london_cam, c, x, y, w, h)
+                    s.hovered_chapter = if s.hovered_arena { .None } else { hit_test_london(s.london_cam, c, x, y, w, h) }
                 },
                 .Cutaway => {
                     s.hovered_chapter = .None
@@ -259,7 +278,9 @@ pub fn update(mut s: State, msg: Msg, c: campaign.State, mut out: rippope.Outbox
         .Click { x, y, w, h } => {
             match s.lens {
                 .London => {
-                    if hit_test_london(s.london_cam, c, x, y, w, h) is .Some(ch) {
+                    if hit_test_arena(s.london_cam, c, x, y, w, h) {
+                        s.open_arena(mut out)
+                    } else if hit_test_london(s.london_cam, c, x, y, w, h) is .Some(ch) {
                         let cur_ch = c.floors[s.view_floor].chapter
                         if ch == cur_ch {
                             s.go(.Cutaway)

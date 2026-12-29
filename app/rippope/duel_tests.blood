@@ -1,0 +1,84 @@
+/// Tests that a duel starts everyone from nothing and touches no code from before it.
+namespace rippope
+
+const DUEL: str = "k17abc"
+const PROBLEM: str = "cses/1068"
+
+priv fn at_the_duel() -> (AppState, u64) {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let room = app.world.lib.find(PROBLEM) ?? 0
+    app.restore([
+        found("drafts/cses/1068.cpp", "// my draft"),
+        found("solutions/cses/1068.cpp", "// passed long ago"),
+    ])
+    (move app, room)
+}
+
+test "a duel opens its room with the starter code, whatever was written there before" {
+    let (app, room) = at_the_duel()
+    app.edit.ed.set_text("// open elsewhere")
+    assert app.world.room != room
+    app.view = .Map
+    assert app.begin_duel(DUEL, PROBLEM)
+    assert app.world.room == room && app.view == .Editor && app.is_dueling_here()
+    assert app.edit.ed.buf.text() == app.world.lib.starter(app.world.problem(), .Cpp)
+    // The passing code would give it away.
+    assert app.solved_in().is_empty() && app.solution(room, .Cpp).is_some()
+    assert app.match_in(room) == DUEL && app.match_in(room + 1).is_empty()
+
+    // Being told again, as after a reconnect, leaves the code alone.
+    app.edit.ed.set_text("// racing")
+    assert app.begin_duel(DUEL, PROBLEM)
+    assert app.edit.ed.buf.text() == "// racing"
+
+    // Another room is as it always was, and the duel's code waits.
+    app.enter(0)
+    assert app.edit.ed.buf.text() == "// open elsewhere" && !app.is_dueling_here()
+    app.enter(room)
+    assert app.edit.ed.buf.text() == "// racing"
+    assert app.vault.text("drafts/cses/1068.cpp") == .Some("// my draft")
+}
+
+test "a duel for the room that is open keeps its draft too" {
+    let (app, room) = at_the_duel()
+    app.enter(room)
+    app.edit.ed.set_text("// better draft")
+    assert app.begin_duel(DUEL, PROBLEM)
+    assert app.edit.ed.buf.text() == app.world.lib.starter(app.world.problem(), .Cpp)
+    assert app.vault.text("drafts/cses/1068.cpp") == .Some("// better draft")
+}
+
+test "the code of a duel stays in the editor when it is over, and undo brings the draft back" {
+    let (app, _) = at_the_duel()
+    assert app.begin_duel(DUEL, PROBLEM)
+    app.edit.ed.set_text("// racing")
+    app.end_duel()
+    assert app.duel.is_none() && app.match_id().is_empty()
+    assert app.edit.ed.buf.text() == "// racing"
+    assert app.vault.text("matches/${DUEL}/cses/1068.cpp") == .Some("// racing")
+    app.edit.ed.undo()
+    assert app.edit.ed.buf.text() == "// my draft"
+    app.end_duel()
+    assert app.edit.ed.buf.text() == "// my draft"
+
+    // Nothing written in the duel: the draft is simply back.
+    assert app.begin_duel("k17abd", PROBLEM)
+    app.end_duel()
+    assert app.edit.ed.buf.text() == "// my draft"
+}
+
+test "a duel survives reloading the page" {
+    let (app, room) = at_the_duel()
+    assert app.begin_duel(DUEL, PROBLEM)
+    app.edit.ed.set_text("// racing")
+    let next = reopened(mut app)
+    assert next.begin_duel(DUEL, PROBLEM)
+    assert next.world.room == room && next.edit.ed.buf.text() == "// racing"
+}
+
+test "a duel over a problem this version does not have changes nothing" {
+    let (app, _) = at_the_duel()
+    let room = app.world.room
+    assert !app.begin_duel(DUEL, "nowhere/1")
+    assert app.duel.is_none() && app.world.room == room
+}

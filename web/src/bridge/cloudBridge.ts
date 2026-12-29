@@ -19,6 +19,14 @@ export interface WireJob {
   readonly trace_input?: string;
   readonly limit_ms?: number;
   readonly memory_limit_mb?: number;
+  /** The duel it counts in, or empty. */
+  readonly match_id?: string;
+}
+
+/** The duel that is on. */
+export interface ActiveDuel {
+  readonly matchId: Id<"matches">;
+  readonly problemId: string;
 }
 
 export interface KeptAck {
@@ -32,6 +40,7 @@ export interface BridgeCallbacks {
   onJudged: (answer: unknown) => void;
   onTraced: (answer: unknown) => void;
   onNote: (msg: string) => void;
+  onDuel: (duel: { match_id: string; problem_id: string }) => void;
 }
 
 export interface CloudBridgeOptions {
@@ -40,6 +49,7 @@ export interface CloudBridgeOptions {
   readonly isAuthenticated: boolean;
   readonly getAccessToken: () => string | null;
   readonly onRequireAuth: () => void;
+  readonly onOpenArena: () => void;
   readonly onSyncStateChange?: (state: SyncState) => void;
 }
 
@@ -133,6 +143,7 @@ export class CloudBridge {
   private readonly isAuthenticated: boolean;
   private readonly getAccessToken: () => string | null;
   private readonly onRequireAuth: () => void;
+  readonly openArena: () => void;
   private readonly onSyncStateChange?: (state: SyncState) => void;
   private readonly clientSessionId: string;
 
@@ -144,6 +155,7 @@ export class CloudBridge {
   private activeJudge: ActiveWatch | null = null;
   private activeTrace: ActiveWatch | null = null;
   private pendingSaves = 0;
+  private duel: ActiveDuel | null = null;
 
   constructor(options: CloudBridgeOptions) {
     this.convex = options.convex;
@@ -151,12 +163,21 @@ export class CloudBridge {
     this.isAuthenticated = options.isAuthenticated;
     this.getAccessToken = options.getAccessToken;
     this.onRequireAuth = options.onRequireAuth;
+    this.openArena = options.onOpenArena;
     this.onSyncStateChange = options.onSyncStateChange;
     this.clientSessionId = makeClientSessionId();
   }
 
   attach(callbacks: BridgeCallbacks): void {
     this.callbacks = callbacks;
+    // A duel can be on before the app has loaded, as after a reload.
+    if (this.duel) this.setDuel(this.duel);
+  }
+
+  /** Tells the app which duel is on, or that there is none. */
+  setDuel(duel: ActiveDuel | null): void {
+    this.duel = duel;
+    this.callbacks?.onDuel({ match_id: duel?.matchId ?? "", problem_id: duel?.problemId ?? "" });
   }
 
   detach(): void {
@@ -396,6 +417,7 @@ export class CloudBridge {
         traceInput: job.kind === "trace" ? job.trace_input ?? "" : undefined,
         limitMs: job.limit_ms,
         memoryLimitMb: job.memory_limit_mb,
+        matchId: job.match_id ? (job.match_id as Id<"matches">) : undefined,
         clientOrigin: "web",
       })
       .then(({ jobId }) => {

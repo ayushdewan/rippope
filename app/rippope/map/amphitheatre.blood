@@ -1,0 +1,119 @@
+/// The Royal Duelling Amphitheatre in the city, where two players meet. It is no district: it has no chapter, no rooms and
+/// nothing to unlock, so it stands apart from them here and on the map.
+namespace rippope.map
+
+/// Its row in `london_outlines.blood`, after those of the districts.
+const ARENA_OUTLINE: u64 = 13
+/// Its marker and its foot, `arena` in `resources/3d/london_anchors.json`.
+const ARENA_UV: AnchorUV = AnchorUV { u: 0.53065, v: 0.58278 }
+const ARENA_BASE_V: f32 = 0.64844
+
+const ARENA_NAME: str = "Duelling Amphitheatre"
+const ARENA_BLUE: u32 = 0x4A6D9Cu32
+const ARENA_RED: u32 = 0xB5473Bu32
+
+/// Where its marker is, with the city's picture at `plate`.
+pub fn arena_xy(plate: ui.Rect) -> (f32, f32) {
+    london_uv_to_xy(plate, ARENA_UV.u, ARENA_UV.v)
+}
+
+/// Whether `(x, y)` of the resting canvas shows the amphitheatre or its marker, and no district in front of it.
+pub fn hit_test_arena(cam: Cam3D, c: campaign.State, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if !london_is_default_angle(cam) {
+        return false
+    }
+    let plate = london_plate_rect(w, h)
+    let (ax, ay) = arena_xy(plate)
+    let near: f32 = 15.0 * std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
+    if (x - ax) * (x - ax) + (y - ay) * (y - ay) < near * near {
+        return true
+    }
+    if !outline_holds(ARENA_OUTLINE, (x - plate.x) / plate.w, (y - plate.y) / plate.h) {
+        return false
+    }
+    match hit_test_london_plate(c, x, y, w, h) {
+        .Some(ci) => london_plate_base_uv(ci).1 < ARENA_BASE_V,
+        .None => true,
+    }
+}
+
+/// What its plate says under its name. Only the browser version can find a rival.
+priv fn arena_line(s: State) -> str {
+    if s.duels { "1v1 · Find a rival" } else { "1v1 · In the browser version" }
+}
+
+/// Where its plate goes in the city seen at `seen`, clear of `panels`. Nothing if the camera has left it behind.
+fn arena_plate(s: State, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32, mut v: ui.View<rippope.Msg>) -> Option<ui.Rect> {
+    let wide = std.num.max(v.measure_text(ARENA_NAME, plate_name_font()), v.measure_text(arena_line(s), plate_line_font())) + PLATE_AROUND
+    arena_plate_at(wide, seen, panels, w, h)
+}
+
+/// What the districts' plates leave free of it: its dome and marker, so that both can be seen and pointed at.
+fn arena_sight(seen: ui.Rect) -> ui.Rect {
+    let (x, y) = arena_xy(seen)
+    let half = std.num.max(16.0, seen.w * 0.027)
+    ui.Rect { x: x - half, y: y - 12.0, w: half * 2.0, h: 12.0 + std.num.max(12.0, (ARENA_BASE_V - ARENA_UV.v) * seen.h * 0.7) }
+}
+
+fn arena_plate_at(wide: f32, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32) -> Option<ui.Rect> {
+    let (x, y) = arena_xy(seen)
+    if x < 0.0 || x > w || y < 0.0 || y > h {
+        return .None
+    }
+    best_spot(x, y, wide, panels, w, h)
+}
+
+/// Draws the marker, and the plate at `at`: a ribbon like a district's, with a shield in the colors of both sides.
+fn draw_arena_plate(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, at: Option<ui.Rect>, seen: ui.Rect) {
+    let (x, y) = arena_xy(seen)
+    let bold = s.hovered_arena
+    v.col("arena_ribbon", ui.Box { w: .Fill, h: .Fill }) { v =>
+        let m = rippope.Mesh.new(1.0)
+        if bold {
+            let outline = build_district_outline(ARENA_OUTLINE, seen)
+            v.tris(outline.tris)
+        }
+        let shade = rippope.rgb(0x1B1520u32)
+        let gold = rippope.rgb(0xF0C878u32)
+        if at is .Some(p) {
+            let from = ui.canvas.Pt.new(std.num.clamp(x, p.x + 1.0, p.x + p.w - 1.0), std.num.min(p.y + p.h - 1.0, y))
+            push_beam(mut m, from, ui.canvas.Pt.new(x, y), 2.2, shade)
+            push_beam(mut m, from, ui.canvas.Pt.new(x, y), 0.9, gold)
+        }
+        let swell = rippope.wave(look.now_ns, 2600, 0.5) * 1.4
+        push_two_sided(mut m, x, y, 10.5 + swell, 7.2 + swell * 0.6, 1.0)
+        if at is .Some(p) {
+            push_ribbon(mut m, p, ui.Color.with_alpha(rippope.rgb(PAPER), if bold { 0.95 } else { 0.82 }), bold)
+            push_two_sided(mut m, p.x + PLATE_H * 0.5, p.y + PLATE_H * 0.5, PLATE_H * 0.46, PLATE_H * 0.46, 1.6)
+        }
+        v.tris(m.tris)
+    }
+    let .Some(p) = at else { return }
+    v.col("arena_writing", ui.Box { w: .Fill, h: .Fill }) { v =>
+        let tx = p.x + PLATE_H + 4.0
+        let _ = v.paint_text(ARENA_NAME, ui.PaintText {
+            at: ui.Rect { x: tx, y: p.y + 1.6, w: p.w - PLATE_H, h: 19.0 }, color: rippope.rgb(SEPIA), font: plate_name_font(),
+        })
+        let _ = v.paint_text(arena_line(s), ui.PaintText {
+            at: ui.Rect { x: tx, y: p.y + 17.2, w: p.w - PLATE_H, h: 17.0 }, color: rippope.rgb(0x4F3521u32), font: plate_line_font(),
+        })
+    }
+}
+
+/// A diamond with a golden rim, blue on its left and red on its right.
+priv fn push_two_sided(mut m: rippope.Mesh, cx: f32, cy: f32, rx: f32, ry: f32, rim: f32) {
+    let shade = rippope.rgb(0x1B1520u32)
+    let gold = rippope.rgb(0xF0C878u32)
+    push_diamond_fill(mut m, cx, cy, rx, ry, shade, shade)
+    push_diamond_fill(mut m, cx, cy, rx - rim * 1.6, ry - rim * 1.3, gold, gold)
+    let (ix, iy) = (rx - rim * 3.0, ry - rim * 2.4)
+    let hub = ui.canvas.Pt.new(cx, cy)
+    let top = ui.canvas.Pt.new(cx, cy - iy)
+    let bottom = ui.canvas.Pt.new(cx, cy + iy)
+    for (side, ink) in [(-1.0f32, ARENA_BLUE), (1.0f32, ARENA_RED)] {
+        let corner = ui.canvas.Pt.new(cx + side * ix, cy)
+        let col = rippope.rgb(ink)
+        m.wedge(hub, top, corner, col, col, col)
+        m.wedge(hub, corner, bottom, col, col, col)
+    }
+}

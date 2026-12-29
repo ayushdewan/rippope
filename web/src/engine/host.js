@@ -133,6 +133,9 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         rippope_web_open_url: (at, n) => {
             window.open(read(at, n), '_blank', 'noopener');
         },
+        rippope_web_open_arena: () => {
+            bridge.openArena();
+        },
         rippope_web_ask_paste: () => {
             navigator.clipboard?.readText().then(
                 (string) => send('rippope_web_paste', string),
@@ -327,6 +330,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
             onJudged: (answer) => send('rippope_web_judged', JSON.stringify(answer)),
             onTraced: (answer) => send('rippope_web_traced', JSON.stringify(answer)),
             onNote: (msg) => send('rippope_web_note', msg),
+            onDuel: (duel) => send('rippope_web_duel', JSON.stringify(duel)),
         });
         listen();
         if (!isOverlayOpen()) keys.focus({ preventScroll: true });

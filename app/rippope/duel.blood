@@ -1,0 +1,64 @@
+/// A duel with another player, as far as the app has a part in it: the room it is fought in and the code written there.
+/// Finding the rival, the clock and the score are up to the host.
+namespace rippope
+
+pub struct Duel {
+    /// What the host calls the match.
+    pub id: str,
+    pub room: u64,
+}
+
+/// Goes into the room of problem `problem` for the match `id`. The duel starts from the starter code, whatever the player
+/// has written there before; that is left as it is. Nothing happens if this duel is on already. False if there is no such
+/// problem.
+pub fn AppState.begin_duel(mut s: AppState, id: str, problem: str) -> bool {
+    if !id.is_empty() && s.match_id() == id {
+        return true
+    }
+    let .Some(room) = s.world.lib.find(problem) else {
+        s.out.say("This version does not have the problem of the duel. Reload the page to get it.")
+        return false
+    }
+    s.end_duel()
+    // What is open belongs to the drafts, also if it is this very room.
+    s.stash()
+    s.duel = .Some(Duel { id: id.clone(), room })
+    s.enter(room)
+    s.edit.sync(false)
+    s.out.say("The duel is on: ${s.world.problem().title}. The first to pass every test wins.")
+    s.out.play(.MapUnlock, 0.72, 1.12)
+    true
+}
+
+/// Ends the duel, if there is one. The code written for it stays in the editor and counts as a draft from now on; undo
+/// brings back the draft from before.
+pub fn AppState.end_duel(mut s: AppState) {
+    let here = s.is_dueling_here()
+    let code = s.edit.ed.buf.text()
+    if here {
+        s.stash()
+    }
+    s.duel = .None
+    if here {
+        let l = s.edit.ed.lang
+        s.open_draft(l)
+        if code != s.world.lib.starter(s.world.problem(), l) && code != s.edit.ed.buf.text() {
+            s.edit.replace(code)
+        }
+    }
+}
+
+/// What the host calls the duel that is on, or nothing.
+pub fn AppState.match_id(s: AppState) -> str {
+    if s.duel is .Some(d) { d.id.clone() } else { "" }
+}
+
+/// Whether the open room is the one a duel is on in.
+pub fn AppState.is_dueling_here(s: AppState) -> bool {
+    if s.duel is .Some(d) { d.room == s.world.room } else { false }
+}
+
+/// What the host calls the match that code for room `idx` counts in, or nothing.
+pub fn AppState.match_in(s: AppState, idx: u64) -> str {
+    if s.duel is .Some(d) && d.room == idx { d.id.clone() } else { "" }
+}

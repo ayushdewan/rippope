@@ -113,6 +113,7 @@ priv fn draw_london_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope.
                     let marks = build_district_marks(s, world, look, plates, plate)
                     v.tris(marks.tris)
                 }
+                draw_arena_plate(mut v, s, look, arena_plate(s, plate, city_panels(s, world, w, h), w, h, mut v), plate)
                 draw_district_plates(mut v, s, world, look, plates, false, w)
                 draw_district_plates(mut v, s, world, look, plates, true, w)
             }
@@ -327,10 +328,18 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
             }
             // A plate stands for its district: what happens on it happens at the district's marker.
             let plates = if s.lens == .London { shown_plates(s, world, seen, canvas_w, canvas_h, mut v) } else { [] }
+            let arena: Option<ui.Rect> = if s.lens == .London { arena_plate(s, seen, city_panels(s, world, canvas_w, canvas_h), canvas_w, canvas_h, mut v) } else { .None }
             let (w, h) = (canvas_w, canvas_h)
             let list = open_list(s, world.campaign, cards, w, h)
             v.on_input { move ev =>
-                let (x, y) = if plate_at(plates, ev.x, ev.y) is .Some(ci) { london_plate_xy(plate, ci) } else { resting_xy(plate, seen, ev.x, ev.y) }
+                let on_arena = if arena is .Some(at) { holds(at, ev.x, ev.y) } else { false }
+                let (x, y) = if on_arena {
+                    arena_xy(plate)
+                } else if plate_at(plates, ev.x, ev.y) is .Some(ci) {
+                    london_plate_xy(plate, ci)
+                } else {
+                    resting_xy(plate, seen, ev.x, ev.y)
+                }
                 let row: Option<u64> = if list is .Some(l) { l.problem_at(ev.x, ev.y) } else { .None }
                 let card = card_at(cards, ev.x, ev.y)
                 match move ev.kind {

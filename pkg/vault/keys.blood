@@ -27,6 +27,11 @@ pub fn code_key(shelf: Shelf, id: str, ext: str) -> str {
     "${shelf.folder()}/${id}.${ext}"
 }
 
+/// Key of the program written for problem `id` in the duel that the host calls `duel`.
+pub fn duel_key(duel: str, id: str, ext: str) -> str {
+    "matches/${duel}/${id}.${ext}"
+}
+
 /// The key `key` goes by today. Solutions from before packs, such as `solutions/1068.cpp`, get their pack.
 pub fn current_key(key: str) -> str {
     let parts = key.split("/")

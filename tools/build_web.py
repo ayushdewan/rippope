@@ -121,6 +121,15 @@ def build_art():
     (OUT / "art" / "index.json").write_text(json.dumps(names))
 
 
+def hidden_sentinels():
+    """Pieces of hidden tests as they would stand in the program: one from the packs, and the longest input of each tests.json."""
+    out = [b"2999999997"]
+    for path in sorted((ROOT / "tools" / "packs").glob("*/tests.json")):
+        longest = max((t[0] for tests in json.loads(path.read_text()).values() for t in tests), key=len)
+        out.append(json.dumps(longest, ensure_ascii=False)[1:81].encode())
+    return out
+
+
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     for part in ("art", "fonts"):
@@ -179,7 +188,8 @@ def main():
         env=env,
         check=True,
     )
-    if b"2999999997" in web_wasm.read_bytes():
+    built = web_wasm.read_bytes()
+    if any(secret in built for secret in hidden_sentinels()):
         raise SystemExit("Hidden test sentinel leaked into build/web/rippope.wasm")
 
     build_fonts()

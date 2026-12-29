@@ -12,7 +12,12 @@ export const LIMITS = {
   matchMaxDurationMs: 60 * 60 * 1000,
   matchCountdownMs: 3_000,
   matchSettlingGraceMs: 20_000,
-  matchQueueTtlMs: 5 * 60 * 1000,
+  // A ticket lives this long after its owner last asked. Browsers let a hidden tab ask once a minute.
+  matchQueueTtlMs: 2 * 60 * 1000,
+  matchQueueBeatMs: 20_000,
+  // Ratings that a match draws its problems from, unless its host chose a chapter.
+  matchProblemMinRating: 800,
+  matchProblemMaxRating: 1600,
   matchWaitingTtlMs: 60 * 60 * 1000,
   defaultEloRating: 1500,
   anonTraceTtlMs: 24 * 60 * 60 * 1000,
@@ -34,6 +39,14 @@ export const LIMITS = {
   daytonaDefaultImage: "rippope-sandbox",
   saveVersion: 3,
 } as const;
+
+/**
+ * How a player in the queue gets an opponent, see `pickOpponent`:
+ * - `random`: anyone who waits and shares a language.
+ * - `elo`: the closest rating, within a window that widens the longer someone waits.
+ */
+export type Matchmaking = "random" | "elo";
+export const MATCHMAKING: Matchmaking = "random";
 
 export const LANG_CAPABILITIES = {
   cpp: { ext: "cpp", compileLimitMs: 15_000, judgeEnabled: true, traceEnabled: true },
@@ -270,6 +283,8 @@ export type ParseResult<T> =
 
 export interface ProblemMeta {
   readonly chapter: number;
+  /** On the Codeforces scale, or 0 if unrated. */
+  readonly rating: number;
   readonly title: string;
   readonly hasTrials: boolean;
   readonly sampleCount: number;
@@ -296,6 +311,13 @@ export function listTrialProblems(): ReadonlyArray<{ readonly problemId: string;
   return out;
 }
 
+/** The trial problems that two players of any strength can be given: neither unrated nor too hard for the time there is. */
+export function listMatchProblems(): ReturnType<typeof listTrialProblems> {
+  return listTrialProblems().filter(
+    ({ meta }) => meta.rating >= LIMITS.matchProblemMinRating && meta.rating <= LIMITS.matchProblemMaxRating,
+  );
+}
+
 export function parseProblemId(raw: string): ParseResult<ProblemId> {
   if (!getProblemMeta(raw)) {
     return { ok: false, reason: `unknown problem id: ${raw}` };
@@ -304,9 +326,10 @@ export function parseProblemId(raw: string): ParseResult<ProblemId> {
 }
 
 const BACKUP_RE = /^backup\/progress(?:-v\d+)?$/;
-const CODE_RE = /^(drafts|solutions)\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
-const MATCH_DRAFT_RE = /^matches\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
-const CASES_RE = /^cases\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.json$/;
+// Problem ids can have capitals, as in `cf/912A`.
+const CODE_RE = /^(drafts|solutions)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
+const MATCH_DRAFT_RE = /^matches\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\.(cpp|py|rs|blood|txt)$/;
+const CASES_RE = /^cases\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\.json$/;
 const JOIN_CODE_RE = /^[A-Z2-9]{6}$/;
 
 export function parseJoinCode(raw: string): ParseResult<JoinCode> {

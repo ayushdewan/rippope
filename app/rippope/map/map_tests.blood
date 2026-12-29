@@ -149,6 +149,13 @@ test "every district has a plate in the whole city, clear of the others and of t
         for post in post_rects(POST_BOARDS, h) {
             panels.push(post)
         }
+        // The amphitheatre is always named, and takes no district's place.
+        let arena = arena_plate_at(std.num.max(ARENA_NAME.len().to_f32() * 6.45, 28.0 * 5.1) + PLATE_AROUND, london_plate_rect(w, h), panels, w, h)
+        assert arena.is_some()
+        if arena is .Some(at) {
+            panels.push(at)
+        }
+        panels.push(arena_sight(london_plate_rect(w, h)))
         let plates = district_plates(wide, slim, london_plate_rect(w, h), panels, w, h)
         assert plates.len() == 13
         for i in 0..plates.len() {
@@ -220,6 +227,56 @@ test "pointing anywhere at a district finds it, and nothing where there is none"
             assert mine * 2 > parts
         }
         assert hit_test_london_plate(c, plate.x + 2.0, plate.y + 2.0, w, h) == .None
+    }
+}
+
+/// Whether the app has been asked to open the amphitheatre.
+priv fn wants_arena(mut out: rippope.Outbox) -> bool {
+    let any = false
+    for e in move std.mem.replace(mut out.effects, []) {
+        any = any || e is .OpenArena
+    }
+    any
+}
+
+test "the amphitheatre answers to the pointer, on its own and in front of no district" {
+    let c = campaign.State.new(content.load())
+    let out = rippope.Outbox.new()
+    for (w, h) in canvas_sizes() {
+        let s = State.new()
+        s.lens = .London
+        s.duels = true
+        let plate = london_plate_rect(w, h)
+        let parts = london_outline_fill(ARENA_OUTLINE).len() / 3
+        assert parts > 0
+        let mine: u64 = 0
+        for i in 0..parts {
+            let (u, v) = middle_of(ARENA_OUTLINE, i)
+            mine += if hit_test_arena(s.london_cam, c, plate.x + u * plate.w, plate.y + v * plate.h, w, h) { 1u64 } else { 0u64 }
+        }
+        assert mine * 10 >= parts * 9
+        for ch in 0..13u64 {
+            let (mx, my) = london_plate_xy(plate, ch)
+            assert !hit_test_arena(s.london_cam, c, mx, my, w, h)
+        }
+
+        let (x, y) = arena_xy(plate)
+        assert update(mut s, .Hover { x, y, w, h }, c, mut out) == .None
+        assert s.hovered_arena && s.hovered_chapter == .None
+        let floor = s.view_floor
+        assert update(mut s, .Press { x, y, w, h }, c, mut out) == .None
+        assert update(mut s, .Release { x, y, w, h }, c, mut out) == .None
+        // The map stays where it is behind what the host shows.
+        assert wants_arena(mut out) && s.lens == .London && s.view_floor == floor
+
+        let (kx, ky) = london_plate_xy(plate, 5)
+        assert update(mut s, .Hover { x: kx, y: ky, w, h }, c, mut out) == .None
+        assert !s.hovered_arena && s.hovered_chapter == .Some(5)
+
+        // A host without duels is not asked for one.
+        s.duels = false
+        assert update(mut s, .Click { x, y, w, h }, c, mut out) == .None
+        assert !wants_arena(mut out) && s.lens == .London
     }
 }
 

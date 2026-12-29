@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createGraderFromWasm, type GraderRuntime } from "./graderRuntime";
+import { listTrialProblems } from "./protocol";
 
 describe("grader.wasm contract", () => {
   let grader: GraderRuntime;
@@ -17,6 +18,13 @@ describe("grader.wasm contract", () => {
     expect(spec.sampleCount).toBeGreaterThan(0);
     expect(spec.hiddenCount).toBeGreaterThan(0);
     expect(spec.inputs.length).toBe(spec.sampleCount + spec.hiddenCount);
+  });
+
+  it("counts the tests of every problem as the browser's pack does", () => {
+    for (const { problemId, meta } of listTrialProblems()) {
+      const spec = grader.getProblemInputs(problemId);
+      expect([problemId, spec.sampleCount, spec.hiddenCount]).toEqual([problemId, meta.sampleCount, meta.hiddenCount]);
+    }
   });
 
   it("grades sample #1 as Accepted and sample #1 wrong output with diff lines and marks", () => {

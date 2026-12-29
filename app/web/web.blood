@@ -24,6 +24,8 @@ struct Session {
     order: Vec<u32>,
     batches: Vec<render.Batch>,
     lights: Vec<render.Light>,
+    /// The code gets the keyboard once it has been laid out.
+    refocus: bool,
 }
 
 priv bundle Hosts = { ui.WindowHost, sfx.AudioHost, Page }
@@ -139,6 +141,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
         }
     }
     app.look.now_ns = now_ns
+    app.map.duels = true
     app.restore(kept())
     app.run.deal(now_ns)
     let scene = ui.Scene.open<rippope.Msg>(512, w, h)
@@ -147,7 +150,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     Session {
         sound: sfx.Engine.open(!app.prefs.is_on(.Sound)), app: move app, w: move scene, sh: move sh, text: ui.OutlineText { advance: char_w },
         events: std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }),
-        fires: move fires, judging: .None, tracing: .None, order: [], batches: [], lights: [],
+        fires: move fires, judging: .None, tracing: .None, order: [], batches: [], lights: [], refocus: false,
     }
 }
 
@@ -219,6 +222,7 @@ priv fn perform(mut s: Session) needs { Hosts } {
                     send_job(Job {
                         kind, run, lang: req.lang.spec().id.clone(), problem_id: pid, source: req.source.clone(),
                         custom_cases: move custom_cases, trace_input: "", limit_ms: req.time_limit_ms, memory_limit_mb: req.memory_limit_mb,
+                        match_id: s.app.match_in(req.problem_idx),
                     })
                     s.judging = .Some(ActiveJudge { run, problem_idx: req.problem_idx, lang: req.lang, total, cases: [] })
                 } else {
@@ -235,6 +239,7 @@ priv fn perform(mut s: Session) needs { Hosts } {
                     send_job(Job {
                         kind: "trace", run: req.run, lang: req.lang.spec().id.clone(), problem_id: pid, source: req.source.clone(),
                         custom_cases: [], trace_input: req.input.clone(), limit_ms: judge.TRACE_TIMEOUT_NS / 1_000_000, memory_limit_mb: 512,
+                        match_id: s.app.match_in(req.problem_idx),
                     })
                     s.tracing = .Some(move req)
                 } else {
@@ -255,6 +260,7 @@ priv fn perform(mut s: Session) needs { Hosts } {
             },
             .AskPaste => Page.ask_paste(),
             .OpenUrl { url } => Page.open_url(std.bytes.of_str(url)),
+            .OpenArena => Page.open_arena(),
             .Haptic | .CommitDevNote { .. } => {},
         }
     }
@@ -330,6 +336,13 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
             s.w.invalidate()
         }
         let kind = s.w.step_host(s.app, mut s.sh)
+        if s.refocus {
+            s.refocus = false
+            s.w.input(mut s.app, ui.Input.Focus { id: rippope.editor_viewport_id() })
+            s.w.invalidate()
+            let _ = s.w.step_host(s.app, mut s.sh)
+            stepped = true
+        }
         // A new layout can move the panels or change how far they go.
         let steered = rippope.steer_panels(mut s.app, mut s.w)
         if steered {
@@ -371,6 +384,22 @@ pub fn note(raw: u64, text: [u8]) {
     let s = std.hot.box_take<Session>(raw)
     s.app.out.say(std.text.from_utf8_lossy(text))
     s.w.invalidate()
+    std.hot.box_put(raw, move s)
+}
+
+/// Takes a `DuelAnswer` whenever a duel begins or ends. Being told the same again does nothing.
+@export("rippope_web_duel")
+pub fn duel(raw: u64, answer: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    let decoded: Option<DuelAnswer> = try { .Some(std.json.decode_bytes<DuelAnswer>(answer)?) } catch { std.json.Bad { .. } => .None }
+    if decoded is .Some(d) {
+        if d.match_id.is_empty() {
+            s.app.end_duel()
+        } else if s.app.match_id() != d.match_id && s.app.begin_duel(d.match_id, d.problem_id) {
+            s.refocus = true
+        }
+        s.w.invalidate()
+    }
     std.hot.box_put(raw, move s)
 }
 

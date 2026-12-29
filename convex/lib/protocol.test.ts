@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  getProblemMeta,
   LANG_CAPABILITIES,
+  LIMITS,
+  listMatchProblems,
+  listTrialProblems,
   parseClientSessionId,
   parseJoinCode,
   parseProblemId,
@@ -43,6 +47,31 @@ describe("protocol boundary parsers", () => {
     expect(parseVaultKey("/progress").ok).toBe(false);
     expect(parseVaultKey("drafts/cses/1068.exe").ok).toBe(false);
     expect(parseVaultKey("secrets/token").ok).toBe(false);
+  });
+
+  it("has a vault key for the code and cases of every problem there is", () => {
+    const all = listTrialProblems();
+    expect(all.length).toBeGreaterThan(1000);
+    for (const { problemId } of all) {
+      for (const key of [
+        `drafts/${problemId}.cpp`,
+        `solutions/${problemId}.py`,
+        `matches/k17abc/${problemId}.rs`,
+        `cases/${problemId}.json`,
+      ]) {
+        expect(parseVaultKey(key).ok, key).toBe(true);
+      }
+    }
+  });
+
+  it("draws matches from rated problems that can be finished in time", () => {
+    const pool = listMatchProblems();
+    expect(pool.length).toBeGreaterThan(300);
+    for (const { problemId } of pool) {
+      const meta = getProblemMeta(problemId)!;
+      expect(meta.hasTrials && meta.rating >= LIMITS.matchProblemMinRating).toBe(true);
+      expect(meta.rating).toBeLessThanOrEqual(LIMITS.matchProblemMaxRating);
+    }
   });
 
   it("normalizes and validates room join codes", () => {
