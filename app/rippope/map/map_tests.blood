@@ -162,6 +162,9 @@ test "every district has a plate in the whole city, clear of the others and of t
             let a = plates[i].at
             assert a.x >= 0.0 && a.x + a.w <= w && a.y >= 0.0 && a.y + a.h <= h
             assert plate_at(plates, a.x + a.w * 0.5, a.y + a.h * 0.5) == .Some(plates[i].chapter)
+            if plates[i].chapter == PLATE_BELOW {
+                assert a.y > london_plate_base_xy(london_plate_rect(w, h), PLATE_BELOW).1
+            }
             for panel in panels {
                 assert !rects_touch(a, panel, 0.0)
             }

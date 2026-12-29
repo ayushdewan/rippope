@@ -5,7 +5,7 @@ namespace rippope.map
 pub struct DistrictPlate {
     pub chapter: u64,
     pub at: ui.Rect,
-    /// Where the district's marker is, which the plate stands over.
+    /// Where the district's marker is. The plate stands over it, or under the whole building.
     pub x: f32,
     pub y: f32,
 }
@@ -13,6 +13,8 @@ pub struct DistrictPlate {
 const PLATE_H: f32 = 37.0
 /// Between a marker and the plate over it.
 const PLATE_LIFT: f32 = 14.0
+/// The district whose plate goes under its building: over the Kew Conservatory it would crowd the amphitheatre's.
+const PLATE_BELOW: u64 = 5
 /// The district's emblem on the left of a plate, and the cleft end on the right.
 const PLATE_AROUND: f32 = 54.0
 
@@ -176,7 +178,10 @@ priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui
             // The camera has been moved away from it.
             continue
         }
-        let spot = best_spot(x, y, wide[ci], taken, w, h)
+        let spot: Option<ui.Rect> = if ci == PLATE_BELOW { spot_below(ci, wide[ci], seen, taken, w, h) } else { .None }
+        if spot.is_none() {
+            spot = best_spot(x, y, wide[ci], taken, w, h)
+        }
         if spot.is_none() {
             spot = best_spot(x, y, slim[ci], taken, w, h)
         }
@@ -188,6 +193,26 @@ priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui
         }
     }
     (out, left_out)
+}
+
+/// Where the plate of district `ci` goes under its building, if it is clear of what is `taken` there.
+priv fn spot_below(ci: u64, wide: f32, seen: ui.Rect, taken: Vec<ui.Rect>, w: f32, h: f32) -> Option<ui.Rect> {
+    let line = london_outline_uv(ci)
+    let foot: f32 = 0.0
+    for i in 0..line.len() / 2 {
+        foot = std.num.max(foot, line[i * 2 + 1].to_f32() / 10000.0)
+    }
+    let (x, y) = london_uv_to_xy(seen, london_plate_base_uv(ci).0, foot)
+    let at = ui.Rect { x: x - wide * 0.5, y: y + 4.0, w: wide, h: PLATE_H }
+    if at.x < 12.0 || at.x + at.w > w - 12.0 || at.y < 5.0 || at.y + at.h > h - 5.0 {
+        return .None
+    }
+    for other in taken {
+        if rects_touch(at, other, 3.0) {
+            return .None
+        }
+    }
+    .Some(at)
 }
 
 /// Where the plate of a marker at `(x, y)` goes best, clear of what is `taken`: over the marker if it can be, else a little
