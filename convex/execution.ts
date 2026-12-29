@@ -23,6 +23,7 @@ import {
   type Verdict,
 } from "./lib/protocol";
 import { getGrader } from "./lib/grader";
+import { cancelJobTx } from "./lib/jobs";
 import { settleMatchSubmissionTx, updateMatchLiveProgressTx } from "./lib/matchSettlement";
 import {
   createAndLaunchSandbox,
@@ -150,13 +151,7 @@ export const startJob = mutation({
           )
           .collect();
         for (const old of prev) {
-          await ctx.db.patch(old._id, { status: "cancelled", cancelRequested: true });
-          if (old.sandboxId) {
-            await ctx.scheduler.runAfter(0, internal.execution.teardownSandbox, {
-              sandboxId: old.sandboxId,
-              execId: old.daytonaExecId,
-            });
-          }
+          await cancelJobTx(ctx, old, "You started another run, which took the place of this one.");
         }
       }
     }
@@ -238,13 +233,7 @@ export const cancelJob = mutation({
     if (!job || job.ownerId !== ownerId) return;
     if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") return;
 
-    await ctx.db.patch(jobId, { status: "cancelled", cancelRequested: true });
-    if (job.sandboxId) {
-      await ctx.scheduler.runAfter(0, internal.execution.teardownSandbox, {
-        sandboxId: job.sandboxId,
-        execId: job.daytonaExecId,
-      });
-    }
+    await cancelJobTx(ctx, job);
   },
 });
 

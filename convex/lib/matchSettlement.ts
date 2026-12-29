@@ -1,6 +1,6 @@
-import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { cancelJobTx } from "./jobs";
 import {
   applyAcceptedClaim,
   computeEloUpdate,
@@ -13,13 +13,14 @@ import {
   type Verdict,
 } from "./protocol";
 
+/** Stops a timer that has not gone off yet. One that is going off is the caller itself, which cannot cancel itself. */
 export async function cancelMatchTimer(
   ctx: MutationCtx,
   timerId?: Id<"_scheduled_functions">,
 ): Promise<void> {
   if (!timerId) return;
   const existing = await ctx.db.system.get(timerId);
-  if (existing && (existing.state.kind === "pending" || existing.state.kind === "inProgress")) {
+  if (existing?.state.kind === "pending") {
     await ctx.scheduler.cancel(timerId);
   }
 }
@@ -36,13 +37,7 @@ export async function cancelInFlightMatchJobs(
       .collect();
     for (const job of jobs) {
       if (excludeJobId && job._id === excludeJobId) continue;
-      await ctx.db.patch(job._id, { status: "cancelled", cancelRequested: true });
-      if (job.sandboxId) {
-        await ctx.scheduler.runAfter(0, internal.execution.teardownSandbox, {
-          sandboxId: job.sandboxId,
-          execId: job.daytonaExecId,
-        });
-      }
+      await cancelJobTx(ctx, job, "The duel ended before this was judged.");
     }
   }
 }

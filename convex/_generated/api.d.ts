@@ -14,6 +14,7 @@ import type * as execution from "../execution.js";
 import type * as http from "../http.js";
 import type * as lib_grader from "../lib/grader.js";
 import type * as lib_graderRuntime from "../lib/graderRuntime.js";
+import type * as lib_jobs from "../lib/jobs.js";
 import type * as lib_matchEngine from "../lib/matchEngine.js";
 import type * as lib_matchSettlement from "../lib/matchSettlement.js";
 import type * as lib_names from "../lib/names.js";
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/grader": typeof lib_grader;
   "lib/graderRuntime": typeof lib_graderRuntime;
+  "lib/jobs": typeof lib_jobs;
   "lib/matchEngine": typeof lib_matchEngine;
   "lib/matchSettlement": typeof lib_matchSettlement;
   "lib/names": typeof lib_names;
