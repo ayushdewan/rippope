@@ -41,8 +41,11 @@ CLONE_NEWNET = 0x40000000
 PR_SET_CHILD_SUBREAPER = 36
 PR_SET_NO_NEW_PRIVS = 38
 
-# Processes and threads that a program may have at a time.
-MAX_PROCESSES = 64
+# Processes and threads that a program may have at a time. Sandboxes show all the cores of their machine, 48 for one, and
+# a threaded solution may well start a thread for each.
+MAX_PROCESSES = 128
+# Compilers have limits of their own. They reserve much more memory than they use, and start a thread per core as well.
+TOOL_LIMITS = {"mem_mb": 8192, "fsize_bytes": 512 * 1024 * 1024, "processes": 1024}
 # The folders of the image that anyone may write to.
 SHARED_DIRS = ("/tmp", "/var/tmp", "/dev/shm", "/dev/mqueue", "/run/lock")
 
@@ -75,7 +78,7 @@ def become(user) -> None:
     os.setuid(user.pw_uid)
 
 
-def drop_privs(mem_mb: int = 0, fsize_bytes: int = 0, processes: int = 0):
+def drop_privs(mem_mb: int, fsize_bytes: int, processes: int):
     """What a new process does before it turns into a compiler or a program. A limit of 0 is none."""
     user = nobody()
 
@@ -144,7 +147,13 @@ def run_tool(cmd: list[str], work_dir: str, timeout: float) -> subprocess.Comple
     env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
     try:
         return subprocess.run(
-            cmd, cwd=work_dir, env=env, capture_output=True, text=True, timeout=timeout, preexec_fn=drop_privs()
+            cmd,
+            cwd=work_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            preexec_fn=drop_privs(**TOOL_LIMITS),
         )
     except subprocess.TimeoutExpired:
         raise
