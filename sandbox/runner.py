@@ -7,6 +7,7 @@ import re
 import resource
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -35,45 +36,165 @@ TRACE_HELPERS = {
 }
 
 
+CLONE_NEWIPC = 0x08000000
 CLONE_NEWNET = 0x40000000
+PR_SET_CHILD_SUBREAPER = 36
+PR_SET_NO_NEW_PRIVS = 38
+
+# Processes and threads that a program may have at a time.
+MAX_PROCESSES = 64
+# The folders of the image that anyone may write to.
+SHARED_DIRS = ("/tmp", "/var/tmp", "/dev/shm", "/dev/mqueue", "/run/lock")
 
 
 class NotIsolated(Exception):
-    """The program could not be cut off from the network or from root, so it was not started."""
+    """A program could not be kept apart from the network, from root or from the test before it."""
 
 
-def block_network() -> None:
+def nobody():
+    """The user that compilers and programs run as. None when the runner is not root, as in its tests."""
+    return pwd.getpwnam("nobody") if os.geteuid() == 0 else None
+
+
+def libc_call(name: str, *args: int) -> None:
     # A call through ctypes does not raise when it fails, it returns -1.
-    if ctypes.CDLL(None).unshare(CLONE_NEWNET) != 0:
-        raise OSError("unshare(CLONE_NEWNET) failed")
+    if getattr(ctypes.CDLL(None), name)(*map(ctypes.c_ulong, args)) != 0:
+        raise OSError(f"{name}{args} failed")
 
 
-def drop_privs(mem_mb: int, fsize_bytes: int):
-    nobody = pwd.getpwnam("nobody") if os.geteuid() == 0 else None
+def seal_off() -> None:
+    """No network, no shared memory or queues in common with others, and no way back to root through a setuid program."""
+    libc_call("unshare", CLONE_NEWNET | CLONE_NEWIPC)
+    libc_call("prctl", PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+
+
+def become(user) -> None:
+    # setgid leaves the other groups of root in place.
+    os.setgroups([])
+    os.setgid(user.pw_gid)
+    os.setuid(user.pw_uid)
+
+
+def drop_privs(mem_mb: int = 0, fsize_bytes: int = 0, processes: int = 0):
+    """What a new process does before it turns into a compiler or a program. A limit of 0 is none."""
+    user = nobody()
 
     # Whatever raises in here keeps the program from starting. Only the limits may fail quietly.
     def preexec():
         os.setsid()
         # Takes root, so it comes before the switch to nobody.
         if sys.platform == "linux":
-            block_network()
-        try:
-            resource.setrlimit(resource.RLIMIT_FSIZE, (fsize_bytes, fsize_bytes))
-        except Exception:
-            pass
-        if mem_mb > 0 and sys.platform == "linux":
-            lim = mem_mb * 1024 * 1024
-            try:
-                resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
-            except Exception:
-                pass
-        if nobody:
-            # setgid leaves the other groups of root in place.
-            os.setgroups([])
-            os.setgid(nobody.pw_gid)
-            os.setuid(nobody.pw_uid)
+            seal_off()
+        limits = [(resource.RLIMIT_FSIZE, fsize_bytes)]
+        if sys.platform == "linux":
+            limits.append((resource.RLIMIT_AS, mem_mb * 1024 * 1024))
+        if user:  # the limit counts everything the user runs, so it is of no use for anyone but nobody
+            limits.append((resource.RLIMIT_NPROC, processes))
+        for what, most in limits:
+            if most > 0:
+                try:
+                    resource.setrlimit(what, (most, most))
+                except Exception:
+                    pass
+        if user:
+            become(user)
 
     return preexec
+
+
+def kill_all_of(user) -> None:
+    """Kills every process of `user`, new ones included. -1 is everyone that the caller may signal, so it has to be them."""
+    become(user)
+    if user.pw_uid == 0 or os.getresuid() != (user.pw_uid,) * 3:
+        raise NotIsolated
+    try:
+        os.kill(-1, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def end_leftovers() -> None:
+    """Ends whatever a compiler or a program left running."""
+    user = nobody()
+    if not user:
+        return
+    killer = os.fork()
+    if killer == 0:
+        code = 1
+        try:
+            kill_all_of(user)
+            code = 0
+        finally:
+            os._exit(code)
+    # Processes that lost their parent come to the runner (see `main`), so this lasts until they are all gone.
+    killed = False
+    while True:
+        try:
+            pid, status = os.waitpid(-1, 0)
+        except ChildProcessError:
+            break
+        killed = killed or (pid == killer and status == 0)
+    if not killed:
+        raise NotIsolated
+
+
+def run_tool(cmd: list[str], work_dir: str, timeout: float) -> subprocess.CompletedProcess:
+    """Runs a compiler or an instrumenter. A program can have them read files into it, so they may do no more than it."""
+    env = dict(os.environ, HOME=work_dir)
+    env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
+    try:
+        return subprocess.run(
+            cmd, cwd=work_dir, env=env, capture_output=True, text=True, timeout=timeout, preexec_fn=drop_privs()
+        )
+    except subprocess.TimeoutExpired:
+        raise
+    except subprocess.SubprocessError as e:  # drop_privs raised
+        raise NotIsolated from e
+    finally:
+        end_leftovers()
+
+
+def take_back(work_dir: str) -> None:
+    """Leaves the built program to root, so that it cannot change itself between two tests."""
+    if not nobody():
+        return
+    for folder, dirs, files in os.walk(work_dir):
+        for name in dirs + files:
+            os.lchown(os.path.join(folder, name), 0, 0)
+    os.chmod(work_dir, 0o755)
+
+
+def fresh_dir(work_dir: str) -> str:
+    """An empty folder to run the next test in, with nothing left of the one before, there or in the shared folders."""
+    path = os.path.join(work_dir, "run")
+    shutil.rmtree(path, ignore_errors=True)
+    os.mkdir(path)  # fails if anything is left
+    user = nobody()
+    if user:
+        os.chown(path, user.pw_uid, user.pw_gid)
+        for folder in filter(os.path.isdir, SHARED_DIRS):
+            for entry in list(os.scandir(folder)):
+                if entry.stat(follow_symlinks=False).st_uid != user.pw_uid:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+    return path
+
+
+def open_written(path: str):
+    """Opens a file that a program wrote, or gives None. It may have put a link there, to have root read another file."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    user = nobody()
+    if stat.S_ISREG(info.st_mode) and (not user or info.st_uid == user.pw_uid):
+        return os.fdopen(fd, "rb")
+    os.close(fd)
+    return None
 
 
 def run_limited(
@@ -100,7 +221,7 @@ def run_limited(
                 stdout=fout,
                 stderr=ferr,
                 cwd=work_dir,
-                preexec_fn=drop_privs(mem_mb, fsize_bytes),
+                preexec_fn=drop_privs(mem_mb, fsize_bytes, MAX_PROCESSES),
             )
         except subprocess.SubprocessError as e:  # drop_privs raised; a program that is missing is an OSError
             raise NotIsolated from e
@@ -121,9 +242,11 @@ def run_limited(
         try:
             _, status, rusage = os.wait4(proc.pid, 0)
         finally:
+            elapsed_ms = int((time.monotonic() - t_start) * 1000)
             timer.cancel()
+            timer.join()
+            end_leftovers()
 
-        elapsed_ms = int((time.monotonic() - t_start) * 1000)
         if os.WIFSIGNALED(status):
             exit_code = -os.WTERMSIG(status)
         else:
@@ -147,7 +270,7 @@ def compile_solution(lang: str, work_dir: str, src_path: str, bin_path: str) -> 
             cc = shutil.which("clang++") or shutil.which("g++")
             if not cc:
                 return False, "C++ compiler not installed in sandbox image"
-            p = subprocess.run(
+            p = run_tool(
                 [
                     cc,
                     "-std=c++20",
@@ -161,48 +284,37 @@ def compile_solution(lang: str, work_dir: str, src_path: str, bin_path: str) -> 
                     "-o",
                     bin_path,
                 ],
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                timeout=18,
+                work_dir,
+                18,
             )
             return p.returncode == 0, clean_log(p.stderr or p.stdout, work_dir)
         if lang == "python":
-            p = subprocess.run(
+            p = run_tool(
                 [sys.executable, "-m", "py_compile", src_path],
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                timeout=10,
+                work_dir,
+                10,
             )
             return p.returncode == 0, clean_log(p.stderr or p.stdout, work_dir)
         if lang == "rust":
             rc = shutil.which("rustc")
             if not rc:
                 return False, "rustc not installed in sandbox image"
-            p = subprocess.run(
+            p = run_tool(
                 [rc, "--edition=2021", "-O", "--color=never", src_path, "-o", bin_path],
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                timeout=25,
+                work_dir,
+                25,
             )
             return p.returncode == 0, clean_log(p.stderr or p.stdout, work_dir)
         if lang == "blood":
             bl = shutil.which("blood")
             if not bl:
                 return False, "blood Linux compiler not installed in sandbox image"
-            env = os.environ.copy()
-            env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
             with open(os.path.join(work_dir, "package.blood"), "w", encoding="utf-8") as pf:
                 pf.write(BLOOD_PACKAGE)
-            p = subprocess.run(
+            p = run_tool(
                 [bl, "build", "solution.main", "-o", bin_path],
-                cwd=work_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=35,
+                work_dir,
+                35,
             )
             return p.returncode == 0, clean_log(p.stderr or p.stdout, work_dir)
     except subprocess.TimeoutExpired:
@@ -221,9 +333,9 @@ def find_debug_helper(job_dir: str, name: str) -> str | None:
     return None
 
 
-def copy_capped(src: str, dst: str, max_bytes: int) -> int:
+def copy_capped(fin, dst: str, max_bytes: int) -> int:
     total = 0
-    with open(src, "rb") as fin, open(dst, "wb") as fout:
+    with open(dst, "wb") as fout:
         while total < max_bytes:
             chunk = fin.read(min(65536, max_bytes - total))
             if not chunk:
@@ -346,12 +458,10 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                     }
                 )
                 return
-            p_inst = subprocess.run(
+            p_inst = run_tool(
                 [sys.executable, "instrument.py", "solution.cpp", "traced.cpp", work_dir],
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                timeout=18,
+                work_dir,
+                18,
             )
             if p_inst.returncode != 0:
                 fail_after_original_check("This program compiles, but the debugger could not follow it.")
@@ -376,7 +486,7 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                 "-o",
                 traced_bin,
             ]
-            p_cc = subprocess.run(cc_args, cwd=work_dir, capture_output=True, text=True, timeout=20)
+            p_cc = run_tool(cc_args, work_dir, 20)
             if p_cc.returncode != 0:
                 fail_after_original_check("This program compiles, but the debugger could not follow it.")
                 return
@@ -397,12 +507,10 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                     }
                 )
                 return
-            p_rs = subprocess.run(
+            p_rs = run_tool(
                 [sys.executable, "instrument_rs.py", "solution.rs", "traced.rs", rc, work_dir, "traced"],
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                timeout=25,
+                work_dir,
+                25,
             )
             if p_rs.returncode != 0 or not os.path.exists(traced_bin):
                 fail_after_original_check("This program compiles, but the debugger could not follow it.")
@@ -424,17 +532,12 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                     }
                 )
                 return
-            env = os.environ.copy()
-            env.setdefault("BLOOD_CC", shutil.which("clang") or "/usr/bin/clang")
             with open(os.path.join(work_dir, "package.blood"), "w", encoding="utf-8") as pf:
                 pf.write(BLOOD_PACKAGE)
-            p_bl = subprocess.run(
+            p_bl = run_tool(
                 [sys.executable, "instrument_blood.py", "solution.blood", bl, work_dir, "traced"],
-                cwd=work_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=35,
+                work_dir,
+                35,
             )
             if p_bl.returncode != 0 or not os.path.exists(traced_bin):
                 fail_after_original_check("This program compiles, but the debugger could not follow it.")
@@ -469,10 +572,10 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
         return
 
     inp = manifest["inputs"][0] if manifest["inputs"] else ""
-    in_path = os.path.join(work_dir, "input.txt")
+    in_path = os.path.join(job_dir, "trace.in")
     # Tracers call lseek(1, 0, SEEK_CUR) to record printed byte offsets, so stdout must be a regular file.
-    out_work = os.path.join(work_dir, "output.txt")
-    err_work = os.path.join(work_dir, "errors.txt")
+    out_raw = os.path.join(job_dir, "trace.out")
+    err_raw = os.path.join(job_dir, "trace.err")
     with open(in_path, "wb") as f:
         f.write(inp.encode("utf-8"))
     os.chmod(in_path, 0o644)
@@ -480,29 +583,28 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
     exit_code, timed_out, _, _, _ = run_limited(
         run_cmd,
         in_path,
-        out_work,
-        err_work,
+        out_raw,
+        err_raw,
         work_dir,
         max(1.0, manifest["timeLimitMs"] / 1000.0),
         manifest["memoryLimitMb"],
         max(manifest["maxTraceBytes"], manifest["maxStdoutBytes"]) + 1024 * 1024,
     )
 
-    raw_trace = os.path.join(work_dir, "trace.txt")
     trace_out = os.path.join(job_dir, "trace.txt")
     stdout_out = os.path.join(job_dir, "trace_stdout.txt")
 
-    err_text = ""
-    if os.path.exists(err_work):
-        with open(err_work, "rb") as ef:
-            err_text = ef.read(4096).decode("utf-8", "replace")
+    with open(err_raw, "rb") as ef:
+        err_text = ef.read(4096).decode("utf-8", "replace")
+    with open(out_raw, "rb") as fin:
+        out_bytes = copy_capped(fin, stdout_out, manifest["maxStdoutBytes"])
 
-    out_bytes = 0
-    if os.path.exists(out_work):
-        out_bytes = copy_capped(out_work, stdout_out, manifest["maxStdoutBytes"])
-
-    if os.path.exists(raw_trace) and os.path.getsize(raw_trace) > 0:
-        t_bytes = copy_capped(raw_trace, trace_out, manifest["maxTraceBytes"])
+    t_bytes = 0
+    written = open_written(os.path.join(work_dir, "trace.txt"))
+    if written:
+        with written:
+            t_bytes = copy_capped(written, trace_out, manifest["maxTraceBytes"])
+    if t_bytes > 0:
         maybe_append_trap_ending(trace_out, exit_code, err_text, src_name, out_bytes)
         t_bytes = os.path.getsize(trace_out)
         emit(
@@ -530,6 +632,64 @@ def run_trace_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
             "tracePath": None,
         }
     )
+
+
+def run_judge_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bin_path: str, emit) -> None:
+    lang = manifest["lang"]
+    t0 = time.monotonic()
+    build_ok, build_log = compile_solution(lang, work_dir, src_path, bin_path)
+    build_ms = int((time.monotonic() - t0) * 1000)
+
+    emit({"kind": "built", "ok": build_ok, "log": build_log[:32768], "ms": build_ms})
+    if not build_ok:
+        return
+    if os.path.exists(bin_path):
+        os.chmod(bin_path, 0o755)
+    take_back(work_dir)
+
+    run_cmd = [sys.executable, src_path] if lang == "python" else [bin_path]
+    limit_sec = max(0.2, manifest["timeLimitMs"] / 1000.0)
+    max_out = manifest["maxStdoutBytes"]
+
+    for idx, inp in enumerate(manifest["inputs"]):
+        out_path = os.path.join(job_dir, f"case-{idx}.out")
+        err_path = os.path.join(job_dir, f"case-{idx}.err")
+        in_path = os.path.join(job_dir, f"case-{idx}.in")
+        with open(in_path, "wb") as f:
+            f.write(inp.encode("utf-8"))
+        os.chmod(in_path, 0o644)
+
+        exit_code, timed_out, elapsed_ms, cpu_ms, peak_kb = run_limited(
+            run_cmd,
+            in_path,
+            out_path,
+            err_path,
+            fresh_dir(work_dir),
+            limit_sec,
+            manifest["memoryLimitMb"],
+            max_out + 1024 * 1024,
+        )
+
+        stdout_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 0
+        truncated = stdout_bytes > max_out
+        with open(err_path, "rb") as ef:
+            stderr_preview = ef.read(8192).decode("utf-8", "replace")
+
+        emit(
+            {
+                "kind": "ran",
+                "caseIndex": idx,
+                "stdoutBytes": stdout_bytes,
+                "stdoutPath": None if (stdout_bytes == 0 or truncated) else out_path,
+                "outputTruncated": truncated,
+                "stderr": stderr_preview,
+                "exitCode": exit_code,
+                "timedOut": timed_out,
+                "elapsedMs": elapsed_ms,
+                "cpuMs": cpu_ms,
+                "peakKb": peak_kb,
+            }
+        )
 
 
 def main() -> int:
@@ -572,76 +732,14 @@ def main() -> int:
 
     bin_path = os.path.join(work_dir, "solution.bin")
 
-    def refuse() -> int:
-        emit({"kind": "trouble", "message": "The sandbox could not be sealed off, so your program was not run."})
+    try:
+        if sys.platform == "linux":
+            libc_call("prctl", PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+        run_job = run_trace_job if manifest["kind"] == "trace" else run_judge_job
+        run_job(manifest, job_dir, work_dir, src_path, bin_path, emit)
+    except NotIsolated:
+        emit({"kind": "trouble", "message": "The sandbox could not be sealed off, so this run was called off."})
         return 1
-
-    if manifest["kind"] == "trace":
-        try:
-            run_trace_job(manifest, job_dir, work_dir, src_path, bin_path, emit)
-        except NotIsolated:
-            return refuse()
-        emit({"kind": "done"})
-        return 0
-
-    t0 = time.monotonic()
-    build_ok, build_log = compile_solution(lang, work_dir, src_path, bin_path)
-    build_ms = int((time.monotonic() - t0) * 1000)
-
-    emit({"kind": "built", "ok": build_ok, "log": build_log[:32768], "ms": build_ms})
-    if not build_ok:
-        emit({"kind": "done"})
-        return 0
-    if os.path.exists(bin_path):
-        os.chmod(bin_path, 0o755)
-
-    run_cmd = [sys.executable, src_path] if lang == "python" else [bin_path]
-    limit_sec = max(0.2, manifest["timeLimitMs"] / 1000.0)
-    max_out = manifest["maxStdoutBytes"]
-
-    for idx, inp in enumerate(manifest["inputs"]):
-        out_path = os.path.join(job_dir, f"case-{idx}.out")
-        err_path = os.path.join(job_dir, f"case-{idx}.err")
-        in_path = os.path.join(job_dir, f"case-{idx}.in")
-        with open(in_path, "wb") as f:
-            f.write(inp.encode("utf-8"))
-        os.chmod(in_path, 0o644)
-
-        try:
-            exit_code, timed_out, elapsed_ms, cpu_ms, peak_kb = run_limited(
-                run_cmd,
-                in_path,
-                out_path,
-                err_path,
-                work_dir,
-                limit_sec,
-                manifest["memoryLimitMb"],
-                max_out + 1024 * 1024,
-            )
-        except NotIsolated:
-            return refuse()
-
-        stdout_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 0
-        truncated = stdout_bytes > max_out
-        with open(err_path, "rb") as ef:
-            stderr_preview = ef.read(8192).decode("utf-8", "replace")
-
-        emit(
-            {
-                "kind": "ran",
-                "caseIndex": idx,
-                "stdoutBytes": stdout_bytes,
-                "stdoutPath": None if (stdout_bytes == 0 or truncated) else out_path,
-                "outputTruncated": truncated,
-                "stderr": stderr_preview,
-                "exitCode": exit_code,
-                "timedOut": timed_out,
-                "elapsedMs": elapsed_ms,
-                "cpuMs": cpu_ms,
-                "peakKb": peak_kb,
-            }
-        )
-
     emit({"kind": "done"})
     return 0
 
