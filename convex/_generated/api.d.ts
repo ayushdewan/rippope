@@ -16,6 +16,7 @@ import type * as lib_grader from "../lib/grader.js";
 import type * as lib_graderRuntime from "../lib/graderRuntime.js";
 import type * as lib_matchEngine from "../lib/matchEngine.js";
 import type * as lib_matchSettlement from "../lib/matchSettlement.js";
+import type * as lib_names from "../lib/names.js";
 import type * as lib_protocol from "../lib/protocol.js";
 import type * as lib_sandbox from "../lib/sandbox.js";
 import type * as lib_vaultCodec from "../lib/vaultCodec.js";
@@ -39,6 +40,7 @@ declare const fullApi: ApiFromModules<{
   "lib/graderRuntime": typeof lib_graderRuntime;
   "lib/matchEngine": typeof lib_matchEngine;
   "lib/matchSettlement": typeof lib_matchSettlement;
+  "lib/names": typeof lib_names;
   "lib/protocol": typeof lib_protocol;
   "lib/sandbox": typeof lib_sandbox;
   "lib/vaultCodec": typeof lib_vaultCodec;
