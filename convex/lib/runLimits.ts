@@ -4,14 +4,13 @@ import { components } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import { LIMITS } from "./protocol";
 
+/** All of them can go at once, then one comes back every `MINUTE / rate`. */
 const perMinute = (rate: number) => ({ kind: "token bucket", rate, period: MINUTE, capacity: rate }) as const;
 /** Days begin at midnight UTC, for everyone at once. */
 const perDay = (rate: number) => ({ kind: "fixed window", rate, period: DAY, start: 0 }) as const;
 
 const limiter = new RateLimiter(components.rateLimiter, {
-  anonRun: perMinute(LIMITS.anonRunsPerMin),
-  linkedRun: perMinute(LIMITS.linkedRunsPerMin),
-  matchRun: perMinute(LIMITS.matchRunsPerMin),
+  run: perMinute(LIMITS.runsPerMin),
   anonDay: perDay(LIMITS.anonRunsPerDay),
   linkedDay: perDay(LIMITS.linkedRunsPerDay),
   appDay: perDay(LIMITS.appRunsPerDay),
@@ -31,11 +30,13 @@ export function waitText(ms: number): string {
  */
 export async function spendRunTx(
   ctx: MutationCtx,
-  { ownerId, isAnonymous, inMatch }: { ownerId: string; isAnonymous: boolean; inMatch: boolean },
+  { ownerId, isAnonymous }: { ownerId: string; isAnonymous: boolean },
 ): Promise<void> {
-  const minute = await limiter.limit(ctx, inMatch ? "matchRun" : isAnonymous ? "anonRun" : "linkedRun", { key: ownerId });
+  const minute = await limiter.limit(ctx, "run", { key: ownerId });
   if (!minute.ok) {
-    throw new ConvexError(`That was a lot of runs in a short time. Try again in ${waitText(minute.retryAfter)}.`);
+    throw new ConvexError(
+      `You can run code ${LIMITS.runsPerMin} times a minute. Try again in ${waitText(minute.retryAfter)}.`,
+    );
   }
 
   const account = await limiter.limit(ctx, isAnonymous ? "anonDay" : "linkedDay", { key: ownerId });

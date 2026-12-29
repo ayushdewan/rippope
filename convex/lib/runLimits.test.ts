@@ -20,9 +20,9 @@ function counter() {
   } as unknown as MutationCtx;
 
   /** Starts a run, and gives the text of the refusal if there is one. */
-  return async (ownerId: string, more: { isAnonymous?: boolean; inMatch?: boolean } = {}) => {
+  return async (ownerId: string, isAnonymous = false) => {
     try {
-      await spendRunTx(ctx, { ownerId, isAnonymous: false, inMatch: false, ...more });
+      await spendRunTx(ctx, { ownerId, isAnonymous });
       return null;
     } catch (err) {
       expect(err).toBeInstanceOf(ConvexError);
@@ -31,11 +31,11 @@ function counter() {
   };
 }
 
-/** As many runs as asked for, slow enough for the limits per minute. */
+/** As many runs as asked for, slow enough for the limit per minute. */
 async function spread(run: ReturnType<typeof counter>, ownerId: string, times: number, isAnonymous = false) {
   for (let i = 0; i < times; i++) {
-    vi.advanceTimersByTime(isAnonymous ? 6_000 : 1_500);
-    expect(await run(ownerId, { isAnonymous })).toBeNull();
+    vi.advanceTimersByTime(60_000 / LIMITS.runsPerMin);
+    expect(await run(ownerId, isAnonymous)).toBeNull();
   }
 }
 
@@ -48,11 +48,16 @@ afterEach(() => {
 });
 
 describe("the limits on runs", () => {
-  it("stop an account that ran too often in a minute, with a text and not an object", async () => {
+  it("let an account run 5 times a minute, guests as well, with a text and not an object after that", async () => {
     const run = counter();
-    for (let i = 0; i < LIMITS.linkedRunsPerMin; i++) expect(await run("ann")).toBeNull();
-    expect(await run("ann")).toBe("That was a lot of runs in a short time. Try again in 2 seconds.");
+    for (const [who, isAnonymous] of [["ann", false], ["guest", true]] as const) {
+      for (let i = 0; i < 5; i++) expect(await run(who, isAnonymous)).toBeNull();
+      expect(await run(who, isAnonymous)).toBe("You can run code 5 times a minute. Try again in 12 seconds.");
+    }
     expect(await run("bob")).toBeNull();
+    vi.advanceTimersByTime(12_000);
+    expect(await run("ann")).toBeNull();
+    expect(await run("ann")).toContain("Try again in 12 seconds.");
   });
 
   it("stop an account that used up its day, and nobody else, until midnight UTC", async () => {
@@ -61,8 +66,6 @@ describe("the limits on runs", () => {
     vi.setSystemTime(Date.UTC(2027, 0, 5, 18, 30));
     const refusal = `You have used your ${LIMITS.linkedRunsPerDay} runs for today. You can run code again in 6 hours.`;
     expect(await run("ann")).toBe(refusal);
-    // A duel is no way around it.
-    expect(await run("ann", { inMatch: true })).toBe(refusal);
     expect(await run("bob")).toBeNull();
     vi.setSystemTime(Date.UTC(2027, 0, 5, 23, 59, 59));
     expect(await run("ann")).toContain("in 1 second.");
@@ -74,7 +77,7 @@ describe("the limits on runs", () => {
     const run = counter();
     await spread(run, "guest", LIMITS.anonRunsPerDay, true);
     vi.advanceTimersByTime(HOUR);
-    expect(await run("guest", { isAnonymous: true })).toContain(`your ${LIMITS.anonRunsPerDay} runs for today`);
+    expect(await run("guest", true)).toContain(`your ${LIMITS.anonRunsPerDay} runs for today`);
   });
 
   it("stop everyone once the whole app used up its day, new accounts too", async () => {

@@ -125,7 +125,7 @@ export const startJob = mutation({
       }
     }
 
-    await spendRunTx(ctx, { ownerId, isAnonymous, inMatch: args.matchId !== undefined });
+    await spendRunTx(ctx, { ownerId, isAnonymous });
 
     const sameKinds: Array<"judge_official" | "judge_custom" | "trace"> =
       args.kind === "trace" ? ["trace"] : ["judge_official", "judge_custom"];
