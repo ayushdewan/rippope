@@ -19,6 +19,7 @@ import type * as lib_matchEngine from "../lib/matchEngine.js";
 import type * as lib_matchSettlement from "../lib/matchSettlement.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_protocol from "../lib/protocol.js";
+import type * as lib_runLimits from "../lib/runLimits.js";
 import type * as lib_sandbox from "../lib/sandbox.js";
 import type * as lib_vaultCodec from "../lib/vaultCodec.js";
 import type * as matches from "../matches.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   "lib/matchSettlement": typeof lib_matchSettlement;
   "lib/names": typeof lib_names;
   "lib/protocol": typeof lib_protocol;
+  "lib/runLimits": typeof lib_runLimits;
   "lib/sandbox": typeof lib_sandbox;
   "lib/vaultCodec": typeof lib_vaultCodec;
   matches: typeof matches;

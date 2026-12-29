@@ -1,5 +1,6 @@
 import type { ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloudBridge, type KeptAck } from "./cloudBridge";
 import { keepBoth, Shelf } from "./shelf";
@@ -177,5 +178,37 @@ describe("keepBoth", () => {
 
   it("comments in the language of the file", () => {
     expect(keepBoth("drafts/cf/1A.py", "x = 1", "y = 2\n\nz = 3")).toContain("\n# y = 2\n#\n# z = 3\n");
+  });
+});
+
+describe("a run that the backend refuses", () => {
+  it("tells the player why, without the names of functions", async () => {
+    const refusal = new ConvexError<string>("[CONVEX M(execution:startJob)] Server Error\n  Called by client");
+    refusal.data = "You have used your 300 runs for today.";
+    const bridge = new CloudBridge({
+      convex: { ...new Cloud().client, mutation: () => Promise.reject(refusal) } as unknown as ConvexReactClient,
+      siteUrl: "https://vault.test",
+      accountId: "ann",
+      getAccessToken: () => "token",
+      onRequireAuth: () => {},
+      onOpenArena: () => {},
+    });
+    const told: string[] = [];
+    const tell = (who: string) => (answer: unknown) => void told.push(`${who}: ${(answer as { trouble: string }).trouble}`);
+    bridge.attach({
+      onKept: () => {},
+      onJudged: tell("judge"),
+      onTraced: tell("debugger"),
+      onNote: () => {},
+      onDuel: () => {},
+    });
+    const job = { run: 1, lang: "cpp", problem_id: "redhook/001", source: "" } as const;
+    bridge.run({ ...job, kind: "judge_official" });
+    bridge.run({ ...job, kind: "trace" });
+    await settled();
+    expect(told).toEqual([
+      "judge: You have used your 300 runs for today.",
+      "debugger: You have used your 300 runs for today.",
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import type { ConvexReactClient } from "convex/react";
+import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { isCode, keepBoth, Shelf } from "./shelf";
@@ -438,7 +439,8 @@ export class CloudBridge {
         this.subscribeJob(jobId, job.run, isTrace);
       })
       .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
+        // What the backend refuses comes with a text for the player. `message` wraps it in the name of the function.
+        const msg = err instanceof ConvexError ? String(err.data) : err instanceof Error ? err.message : String(err);
         if (isTrace) {
           this.callbacks?.onTraced({ run: job.run, trouble: msg, log: "", raw: "", output: "" });
         } else {

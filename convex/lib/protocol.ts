@@ -5,6 +5,12 @@ export const LIMITS = {
   anonRunsPerMin: 10,
   linkedRunsPerMin: 40,
   matchRunsPerMin: 12,
+  // What a day may cost. A run takes its sandbox about 10 seconds and never more than `watchdogTimeoutMs`, which at the
+  // prices of 2026 ($0.067 an hour) makes 5,000 runs $1 as a rule and $8 at the very worst. An account costs nothing to
+  // make, so it is the limit for the whole app that keeps the bill down; the others keep one player from using it all.
+  anonRunsPerDay: 50,
+  linkedRunsPerDay: 300,
+  appRunsPerDay: 5_000,
   matchSubmitCooldownMs: 3_000,
   matchDefaultDuelMs: 15 * 60 * 1000,
   matchDefaultLockoutMs: 30 * 60 * 1000,
