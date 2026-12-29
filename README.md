@@ -108,7 +108,8 @@ keeps the game's palette, defined in `app/rippope/theme.blood`.
 
 ## Saving
 
-Everything is kept in `~/.config/rippope` as plain files, named by problem and language:
+The desktop app keeps everything in `~/.config/rippope` as plain files, named by problem and language
+([in a browser](#what-leaves-the-browser) it is the browser's storage and your account):
 
 | | |
 |---|---|
@@ -175,31 +176,53 @@ bgpu has no Metal back end yet, so it runs on Vulkan through [MoltenVK](https://
 
 ## In a browser
 
+It is the same app: `app/web` compiles it to WebAssembly, and `web/src` gives it a page, with accounts and
+[duels against other players](docs/duel_arena.md). bgpu cannot draw in a browser yet, so `web/src/engine/renderer.js`
+repeats the passes of `pkg/render/renderer.blood` on the browser's WebGPU with the same shaders. Change one and the other
+has to follow; the same goes for the text rules in `web/src/engine/text.js` and `host_mac.m`.
+
+The backend in `convex/` runs on [Convex](https://convex.dev). It keeps the accounts, saves and duels, and has programs
+built and run in [Daytona](https://www.daytona.io) sandboxes, all four languages and the debugger included.
+
+### What leaves the browser
+
+- **Without an account**, code and progress stay in the browser's storage. Nothing can be run or debugged.
+- **With an account**, drafts, solutions, progress and custom tests are saved to the backend as well. Each account has its
+  own place in the browser's storage. Signing in takes in what was written there without an account; if the account has
+  another version of a program, both end up in one file, the account's in comments.
+- **Every run** sends the code and its input to the backend, which passes them on to a sandbox made for that run and deleted
+  after it. The program has no network there. Code run on a problem's own trials is kept with the account; everything else
+  about a run is deleted after a day, and debugger recordings after a week.
+- **In a duel**, the rival sees your name, your rating and how many tests you pass. Once it is over, the backend also
+  gives each player the code that the other one submitted.
+
+### Setting it up
+
+Besides what the desktop build needs, this takes Node 22, `uv`, `wasm-ld` (`brew install lld`), a Convex account and
+a Daytona API key.
+
 ```bash
-tools/build_web.py
-python3 -m http.server -d build/web 8000
+npm ci
+blood pkg fetch
+tools/build_web.py                            # also makes files that the backend needs, so it goes first
+npx convex dev --once                         # makes a deployment, writes its addresses to .env.local
+npx convex env set DAYTONA_API_KEY <key>
+npm run dev:web                               # http://localhost:5173, in a browser with WebGPU
 ```
 
-`build/web` is a static site of about 40 MB that any web server can host, over HTTPS or on localhost. It needs `uv`
-and `wasm-ld` (`brew install lld`) to build, and a browser with WebGPU to run.
+Run `npx convex dev` again after a change in `convex/`, and `tools/build_web.py` after one in Blood code, `resources` or
+`sandbox/runner.py`.
 
-It is the same app: `app/web` compiles it to WebAssembly, and `web/` gives it a page. bgpu cannot draw in a browser
-yet, so `web/renderer.js` repeats the passes of `pkg/render/renderer.blood` on the browser's WebGPU with the same
-shaders. Change one and the other has to follow; the same goes for the text rules in `web/text.js` and `host_mac.m`.
+| Setting | Where | |
+|---|---|---|
+| `DAYTONA_API_KEY` | Convex | Needed to run anything |
+| `DAYTONA_RUNNER_IMAGE` | Convex | A Daytona snapshot with the compilers, such as one made from `sandbox/Dockerfile`. It has to run as root, or programs are refused. Without it they come from the image described in `convex/lib/sandbox.ts` |
+| `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | `.env.local` | The deployment that the page talks to. They are built into the page, and without them it looks for a backend on `127.0.0.1` |
 
-Programs are built and run on the visitor's machine, and nothing is sent anywhere. The first C++ run downloads
-[Clang](https://www.npmjs.com/package/@yowasp/clang) (20 MB) and the first Python run
-[Pyodide](https://pyodide.org) (6 MB), both from jsDelivr. Drafts, progress and solutions are kept in the browser's storage,
-and the save button says so if that is full or blocked.
+To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 40 MB for
+any web server, over HTTPS or on localhost.
 
-What the browser cannot do:
-
-- Judge Rust or Blood, or debug C++.
-- Catch C++ exceptions. A program that throws one ends with a runtime error.
-- Recurse deeply. C++ gets somewhere between 5,000 and 20,000 nested calls.
-- Hold 64 bits in a C++ `long`, which has 32 there, as on Windows. `long long` is the same everywhere.
-- Hold Python to the memory limit.
-- Read the interface to a screen reader.
+The browser version cannot run programs offline, or read the interface to a screen reader.
 
 ## Building
 
@@ -213,7 +236,8 @@ blood build app/rippope -o build/rippope
 blood test
 ```
 
-`tools/check.py` runs everything that has to hold: types, tests, both builds, and which part of the code may use which.
+`tools/check.py` runs everything that has to hold: types, tests, both builds, the backend, and which part of the code may use
+which. The browser version and the backend need `npm ci` first.
 CI runs the same, and `tools/check.py --hook` has git run the quick ones before each commit.
 
 Run it from the repository root so it finds `resources`. Math is set in STIX Two, which ships with
