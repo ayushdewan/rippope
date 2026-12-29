@@ -135,9 +135,9 @@ def main():
     for part in ("art", "fonts"):
         (OUT / part).mkdir(parents=True)
     path = os.pathsep.join([
-        "/opt/homebrew/bin",
-        "/opt/homebrew/opt/lld/bin",
         os.environ["PATH"],
+        "/opt/homebrew/opt/lld/bin",
+        "/opt/homebrew/bin",
         "/usr/bin",
         str(pathlib.Path.home() / ".blood" / "bin"),
     ])

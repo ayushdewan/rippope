@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Everything that has to hold before a change is kept. CI runs the same, and `--hook` makes git do it too.
 
-usage: tools/check.py [types] [deps] [tests] [desktop] [web]    all of them if none is named
-       tools/check.py --hook                                    check types and dependencies before every commit
+usage: tools/check.py [types] [deps] [tests] [desktop] [web] [backend]    all of them if none is named
+       tools/check.py --hook                                              check types and dependencies before every commit
 """
 import json
 import os
@@ -17,9 +17,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENV = {
     **os.environ,
     "PATH": os.pathsep.join([
-        "/opt/homebrew/bin",
-        "/opt/homebrew/opt/lld/bin",
         os.environ["PATH"],
+        "/opt/homebrew/opt/lld/bin",
+        "/opt/homebrew/bin",
         "/usr/bin",
         str(pathlib.Path.home() / ".blood" / "bin"),
     ]),
@@ -53,27 +53,75 @@ ALLOWED = {
 }
 
 
+_PKGS_FETCHED = False
+
+
 def blood(*args, **more):
     return subprocess.run(["blood", *args], cwd=ROOT, env=ENV, **more)
 
 
-def types():
+def ensure_blood_pkgs():
     # A fresh clone has none of Blood's own packages yet.
+    global _PKGS_FETCHED
+    if _PKGS_FETCHED:
+        return True
     if blood("pkg", "fetch", stdout=subprocess.DEVNULL).returncode != 0:
+        return False
+    _PKGS_FETCHED = True
+    return True
+
+
+def ensure_web_packs():
+    # app/web/packs_web.blood and convex/lib/packs_meta.json are gitignored build inputs.
+    web_packs = ROOT / "app" / "web" / "packs_web.blood"
+    meta = ROOT / "convex" / "lib" / "packs_meta.json"
+    if web_packs.exists() and meta.exists():
+        return True
+    return subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "build_pack.py"), "--redact-hidden", str(web_packs), "--meta", str(meta)],
+        cwd=ROOT,
+        env=ENV,
+    ).returncode == 0
+
+
+def ensure_grader():
+    grader = ROOT / "convex" / "grader.wasm"
+    if grader.exists():
+        return True
+    return ensure_blood_pkgs() and blood(
+        "build",
+        "grader",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--emit",
+        "cdylib",
+        "-o",
+        str(grader),
+    ).returncode == 0
+
+
+def types():
+    if not ensure_blood_pkgs() or not ensure_web_packs():
         return False
     return blood("check").returncode == 0
 
 
 def tests():
+    if not ensure_blood_pkgs() or not ensure_web_packs():
+        return False
     return blood("test").returncode == 0
 
 
 def desktop():
+    if not ensure_blood_pkgs() or not ensure_web_packs():
+        return False
     with tempfile.TemporaryDirectory() as out:
         return blood("build", "app/rippope", "-o", f"{out}/rippope").returncode == 0
 
 
 def web():
+    if not ensure_blood_pkgs():
+        return False
     return subprocess.run([ROOT / "tools" / "build_web.py"], cwd=ROOT, env=ENV).returncode == 0
 
 
@@ -82,6 +130,8 @@ def stress():
 
 
 def backend():
+    if not ensure_web_packs() or not ensure_grader():
+        return False
     specs_text = (ROOT / "pkg" / "lang" / "specs.blood").read_text()
     proto_text = (ROOT / "convex" / "lib" / "protocol.ts").read_text()
 
@@ -130,6 +180,8 @@ def backend():
 
 def deps():
     """Compares what the code really uses, and what the manifests say, with ALLOWED."""
+    if not ensure_blood_pkgs() or not ensure_web_packs():
+        return False
     names = {}
     for name, digest in re.findall(r'name: "([^"]+)".*?hash: "blake3:(\w+)"', (ROOT / "package.lock").read_text(), re.S):
         # `ui.tokens` comes with `ui`, and `audio.sfx` with `audio`.
@@ -146,8 +198,18 @@ def deps():
         return names[max(outside, key=len)] if outside else path
 
     found = blood("map", "--deps", "--json", "--limit", "1000000", capture_output=True, text=True)
+    if found.returncode != 0:
+        if found.stderr:
+            print(found.stderr, end="", file=sys.stderr)
+        if found.stdout:
+            print(found.stdout, end="", file=sys.stderr)
+        return False
+    data = json.loads(found.stdout)
+    if "deps" not in data:
+        print("blood map did not return a 'deps' list", file=sys.stderr)
+        return False
     used = {}
-    for edge in json.loads(found.stdout)["deps"]:
+    for edge in data["deps"]:
         a, b = part(edge["from"]), part(edge["to"])
         if a in ALLOWED and a != b:
             used.setdefault(a, set()).add(b)
