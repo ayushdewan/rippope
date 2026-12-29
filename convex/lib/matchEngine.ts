@@ -331,6 +331,15 @@ export function maxEloWindow(waitedMs: number): number {
   return Math.min(600, 150 + steps * 50);
 }
 
+/** Since when a player has been gone from a match made at `createdAt`, by what presence knows of them. Null while there. */
+export function awaySince(
+  seen: { readonly online: boolean; readonly lastDisconnected: number } | undefined,
+  createdAt: number,
+): number | null {
+  if (!seen) return createdAt;
+  return seen.online ? null : seen.lastDisconnected;
+}
+
 export interface PairingArgs<IdType extends string, UserId extends string> {
   readonly me: QueueTicketView<IdType, UserId>;
   readonly candidates: readonly QueueTicketView<IdType, UserId>[];

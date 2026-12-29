@@ -1,0 +1,541 @@
+/* The strip with the duel in the top bar. It hangs a little over the app's own bar, which is empty there. */
+
+#duel-bar {
+  --ink: #1b1520;
+  --paper: #f3e6c8;
+  --brass: #d9a441;
+  position: fixed;
+  top: 0;
+  left: 50%;
+  height: 35px;
+  z-index: 21;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 15px/1 "rp Grenze", Georgia, serif;
+  color: #f0dcb0;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  animation: bar-drop 0.6s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+#duel-bar .bar-btn {
+  pointer-events: auto;
+  margin-left: 2px;
+  transition: transform 0.2s cubic-bezier(0.3, 2.2, 0.5, 1);
+}
+
+#duel-bar .bar-btn:hover {
+  transform: rotate(-3deg) scale(1.08);
+}
+
+/* The watch */
+
+.duel-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.duel-clock {
+  min-width: 42px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.watch {
+  height: 34px;
+  overflow: visible;
+  transform-origin: 50% 10%;
+  animation: sway 3.4s ease-in-out infinite;
+}
+
+.watch-ring {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.6;
+}
+
+.watch-crown,
+.watch-case {
+  fill: var(--brass);
+  stroke: var(--ink);
+  stroke-width: 1.3;
+}
+
+.watch-face {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.watch-wedge {
+  fill: none;
+  stroke: #b5473b;
+  stroke-width: 9.2;
+  opacity: 0.85;
+}
+
+.watch-mark {
+  stroke: var(--ink);
+  stroke-width: 1.1;
+}
+
+.watch-hand {
+  transform-origin: 16px 23px;
+  transition: transform 0.24s cubic-bezier(0.3, 2.6, 0.5, 1);
+}
+
+.watch-hand line {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.watch-hub {
+  fill: var(--ink);
+}
+
+.duel-time[data-late="true"] .duel-clock {
+  color: #ff9c86;
+  animation: throb 1s ease-in-out infinite;
+}
+
+.duel-time[data-late="true"] .watch {
+  animation: rattle 1s linear infinite;
+}
+
+/* The duellist */
+
+.duellist {
+  /* Letters fly past in front of the bubble. */
+  position: relative;
+  z-index: 1;
+  height: 35px;
+  margin: 0 -2px 0 6px;
+  overflow: visible;
+  --coat: #6b5138;
+}
+
+.duellist[data-side="blue"] {
+  --coat: #4676b0;
+}
+
+.duellist[data-side="red"] {
+  --coat: #c8493c;
+}
+
+.duellist g,
+.duellist path,
+.duellist ellipse {
+  transform-box: fill-box;
+}
+
+.duellist path,
+.duellist ellipse,
+.duellist rect,
+.duellist circle,
+.duellist line {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.duellist .d-shadow {
+  fill: rgba(0, 0, 0, 0.45);
+  stroke: none;
+}
+
+.d-coat {
+  fill: var(--coat);
+}
+
+.d-shirt,
+.d-feather,
+.d-letter rect,
+.d-letter path {
+  fill: var(--paper);
+}
+
+.d-tie,
+.d-band,
+.d-letter circle {
+  fill: var(--brass);
+}
+
+.duellist .d-tie {
+  stroke-width: 0.9;
+}
+
+.d-face {
+  fill: #f0c9a0;
+}
+
+.duellist .d-moustache {
+  fill: var(--ink);
+  stroke: none;
+}
+
+/* Ink on the dark bar needs a pale edge to be seen. */
+.d-hat path {
+  fill: #3a3040;
+}
+
+.duellist .d-hat path {
+  stroke: #8d7a63;
+  stroke-width: 1;
+}
+
+.duellist .d-hat .d-band {
+  fill: var(--coat);
+  stroke: none;
+}
+
+.d-body {
+  transform-origin: 50% 100%;
+}
+
+.d-head {
+  transform-origin: 50% 90%;
+}
+
+.d-hat {
+  transform-origin: 50% 100%;
+}
+
+.d-quill,
+.d-letter,
+.d-spyglass,
+.d-steam {
+  visibility: hidden;
+}
+
+.d-steam circle {
+  fill: #efe6d8;
+  stroke: none;
+  opacity: 0;
+}
+
+.d-spyglass path {
+  fill: #5a4632;
+}
+
+.d-spyglass .d-brass {
+  fill: var(--brass);
+}
+
+.duellist[data-mood="writing"] .d-quill,
+.duellist[data-mood="posting"] .d-letter,
+.duellist[data-mood="seeking"] .d-spyglass,
+.duellist[data-mood="cross"] .d-steam {
+  visibility: visible;
+}
+
+/* Writing: bent over the paper, the quill never at rest. */
+.duellist[data-mood="writing"] .d-quill {
+  transform-origin: 0% 100%;
+  animation: scribble 0.9s ease-in-out infinite;
+}
+
+.duellist[data-mood="writing"] .d-body,
+.duellist[data-mood="writing"] .d-hat {
+  animation: nod 2.7s ease-in-out infinite;
+}
+
+/* Posting: a jump, and the letter is off. */
+.duellist[data-mood="posting"] .d-letter {
+  animation: post 1.3s ease-in infinite;
+}
+
+.duellist[data-mood="posting"] .d-hat,
+.duellist[data-mood="proud"] .d-hat {
+  animation: hat-toss 1.3s cubic-bezier(0.3, 0, 0.5, 1) infinite;
+}
+
+/* Racing: hopping along with the horse. */
+.duellist[data-mood="racing"] .d-body,
+.duellist[data-mood="racing"] .d-hat,
+.duellist[data-mood="proud"] .d-body {
+  animation: hop 0.5s ease-in-out infinite alternate;
+}
+
+.duellist[data-mood="racing"] .d-hat {
+  animation-delay: 0.06s;
+}
+
+/* Cross: shaking the head, hat askew, letting off steam. */
+.duellist[data-mood="cross"] .d-head {
+  animation: shake-head 0.45s ease-in-out 5;
+}
+
+.duellist[data-mood="cross"] .d-hat {
+  transform: translate(3px, 2px) rotate(16deg);
+  animation: hat-tip 0.6s cubic-bezier(0.3, 1.9, 0.5, 1);
+}
+
+.duellist[data-mood="cross"] .d-steam circle {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: steam 1.1s ease-out infinite;
+}
+
+.d-steam circle:nth-child(2) {
+  animation-delay: 0.35s !important;
+}
+
+.d-steam circle:nth-child(3) {
+  animation-delay: 0.7s !important;
+}
+
+/* Seeking and waiting: looking this way and that. */
+.duellist[data-mood="seeking"],
+.duellist[data-mood="waiting"] .d-head {
+  animation: look-about 4.8s ease-in-out infinite;
+}
+
+/* Gone: the hat comes down where its owner stood. */
+.duellist[data-mood="gone"] .d-body {
+  animation: dash-off 0.5s ease-in forwards;
+}
+
+.duellist[data-mood="gone"] .d-hat {
+  transform: translateY(26px);
+  animation: hat-left 1.5s cubic-bezier(0.3, 0, 0.6, 1);
+}
+
+/* What they say */
+
+.bubble {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 190px;
+  height: 25px;
+  box-sizing: border-box;
+  margin-left: 4px;
+  padding: 0 12px 1px;
+  border: 1.5px solid var(--ink);
+  border-radius: 13px 11px 14px 10px / 11px 14px 10px 13px;
+  box-shadow: 0 0 0 1px #c79a4b;
+  background: var(--paper);
+  color: #35251a;
+  font-family: "rp GrenzeMediumItalic", Georgia, serif;
+  font-weight: 500;
+  transform-origin: -8px 60%;
+  animation: bubble-pop 0.42s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.bubble::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  clip-path: polygon(0 70%, 100% 0, 100% 100%);
+}
+
+.bubble b {
+  font-family: "rp Grenze", Georgia, serif;
+  font-weight: 600;
+}
+
+.bubble[data-side="blue"] > b:first-child {
+  color: #2f5a90;
+}
+
+.bubble[data-side="red"] > b:first-child {
+  color: #a3352a;
+}
+
+.bubble > b:first-child {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bubble-count {
+  font-family: "rp Grenze", Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.bubble[data-mood="cross"] {
+  background: #f6d3bd;
+  animation: bubble-pop 0.42s cubic-bezier(0.3, 1.8, 0.5, 1), huff 0.4s linear 0.35s 2;
+}
+
+.bubble[data-mood="gone"] {
+  background: #f0c878;
+}
+
+/* The horse race */
+
+.race {
+  position: relative;
+  flex: 1;
+  width: 104px;
+  height: 14px;
+  margin: 0 4px 0 14px;
+  border-bottom: 1.5px solid var(--ink);
+  background:
+    conic-gradient(var(--ink) 25%, #fff 0 50%, var(--ink) 0 75%, #fff 0) right top / 6px 6px repeat-y,
+    repeating-linear-gradient(90deg, rgba(27, 21, 32, 0.16) 0 5px, transparent 5px 12px) 0 100% / 100% 1.5px no-repeat;
+}
+
+.race-run {
+  position: absolute;
+  bottom: -1px;
+  width: 0;
+  transition: left 0.45s cubic-bezier(0.3, 0.7, 0.5, 1);
+}
+
+.horse {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 24px;
+  /* Its nose is on the line at the start and at the finish. */
+  transform: translateX(-60%);
+  overflow: visible;
+  fill: #4676b0;
+  stroke: var(--ink);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  animation: gallop 0.36s ease-in-out infinite alternate;
+}
+
+.race[data-side="red"] .horse {
+  fill: #c8493c;
+}
+
+.horse .h-tail {
+  fill: none;
+  stroke-width: 2;
+}
+
+.horse .h-legs {
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: legs 0.36s ease-in-out infinite alternate;
+}
+
+.horse .h-front {
+  animation-direction: alternate-reverse;
+}
+
+@keyframes bar-drop {
+  from { transform: translate(-50%, -110%); }
+}
+@keyframes sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes rattle {
+  0%, 30%, 100% { transform: rotate(0); }
+  5%, 15%, 25% { transform: rotate(-9deg); }
+  10%, 20% { transform: rotate(9deg); }
+}
+@keyframes throb {
+  50% { transform: scale(1.1); }
+}
+@keyframes bubble-pop {
+  from { transform: scale(0.4) rotate(-5deg); opacity: 0; }
+}
+@keyframes huff {
+  25% { transform: translateX(-2px) rotate(-0.6deg); }
+  75% { transform: translateX(2px) rotate(0.6deg); }
+}
+@keyframes scribble {
+  0%, 100% { transform: translate(0, 0) rotate(-6deg); }
+  20% { transform: translate(-3px, 0.6px) rotate(7deg); }
+  40% { transform: translate(-1px, 0) rotate(-4deg); }
+  60% { transform: translate(-4px, 0.6px) rotate(8deg); }
+  80% { transform: translate(-2px, 0) rotate(-2deg); }
+}
+@keyframes nod {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: translateY(0.8px) rotate(3deg); }
+}
+@keyframes post {
+  0% { transform: translate(-6px, 4px) scale(0.6); opacity: 0; }
+  20% { transform: translate(-2px, -2px) rotate(-8deg); opacity: 1; }
+  100% { transform: translate(26px, -26px) rotate(24deg) scale(0.5); opacity: 0; }
+}
+@keyframes hat-toss {
+  0%, 70%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-6px) rotate(-14deg); }
+}
+@keyframes hop {
+  from { transform: translateY(0); }
+  to { transform: translateY(-2.4px); }
+}
+@keyframes shake-head {
+  25% { transform: rotate(-9deg); }
+  75% { transform: rotate(9deg); }
+}
+@keyframes hat-tip {
+  from { transform: translateY(-9px) rotate(-24deg); }
+}
+@keyframes steam {
+  0% { transform: translateY(3px) scale(0.3); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateY(-8px) scale(1.4); opacity: 0; }
+}
+@keyframes look-about {
+  0%, 40%, 100% { transform: scaleX(1); }
+  48%, 90% { transform: scaleX(-1); }
+}
+@keyframes dash-off {
+  20% { transform: translateX(-4px) skewX(8deg); }
+  to { transform: translateX(46px) skewX(-24deg); opacity: 0; }
+}
+@keyframes hat-left {
+  0% { transform: translateY(0); }
+  25% { transform: translateY(-7px) rotate(200deg); }
+  55% { transform: translateY(26px) rotate(360deg); }
+  70% { transform: translateY(20px) rotate(352deg); }
+  82% { transform: translateY(26px) rotate(367deg); }
+  100% { transform: translateY(26px) rotate(360deg); }
+}
+@keyframes gallop {
+  from { transform: translate(-60%, 0) rotate(-4deg); }
+  to { transform: translate(-60%, -2px) rotate(5deg); }
+}
+@keyframes legs {
+  from { transform: rotate(26deg); }
+  to { transform: rotate(-26deg); }
+}
+
+@media (max-width: 860px) {
+  .duellist,
+  .watch {
+    display: none;
+  }
+
+  .bubble {
+    min-width: 0;
+  }
+
+  .bubble::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #duel-bar,
+  #duel-bar * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .duellist[data-mood="gone"] .d-body {
+    display: none;
+  }
+}

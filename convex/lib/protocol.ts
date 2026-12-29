@@ -15,6 +15,11 @@ export const LIMITS = {
   // A ticket lives this long after its owner last asked. Browsers let a hidden tab ask once a minute.
   matchQueueTtlMs: 2 * 60 * 1000,
   matchQueueBeatMs: 20_000,
+  // A page in a match says this often that it is there, and counts as gone after 2.5 times as long without a word.
+  // Pages that are closed say so. That has to be more than the minute that browsers let a hidden tab sleep.
+  matchPresenceBeatMs: 30_000,
+  // Whoever leaves a match and is not back after this long loses it.
+  matchAwayMs: 60_000,
   // Ratings that a match draws its problems from, unless its host chose a chapter.
   matchProblemMinRating: 800,
   matchProblemMaxRating: 1600,
@@ -197,6 +202,7 @@ export const vMatchFinishReason = v.union(
   v.literal("majority"),
   v.literal("timeout"),
   v.literal("forfeit"),
+  v.literal("abandoned"),
   v.literal("aborted"),
 );
 export type MatchFinishReason = Infer<typeof vMatchFinishReason>;

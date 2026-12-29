@@ -9,6 +9,7 @@ both get the same problem, and the first to pass every test wins. The desktop ap
 | --- | --- |
 | The building on the map: outline, marker, plate, click | `app/rippope/map/amphitheatre.blood`, which asks the host with `Effect.OpenArena` |
 | Panel over the cutaway, and the clock in the top bar | `web/src/duel/ArenaPanel.tsx`, `web/src/duel/DuelBar.tsx` |
+| The rival in the top bar: what they say, and the figure that acts it out | `web/src/duel/lines.ts`, `Duellist.tsx`, `duelBar.css` |
 | Queueing, and following the match through reloads | `web/src/duel/useDuel.ts` |
 | Queue, pairing, countdown, result | `convex/matches.ts` (`enqueueRanked`, `beginActiveMatch`, `watchMatch`) |
 | The duel's room, starter code and own drafts (`matches/<id>/...`) | `app/rippope/duel.blood`, told by the page through `rippope_web_duel` |
@@ -19,6 +20,11 @@ both get the same problem, and the first to pass every test wins. The desktop ap
 
 Whoever waits asks again every 20 seconds (`matchQueueBeatMs`), and a ticket nobody renews is void after two minutes. Problems come
 from those rated 800 to 1600 (`matchProblemMinRating`, `matchProblemMaxRating`).
+
+**Leaving** a duel by closing the page or signing out shows the rival a notice at once; a page that crashed or lost its connection
+is noticed after 75 seconds (2.5 times `matchPresenceBeatMs`). Whoever is not back within a minute (`matchAwayMs`) loses, which the page
+of the one who stayed claims with `claimAbandoned`. Reloading is fine, and so is looking at another tab. If both leave, whoever
+is back first wins once the other has been gone for a minute; if nobody comes back, the duel runs out as usual.
 
 ## The art
 

@@ -7,6 +7,7 @@ import {
   generateJoinCode,
   maxEloWindow,
   pickOpponent,
+  awaySince,
   pointsForFormat,
   resolveTimeoutOutcome,
   selectMatchProblems,
@@ -250,6 +251,12 @@ describe("matchEngine Elo and matchmaking queue", () => {
     expect(pickOpponent("elo", { me, candidates: [far], now: 0 })).toBeNull();
     // Asking again after a minute with the same ticket finds what was too far at first.
     expect(pickOpponent("elo", { me, candidates: [far], now: 60_000 })?.opponent.id).toBe("far");
+  });
+
+  it("counts a player as gone from when they left, or from the start if they never came", () => {
+    expect(awaySince({ online: true, lastDisconnected: 0 }, 1000)).toBeNull();
+    expect(awaySince({ online: false, lastDisconnected: 5000 }, 1000)).toBe(5000);
+    expect(awaySince(undefined, 1000)).toBe(1000);
   });
 
   it("generates unambiguous 6-char join codes", () => {

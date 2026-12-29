@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import anchors from "../../../resources/3d/arena_anchors.json";
 import { clockText, useNow } from "./clock";
 import { progressText } from "./DuelBar";
+import { sideOf } from "./sides";
 import type { DuelControls, DuelPlayer, MatchView } from "./useDuel";
 import "./duel.css";
 
@@ -26,13 +27,12 @@ function at(place: keyof typeof anchors.places): CSSProperties {
   return { left: `${u * 100}%`, top: `${v * 100}%` };
 }
 
-/** By seat. */
-const SIDES = ["blue", "red"] as const;
-
 function reasonText(match: MatchView, won: boolean, rival: DuelPlayer): string {
   switch (match.finishReason) {
     case "forfeit":
       return won ? `${rival.displayName} gave up.` : "You gave up.";
+    case "abandoned":
+      return won ? `${rival.displayName} left the duel.` : "You were gone for too long.";
     case "timeout":
       return "Time ran out with nobody through every test.";
     default:
@@ -112,7 +112,10 @@ export function ArenaPanel({ duel, player, covered, onSignIn, onClose }: ArenaPa
         break;
       case "active":
         title = problem ? problem.title : "The duel is on";
-        text = `${rival.displayName}: ${progressText(rival)}`;
+        text =
+          state.rivalLosesAt !== null
+            ? `${rival.displayName} left. You win in ${clockText(state.rivalLosesAt - now)} unless they come back.`
+            : `${rival.displayName}: ${progressText(rival)}`;
         main = { label: "Back to the code", act: onClose };
         other = forfeit;
         break;
@@ -162,14 +165,14 @@ export function ArenaPanel({ duel, player, covered, onSignIn, onClose }: ArenaPa
             <div className="arena-board">
               <strong>{status === "countdown" ? "–:––" : clockText(shown)}</strong>
               {match.participants.map((p) => (
-                <span key={p.userId} className="arena-lane" data-side={SIDES[p.seat]}>
+                <span key={p.userId} className="arena-lane" data-side={sideOf(p)}>
                   <i style={{ width: `${p.liveProgress?.total ? (100 * p.liveProgress.passed) / p.liveProgress.total : 0}%` }} />
                 </span>
               ))}
             </div>
           ) : null}
           {match?.participants.map((p) => (
-            <span key={p.userId} className="arena-name" data-side={SIDES[p.seat]}>
+            <span key={p.userId} className="arena-name" data-side={sideOf(p)}>
               {p.displayName}
               <small>{p.ratingBefore}</small>
             </span>

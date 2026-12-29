@@ -3,8 +3,9 @@ import { Presence } from "@convex-dev/presence";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { components } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
+import { LIMITS } from "./lib/protocol";
 
-const presence = new Presence(components.presence);
+export const presence = new Presence(components.presence);
 
 export const heartbeat = mutation({
   args: {
@@ -24,6 +25,8 @@ export const heartbeat = mutation({
         .withIndex("by_match_user", (q) => q.eq("matchId", matchId).eq("userId", userId))
         .unique();
       if (!participant) throw new ConvexError("NOT_IN_MATCH");
+      // Nobody gets to stay longer than others without a word.
+      interval = Math.min(interval, LIMITS.matchPresenceBeatMs);
     }
 
     return await presence.heartbeat(ctx, roomId, userId, sessionId, interval);

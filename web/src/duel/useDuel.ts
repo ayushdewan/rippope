@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
@@ -12,7 +12,14 @@ export type DuelPlayer = MatchView["participants"][number];
 export type DuelState =
   | { readonly kind: "idle" }
   | { readonly kind: "searching"; readonly since: number }
-  | { readonly kind: "match"; readonly match: MatchView; readonly me: DuelPlayer; readonly rival: DuelPlayer };
+  | {
+      readonly kind: "match";
+      readonly match: MatchView;
+      readonly me: DuelPlayer;
+      readonly rival: DuelPlayer;
+      /** Set while the rival has left: when that loses them the duel. */
+      readonly rivalLosesAt: number | null;
+    };
 
 export interface DuelControls {
   readonly state: DuelState;
@@ -27,10 +34,93 @@ export interface DuelControls {
 }
 
 const MIN_BEAT_MS = 5_000;
+/** A rival who only reloads the page is back within this time, or nearly. */
+const AWAY_NOTICE_MS = 2_500;
 
 function messageOf(err: unknown): string {
   if (err instanceof ConvexError) return String(err.data);
   return "The amphitheatre could not be reached. Try again in a moment.";
+}
+
+/**
+ * Lets the rival know that this page is there, and when it is closed or the player signs out. A hidden tab still counts:
+ * looking something up is not leaving.
+ */
+function usePresenceInMatch(roomId: string | null, beatMs: number) {
+  const convex = useConvex();
+  useEffect(() => {
+    if (!roomId) return;
+    const sessionId = crypto.randomUUID();
+    let token: string | null = null;
+    let over = false;
+    const beat = async () => {
+      try {
+        const answer = await convex.mutation(api.presence.heartbeat, { roomId, sessionId, interval: beatMs });
+        token = answer.sessionToken;
+        if (over) void convex.mutation(api.presence.disconnect, { sessionToken: token });
+      } catch {
+        // The next one may get through.
+      }
+    };
+    // A page that is going away can only send a beacon.
+    const leave = () => {
+      if (!token) return;
+      const body = JSON.stringify({ path: "presence:disconnect", args: { sessionToken: token }, format: "json" });
+      navigator.sendBeacon(`${convex.url}/api/mutation`, new Blob([body], { type: "application/json" }));
+    };
+    const comeBack = (e: PageTransitionEvent) => {
+      if (e.persisted) void beat();
+    };
+    void beat();
+    const timer = setInterval(() => void beat(), beatMs);
+    addEventListener("pagehide", leave);
+    addEventListener("pageshow", comeBack);
+    return () => {
+      over = true;
+      clearInterval(timer);
+      removeEventListener("pagehide", leave);
+      removeEventListener("pageshow", comeBack);
+      if (token) void convex.mutation(api.presence.disconnect, { sessionToken: token });
+    };
+  }, [convex, roomId, beatMs]);
+}
+
+/** When the rival loses for having left, or null while they are there. Claims the duel when that time has come. */
+function useRivalLosesAt(matchId: Id<"matches"> | null): number | null {
+  const gone = useQuery(api.matches.watchRival, matchId ? { matchId } : "skip");
+  const claim = useMutation(api.matches.claimAbandoned);
+  const [noticed, setNoticed] = useState(false);
+  const since = gone?.awaySince ?? null;
+  const losesAt = gone?.losesAt ?? null;
+
+  useEffect(() => {
+    setNoticed(false);
+    if (since === null) return;
+    const notice = setTimeout(() => setNoticed(true), Math.max(0, since + AWAY_NOTICE_MS - Date.now()));
+    return () => clearTimeout(notice);
+  }, [since]);
+
+  useEffect(() => {
+    if (!matchId || losesAt === null) return;
+    let over = false;
+    let next: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      let wait: number | null = MIN_BEAT_MS;
+      try {
+        wait = (await claim({ matchId })).askAgainInMs;
+      } catch {
+        // Asked again below.
+      }
+      if (!over && wait !== null) next = setTimeout(() => void ask(), Math.max(wait, 500));
+    };
+    next = setTimeout(() => void ask(), Math.max(0, losesAt - Date.now()));
+    return () => {
+      over = true;
+      clearTimeout(next);
+    };
+  }, [matchId, losesAt, claim]);
+
+  return noticed ? losesAt : null;
 }
 
 /** Finds a rival for a duel and follows the match, wherever it was started: a reload or another tab picks it up. */
@@ -103,9 +193,13 @@ export function useDuel(userId: Id<"users"> | null): DuelControls {
   const me = match?.participants.find((p) => p.userId === userId);
   const rival = match?.participants.find((p) => p.userId !== userId);
 
+  const isOn = match?.status === "countdown" || match?.status === "active" || match?.status === "settling";
+  usePresenceInMatch(match && isOn ? match.presenceRoomId : null, match?.presenceBeatMs ?? 30_000);
+  const rivalLosesAt = useRivalLosesAt(match?.status === "active" ? match.matchId : null);
+
   let state: DuelState = { kind: "idle" };
   if (match && me && rival) {
-    state = { kind: "match", match, me, rival };
+    state = { kind: "match", match, me, rival, rivalLosesAt };
   } else if (seeking || (live?.kind === "queue" && live.expiresAt > Date.now())) {
     state = { kind: "searching", since: live?.kind === "queue" ? live.enqueuedAt : Date.now() };
   }

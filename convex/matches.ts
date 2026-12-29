@@ -8,8 +8,11 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
+import { presence } from "./presence";
 import {
+  awaySince,
   clampMatchDurationMs,
   generateJoinCode,
   normalizeAllowedLangs,
@@ -56,6 +59,18 @@ async function findLiveMatchForUser(
     }
   }
   return null;
+}
+
+function presenceRoomOf(matchId: Id<"matches">): string {
+  return `match:${matchId}`;
+}
+
+async function playerAwaySince(ctx: QueryCtx, match: Doc<"matches">, userId: Id<"users">): Promise<number | null> {
+  const seen = await presence.listRoom(ctx, presenceRoomOf(match._id));
+  return awaySince(
+    seen.find((p) => p.userId === userId),
+    match.createdAt,
+  );
 }
 
 async function allocateUniqueJoinCode(ctx: MutationCtx): Promise<string> {
@@ -389,6 +404,65 @@ export const forfeitMatch = mutation({
   },
 });
 
+/** Whether the other player of an active match has left, and when that loses them the match. */
+export const watchRival = query({
+  args: { matchId: v.id("matches") },
+  handler: async (ctx, { matchId }) => {
+    const userId = await getAuthUserId(ctx);
+    const match = userId && (await ctx.db.get(matchId));
+    if (!match || match.status !== "active") return null;
+    const participants = await ctx.db
+      .query("matchParticipants")
+      .withIndex("by_match", (q) => q.eq("matchId", matchId))
+      .collect();
+    const rival = participants.find((p) => p.userId !== userId);
+    if (!rival || !participants.some((p) => p.userId === userId)) return null;
+    const since = await playerAwaySince(ctx, match, rival.userId);
+    return since === null ? null : { awaySince: since, losesAt: since + LIMITS.matchAwayMs };
+  },
+});
+
+/**
+ * Ends a match that the other player has left for `LIMITS.matchAwayMs`. The page of whoever stayed asks for it when the time
+ * is up, so nothing happens while both are gone. `askAgainInMs` is null once there is nothing to wait for.
+ */
+export const claimAbandoned = mutation({
+  args: { matchId: v.id("matches") },
+  handler: async (ctx, { matchId }): Promise<{ askAgainInMs: number | null }> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("UNAUTHENTICATED");
+
+    const match = await ctx.db.get(matchId);
+    if (!match) throw new ConvexError("MATCH_NOT_FOUND");
+    if (match.status !== "active") return { askAgainInMs: null };
+
+    const participants = await ctx.db
+      .query("matchParticipants")
+      .withIndex("by_match", (q) => q.eq("matchId", matchId))
+      .collect();
+    const rival = participants.find((p) => p.userId !== userId);
+    if (!rival || !participants.some((p) => p.userId === userId)) throw new ConvexError("NOT_IN_MATCH");
+
+    const now = Date.now();
+    const since = await playerAwaySince(ctx, match, rival.userId);
+    if (since === null) return { askAgainInMs: null };
+    const left = since + LIMITS.matchAwayMs - now;
+    if (left > 0) return { askAgainInMs: left };
+    // What was handed in before leaving can still win.
+    if (await hasPendingPreBuzzerOfficialJobs(ctx, matchId, now)) return { askAgainInMs: 2_000 };
+
+    await ctx.db.patch(rival._id, { forfeitedAt: now });
+    await ctx.db.insert("matchEvents", {
+      matchId,
+      actorId: rival.userId,
+      event: { kind: "player_forfeited", userId: rival.userId },
+      createdAt: now,
+    });
+    await finalizeMatchTx(ctx, { match, participants, winnerId: userId, finishReason: "abandoned", now });
+    return { askAgainInMs: null };
+  },
+});
+
 /**
  * Looks for an opponent, and waits in the queue if there is none. Whoever waits has to ask again after
  * `askAgainInMs`: that keeps the ticket alive, so nobody is paired with a player who left, and it looks through
@@ -659,7 +733,8 @@ export const watchMatch = query({
       finishedAt: match.finishedAt ?? null,
       winnerId: match.winnerId ?? null,
       finishReason: match.finishReason ?? null,
-      presenceRoomId: `match:${match._id}`,
+      presenceRoomId: presenceRoomOf(match._id),
+      presenceBeatMs: LIMITS.matchPresenceBeatMs,
       events: events.map((e) => ({
         id: e._id,
         actorId: e.actorId ?? null,
