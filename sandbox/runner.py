@@ -38,15 +38,25 @@ TRACE_HELPERS = {
 CLONE_NEWNET = 0x40000000
 
 
+class NotIsolated(Exception):
+    """The program could not be cut off from the network or from root, so it was not started."""
+
+
+def block_network() -> None:
+    # A call through ctypes does not raise when it fails, it returns -1.
+    if ctypes.CDLL(None).unshare(CLONE_NEWNET) != 0:
+        raise OSError("unshare(CLONE_NEWNET) failed")
+
+
 def drop_privs(mem_mb: int, fsize_bytes: int):
+    nobody = pwd.getpwnam("nobody") if os.geteuid() == 0 else None
+
+    # Whatever raises in here keeps the program from starting. Only the limits may fail quietly.
     def preexec():
         os.setsid()
-        # Isolate network namespace while still root, before dropping privileges to nobody.
-        if sys.platform == "linux" and os.geteuid() == 0:
-            try:
-                ctypes.CDLL(None).unshare(CLONE_NEWNET)
-            except Exception:
-                pass
+        # Takes root, so it comes before the switch to nobody.
+        if sys.platform == "linux":
+            block_network()
         try:
             resource.setrlimit(resource.RLIMIT_FSIZE, (fsize_bytes, fsize_bytes))
         except Exception:
@@ -57,13 +67,11 @@ def drop_privs(mem_mb: int, fsize_bytes: int):
                 resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
             except Exception:
                 pass
-        if os.geteuid() == 0:
-            try:
-                nobody = pwd.getpwnam("nobody")
-                os.setgid(nobody.pw_gid)
-                os.setuid(nobody.pw_uid)
-            except Exception:
-                pass
+        if nobody:
+            # setgid leaves the other groups of root in place.
+            os.setgroups([])
+            os.setgid(nobody.pw_gid)
+            os.setuid(nobody.pw_uid)
 
     return preexec
 
@@ -85,14 +93,17 @@ def run_limited(
     peak_kb = 0
 
     with open(in_path, "rb") as fin, open(out_path, "wb") as fout, open(err_path, "wb") as ferr:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=fin,
-            stdout=fout,
-            stderr=ferr,
-            cwd=work_dir,
-            preexec_fn=drop_privs(mem_mb, fsize_bytes),
-        )
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=fin,
+                stdout=fout,
+                stderr=ferr,
+                cwd=work_dir,
+                preexec_fn=drop_privs(mem_mb, fsize_bytes),
+            )
+        except subprocess.SubprocessError as e:  # drop_privs raised; a program that is missing is an OSError
+            raise NotIsolated from e
         killed = threading.Event()
 
         def killer():
@@ -561,8 +572,15 @@ def main() -> int:
 
     bin_path = os.path.join(work_dir, "solution.bin")
 
+    def refuse() -> int:
+        emit({"kind": "trouble", "message": "The sandbox could not be sealed off, so your program was not run."})
+        return 1
+
     if manifest["kind"] == "trace":
-        run_trace_job(manifest, job_dir, work_dir, src_path, bin_path, emit)
+        try:
+            run_trace_job(manifest, job_dir, work_dir, src_path, bin_path, emit)
+        except NotIsolated:
+            return refuse()
         emit({"kind": "done"})
         return 0
 
@@ -589,16 +607,19 @@ def main() -> int:
             f.write(inp.encode("utf-8"))
         os.chmod(in_path, 0o644)
 
-        exit_code, timed_out, elapsed_ms, cpu_ms, peak_kb = run_limited(
-            run_cmd,
-            in_path,
-            out_path,
-            err_path,
-            work_dir,
-            limit_sec,
-            manifest["memoryLimitMb"],
-            max_out + 1024 * 1024,
-        )
+        try:
+            exit_code, timed_out, elapsed_ms, cpu_ms, peak_kb = run_limited(
+                run_cmd,
+                in_path,
+                out_path,
+                err_path,
+                work_dir,
+                limit_sec,
+                manifest["memoryLimitMb"],
+                max_out + 1024 * 1024,
+            )
+        except NotIsolated:
+            return refuse()
 
         stdout_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 0
         truncated = stdout_bytes > max_out

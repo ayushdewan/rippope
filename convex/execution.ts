@@ -809,6 +809,14 @@ export const pollAndGrade = internalAction({
           });
           finished = true;
           break;
+        } else if (ev.kind === "trouble") {
+          await ctx.runMutation(internal.execution.appendStep, {
+            jobId,
+            seq: ev.seq,
+            event: { kind: "trouble", message: ev.message },
+          });
+          finished = true;
+          break;
         } else if (ev.kind === "done") {
           if (job.kind !== "trace") {
             let overall: Verdict = "Accepted";

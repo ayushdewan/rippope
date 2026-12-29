@@ -171,7 +171,7 @@ def backend():
         ["npm", "run", "typecheck:convex"],
         ["npm", "run", "test:backend"],
         ["npx", "tsc", "-p", "web/tsconfig.json", "--noEmit"],
-        [sys.executable, "-m", "py_compile", str(ROOT / "sandbox" / "runner.py")],
+        [sys.executable, "-B", str(ROOT / "sandbox" / "test_runner.py")],
     ):
         if subprocess.run(cmd, cwd=ROOT, env=ENV).returncode != 0:
             return False

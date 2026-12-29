@@ -53,6 +53,7 @@ export type SandboxRawEvent =
       readonly traceBytes: number;
       readonly tracePath: string | null;
     }
+  | { readonly seq: number; readonly kind: "trouble"; readonly message: string }
   | { readonly seq: number; readonly kind: "done" };
 
 export async function createAndLaunchSandbox(
