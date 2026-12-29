@@ -1,9 +1,8 @@
 import type { ConvexReactClient } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { isCode, keepBoth, Shelf } from "./shelf";
 
-const SHELF = "rippope/";
-const DIRTY_KEY = "rippope-sync/dirty";
 const KEEPALIVE_CHUNK_BYTES = 48 * 1024;
 
 export type WireJobKind = "judge_official" | "judge_custom" | "trace";
@@ -46,7 +45,8 @@ export interface BridgeCallbacks {
 export interface CloudBridgeOptions {
   readonly convex: ConvexReactClient;
   readonly siteUrl: string;
-  readonly isAuthenticated: boolean;
+  /** Whose vault this is, or null for a guest. */
+  readonly accountId: string | null;
   readonly getAccessToken: () => string | null;
   readonly onRequireAuth: () => void;
   readonly onOpenArena: () => void;
@@ -55,12 +55,16 @@ export interface CloudBridgeOptions {
 
 export type SyncState = "local" | "syncing" | "saved" | "offline";
 
-interface LeaveParcel {
-  key: string;
-  text: string;
-  clientRev: number;
-  baseServerSeq: number;
+interface Parcel {
+  readonly key: string;
+  readonly text: string;
+  readonly clientRev: number;
+  readonly baseServerSeq: number;
 }
+
+type VaultAnswer =
+  | { readonly ok: true; readonly serverSeq: number; readonly mergedText?: string }
+  | { readonly ok: false; readonly trouble: string };
 
 function makeClientSessionId(): string {
   const raw =
@@ -68,59 +72,6 @@ function makeClientSessionId(): string {
       ? crypto.randomUUID().replaceAll("-", "")
       : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
   return `web_${raw.slice(0, 24)}`;
-}
-
-function readLocalEntries(): Map<string, string> {
-  const out = new Map<string, string>();
-  try {
-    for (const fullKey of Object.keys(localStorage)) {
-      if (!fullKey.startsWith(SHELF)) continue;
-      const val = localStorage.getItem(fullKey);
-      if (val !== null) out.set(fullKey.slice(SHELF.length), val);
-    }
-  } catch {
-    return out;
-  }
-  return out;
-}
-
-function writeLocalEntry(key: string, text: string): string | null {
-  try {
-    localStorage.setItem(SHELF + key, text);
-    return null;
-  } catch (err) {
-    const name = err instanceof Error ? err.name : "";
-    if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED") {
-      return "Browser storage is full";
-    }
-    return "Browser storage is unavailable";
-  }
-}
-
-function readDirtySet(): Set<string> {
-  try {
-    const raw = localStorage.getItem(DIRTY_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((x): x is string => typeof x === "string"));
-    }
-  } catch {
-    return new Set();
-  }
-  return new Set();
-}
-
-function writeDirtySet(dirty: Set<string>): void {
-  try {
-    if (dirty.size === 0) {
-      localStorage.removeItem(DIRTY_KEY);
-    } else {
-      localStorage.setItem(DIRTY_KEY, JSON.stringify(Array.from(dirty)));
-    }
-  } catch {
-    return;
-  }
 }
 
 function utf8Bytes(text: string): number {
@@ -141,6 +92,7 @@ export class CloudBridge {
   private readonly convex: ConvexReactClient;
   private readonly siteUrl: string;
   private readonly isAuthenticated: boolean;
+  private readonly shelf: Shelf;
   private readonly getAccessToken: () => string | null;
   private readonly onRequireAuth: () => void;
   readonly openArena: () => void;
@@ -151,7 +103,9 @@ export class CloudBridge {
   private serverSeqs = new Map<string, number>();
   private callbacks: BridgeCallbacks | null = null;
   private flushingLeave = false;
-  private leaveQueue: LeaveParcel[] = [];
+  private leaveQueue: Parcel[] = [];
+  /** The last revision that was saved of each text. */
+  private newestRevs = new Map<string, number>();
   private activeJudge: ActiveWatch | null = null;
   private activeTrace: ActiveWatch | null = null;
   private pendingSaves = 0;
@@ -160,7 +114,8 @@ export class CloudBridge {
   constructor(options: CloudBridgeOptions) {
     this.convex = options.convex;
     this.siteUrl = options.siteUrl.replace(/\/$/, "");
-    this.isAuthenticated = options.isAuthenticated;
+    this.isAuthenticated = options.accountId !== null;
+    this.shelf = new Shelf(options.accountId);
     this.getAccessToken = options.getAccessToken;
     this.onRequireAuth = options.onRequireAuth;
     this.openArena = options.onOpenArena;
@@ -224,9 +179,8 @@ export class CloudBridge {
   }
 
   async hydrate(): Promise<void> {
-    const localEntries = readLocalEntries();
     if (!this.isAuthenticated) {
-      this.cache = localEntries;
+      this.cache = this.shelf.entries();
       this.setSync("local");
       return;
     }
@@ -234,31 +188,96 @@ export class CloudBridge {
     this.setSync("syncing");
     try {
       await this.fetchCloudSnapshot();
-      const dirty = readDirtySet();
-      const toImport: Array<{ key: string; text: string }> = [];
-      for (const [key, text] of localEntries) {
-        if (!this.cache.has(key) || dirty.has(key) || key === "progress" || key.startsWith("cases/")) {
-          toImport.push({ key, text });
-        }
-      }
-      if (toImport.length > 0) {
-        const res = await this.convex.mutation(api.vault.importLegacy, {
-          clientSessionId: this.clientSessionId,
-          entries: toImport,
-        });
-        writeDirtySet(new Set());
-        if (res.imported > 0) {
-          await this.fetchCloudSnapshot();
-        }
-      }
+      await this.bringIn();
       for (const [key, text] of this.cache) {
-        writeLocalEntry(key, text);
+        this.shelf.write(key, text);
       }
       this.setSync("saved");
     } catch (err) {
       console.error("Vault cloud hydration failed; falling back to local cache:", err);
-      this.cache = localEntries;
+      this.cache = this.shelf.entries();
       this.setSync("offline");
+    }
+  }
+
+  /** Adds to the cloud's texts what only this browser has: work that was never sent, and what a guest did before. */
+  private async bringIn(): Promise<void> {
+    const guest = new Shelf(null);
+    const unsynced = this.shelf.unsynced();
+    /** What the account gets, and the version there that it is built on. */
+    const news = new Map<string, { text: string; builtOn: number }>();
+
+    for (const [key, text] of this.shelf.entries()) {
+      const theirs = this.cache.get(key);
+      const seq = this.serverSeqs.get(key) ?? 0;
+      const builtOn = unsynced.get(key) ?? 0;
+      if (theirs === undefined) {
+        news.set(key, { text, builtOn: 0 });
+      } else if (unsynced.has(key) && text !== theirs) {
+        const clash = isCode(key) && builtOn !== seq;
+        news.set(key, clash ? { text: keepBoth(key, text, theirs), builtOn: seq } : { text, builtOn });
+      }
+    }
+
+    // The server merges a guest's progress and test cases itself.
+    const imports: Array<{ key: string; text: string }> = [];
+    for (const [key, text] of guest.entries()) {
+      if (!isCode(key)) {
+        imports.push({ key, text });
+        continue;
+      }
+      const ours = news.get(key)?.text ?? this.cache.get(key);
+      const both = ours === undefined ? text : keepBoth(key, text, ours);
+      if (both !== ours) news.set(key, { text: both, builtOn: this.serverSeqs.get(key) ?? 0 });
+    }
+
+    // Safe here before it leaves the guest's shelf, and before anything is sent.
+    const kept = new Set<string>();
+    for (const [key, { text, builtOn }] of news) {
+      if (this.shelf.write(key, text) === null) kept.add(key);
+      this.shelf.markUnsynced(key, builtOn);
+    }
+    for (const key of guest.entries().keys()) {
+      if (isCode(key) && (kept.has(key) || !news.has(key))) guest.drop(key);
+    }
+
+    for (const [key, { text }] of news) {
+      if (!this.cache.has(key)) imports.push({ key, text });
+    }
+    if (imports.length > 0) {
+      await this.convex.mutation(api.vault.importLegacy, {
+        clientSessionId: this.clientSessionId,
+        entries: imports,
+      });
+      await this.fetchCloudSnapshot();
+      for (const { key } of imports) {
+        if (!isCode(key) && this.cache.has(key)) guest.drop(key);
+      }
+    }
+
+    for (const [key, { text, builtOn }] of news) {
+      let answer: VaultAnswer = { ok: true, serverSeq: this.serverSeqs.get(key) ?? 0 };
+      if (this.cache.get(key) !== text) {
+        answer = await this.convex.mutation(api.vault.put, {
+          key,
+          text,
+          clientSessionId: this.clientSessionId,
+          clientRev: 0,
+          baseServerSeq: builtOn,
+        });
+      }
+      if (answer.ok) {
+        this.serverSeqs.set(key, answer.serverSeq);
+        this.cache.set(key, answer.mergedText ?? text);
+        this.shelf.markSynced(key);
+        guest.drop(key);
+      } else {
+        console.warn(`The vault did not take ${key}: ${answer.trouble}`);
+        this.cache.set(key, text);
+      }
+    }
+    for (const key of unsynced.keys()) {
+      if (!news.has(key)) this.shelf.markSynced(key);
     }
   }
 
@@ -271,7 +290,7 @@ export class CloudBridge {
 
   save(key: string, text: string, rev: number): void {
     this.cache.set(key, text);
-    const localErr = writeLocalEntry(key, text);
+    const localErr = this.shelf.write(key, text);
 
     if (!this.isAuthenticated) {
       queueMicrotask(() => {
@@ -280,51 +299,44 @@ export class CloudBridge {
       return;
     }
 
-    const baseServerSeq = this.serverSeqs.get(key) ?? 0;
-    if (this.flushingLeave) {
-      this.leaveQueue.push({ key, text, clientRev: rev, baseServerSeq });
-      return;
-    }
-
+    const parcel: Parcel = { key, text, clientRev: rev, baseServerSeq: this.serverSeqs.get(key) ?? 0 };
+    // The page can be gone before the answer comes.
+    this.shelf.markUnsynced(key, parcel.baseServerSeq);
+    this.newestRevs.set(key, rev);
     this.pendingSaves += 1;
     this.setSync("syncing");
-    void this.convex
-      .mutation(api.vault.put, {
-        key,
-        text,
-        clientSessionId: this.clientSessionId,
-        clientRev: rev,
-        baseServerSeq,
-      })
-      .then((res) => {
-        this.pendingSaves = Math.max(0, this.pendingSaves - 1);
-        if (res.ok) {
-          this.serverSeqs.set(key, res.serverSeq);
-          if (res.mergedText !== undefined) {
-            this.cache.set(key, res.mergedText);
-            writeLocalEntry(key, res.mergedText);
-          }
-          const dirty = readDirtySet();
-          if (dirty.delete(key)) writeDirtySet(dirty);
-          if (this.pendingSaves === 0) this.setSync("saved");
-          this.callbacks?.onKept({ key, rev, trouble: "" });
-        } else {
-          const dirty = readDirtySet();
-          dirty.add(key);
-          writeDirtySet(dirty);
-          if (this.pendingSaves === 0) this.setSync("offline");
-          this.callbacks?.onKept({ key, rev, trouble: res.trouble });
+    if (this.flushingLeave) {
+      this.leaveQueue.push(parcel);
+    } else {
+      this.put(parcel);
+    }
+  }
+
+  private put(parcel: Parcel): void {
+    void this.convex.mutation(api.vault.put, { ...parcel, clientSessionId: this.clientSessionId }).then(
+      (answer) => this.settle(parcel, answer),
+      (err) =>
+        this.settle(parcel, { ok: false, trouble: err instanceof Error ? err.message : "Could not reach cloud vault" }),
+    );
+  }
+
+  /** Every parcel has to end up here: the app sends no newer text for a key until it has the answer to the last. */
+  private settle({ key, clientRev }: Parcel, answer: VaultAnswer): void {
+    this.pendingSaves = Math.max(0, this.pendingSaves - 1);
+    if (answer.ok) {
+      this.serverSeqs.set(key, answer.serverSeq);
+      if (this.newestRevs.get(key) === clientRev) {
+        if (answer.mergedText !== undefined) {
+          this.cache.set(key, answer.mergedText);
+          this.shelf.write(key, answer.mergedText);
         }
-      })
-      .catch((err) => {
-        this.pendingSaves = Math.max(0, this.pendingSaves - 1);
-        const dirty = readDirtySet();
-        dirty.add(key);
-        writeDirtySet(dirty);
-        this.setSync("offline");
-        const msg = err instanceof Error ? err.message : "Could not reach cloud vault";
-        this.callbacks?.onKept({ key, rev, trouble: msg });
-      });
+        this.shelf.markSynced(key);
+      } else {
+        this.shelf.markUnsynced(key, answer.serverSeq);
+      }
+    }
+    if (this.pendingSaves === 0) this.setSync(answer.ok ? "saved" : "offline");
+    this.callbacks?.onKept({ key, rev: clientRev, trouble: answer.ok ? "" : answer.trouble });
   }
 
   beginLeaveFlush(): void {
@@ -332,50 +344,52 @@ export class CloudBridge {
     this.leaveQueue = [];
   }
 
+  /** Sends what was saved since `beginLeaveFlush` in a way that outlives the page. */
   endLeaveFlush(): void {
     this.flushingLeave = false;
     const queued = this.leaveQueue;
     this.leaveQueue = [];
-    if (!this.isAuthenticated || queued.length === 0) return;
     const token = this.getAccessToken();
-    if (!token || !this.siteUrl) return;
 
-    const latestByKey = new Map<string, LeaveParcel>();
-    for (const p of queued) latestByKey.set(p.key, p);
-
-    let chunk: LeaveParcel[] = [];
+    let chunk: Parcel[] = [];
     let chunkBytes = 128;
-    const flushChunk = (parcels: LeaveParcel[]) => {
-      if (parcels.length === 0) return;
-      const body = JSON.stringify({ clientSessionId: this.clientSessionId, parcels });
-      fetch(`${this.siteUrl}/vault/flush`, {
+    for (const parcel of queued) {
+      const size = utf8Bytes(JSON.stringify(parcel));
+      if (!token || !this.siteUrl || size > KEEPALIVE_CHUNK_BYTES) {
+        this.put(parcel);
+        continue;
+      }
+      if (chunkBytes + size > KEEPALIVE_CHUNK_BYTES && chunk.length > 0) {
+        void this.flush(chunk, token);
+        chunk = [];
+        chunkBytes = 128;
+      }
+      chunk.push(parcel);
+      chunkBytes += size;
+    }
+    if (chunk.length > 0 && token) void this.flush(chunk, token);
+  }
+
+  private async flush(parcels: readonly Parcel[], token: string): Promise<void> {
+    let answers: VaultAnswer[] = [];
+    try {
+      const resp = await fetch(`${this.siteUrl}/vault/flush`, {
         method: "POST",
         keepalive: true,
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body,
-      }).catch(() => {});
-    };
-
-    for (const parcel of latestByKey.values()) {
-      const size = utf8Bytes(JSON.stringify(parcel));
-      if (chunk.length > 0 && chunkBytes + size > KEEPALIVE_CHUNK_BYTES) {
-        flushChunk(chunk);
-        chunk = [];
-        chunkBytes = 128;
-      }
-      if (size <= KEEPALIVE_CHUNK_BYTES) {
-        chunk.push(parcel);
-        chunkBytes += size;
-      } else {
-        const dirty = readDirtySet();
-        dirty.add(parcel.key);
-        writeDirtySet(dirty);
-      }
+        body: JSON.stringify({ clientSessionId: this.clientSessionId, parcels }),
+      });
+      if (resp.ok) answers = ((await resp.json()) as { results?: VaultAnswer[] }).results ?? [];
+    } catch {
+      // Sent the usual way below. The vault knows a revision that it already has.
     }
-    flushChunk(chunk);
+    parcels.forEach((parcel, i) => {
+      if (answers[i]) this.settle(parcel, answers[i]);
+      else this.put(parcel);
+    });
   }
 
   run(job: WireJob): void {

@@ -5,7 +5,7 @@ import { mountRippopeHost } from "../engine/host";
 
 interface RippopeStageProps {
   readonly siteUrl: string;
-  readonly isAuthenticated: boolean;
+  readonly accountId: string | null;
   readonly tokenRef: RefObject<string | null>;
   readonly overlayOpenRef: RefObject<boolean>;
   readonly duel: ActiveDuel | null;
@@ -16,7 +16,7 @@ interface RippopeStageProps {
 
 export function RippopeStage({
   siteUrl,
-  isAuthenticated,
+  accountId,
   tokenRef,
   overlayOpenRef,
   duel,
@@ -38,7 +38,7 @@ export function RippopeStage({
     const bridge = new CloudBridge({
       convex,
       siteUrl,
-      isAuthenticated,
+      accountId,
       getAccessToken: () => tokenRef.current,
       onRequireAuth,
       onOpenArena,
@@ -58,14 +58,14 @@ export function RippopeStage({
       bridgeRef.current = null;
       mounted.unmount();
     };
-  }, [convex, siteUrl, isAuthenticated, tokenRef, overlayOpenRef, onRequireAuth, onOpenArena, onSyncStateChange]);
+  }, [convex, siteUrl, accountId, tokenRef, overlayOpenRef, onRequireAuth, onOpenArena, onSyncStateChange]);
 
   // Runs after the bridge above is there, also when that was made anew.
   const matchId = duel?.matchId ?? null;
   const problemId = duel?.problemId ?? null;
   useEffect(() => {
     bridgeRef.current?.setDuel(matchId && problemId ? { matchId, problemId } : null);
-  }, [convex, isAuthenticated, matchId, problemId]);
+  }, [convex, accountId, matchId, problemId]);
 
   return (
     <>

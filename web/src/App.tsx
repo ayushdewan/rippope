@@ -107,7 +107,7 @@ export function App({ siteUrl }: AppProps) {
         <RippopeStage
           key={sessionKey}
           siteUrl={siteUrl}
-          isAuthenticated={isAuthenticated}
+          accountId={isAuthenticated ? (currentUser?.userId ?? null) : null}
           tokenRef={tokenRef}
           overlayOpenRef={overlayOpenRef}
           duel={duel.active}

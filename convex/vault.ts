@@ -14,6 +14,8 @@ import {
 } from "./lib/protocol";
 import { mergeCustomCasesJson, mergeProgressSave } from "./lib/vaultCodec";
 
+type VaultAnswer = { ok: true; serverSeq: number; mergedText?: string } | { ok: false; trouble: string };
+
 async function applyVaultWrite(
   ctx: MutationCtx,
   args: {
@@ -24,7 +26,7 @@ async function applyVaultWrite(
     clientRev: number;
     baseServerSeq: number;
   },
-): Promise<{ ok: true; serverSeq: number; mergedText?: string } | { ok: false; trouble: string }> {
+): Promise<VaultAnswer> {
   const bytes = utf8ByteLength(args.text);
   if (bytes > LIMITS.maxVaultInlineBytes) {
     return { ok: false, trouble: `Vault entry exceeds ${LIMITS.maxVaultInlineBytes} bytes` };
@@ -237,6 +239,7 @@ export const importLegacy = mutation({
   },
 });
 
+/** Writes what a page sends as it is hidden or closed. It may well live on, so it gets an answer for every parcel. */
 export const flushBatch = internalMutation({
   args: {
     rawOwnerId: v.string(),
@@ -250,16 +253,19 @@ export const flushBatch = internalMutation({
       }),
     ),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{ results: VaultAnswer[] }> => {
     const ownerId = ctx.db.normalizeId("users", args.rawOwnerId);
-    if (!ownerId) return { applied: 0 };
+    if (!ownerId) return { results: [] };
     const parsedSession = parseClientSessionId(args.clientSessionId);
-    if (!parsedSession.ok) return { applied: 0 };
+    if (!parsedSession.ok) return { results: [] };
 
-    let applied = 0;
+    const results: VaultAnswer[] = [];
     for (const p of args.parcels) {
       const parsedKey = parseVaultKey(p.key);
-      if (!parsedKey.ok) continue;
+      if (!parsedKey.ok) {
+        results.push({ ok: false, trouble: parsedKey.reason });
+        continue;
+      }
       const res = await applyVaultWrite(ctx, {
         ownerId,
         parsedKey: parsedKey.value,
@@ -268,8 +274,8 @@ export const flushBatch = internalMutation({
         clientRev: p.clientRev,
         baseServerSeq: p.baseServerSeq,
       });
-      if (res.ok) applied += 1;
+      results.push(res);
     }
-    return { applied };
+    return { results };
   },
 });
