@@ -1,0 +1,107 @@
+/// What the pen and the brush do with every material: the palette, and what the name of a material tells about how it is drawn.
+namespace ink
+
+@derive(Copy, Eq)
+pub enum Lay { Plain, Water, Grass, Smoke, Glow }
+
+@derive(Copy)
+pub struct Look {
+    pub lay: Lay
+    /// What the wash leaves of the light that falls through it.
+    pub wash: V3
+    pub ink: V3
+    pub strong: f32, pub hatch: f32, pub line: f32
+}
+
+/// How light it is, 0 to 1.
+@inline pub fn Look.pale(l: Look) -> f32 { l.wash.x * 0.34 + l.wash.y * 0.5 + l.wash.z * 0.16 }
+
+/// The palette's rows whose names begin with `@`, which are about the whole sheet.
+pub struct Mood {
+    pub paper: V3 = V3 { x: 0.868, y: 0.792, z: 0.655 }
+    /// Contours.
+    pub edge: V3 = V3 { x: 0.0150, y: 0.0105, z: 0.0110 }
+    /// Glazes over what is in half shade and in deep shade, as light let through.
+    pub shade: V3 = V3 { x: 0.62, y: 0.54, z: 0.70 }
+    pub deep: V3 = V3 { x: 0.40, y: 0.33, z: 0.52 }
+    /// Ink of the strokes laid across the others in shadow.
+    pub cross: V3 = V3 { x: 0.026, y: 0.024, z: 0.082 }
+    /// Light laid along the edges of dark things, and what far things fade into.
+    pub white: V3 = V3 { x: 0.90, y: 0.88, z: 0.80 }
+    /// Glaze over the back of a room, as light let through.
+    pub back: V3 = V3 { x: 0.74, y: 0.68, z: 0.80 }
+    pub lamp: V3 = V3 { x: 1.0, y: 0.60, z: 0.13 }
+    pub smog: V3 = V3 { x: 0.92, y: 0.88, z: 0.80 }
+}
+
+pub struct Palette { pub looks: Vec<Look>, pub mood: Mood }
+
+fn paint(r: [str], i: u64) -> V3 { v3(from_screen(number(r[i]) / 255.0), from_screen(number(r[i + 1]) / 255.0), from_screen(number(r[i + 2]) / 255.0)) }
+
+fn named_like(name: str, words: [str]) -> bool { for w in words { if name.contains(w) { return true } }; false }
+
+fn lay_of(s: Stuff) -> Lay {
+    let n = s.name
+    if named_like(n, ["water", "Water", "thames", "Thames", "river", "River"]) { .Water }
+    else if named_like(n, ["smoke", "Smoke", "steam", "Steam", "cloud", "Cloud"]) { .Smoke }
+    else if max(s.shine.x, max(s.shine.y, s.shine.z)) > 0.25 { .Glow }
+    else if named_like(n, ["grass", "Grass", "lawn", "Lawn"]) { .Grass }
+    else { .Plain }
+}
+
+/// The rows of one or more palettes, given with commas between them. Later rows of a name replace earlier ones.
+fn sheets(paths: str) -> Vec<Vec<str>> needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let out: Vec<Vec<str>> = []
+    for path in paths.split(",") {
+        for r in rows(path)? {
+            if r.len() < 10 { fail Trouble.Bad { why: "the row ${r[0]} of $path has ${r.len()} cells, not 10" } }
+            out.push(r.clone())
+        }
+    }
+    out
+}
+
+/// Reads a palette. A material it does not name takes the row `*`, but keeps its own color, made lighter as a wash has to be.
+pub fn read_palette(paths: str, stuffs: [Stuff]) -> Palette needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let mood = Mood {}
+    let named = Map.new<str, u64>()
+    let table = sheets(paths)?
+    for i in 0..table.len() {
+        let r = table[i]
+        let (a, b) = (paint(r, 1), paint(r, 4))
+        match r[0] {
+            "@paper" => { mood.paper = a; mood.edge = b }
+            "@shade" => mood.shade = a
+            "@deep" => mood.deep = a
+            "@cross" => mood.cross = a
+            "@highlight" => mood.white = a
+            "@lamp" => mood.lamp = a
+            "@back" => mood.back = a
+            "@smog" => mood.smog = a
+            _ => named.insert(r[0].clone(), i)
+        }
+    }
+    let looks: Vec<Look> = []
+    for s in stuffs {
+        let single = named.lookup(s.row)
+        let own = if single.is_some() { single } else { named.lookup(s.name) }
+        let lay = lay_of(s)
+        let at = own ?? named.lookup("*") ?? table.len()
+        if at < table.len() {
+            let r = table[at]
+            let wash = if own.is_some() { paint(r, 1) } else {
+                let c = if lay == Lay.Glow { s.shine.mul(1.0 / max(s.shine.x, max(s.shine.y, max(s.shine.z, 0.001)))) } else { s.base }
+                v3(std.f32.pow(c.x, 0.72), std.f32.pow(c.y, 0.72), std.f32.pow(c.z, 0.72))
+            }
+            looks.push(Look { lay, wash, ink: paint(r, 4), strong: number(r[7]), hatch: number(r[8]), line: number(r[9]) })
+        } else { fail Trouble.Bad { why: "$paths has no row for ${s.name} and no row *" } }
+    }
+    Palette { looks, mood }
+}
+
+/// The palette's rows for single objects, as `=object`.
+pub fn single_rows(paths: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let out: Vec<str> = []
+    for r in sheets(paths)? { if r[0].starts_with("=") { out.push(r[0].clone()) } }
+    out
+}

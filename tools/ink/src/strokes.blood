@@ -1,0 +1,138 @@
+/// From gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world), with inks from a table instead of a fixed list.
+namespace ink
+
+/// One touch of the pen: where, and how wide the line is there. Dots of the picture.
+@derive(Copy)
+pub struct Dab { pub x: f32, pub y: f32, pub w: f32 }
+
+@derive(Copy)
+pub struct Stroke {
+    pub from: u32
+    pub count: u32
+    /// Its place in the table of inks, see `Desk.inks`.
+    pub ink: u32
+    /// How strongly it covers, 0..1.
+    pub strong: f32
+    /// Whether it may stand on the bare sheet, as a contour does. What is drawn on a thing itself never widens a cut-out.
+    pub wild: bool
+}
+
+pub struct Drawing { pub dabs: Vec<Dab>, pub strokes: Vec<Stroke> }
+pub fn Drawing.new() -> Drawing { Drawing { dabs: [], strokes: [] } }
+
+pub fn Drawing.stroke(mut d: Drawing, dabs: [Dab], ink: u32, strong: f32, wild: bool) {
+    if dabs.len() < 2 { return }
+    let from = d.dabs.len().to_u32()
+    for q in dabs { d.dabs.push(q) }
+    d.strokes.push(Stroke { from, count: dabs.len().to_u32(), ink, strong, wild })
+}
+pub fn Drawing.append(mut d: Drawing, other: Drawing) {
+    let base = d.dabs.len().to_u32()
+    for q in other.dabs { d.dabs.push(q) }
+    for s in other.strokes { d.strokes.push(Stroke { from: s.from + base, ..s }) }
+}
+
+/// Which pen line a dot lies on, as a running number, and the patch those lines belong to.
+@derive(Copy)
+pub struct Way { pub phi: f32, pub patch: u32 }
+
+/// Lines found on the sheet, as runs in one long list of points.
+pub struct Trails { pub pts: Vec<V2>, pub runs: Vec<(u32, u32)> }
+
+/// Level `k` of a patch, nudged so that no two lines are spaced alike.
+@inline(always)
+fn level(k: f32, patch: u32, loose: f32) -> f32 { k + 0.5 + sway(hash2(cell(k), patch)) * loose }
+
+/// Finds the pen line that crosses between two neighboring dots, if any. Returns its number and place.
+@inline
+fn crossing(a: f32, b: f32, patch: u32, loose: f32) -> (f32, f32) {
+    let lo = min(a, b)
+    let hi = max(a, b)
+    let k = std.f32.floor(lo - 0.5 - loose)
+    let stop = hi - 0.5 + loose
+    while k <= stop {
+        let l = level(k, patch, loose)
+        if l > lo && l <= hi { return (k, (l - a) / (b - a)) }
+        k += 1.0
+    }
+    (0.0, -1.0)
+}
+
+/// Follows every line where `phi` passes a whole number, staying inside one patch.
+pub fn follow(ways: [Way], w: u64, h: u64, loose: f32) -> Trails {
+    let out = Trails { pts: [], runs: [] }
+    let seen = Vec.filled<u8>(w * h, 0)
+    let fore: Vec<V2> = []
+    let back: Vec<V2> = []
+    for y in 0..h - 1 {
+        for x in 0..w - 1 {
+            let i = y * w + x
+            let p = ways[i].patch
+            if p == 0 { continue }
+            // Edge to the right, then edge downward.
+            for side in 0..2 {
+                let j = if side == 0 { i + 1 } else { i + w }
+                if ways[j].patch != p { continue }
+                let bit: u8 = if side == 0 { 1 } else { 2 }
+                if seen[i] & bit != 0 { continue }
+                let c = crossing(ways[i].phi, ways[j].phi, p, loose)
+                if c.1 < 0.0 { continue }
+                seen[i] = seen[i] | bit
+                fore.clear()
+                back.clear()
+                let start = if side == 0 { v2(f(x) + c.1, f(y)) } else { v2(f(x), f(y) + c.1) }
+                walk(ways, w, h, loose, mut seen, x, y, side, 0, c.0, p, mut fore)
+                walk(ways, w, h, loose, mut seen, x, y, side, 1, c.0, p, mut back)
+                if fore.len() + back.len() < 3 { continue }
+                let from = out.pts.len().to_u32()
+                for q in 0..back.len() { out.pts.push(back[back.len() - 1 - q].add(v2(0.5, 0.5))) }
+                out.pts.push(start.add(v2(0.5, 0.5)))
+                for q in fore { out.pts.push(q.add(v2(0.5, 0.5))) }
+                out.runs.push((from, out.pts.len().to_u32() - from))
+            }
+        }
+    }
+    out
+}
+
+fn walk(ways: [Way], w: u64, h: u64, loose: f32, mut seen: Vec<u8>, x0: u64, y0: u64, side0: u64, way: u64, k: f32, p: u32, mut out: Vec<V2>) {
+    let x = x0
+    let y = y0
+    let side = side0
+    // Which of the two cells beside this edge to enter: below or above, right or left.
+    let ahead = way == 0
+    loop {
+        // Cell (cx, cy) has corners cx..cx+1, cy..cy+1.
+        if !ahead && ((side == 0 && y == 0) || (side == 1 && x == 0)) { return }
+        let cx = if side == 1 && !ahead { x - 1 } else { x }
+        let cy = if side == 0 && !ahead { y - 1 } else { y }
+        if cx + 1 >= w || cy + 1 >= h { return }
+        let found = false
+        for e in 0..4 {
+            // 0 top, 1 bottom, 2 left, 3 right.
+            let ex = if e == 3 { cx + 1 } else { cx }
+            let ey = if e == 1 { cy + 1 } else { cy }
+            let es: u64 = if e < 2 { 0 } else { 1 }
+            if ex == x && ey == y && es == side { continue }
+            let i = ey * w + ex
+            let j = if es == 0 { i + 1 } else { i + w }
+            if ways[i].patch != p || ways[j].patch != p { continue }
+            let bit: u8 = if es == 0 { 1 } else { 2 }
+            if seen[i] & bit != 0 { continue }
+            let l = level(k, p, loose)
+            let a = ways[i].phi
+            let b = ways[j].phi
+            if !(l > min(a, b) && l <= max(a, b)) { continue }
+            let t = (l - a) / (b - a)
+            seen[i] = seen[i] | bit
+            out.push(if es == 0 { v2(f(ex) + t, f(ey)) } else { v2(f(ex), f(ey) + t) })
+            ahead = if es == 0 { e == 1 } else { e == 3 }
+            x = ex
+            y = ey
+            side = es
+            found = true
+            break
+        }
+        if !found { return }
+    }
+}

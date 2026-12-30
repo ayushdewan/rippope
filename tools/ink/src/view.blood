@@ -1,0 +1,99 @@
+/// Looks once through every dot of the picture and writes down what is there.
+/// After an idea from gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world); the camera, which may see in perspective, is new.
+namespace ink
+
+/// A camera ready to use, over a sheet of `w` by `h` dots that shows the part of the picture from (`left`, `top`) on, in dots.
+@derive(Copy)
+pub struct Eye {
+    pub w: u64, pub h: u64
+    /// The whole picture in dots, of which the sheet may be a part.
+    pub all_w: f32, pub all_h: f32, pub left: f32, pub top: f32
+    pub flat: bool
+    pub o: V3, pub right: V3, pub up: V3, pub ahead: V3
+    pub sx: f32, pub sy: f32, pub ox: f32, pub oy: f32
+}
+
+/// `fine` is how many dots go across one dot of the finished picture, and `part` the piece of it to draw, as fractions.
+pub fn Shot.eye(s: Shot, fine: f32, part: [f32; 4]) -> Eye {
+    let m = s.place
+    let right = v3(m[0], m[1], m[2])
+    let up = v3(m[4], m[5], m[6])
+    let back = v3(m[8], m[9], m[10])
+    let t = v3(m[3], m[7], m[11])
+    let all_w = f(s.w) * fine
+    let all_h = f(s.h) * fine
+    let left = std.f32.floor(part[0] * all_w / fine) * fine
+    let top = std.f32.floor(part[1] * all_h / fine) * fine
+    Eye {
+        w: min(std.f32.floor(part[2] * all_w / fine) * fine, all_w - left).to_u64()
+        h: min(std.f32.floor(part[3] * all_h / fine) * fine, all_h - top).to_u64()
+        all_w, all_h, left, top, flat: s.flat
+        o: right.mul(-t.x).go(up, -t.y).go(back, -t.z), right, up, ahead: back.mul(-1.0)
+        sx: 1.0 / s.clip[0], sy: 1.0 / s.clip[5]
+        ox: if s.flat { -s.clip[3] } else { s.clip[2] }, oy: if s.flat { -s.clip[7] } else { s.clip[6] }
+    }
+}
+
+/// Where the ray through a place on the sheet starts and where it goes. One step along it is one unit further from the eye.
+@inline
+pub fn Eye.ray(e: Eye, x: f32, y: f32) -> (V3, V3) {
+    let cx = ((x + e.left) / e.all_w * 2.0 - 1.0 + e.ox) * e.sx
+    let cy = (1.0 - (y + e.top) / e.all_h * 2.0 + e.oy) * e.sy
+    if e.flat { (e.o.go(e.right, cx).go(e.up, cy), e.ahead) } else { (e.o, e.ahead.go(e.right, cx).go(e.up, cy)) }
+}
+@inline
+pub fn Eye.at(e: Eye, x: f32, y: f32, deep: f32) -> V3 { let (o, d) = e.ray(x, y); o.go(d, deep) }
+/// Where a point of the city lies on the sheet.
+pub fn Eye.sheet(e: Eye, p: V3) -> V2 {
+    let q = p.sub(e.o)
+    let k = if e.flat { 1.0 } else { 1.0 / max(q.dot(e.ahead), 0.001) }
+    v2((q.dot(e.right) * k / e.sx - e.ox + 1.0) * 0.5 * e.all_w - e.left, (1.0 - q.dot(e.up) * k / e.sy + e.oy) * 0.5 * e.all_h - e.top)
+}
+/// How much of the city one dot covers at a distance.
+@inline(always)
+pub fn Eye.dot(e: Eye, deep: f32) -> f32 { 2.0 * e.sx / e.all_w * if e.flat { 1.0 } else { deep } }
+
+/// What one dot shows: how far it is, -1 where there is only paper and -2 less the distance where something not drawn stands in front,
+/// how it faces, which triangle it is, and through which other one it is seen, if any.
+@derive(Copy)
+pub struct Spot { pub deep: f32, pub n: V3, pub face: u32, pub pane: u32 }
+/// How far away a dot is, whether or not it is drawn; -1 for paper.
+@inline(always) pub fn Spot.true_deep(s: Spot) -> f32 { if s.deep < -1.5 { -2.0 - s.deep } else { s.deep } }
+@inline(always) pub fn Spot.held(s: Spot) -> bool { s.deep < -1.5 }
+pub const NO_PANE: u32 = 0xffffffff
+
+/// Facing of the plain triangle, toward the eye.
+pub fn Mesh.plain(m: Mesh, face: u32, d: V3) -> V3 {
+    let t = m.faces[face.to_u64()]
+    let a = m.verts[t.a.to_u64()]
+    let n = m.verts[t.b.to_u64()].sub(a).cross(m.verts[t.c.to_u64()].sub(a)).norm()
+    if n.dot(d) > 0.0 { n.mul(-1.0) } else { n }
+}
+
+fn Mesh.facing(m: Mesh, hit: Hit, d: V3) -> V3 {
+    let t = m.faces[hit.tri.to_u64()]
+    let n = m.plain(hit.tri, d)
+    if !t.round() { return n }
+    let b = m.bends[t.a.to_u64()].mul(1.0 - hit.u - hit.v).go(m.bends[t.b.to_u64()], hit.u).go(m.bends[t.c.to_u64()], hit.v).norm()
+    if b.dot(n) < 0.0 { b = b.mul(-1.0) }
+    // A round shape with a sharp rim: near the rim the average means nothing.
+    if b.dot(n) < 0.72 && !m.leafy[t.stuff()] { n } else { b }
+}
+
+/// `held` says for every object whether it only hides what is behind it. `panes` holds what one sees through; nothing in it throws a shadow.
+pub fn look_once(tree: Tree, panes: Option<Tree>, m: Mesh, e: Eye, held: [bool]) -> Vec<Spot> needs { std.tasks.Tasks } {
+    let blank = Spot { deep: -1.0, n: V3 {}, face: 0, pane: NO_PANE }
+    let out = Vec.filled<Spot>(e.w * e.h, blank)
+    std.tasks.par_for_chunks_mut(mut out, e.w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let (o, d) = e.ray(f(i % e.w) + 0.5, f(b * 8 + i / e.w) + 0.5)
+            let hit = tree.meet(o, d, 0.01, 1.0e6)
+            if hit.t < 0.0 { continue }
+            let pane = NO_PANE
+            if panes is .Some(q) { let g = q.meet(o, d, 0.01, hit.t); if g.t >= 0.0 { pane = g.tri } }
+            let t = m.faces[hit.tri.to_u64()]
+            run[i] = if held[t.object.to_u64()] { Spot { deep: -2.0 - hit.t, n: m.facing(hit, d), face: hit.tri, pane: NO_PANE } } else { Spot { deep: hit.t, n: m.facing(hit, d), face: hit.tri, pane } }
+        }
+    })
+    out
+}

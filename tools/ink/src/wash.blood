@@ -1,0 +1,238 @@
+/// Watercolor: thin glazes that let the paper through. Colors pool at their edges, settle into the grain of the paper, and never sit
+/// exactly inside the lines.
+/// From gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world). New here: what is too small for an outline is painted without wandering,
+/// far things sink into haze, and the sheet may be see-through where nothing stands.
+namespace ink
+
+/// How strongly a glaze soaks up light, from the color it leaves.
+fn soak(c: V3) -> V3 { v3(-std.f32.ln(max(c.x, 0.02)), -std.f32.ln(max(c.y, 0.02)), -std.f32.ln(max(c.z, 0.02))) }
+
+/// One pass of a loaded brush: covers where `v` is below `at`, with a dried rim. `slope` is how fast `v` changes per dot.
+@inline
+fn glaze(v: f32, at: f32, slope: f32, rim: f32) -> f32 {
+    let d = (at - v) / max(slope, 0.02)
+    if d <= -1.2 { return 0.0 }
+    step(-1.2, 1.2, d) * (1.0 + rim * std.f32.exp(-max(d, 0.0) * 0.28))
+}
+
+/// How high the grain of the paper stands here, about -1..1.
+fn tooth(x: f32, y: f32) -> f32 { noise2(x * 0.42, y * 0.42, 301) * 0.6 + noise2(x * 0.16, y * 0.19, 302) * 0.5 }
+
+/// The bare sheet: age, tooth, and long pale and dark hairs pressed into it.
+fn paper(m: Mood, x: f32, y: f32, g: f32) -> V3 {
+    let age = cloud2(x * 0.0011, y * 0.0011, 311, 3)
+    let wx = x + noise2(x * 0.01, y * 0.01, 314) * 40.0
+    let wy = y + noise2(x * 0.01, y * 0.01, 315) * 40.0
+    let hair = noise2(wx * 0.012 + wy * 0.09, wy * 0.012 - wx * 0.004, 316)
+    let fine = 1.0 - step(0.0, 0.018, abs(hair))
+    m.paper.mul(1.0 + (age * 0.012 + g * 0.022 + fine * 0.03 * noise2(x * 0.02, y * 0.02, 317)))
+}
+
+/// Whether a dot lies at the rim of its patch.
+@inline
+fn Desk.rim(k: Desk, at: u64) -> bool {
+    let w = k.e.w
+    let own = k.ps.of[at]
+    if at < w || at + w >= k.ps.of.len() || at % w == 0 || at % w + 1 == w { return false }
+    k.ps.of[at - 1] != own || k.ps.of[at + 1] != own || k.ps.of[at - w] != own || k.ps.of[at + w] != own
+        || k.ps.of[at - w - 1] != own || k.ps.of[at - w + 1] != own || k.ps.of[at + w - 1] != own || k.ps.of[at + w + 1] != own
+}
+
+/// The dot that knows best what is seen at a place between dots: looks again along the ray through it, and asks the neighbors.
+fn Desk.near_dot(k: Desk, tree: Tree, x: f32, y: f32) -> u64 {
+    let e = k.e
+    let at = e.dot_at(x, y)
+    let (o, d) = e.ray(x, y)
+    let hit = tree.meet(o, d, 0.01, 1.0e6)
+    if hit.t < 0.0 {
+        // Beyond the city: any neighbor that is bare paper will do.
+        for q in 0..9 { let j = around(e, at, q); if k.spots[j].deep == -1.0 { return j } }
+        return at
+    }
+    if k.spots[at].deep >= 0.0 && k.spots[at].face == hit.tri { return at }
+    let t = k.mesh.faces[hit.tri.to_u64()]
+    let part = k.mesh.parts[hit.tri.to_u64()]
+    let best = at
+    let score: f32 = -2.0
+    for q in 0..9 {
+        let j = around(e, at, q)
+        let s = k.spots[j]
+        if s.deep < 0.0 { continue }
+        if s.face == hit.tri { return j }
+        let r = k.mesh.faces[s.face.to_u64()]
+        let v = (if r.stuff() == t.stuff() { 1.0 } else { 0.0 }) + (if k.mesh.parts[s.face.to_u64()] == part { 1.0 } else { 0.0 }) - min(abs(s.deep - hit.t) / e.dot(hit.t) * 0.05, 1.0)
+        if v > score { score = v; best = j }
+    }
+    best
+}
+@inline
+fn around(e: Eye, at: u64, q: u64) -> u64 {
+    let x = at % e.w + q % 3
+    let y = at / e.w + q / 3
+    umin(if y > 0 { y - 1 } else { 0 }, e.h - 1) * e.w + umin(if x > 0 { x - 1 } else { 0 }, e.w - 1)
+}
+
+/// How much light one place of the sheet soaks up. The edges of things are looked up between the dots, if asked for.
+fn Desk.soaked(k: Desk, tree: Tree, close: bool, fx: f32, fy: f32) -> Option<V3> {
+    let e = k.e
+    let u = k.pen
+    let ix = fx.to_u64()
+    let iy = fy.to_u64()
+    let at = iy * e.w + ix
+    if close && k.rim(at) { at = k.near_dot(tree, fx, fy) }
+    let here = k.ps.of[at]
+    if here == 0 && k.spots[at].held() { return .None }
+    let night = k.warm.len() > 0
+    if here == 0 && k.clear { return .None }
+    if here == 0 && night { return .Some(soak(k.mood.smog)) }
+    let x = (f(ix) + e.left) / u
+    let y = (f(iy) + e.top) / u
+    // The brush wanders a dot or two off the line, but small things are painted carefully.
+    let loose = if here == 0 { 0.0 } else { step(9.0, 80.0, k.ps.list[here.to_u64()].wide / u) * u * k.hand.stray }
+    let j = at
+    if loose > 0.05 {
+        let gx = noise2(x * 0.0085, y * 0.0085, 71) * 2.8 + noise2(x * 0.045, y * 0.045, 73) * 1.1
+        let gy = noise2(x * 0.0085, y * 0.0085, 72) * 2.8 + noise2(x * 0.045, y * 0.045, 74) * 1.1
+        j = e.dot_at(fx + gx * loose, fy + gy * loose)
+        if close && k.rim(j) { j = k.near_dot(tree, fx + gx * loose, fy + gy * loose) }
+        // It never runs out over the edge of a thing onto bare paper, nor onto the small things beside it.
+        if k.spots[j].deep < 0.0 || k.ps.list[k.ps.of[j].to_u64()].wide < 9.0 * u { j = at }
+    }
+    let s = k.spots[j]
+    if s.deep < 0.0 { return .None }
+    let t = k.mesh.faces[s.face.to_u64()]
+    let lk = k.looks[t.stuff()]
+    // Letters are written, not washed: dark ones in ink.
+    let own = soak(if k.mesh.print[t.object.to_u64()] && lk.wash.y < 0.30 { lk.ink } else { lk.wash })
+    let pool = cloud2(x * 0.010, y * 0.010, 81, 4)
+    // Water pushed back into a drying wash leaves pale blots with hard rims.
+    let blot = 1.0 + pool * 0.34 + 0.20 * std.f32.exp(-abs(pool - 0.13) * 60.0) - 0.14 * step(0.13, 0.16, pool)
+    let drift = cloud2(x * 0.0065, y * 0.0065, 82, 3)
+    // One house leans to ochre, the next to rose or slate.
+    let which = hash2(t.object, k.ps.of[j])
+    let a = sway(which) * 0.05
+    let c = sway(hash(which + 43)) * 0.05
+    own = own.mul(1.0 + sway(hash(which + 5)) * 0.10).add(v3(-0.05, 0.03, 0.17).mul(a * 4.0)).add(v3(0.06, 0.12, 0.02).mul(c * 4.0))
+    own = v3(max(own.x, 0.0) * (1.0 - drift * 0.22), max(own.y, 0.0) * (1.0 + drift * 0.06), max(own.z, 0.0) * (1.0 + drift * 0.24)).mul(lk.strong)
+    let q = V3 {}
+    if k.mesh.lamp[s.face.to_u64()] && night { q = soak(k.mood.lamp).mul(0.55) } else if lk.lay == Lay.Glow {
+        // What shines looks the same by day and by night.
+        if k.lit.looks.len() > 0 { own = soak(k.lit.looks[t.stuff()].wash).mul(k.lit.looks[t.stuff()].strong) }
+        q = own.mul(0.86 + 0.14 * blot)
+    } else {
+        let v = k.light[j] + noise2(x * 0.06, y * 0.06, 84) * 0.012
+        let slope = 0.02
+        if j + e.w + 1 < k.light.len() { slope = max(slope, abs(k.light[j] - k.light[j + 1]) + abs(k.light[j] - k.light[j + e.w])) }
+        let half = glaze(v, 0.60, slope, 0.35)
+        let deep = glaze(v, 0.32, slope, 0.22)
+        if lk.lay == Lay.Water {
+            let p = e.at(f(ix), f(iy), s.deep)
+            let streak = noise2(x * 0.010, y * 0.085, 622) * 0.6 + noise2(x * 0.026, y * 0.21, 623) * 0.4
+            own = own.mul(0.86 + 0.30 * noise2(p.x * 0.5, p.y * 0.8, 621) - 0.55 * step(0.34, 0.52, streak) + 0.35 * step(-0.30, -0.45, streak))
+            half = half * 0.5
+        }
+        if s.n.z > 0.95 && lk.lay != Lay.Water && e.at(f(ix), f(iy), s.deep).z < k.floor {
+            // Streets lie in half shade at most, or the whole city turns the color of shadow.
+            half = 0.5 * half
+            deep = 0.0
+        }
+        // Signs, letters and boards both, keep their colors in the shade, or no one can read them.
+        if k.ps.list[k.ps.of[j].to_u64()].words > 0.10 { half = half * 0.4; deep = deep * 0.2; blot = 1.0 }
+        let role = k.role_at(j)
+        if k.mesh.house {
+            // Indoors deep shade must not swallow the colors of small things, and what is written stays clear.
+            deep = 0.6 * deep
+            if k.mesh.print[t.object.to_u64()] { half = 0.0; deep = 0.0 }
+        }
+        let back = V3 {}
+        if role == EMPTY {
+            // Nothing but one flat wash: other sheets lie over it, and it is laid end to end.
+            let bare = soak(lk.wash).mul(lk.strong * 0.9).add(soak(k.mood.back).mul(if s.n.z > 0.9 { 0.7 } else { 1.3 }))
+            return .Some(if night { bare.add(soak(k.mood.deep).mul(0.8)) } else { bare })
+        } else if role == BACK { half = 0.0; deep = 0.6 * deep; back = soak(k.mood.back) } else if role >= PERSON { half = 0.6 * half; deep = 0.4 * deep }
+        let warm = if night { k.warm[j] } else { 0.0 }
+        if night && k.lit.looks.len() == 0 {
+            // Pools of lamplight in a street are laid as two washes with an edge, not breathed on.
+            let g = warm + noise2(x * 0.035, y * 0.035, 85) * 0.05
+            warm = 0.50 * step(0.10, 0.13, g) + 0.28 * step(0.40, 0.44, g) + 0.14 * step(0.76, 0.82, g)
+        }
+        let (shade, dusk) = (soak(k.mood.shade), soak(k.mood.deep))
+        if k.lit.looks.len() > 0 {
+            // Under lamps a thing has the color it has by day, a little warmer; away from them, that of the night.
+            let g = 0.9 * sat(k.room[j] * 2.8 + warm * 0.9)
+            let by = k.lit.looks[t.stuff()]
+            let day_own = soak(if k.mesh.print[t.object.to_u64()] && by.wash.y < 0.30 { by.ink } else { by.wash }).mul(by.strong)
+            // Lamplight laid over blue would turn it green, and blue is one side of the ring.
+            let cool = 1.0 - 0.9 * step(0.0, 0.6, day_own.x - day_own.z)
+            own = own.lerp(day_own.add(soak(k.mood.lamp).mul(0.14 * cool)), g).add(back)
+            q = own.mul(0.72 + 0.24 * sat(half) + 0.26 * sat(deep)).add(shade.lerp(soak(k.lit.mood.shade), g).mul(half)).add(dusk.lerp(soak(k.lit.mood.deep), g).mul(deep)).add(soak(k.mood.lamp).mul((if k.mesh.house && role < PERSON { 0.32 } else { 0.10 }) * warm * cool)).mul(blot)
+        } else {
+            half = half * (1.0 - 0.8 * warm)
+            deep = deep * (1.0 - 0.8 * warm)
+            own = own.mul(1.0 - 0.8 * warm).add(back)
+            q = own.mul(0.72 + 0.24 * sat(half) + 0.26 * sat(deep)).add(shade.mul(half)).add(dusk.mul(deep)).add(soak(k.mood.lamp).mul(warm * 1.1)).mul(blot)
+        }
+    }
+    if s.pane != NO_PANE {
+        // What is seen through glass is paler and takes on its color.
+        let g = k.look(s.pane)
+        q = q.mul(0.62).add(soak(g.wash).mul(g.strong * 0.55))
+    }
+    .Some(q.lerp(soak(k.mood.smog), k.haze(s.deep)))
+}
+
+/// Whether the brush, which wanders a little, may meet an edge near this dot.
+fn Desk.near_rim(k: Desk, x: u64, y: u64) -> bool {
+    let e = k.e
+    if k.rim(y * e.w + x) { return true }
+    let own = k.ps.of[y * e.w + x]
+    let r = (3.4 * k.pen).to_u64()
+    for q in 0..8 {
+        let ax = if q == 0 || q == 1 || q == 2 { x + r } else if q == 3 || q == 4 || q == 5 { if x > r { x - r } else { 0 } } else { x }
+        let ay = if q == 0 || q == 3 || q == 6 { y + r } else if q == 1 || q == 4 || q == 7 { if y > r { y - r } else { 0 } } else { y }
+        if k.ps.of[umin(ay, e.h - 1) * e.w + umin(ax, e.w - 1)] != own { return true }
+    }
+    false
+}
+
+/// The sheet with its washes, at the size of the finished picture.
+/// `soft` is how many places are looked at in every dot at the edge of something; 1 is one, in its middle.
+pub fn lay_wash(k: Desk, tree: Tree, fine: u64, soft: u64) -> Vec<Dot> needs { std.tasks.Tasks } {
+    let e = k.e
+    let w = e.w / fine
+    let h = e.h / fine
+    let out = Vec.filled<Dot>(w * h, Dot {})
+    std.tasks.par_for_chunks_mut(mut out, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let px = i % w
+            let py = b * 4 + i / w
+            // The tooth of the paper keeps its size on the finished picture, whatever size the hand has.
+            let x = (f(px) + e.left / f(fine)) * 2.0
+            let y = (f(py) + e.top / f(fine)) * 2.0
+            let g = tooth(x, y)
+            let bare = paper(k.mood, x, y, g)
+            let grip = 1.0 - g * 0.32
+            let sum = V3 {}
+            let cover: f32 = 0.0
+            for q in 0..fine * fine {
+                let dx = px * fine + q % fine
+                let dy = py * fine + q / fine
+                let many: u64 = if soft > 1 && k.near_rim(dx, dy) { soft } else { 1 }
+                let part = 1.0 / f(many)
+                for r in 0..many {
+                    // Places spread evenly over the dot.
+                    let ox: f32 = if many == 1 { 0.5 } else { (f(r) + 0.5) * part }
+                    let oy: f32 = if many == 1 { 0.5 } else { let v = f(r) * 0.61803399 + 0.31; v - std.f32.floor(v) }
+                    let got = k.soaked(tree, many > 1, f(dx) + ox, f(dy) + oy)
+                    if got is .Some(d) {
+                        sum = sum.add(v3(std.f32.exp(-d.x * grip), std.f32.exp(-d.y * grip), std.f32.exp(-d.z * grip)).mul(part))
+                        cover += part
+                    } else if !k.clear { sum = sum.add(v3(part, part, part)) }
+                }
+            }
+            let one = 1.0 / f(fine * fine)
+            run[i] = Dot { c: bare.per(sum).mul(one), a: if k.clear { cover * one } else { 1.0 } }
+        }
+    })
+    out
+}

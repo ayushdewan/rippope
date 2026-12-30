@@ -1,0 +1,266 @@
+/// How dark every dot of a scene is: one sun with shadows, how much open sky each place sees, the wide lamps of a room, and at night whatever
+/// shines. Only the pen and the brush use it; no light is ever shown as such.
+/// `even_out` is adapted from gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world); the rest is new.
+namespace ink
+
+/// The light of a picture. `toward` points at the sun, or at night at the moon.
+@derive(Copy)
+pub struct Day {
+    pub toward: V3 = V3 { x: -0.50, y: -0.55, z: 0.67 }
+    pub sun: f32 = 0.86
+    pub sky: f32 = 0.50
+    /// How strong the wide lamps of the scene are; 0 leaves them out.
+    pub room: f32 = 0.0
+    /// Whether it is night, when a wide lamp lights only the room it is in.
+    pub dark: bool = false
+    /// How far around itself a place looks for things that darken it, as a length in the scene.
+    pub reach: f32 = 0.0
+    /// How many ways it looks, for every dot.
+    pub rays: u64 = 6
+    /// Size of the hand, see `Desk`.
+    pub pen: f32 = 1.0
+}
+/// What a lamp of strength 1 in a scene's list counts here, where a sun of 2.65 there is one of 0.86.
+const LAMP: f32 = 0.86 / 2.65
+/// How much of a lit room's light comes back from its walls.
+const BOUNCE: f32 = 0.34
+
+/// 0 dark to about 1 light, before anything is known about colors, evened out inside every patch. The second answer is the part of it that
+/// comes from the wide lamps, of which only those in `rows` are lit, or all if there are none; it is empty if they are left out.
+pub fn light_all(tree: Tree, m: Mesh, e: Eye, spots: [Spot], ps: Patches, lamps: [Lamp], rows: [f32], day: Day) -> (Vec<f32>, Vec<f32>) needs { std.tasks.Tasks } {
+    let blur = umax((3.0 * day.pen * (if day.room > 0.0 { 2.0 } else { 1.0 }) + 0.5).to_u64(), 1)
+    let out = sunlight(tree, m, e, spots, day)
+    if day.room <= 0.0 { return (even_out(out, ps.of, e.w, blur), []) }
+    let room = room_light(tree, m, e, spots, lamps, rows, day)
+    for i in 0..out.len() { out[i] = out[i] + room[i] }
+    (even_out(out, ps.of, e.w, blur), even_out(room, ps.of, e.w, blur))
+}
+
+/// How many of `rays` ways away from a surface at `p` run free for a length of `far`, and how many do not. The surface faces `n`, and `soft` where it is
+/// meant to look round.
+@inline
+fn look_around(tree: Tree, p: V3, n: V3, soft: V3, start: f32, far: f32, rays: u64, mut luck: Dice) -> (f32, f32) {
+    let open: f32 = 0.0
+    let shut: f32 = 0.0
+    for r in 0..rays {
+        let z = luck.sway(1.0)
+        let a = luck.roll() * TAU
+        let q = sqrt(1.0 - z * z)
+        let way = v3(q * cos(a), q * sin(a), z).go(soft, 1.001).norm()
+        if way.dot(n) > 0.0 { if tree.blocked(p, way, start, far) { shut += 1.0 } else { open += 1.0 } }
+    }
+    (open / f(rays), shut / f(rays))
+}
+
+fn sunlight(tree: Tree, m: Mesh, e: Eye, spots: [Spot], day: Day) -> Vec<f32> needs { std.tasks.Tasks } {
+    let out = Vec.filled<f32>(spots.len(), 1.0)
+    std.tasks.par_for_chunks_mut(mut out, e.w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 4 * e.w + i
+            let s = spots[at]
+            if s.deep < 0.0 { continue }
+            let (o, d) = e.ray(f(at % e.w) + 0.5, f(at / e.w) + 0.5)
+            let n = m.plain(s.face, d)
+            let dot = e.dot(s.deep)
+            let p = o.go(d, s.deep).go(n, dot * 0.6)
+            let luck = dice(at.to_u32())
+            let face = max(s.n.dot(day.toward), 0.0)
+            let lit: f32 = 0.0
+            // A crown is lit as a ball: its own facets throw no shadow on it.
+            let ball = m.clump(m.faces[s.face.to_u64()])
+            if face > 0.0 && (ball || n.dot(day.toward) > 0.0) && !tree.blocked(p, day.toward, if ball { day.reach * 0.22 } else { dot * 0.5 }, 1.0e5) { lit = face }
+            let (open, _) = look_around(tree, p, n, s.n, dot * 0.5, day.reach, day.rays, mut luck)
+            run[i] = day.sun * lit + day.sky * open * (0.62 + 0.38 * s.n.z)
+            // Light falls through leaves in patches as large as a bough.
+            if m.leafy[m.faces[s.face.to_u64()].stuff()] {
+                let (x, y) = ((f(at % e.w) + e.left) / day.pen, (f(at / e.w) + e.top) / day.pen)
+                run[i] = run[i] + noise2(x * 0.085, y * 0.085, 911) * 0.26 + noise2(x * 0.21, y * 0.21, 912) * 0.20
+            }
+        }
+    })
+    out
+}
+
+/// Light from one wide lamp, looked for at `rays` places spread over it.
+fn from_lamp(tree: Tree, l: Lamp, p: V3, n: V3, side: V3, dot: f32, rays: u64, mut luck: Dice) -> f32 {
+    let across = v3(-l.way.y, l.way.x, 0.0).norm()
+    let down = l.way.cross(across)
+    let sum: f32 = 0.0
+    for r in 0..rays {
+        // One place in every strip of the lamp, so few rays are enough.
+        let u = (f(r) + luck.roll()) / f(rays) - 0.5
+        let q = l.at.go(across, u * l.size).go(down, luck.sway(0.11) * l.size)
+        let way = q.sub(p)
+        let far = way.len()
+        let to = way.mul(1.0 / far)
+        let face = n.dot(to)
+        let out = -l.way.dot(to)
+        if face <= 0.0 || side.dot(to) <= 0.0 || out <= 0.0 || tree.blocked(p, to, dot * 0.5, far) { continue }
+        sum += face * out / (far * far)
+    }
+    l.power * sum / (PI * f(rays))
+}
+
+/// Light from the wide lamps of the scene. By night a lamp lights only what lies straight before it: the rooms of a building cut open shine,
+/// but not the ground beside it.
+fn room_light(tree: Tree, m: Mesh, e: Eye, spots: [Spot], lamps: [Lamp], rows: [f32], day: Day) -> Vec<f32> needs { std.tasks.Tasks } {
+    let out = Vec.filled<f32>(spots.len(), 0.0)
+    std.tasks.par_for_chunks_mut(mut out, e.w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 4 * e.w + i
+            let s = spots[at]
+            if s.deep < 0.0 { continue }
+            let (o, d) = e.ray(f(at % e.w) + 0.5, f(at / e.w) + 0.5)
+            let n = m.plain(s.face, d)
+            let dot = e.dot(s.deep)
+            let p = o.go(d, s.deep).go(n, dot * 0.6)
+            let luck = dice(at.to_u32() ^ 0x3c6ef372)
+            let near: f32 = 0.0
+            let within: f32 = 0.0
+            for j in 0..lamps.len() {
+                let l = lamps[j]
+                let on = rows.len() == 0
+                for q in rows { if q.to_u64() == j { on = true } }
+                if l.kind != "AREA" || !on { continue }
+                let share: f32 = 1.0
+                if day.dark {
+                    let off = abs(p.sub(l.at).dot(v3(-l.way.y, l.way.x, 0.0).norm()))
+                    share = 1.0 - step(l.size * 0.5 - 0.1, l.size * 0.5 + 0.15, off)
+                }
+                within = max(within, share)
+                if share > 0.0 { near += share * from_lamp(tree, l, p, s.n, n, dot, day.rays, mut luck) }
+            }
+            if day.dark && within > 0.0 {
+                // Walls and ceilings around a lit room throw some of the light back into it; the open sky does not.
+                let (_, shut) = look_around(tree, p, n, s.n, dot * 0.5, 14.0, day.rays, mut luck)
+                near += within * shut * BOUNCE
+            }
+            run[i] = day.room * LAMP * near
+        }
+    })
+    out
+}
+
+/// Evens out the grain of the light inside every patch. Hard edges of shadows stay.
+pub fn even_out(a: Vec<f32>, of: [u32], w: u64, r: u64) -> Vec<f32> needs { std.tasks.Tasks } {
+    let cur = a.clone()
+    let h = a.len() / w
+    for pass in 0..2 {
+        let next = Vec.filled<f32>(a.len(), 1.0)
+        std.tasks.par_for_chunks_mut(mut next, w * 4, { b, mut run =>
+            for i in 0..run.len() {
+                let x = i % w
+                let y = b * 4 + i / w
+                let at = y * w + x
+                let own = of[at]
+                if own == 0 { continue }
+                let here = cur[at]
+                let sum: f32 = 0.0
+                let n: f32 = 0.0
+                for q in 0..2 * r + 1 {
+                    let ax = if pass == 0 { x + q } else { x + r }
+                    let ay = if pass == 0 { y + r } else { y + q }
+                    if ax < r || ay < r || ax - r >= w || ay - r >= h { continue }
+                    let j = (ay - r) * w + ax - r
+                    if of[j] != own { continue }
+                    let d = cur[j] - here
+                    let k = 1.0 / (1.0 + 24.0 * d * d)
+                    sum += cur[j] * k
+                    n += k
+                }
+                run[i] = sum / n
+            }
+        })
+        cur = next
+    }
+    cur
+}
+
+/// What shines at night, and how far each lamp reaches. `drop` shortens distances up and down, so that a lamp on a post still lights the
+/// street at its foot; in a room it is 1.
+pub struct Lamps { pub at: Vec<V3>, pub reach: f32, pub drop: f32 }
+
+/// Finds the lamps: every solid that shines by its material is one, and so is what belongs to an object marked in `shine`. The windows of objects
+/// marked in `windows` and one window pane of six are lit too, without lighting anything.
+pub fn kindle(mut m: Mesh, stuffs: [Stuff], looks: [Look], reach: f32, drop: f32, shine: [bool], windows: [bool]) -> Lamps {
+    let count = m.solids()
+    let mid = Vec.filled<V3>(count, V3 {})
+    let much = Vec.filled<f32>(count, 0.0)
+    for i in 0..m.faces.len() {
+        let t = m.faces[i]
+        if m.mist[t.stuff()] { continue }
+        let part = m.parts[i].to_u64()
+        let own = shine[t.object.to_u64()]
+        let pane = stuffs[t.stuff()].name.starts_with("Fab_pane") && hash(m.parts[i]) % 6 == 0
+        // Only upright windows: roof lights would drown everything.
+        let window = windows[t.object.to_u64()] && abs(m.plain(i.to_u32(), V3 { z: 1.0 }).z) <= 0.35
+        if own || pane || window { m.lamp[i] = true }
+        if !own && looks[t.stuff()].lay != Lay.Glow { continue }
+        let a = m.verts[t.a.to_u64()]
+        let b = m.verts[t.b.to_u64()]
+        let c = m.verts[t.c.to_u64()]
+        let area = b.sub(a).cross(c.sub(a)).len()
+        mid[part] = mid[part].add(a.add(b).add(c).mul(area / 3.0))
+        much[part] = much[part] + area
+    }
+    let at: Vec<V3> = []
+    for i in 0..count { if much[i] > 0.0 { at.push(mid[i].mul(1.0 / much[i])) } }
+    Lamps { at, reach, drop }
+}
+
+/// How much lamplight falls on every dot, 0 to 1. In a house cut open the lamps are few, and each is asked for its shadow.
+pub fn lamplight(l: Lamps, tree: Tree, m: Mesh, e: Eye, spots: [Spot]) -> Vec<f32> needs { std.tasks.Tasks } {
+    // Lamps by squares of the ground, each as wide as a lamp reaches.
+    let low = v2(1.0e9, 1.0e9)
+    let high = v2(-1.0e9, -1.0e9)
+    for p in l.at { low = v2(min(low.x, p.x), min(low.y, p.y)); high = v2(max(high.x, p.x), max(high.y, p.y)) }
+    let out = Vec.filled<f32>(spots.len(), 0.0)
+    if l.at.len() == 0 { return out }
+    let nx = ((high.x - low.x) / l.reach).to_u64() + 1
+    let ny = ((high.y - low.y) / l.reach).to_u64() + 1
+    let first = Vec.filled<u32>(nx * ny + 1, 0)
+    let cell = Vec.with_capacity<u64>(l.at.len())
+    for p in l.at {
+        let c = umin(((p.y - low.y) / l.reach).to_u64(), ny - 1) * nx + umin(((p.x - low.x) / l.reach).to_u64(), nx - 1)
+        cell.push(c)
+        first[c + 1] = first[c + 1] + 1
+    }
+    for c in 0..nx * ny { first[c + 1] = first[c + 1] + first[c] }
+    let fill = first.clone()
+    let order = Vec.filled<V3>(l.at.len(), V3 {})
+    for i in 0..l.at.len() { let c = cell[i]; order[fill[c].to_u64()] = l.at[i]; fill[c] = fill[c] + 1 }
+    std.tasks.par_for_chunks_mut(mut out, e.w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * e.w + i
+            let s = spots[at]
+            if s.deep < 0.0 { continue }
+            let p = e.at(f(at % e.w) + 0.5, f(at / e.w) + 0.5, s.deep)
+            if m.house { p = p.go(s.n, e.dot(s.deep)) }
+            let gx = (p.x - low.x) / l.reach + 1.0
+            let gy = (p.y - low.y) / l.reach + 1.0
+            if gx < 0.0 || gy < 0.0 { continue }
+            let sum: f32 = 0.0
+            // One is added so that the square before the first is not below zero.
+            let (cx, cy) = (gx.to_u64(), gy.to_u64())
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    let (x, y) = (cx + dx, cy + dy)
+                    if x < 2 || y < 2 || x - 2 >= nx || y - 2 >= ny { continue }
+                    let c = (y - 2) * nx + x - 2
+                    for q in first[c].to_u64()..first[c + 1].to_u64() {
+                        let way = order[q].sub(p)
+                        let far = v3(way.x, way.y, way.z * l.drop).len()
+                        if far >= l.reach { continue }
+                        let k = 1.0 - far / l.reach
+                        let to = way.norm()
+                        // A lamp's own shade does not count as something in between.
+                        let hidden = m.house && far > 0.35 && tree.blocked(p, to, e.dot(s.deep), far - 0.30)
+                        sum += k * k * (0.35 + 0.65 * max(to.dot(s.n), 0.0)) * if hidden { 0.25 } else { 1.0 }
+                    }
+                }
+            }
+            run[i] = sat(sum * 1.5)
+        }
+    })
+    out
+}

@@ -1,0 +1,124 @@
+/// From gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world), without the placements and the noise in space.
+namespace ink
+
+@repr(C) @derive(Copy)
+pub struct V3 { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+
+@derive(Copy)
+pub struct V2 { pub x: f32 = 0.0, pub y: f32 = 0.0 }
+
+@inline(always) pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline(always) pub fn v2(x: f32, y: f32) -> V2 { V2 { x, y } }
+
+@inline(always) pub fn V3.add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline(always) pub fn V3.sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline(always) pub fn V3.mul(a: V3, s: f32) -> V3 { V3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+@inline(always) pub fn V3.per(a: V3, b: V3) -> V3 { V3 { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z } }
+/// `a + b * s`
+@inline(always) pub fn V3.go(a: V3, b: V3, s: f32) -> V3 { V3 { x: a.x + b.x * s, y: a.y + b.y * s, z: a.z + b.z * s } }
+@inline(always) pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline(always) pub fn V3.cross(a: V3, b: V3) -> V3 {
+    V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+@inline(always) pub fn V3.len(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+@inline(always) pub fn V3.norm(a: V3) -> V3 { a.mul(1.0 / std.f32.max(a.len(), 0.000000000001)) }
+@inline(always) pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 { a.go(b.sub(a), t) }
+
+@inline(always) pub fn V2.add(a: V2, b: V2) -> V2 { V2 { x: a.x + b.x, y: a.y + b.y } }
+@inline(always) pub fn V2.sub(a: V2, b: V2) -> V2 { V2 { x: a.x - b.x, y: a.y - b.y } }
+@inline(always) pub fn V2.mul(a: V2, s: f32) -> V2 { V2 { x: a.x * s, y: a.y * s } }
+@inline(always) pub fn V2.dot(a: V2, b: V2) -> f32 { a.x * b.x + a.y * b.y }
+@inline(always) pub fn V2.len(a: V2) -> f32 { std.f32.sqrt(a.x * a.x + a.y * a.y) }
+@inline(always) pub fn V2.norm(a: V2) -> V2 { a.mul(1.0 / std.f32.max(a.len(), 0.000000000001)) }
+@inline(always) pub fn V2.lerp(a: V2, b: V2, t: f32) -> V2 { V2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+@inline(always) pub fn sat(x: f32) -> f32 { std.f32.min(std.f32.max(x, 0.0), 1.0) }
+@inline(always) pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+/// 0 below `a`, 1 above `b`, eased between. `a` may be the larger one, which turns it round.
+@inline(always) pub fn step(a: f32, b: f32, x: f32) -> f32 {
+    let t = sat((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+@inline(always) pub fn abs(x: f32) -> f32 { std.f32.max(x, -x) }
+@inline(always) pub fn min(a: f32, b: f32) -> f32 { std.f32.min(a, b) }
+@inline(always) pub fn max(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
+@inline(always) pub fn sin(x: f32) -> f32 { std.f32.sin(x) }
+@inline(always) pub fn cos(x: f32) -> f32 { std.f32.cos(x) }
+@inline(always) pub fn sqrt(x: f32) -> f32 { std.f32.sqrt(max(x, 0.0)) }
+@inline(always) pub fn f(n: u64) -> f32 { n.to_f32() }
+pub const PI: f32 = 3.14159265
+pub const TAU: f32 = 6.2831853
+
+
+/// Mixes the bits of a number until neighbors look unrelated.
+@overflow(wrap) @inline
+pub fn hash(n: u32) -> u32 {
+    let h = n * 0x9E3779B1
+    h = (h ^ (h >> 15)) * 0x85EBCA77
+    h = (h ^ (h >> 13)) * 0xC2B2AE3D
+    h ^ (h >> 16)
+}
+@overflow(wrap) @inline
+pub fn hash2(a: u32, b: u32) -> u32 { hash(a * 0x27D4EB2F ^ hash(b)) }
+@overflow(wrap) @inline
+pub fn hash3(a: u32, b: u32, c: u32) -> u32 { hash2(hash2(a, b), c) }
+/// A number in 0..1 out of a hash.
+@inline(always) pub fn unit(h: u32) -> f32 { h.to_f32() * 0.00000000023283064 }
+/// A number in -1..1 out of a hash.
+@inline(always) pub fn sway(h: u32) -> f32 { unit(h) * 2.0 - 1.0 }
+/// Whole part as a wrapped number, so it can feed `hash` below zero too.
+@inline(always) pub fn cell(x: f32) -> u32 { std.f32.floor(x + 1048576.0).to_u32() }
+
+/// A run of chance that always comes out the same for the same seed.
+pub struct Dice { pub s: u32 }
+pub fn dice(seed: u32) -> Dice { Dice { s: hash(seed ^ 0x5bd1e995) } }
+@overflow(wrap)
+pub fn Dice.roll(mut d: Dice) -> f32 {
+    d.s = d.s * 1664525 + 1013904223
+    unit(hash(d.s))
+}
+pub fn Dice.span(mut d: Dice, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * d.roll() }
+pub fn Dice.sway(mut d: Dice, amount: f32) -> f32 { (d.roll() * 2.0 - 1.0) * amount }
+pub fn Dice.seed(mut d: Dice) -> u32 { let _ = d.roll(); hash(d.s) }
+
+@inline(always) priv fn ease(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+
+/// Smooth noise on a plane, about -1..1.
+pub fn noise2(x: f32, y: f32, seed: u32) -> f32 {
+    let xf = std.f32.floor(x)
+    let yf = std.f32.floor(y)
+    let ix = cell(xf)
+    let iy = cell(yf)
+    let fx = x - xf
+    let fy = y - yf
+    let u = ease(fx)
+    let v = ease(fy)
+    let a = grad2(ix, iy, seed, fx, fy)
+    let b = grad2(ix + 1, iy, seed, fx - 1.0, fy)
+    let c = grad2(ix, iy + 1, seed, fx, fy - 1.0)
+    let d = grad2(ix + 1, iy + 1, seed, fx - 1.0, fy - 1.0)
+    mix(mix(a, b, u), mix(c, d, u), v) * 1.5
+}
+@overflow(wrap) @inline(always)
+priv fn grad2(ix: u32, iy: u32, seed: u32, x: f32, y: f32) -> f32 {
+    let h = hash((ix * 0x27D4EB2F) ^ (iy * 0x165667B1) ^ seed)
+    let a = (h & 0xffff).to_f32() * (1.0 / 32768.0) - 1.0
+    let b = (h >> 16).to_f32() * (1.0 / 32768.0) - 1.0
+    a * x + b * y
+}
+
+
+/// Layered noise: big shapes with smaller ones riding on them.
+pub fn cloud2(x: f32, y: f32, seed: u32, layers: u64) -> f32 {
+    let sum: f32 = 0.0
+    let amp: f32 = 0.5
+    let k: f32 = 1.0
+    for i in 0..layers {
+        sum += amp * noise2(x * k, y * k, seed + i.to_u32())
+        amp = amp * 0.5
+        k = k * 2.03
+    }
+    sum
+}
+@inline(always) pub fn umin(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+@inline(always) pub fn umax(a: u64, b: u64) -> u64 { if a > b { a } else { b } }

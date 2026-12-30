@@ -1,0 +1,288 @@
+/// Small marks that a model does not have but a drawing does: slates, slabs, ripples, leaves, bricks and pebbles, and faces on people.
+namespace ink
+
+/// What a surface is laid with, drawn here and there: set 3 runs along slates, bricks, slabs and ripples, set 4 across slates and slabs.
+fn Desk.course(k: Desk, i: u64, set: u64) -> Lie {
+    let none = Lie { x: 1.0, y: 0.0, pitch: 1.0, id: 0 }
+    let p = k.ps.list[i]
+    let t = k.mesh.faces[p.face.to_u64()]
+    let lk = k.look(p.face)
+    let u = k.pen
+    if i == 0 || k.mesh.quiet[t.object.to_u64()] || k.mesh.clump(t) || p.words > 0.10 || lk.lay == Lay.Glow || lk.lay == Lay.Grass || p.wide < 26.0 * u { return none }
+    let id = hash3(i.to_u32(), set.to_u32(), 19) | 1
+    if lk.lay == Lay.Water { return if set == 3 { Lie { x: 1.0, y: 0.0, pitch: 11.0 * u, id } } else { none } }
+    let n = p.n
+    let mid = k.e.at(p.cx, p.cy, p.deep)
+    if n.z > 0.95 {
+        // Slabs keep their size on the ground, so they shrink with distance.
+        let slab = k.e.dot(26.0) * 26.0 * u
+        return if set == 3 { Lie { x: 1.0, y: 0.0, pitch: 1.0, id, c: v3(0.0, 1.0 / slab, 0.0), mid: v3(0.0, 0.0, 0.0), flat: true } } else { Lie { x: 0.0, y: 1.0, pitch: 1.0, id, c: v3(0.62 / slab, 0.0, 0.0), mid: v3(0.0, 0.0, 0.0), flat: true } }
+    }
+    if t.round() || p.bent > 0.012 { return none }
+    let tu = v3(-n.y, n.x, 0.0).norm()
+    let tv = n.cross(tu)
+    if n.z > 0.20 { return if set == 3 { k.along(mid, tu, tv, p.deep, 8.5 * u, id) ?? none } else { k.along(mid, tv, tu, p.deep, 11.0 * u, id) ?? none } }
+    // Brick, told by its color.
+    if set == 3 && p.wide > 34.0 * u && k.mesh.brick[t.stuff()] { return k.along(mid, tu, v3(0.0, 0.0, 1.0), p.deep, 6.5 * u, id) ?? none }
+    none
+}
+
+/// Draws those lines in short pieces, few of them, so that they hint at the surface instead of ruling it.
+fn draw_marks(k: Desk, ways: [Way], set: u64) -> Drawing {
+    let w = k.e.w
+    let u = k.pen
+    let trails = follow(ways, w, k.e.h, 0.10)
+    let out = Drawing.new()
+    let d = dice(5200 + set.to_u32())
+    let dabs: Vec<Dab> = []
+    for run in trails.runs {
+        let from = run.0.to_u64()
+        let n = run.1.to_u64()
+        let mid = trails.pts[from + n / 2]
+        let at = umin(mid.y.to_u64(), k.e.h - 1) * w + umin(mid.x.to_u64(), w - 1)
+        let s = k.spots[at]
+        if s.deep < 0.0 { continue }
+        let p = k.ps.list[k.ps.of[at].to_u64()]
+        let lk = k.looks[k.mesh.faces[s.face.to_u64()].stuff()]
+        let water = lk.lay == Lay.Water
+        let ground = p.n.z > 0.95
+        let faint = 1.0 - k.haze(s.deep)
+        let press = d.span(0.75, 1.25)
+        let seed = d.seed()
+        // How much of a line is drawn, and how long the pieces are.
+        let much: f32 = if water { 0.20 } else if ground { 0.17 } else if p.n.z > 0.20 { if set == 3 { 0.10 } else { 0.30 } } else { 0.22 }
+        let long: f32 = if water { 0.020 } else if ground { 0.022 } else if set == 3 { 0.026 } else { 0.075 }
+        dabs.clear()
+        let hop = umax((4.0 * u).to_u64(), 2)
+        let i: u64 = 0
+        while i < n {
+            let q = trails.pts[from + i]
+            // Pieces gather in places and leave others bare.
+            let crowd = noise2((q.x + k.e.left) * 0.006 / u, (q.y + k.e.top) * 0.009 / u, 640) * 0.55
+            let gate = noise2(f(i) * long / u, 1.5, seed) + crowd * if water { 1.2 } else { 1.0 }
+            if gate > much + 0.12 * (1.0 / k.hand.marks - 1.0) + 0.18 {
+                let fat = step(0.0, 0.25, gate - much - 0.18)
+                dabs.push(Dab { x: q.x, y: q.y, w: u * press * (if water { 0.7 + 1.7 * fat } else { 0.62 + 0.45 * fat }) })
+            } else { mark(mut out, mut dabs, stuff_ink(k, s.face), mut d, faint * if water { 0.75 } else { 0.62 }) }
+            i += hop
+        }
+        mark(mut out, mut dabs, stuff_ink(k, s.face), mut d, faint * if water { 0.75 } else { 0.62 })
+    }
+    out
+}
+fn stuff_ink(k: Desk, face: u32) -> u32 { k.mesh.faces[face.to_u64()].stuff().to_u32() }
+
+fn mark(mut out: Drawing, mut dabs: Vec<Dab>, ink: u32, mut d: Dice, faint: f32) {
+    let n = dabs.len()
+    if n >= 2 {
+        dabs[0] = Dab { w: dabs[0].w * 0.5, ..dabs[0] }
+        dabs[n - 1] = Dab { w: dabs[n - 1].w * 0.4, ..dabs[n - 1] }
+        out.stroke(dabs, ink, d.span(0.7, 1.0) * faint, false)
+    }
+    dabs.clear()
+}
+
+
+/// Curls for leaves, thick in the shade of a crown and rare in the light, and a tuft of grass now and then.
+fn scribble(k: Desk) -> Drawing {
+    let out = Drawing.new()
+    let d = dice(8111)
+    let dabs: Vec<Dab> = []
+    let u = k.pen
+    let e = k.e
+    let hop = 11.0 * u
+    for iy in 0..(f(e.h) / hop).to_u64() {
+        for ix in 0..(f(e.w) / hop).to_u64() {
+            // Every place rolls as often as the next, so that one crown never changes another.
+            let x = (f(ix) + d.roll()) * hop
+            let y = (f(iy) + d.roll()) * hop
+            let luck = d.roll()
+            let lean = d.sway(0.7)
+            let big = d.span(0.75, 1.3)
+            let at = e.dot_at(x, y)
+            let s = k.spots[at]
+            if s.deep < 0.0 { continue }
+            let t = k.mesh.faces[s.face.to_u64()]
+            if !k.mesh.leafy[t.stuff()] || s.pane != NO_PANE { continue }
+            let p = k.ps.list[k.ps.of[at].to_u64()]
+            let faint = (1.0 - k.haze(s.deep)) * 0.85
+            dabs.clear()
+            if s.n.z > 0.95 {
+                if luck > 0.045 * k.hand.marks || p.wide < 40.0 * u { continue }
+                for q in 0..3 {
+                    let c = f(q) - 1.0
+                    dabs.clear()
+                    dabs.push(Dab { x: x + c * 3.2 * u, y, w: 1.1 * u })
+                    dabs.push(Dab { x: x + c * 4.6 * u + lean * u, y: y - (5.0 - abs(c) * 1.5) * big * u, w: 0.6 * u })
+                    out.stroke(dabs, t.stuff().to_u32(), faint, false)
+                }
+                continue
+            }
+            if p.wide < 16.0 * u || luck > (if k.noon[at] < 0.55 { 0.62 } else { 0.16 }) * k.hand.marks { continue }
+            // Two small bows, open below.
+            let (c, z) = (cos(lean), sin(lean))
+            for q in 0..9 {
+                let v = f(q) / 8.0 * 2.0 - 1.0
+                let px = v * 4.4 * big * u
+                let py = -abs(sin(v * PI)) * 2.6 * big * u
+                dabs.push(Dab { x: x + px * c - py * z, y: y + px * z + py * c, w: u * (0.6 + 0.7 * (1.0 - v * v)) })
+            }
+            // It stays on its crown.
+            let (a, b) = (dabs[0], dabs[8])
+            if k.ps.of[e.dot_at(a.x, a.y)] != k.ps.of[at] || k.ps.of[e.dot_at(b.x, b.y)] != k.ps.of[at] { continue }
+            out.stroke(dabs, t.stuff().to_u32(), faint, false)
+        }
+    }
+    out
+}
+
+/// Short level strokes and a few pebbles strewn over ground that lies open to the light, where shading leaves the sheet empty.
+/// `earth` says for every material whether it is such ground.
+pub fn strew(k: Desk, earth: [bool]) -> Drawing {
+    let out = Drawing.new()
+    let d = dice(515)
+    let u = k.pen * k.hand.open
+    let e = k.e
+    let wide = 46.0 * u
+    let high = 15.0 * u
+    let dabs: Vec<Dab> = []
+    for row in 0..(f(e.h) / high).to_u64() {
+        for col in 0..(f(e.w) / wide).to_u64() {
+            let x = (f(col) + d.roll()) * wide
+            let y = (f(row) + d.roll()) * high
+            let long = d.span(9.0, 40.0) * u
+            let thick = d.span(0.9, 1.7) * k.pen * k.hand.bold
+            let odd = d.roll()
+            let seed = d.seed()
+            let at = e.dot_at(x, y)
+            let s = k.spots[at]
+            if s.deep < 0.0 { continue }
+            let stuff = k.mesh.faces[s.face.to_u64()].stuff()
+            if !earth[stuff] || k.noon[at] < 0.62 || s.n.dot(e.ahead) > -0.6 { continue }
+            // They gather in drifts, with bare ground between.
+            if noise2(x * 0.006 / u, y * 0.022 / u, 516) + noise2(x * 0.02 / u, y * 0.05 / u, 517) * 0.5 < 0.10 { continue }
+            let own = k.ps.of[at]
+            dabs.clear()
+            let pebble = odd < 0.05
+            let steps: u64 = if pebble { 9 } else { 6 }
+            for i in 0..steps {
+                let t = f(i) / f(steps - 1)
+                let p = if pebble {
+                    let a = t * 6.1 + odd * 60.0
+                    let r = (3.0 + 40.0 * odd) * u
+                    v2(x + cos(a) * r * 1.35, y + sin(a) * r * 0.8)
+                } else { v2(x + t * long, y + noise2(t * 1.6, 0.5, seed) * 3.0 * u) }
+                let q = e.dot_at(p.x, p.y)
+                if k.ps.of[q] != own || k.noon[q] < 0.55 { break }
+                dabs.push(Dab { x: p.x, y: p.y, w: thick })
+            }
+            let n = dabs.len()
+            if n < 4 { continue }
+            dabs[0] = Dab { w: thick * 0.6, ..dabs[0] }
+            dabs[n - 1] = Dab { w: thick * 0.3, ..dabs[n - 1] }
+            out.stroke(dabs, stuff.to_u32(), d.span(0.7, 0.92) * (1.0 - k.haze(s.deep)), false)
+        }
+    }
+    out
+}
+
+/// Two eyes with their brows, a nose and a mouth, as far as they can be seen.
+pub fn faces(k: Desk, list: [Head]) -> Drawing {
+    let out = Drawing.new()
+    let d = dice(616)
+    let e = k.e
+    let dabs: Vec<Dab> = []
+    for h in list {
+        let side = v3(-h.way.y, h.way.x, 0.0)
+        let size = h.wide / e.dot(h.mid.sub(e.o).dot(e.ahead))
+        let calm = d.span(0.8, 1.2)
+        // From and to across the face and up it, and how thick, all as shares of half a head.
+        let lines: [(f32, f32, f32, f32, f32); 6] = [
+            (-0.36, 0.10, -0.36, -0.03, 0.15), (0.36, 0.10, 0.36, -0.03, 0.15),
+            (-0.56, 0.33, -0.22, 0.36 * calm, 0.065), (0.22, 0.36 * calm, 0.56, 0.33, 0.065),
+            (0.03, 0.02, 0.10, -0.24, 0.075), (-0.20, -0.50, 0.20, -0.50 + 0.05 * calm, 0.085)]
+        for q in 0..6 {
+            let (a0, b0, a1, b1, thick) = lines[q]
+            dabs.clear()
+            for i in 0..4 {
+                let t = f(i) / 3.0
+                let n = h.way.go(side, mix(a0, a1, t)).go(v3(0.0, 0.0, 1.0), mix(b0, b1, t)).norm()
+                if n.dot(e.ahead) > -0.12 { break }
+                let p = e.sheet(h.mid.add(v3(n.x * h.wide, n.y * h.wide, n.z * h.high)))
+                if p.x < 1.0 || p.y < 1.0 || p.x > f(e.w) - 1.0 || p.y > f(e.h) - 1.0 { break }
+                let at = e.dot_at(p.x, p.y)
+                if k.role_at(at) != h.who || k.spots[at].deep < 0.0 || !k.mesh.skin[k.mesh.faces[k.spots[at].face.to_u64()].stuff()] { break }
+                dabs.push(Dab { x: p.x, y: p.y, w: thick * size * (if q >= 2 && i == 3 { 0.5 } else { 1.0 }) })
+            }
+            if dabs.len() < 3 { continue }
+            let at = e.dot_at(dabs[0].x, dabs[0].y)
+            let ink = if q < 2 { k.edge_ink() } else { k.mesh.faces[k.spots[at].face.to_u64()].stuff().to_u32() }
+            out.stroke(dabs, ink, 0.92, false)
+        }
+    }
+    out
+}
+
+/// How high a course of bricks is in a house cut open. The pattern comes again after so many of them, which is one bay of Red Hook: the game
+/// lays its bays end to end.
+const COURSE: f32 = 0.1
+const AGAIN: u64 = 34
+
+/// A few bricks of a wall, here and there: the lower edge of each and sometimes a joint. `which` says what is brick.
+pub fn bricks(k: Desk, which: [bool]) -> Drawing {
+    let high = COURSE
+    let out = Drawing.new()
+    let e = k.e
+    let long = high * 2.6
+    let seen = Map.new<u64, bool>()
+    let dabs: Vec<Dab> = []
+    let deep: f32 = 0.0
+    for s in k.spots { if s.deep > deep { deep = s.deep } }
+    let hop = max(high / e.dot(deep) * 0.5, 2.0)
+    for row in 0..(f(e.h) / hop).to_u64() {
+        for col in 0..(f(e.w) / hop).to_u64() {
+            let x = (f(col) + 0.5) * hop
+            let y = (f(row) + 0.5) * hop
+            let at = e.dot_at(x, y)
+            let s = k.spots[at]
+            if s.deep < 0.0 || !which[k.mesh.faces[s.face.to_u64()].stuff()] || k.mesh.faces[s.face.to_u64()].round() || abs(s.n.z) > 0.3 { continue }
+            let role = k.role_at(at)
+            if role == EMPTY || role >= PERSON { continue }
+            let own = k.ps.of[at]
+            if k.ps.list[own.to_u64()].wide < high / e.dot(s.deep) * 0.9 { continue }
+            let p = e.at(f((at % e.w)) + 0.5, f(at / e.w) + 0.5, s.deep)
+            let t = v3(-s.n.y, s.n.x, 0.0).norm()
+            let u = p.dot(t)
+            let course = std.f32.floor(p.z / high + 0.001)
+            let lie = (course + 100000.0).to_u64()
+            let shift_: f32 = if lie % 2 == 0 { 0.0 } else { 0.5 }
+            let place = std.f32.floor(u / long + shift_)
+            let id = hash3((lie % AGAIN).to_u32(), (place + 100000.0).to_u32(), own)
+            let key = (lie << 40) ^ ((place + 100000.0).to_u64() << 20) ^ own.to_u64()
+            if seen.contains(key) { continue }
+            seen.insert(key, true)
+            // They gather in patches; most of the wall is left to the brush and the shading.
+            let turn = f(lie % AGAIN) / f(AGAIN) * TAU
+            if noise2(u * 0.9 + 40.0, sin(turn) * 1.7 + cos(turn) * 0.6, 77) < -0.10 || unit(id) < 0.22 { continue }
+            let u0 = (place - shift_ + 0.08) * long
+            let u1 = (place - shift_ + 0.92) * long
+            let z0 = (course + 0.12) * high
+            let z1 = (course + 0.88) * high
+            let thick = k.pen * k.hand.bold * (1.3 + 0.8 * unit(hash(id))) * if role == BACK { 0.8 } else { 1.0 }
+            let ink = k.mesh.faces[s.face.to_u64()].stuff().to_u32()
+            for part in 0..2 {
+                if part == 1 && unit(hash(id ^ 5)) > 0.55 { continue }
+                dabs.clear()
+                for i in 0..5 {
+                    let g = f(i) / 4.0
+                    let w = if part == 0 { p.go(t, mix(u0, u1, g) - u).go(v3(0.0, 0.0, 1.0), z0 - p.z) } else { p.go(t, u1 - u).go(v3(0.0, 0.0, 1.0), mix(z0, z1, g) - p.z) }
+                    let c = e.sheet(w)
+                    if c.x < 1.0 || c.y < 1.0 || c.x > f(e.w) - 1.0 || c.y > f(e.h) - 1.0 || k.ps.of[e.dot_at(c.x, c.y)] != own { if dabs.len() == 0 { continue } else { break } }
+                    dabs.push(Dab { x: c.x, y: c.y + sway(hash(id + i.to_u32())) * 0.5 * k.pen, w: thick * if i == 0 || i == 4 { 0.6 } else { 1.0 } })
+                }
+                if dabs.len() >= 3 { out.stroke(dabs, ink, 0.80, false) }
+            }
+        }
+    }
+    out
+}

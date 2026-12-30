@@ -1,0 +1,121 @@
+/// A house cut open: who the people in it are, and what is the back of its rooms. People are small and are what one looks for, so the
+/// pen goes round them firmly and leaves their insides alone; the back of a room steps away behind them.
+namespace ink
+
+/// What a dot of a cut-open house belongs to: 0 nothing special, 1 the back of a room, 2 a room that stands empty, from 3 on a person each.
+pub const BACK: u32 = 1
+pub const EMPTY: u32 = 2
+pub const PERSON: u32 = 3
+
+/// Where the rooms of a house are. Without any, only its people are looked for.
+pub struct Room {
+    /// The inside of the house: from left to right and from bottom to top.
+    pub x0: f32 = 0.0, pub z0: f32 = 0.0, pub x1: f32 = 0.0, pub z1: f32 = 0.0
+    /// What lies beyond this is the back.
+    pub back: f32 = 0.0
+    /// Rooms below this height stand empty: other sheets are laid over them.
+    pub empty: f32 = -1.0e9
+    /// Before this is the cut itself, the ends of floors and walls, which is drawn.
+    pub front: f32 = 0.0
+    /// From where to where, left to right, the rooms are empty.
+    pub e0: f32 = 0.0, pub e1: f32 = 0.0
+}
+
+@derive(Copy)
+struct Box { lo: V3, hi: V3 }
+
+/// A head: its middle, half its width and height, which way it looks, and whose it is.
+@derive(Copy)
+pub struct Head { pub mid: V3, pub wide: f32, pub high: f32, pub way: V3, pub who: u32 }
+
+/// For every solid the person it is part of, counted from PERSON, or 0; and the heads that have a face.
+pub struct People { pub who: Vec<u32>, pub heads: Vec<Head> }
+
+/// Finds the people: a round thing of skin as large as a head is one, and so is what hangs together with it within a person's reach.
+/// `tall` is how tall they are; 0 finds none.
+pub fn people(m: Mesh, tall: f32) -> People {
+    let count = m.solids()
+    let who = Vec.filled<u32>(count, 0)
+    let heads: Vec<Head> = []
+    if tall <= 0.0 { return People { who, heads } }
+    let boxes = Vec.filled<Box>(count, Box { lo: v3(1.0e9, 1.0e9, 1.0e9), hi: v3(-1.0e9, -1.0e9, -1.0e9) })
+    let skin = Vec.filled<bool>(count, false)
+    for i in 0..m.faces.len() {
+        let t = m.faces[i]
+        let p = m.parts[i].to_u64()
+        let b = boxes[p]
+        for q in [t.a, t.b, t.c] {
+            let v = m.verts[q.to_u64()]
+            b = Box { lo: v3(min(b.lo.x, v.x), min(b.lo.y, v.y), min(b.lo.z, v.z)), hi: v3(max(b.hi.x, v.x), max(b.hi.y, v.y), max(b.hi.z, v.z)) }
+        }
+        boxes[p] = b
+        if t.round() && m.skin[t.stuff()] { skin[p] = true }
+    }
+    let next: u32 = PERSON
+    for h in 0..count {
+        if !skin[h] { continue }
+        let head = boxes[h]
+        let wide = head.hi.z - head.lo.z
+        if wide < tall * 0.11 || wide > tall * 0.24 { continue }
+        let mid = head.lo.lerp(head.hi, 0.5)
+        let hands = V3 {}
+        let found: f32 = 0.0
+        who[h] = next
+        // Outward from the head, from solid to solid, as far as an arm or a skirt reaches.
+        let open: Vec<u64> = [h]
+        let at: u64 = 0
+        while at < open.len() {
+            let a = boxes[open[at]]
+            at += 1
+            for q in 0..count {
+                if who[q] != 0 { continue }
+                let b = boxes[q]
+                let g = tall * 0.02
+                if b.lo.x > a.hi.x + g || b.hi.x < a.lo.x - g || b.lo.y > a.hi.y + g || b.hi.y < a.lo.y - g || b.lo.z > a.hi.z + g || b.hi.z < a.lo.z - g { continue }
+                let c = b.lo.lerp(b.hi, 0.5)
+                let r = tall * 0.34
+                if abs(c.x - mid.x) > r || abs(c.y - mid.y) > r || b.lo.z < head.hi.z - tall * 1.02 || b.hi.z > head.hi.z + tall * 0.2 { continue }
+                if b.hi.x - b.lo.x > tall * 0.42 || b.hi.y - b.lo.y > tall * 0.42 || b.hi.z - b.lo.z > tall * 0.75 { continue }
+                who[q] = next
+                open.push(q)
+                if skin[q] && b.hi.z - b.lo.z < tall * 0.11 { hands = hands.add(c); found += 1.0 }
+            }
+        }
+        // A person looks where the hands are.
+        if found > 0.0 {
+            let way = hands.mul(1.0 / found).sub(mid)
+            way = v3(way.x, way.y, 0.0)
+            if way.len() >= tall * 0.02 { heads.push(Head { mid, wide: (head.hi.x - head.lo.x) * 0.5, high: wide * 0.5, way: way.norm(), who: next }) }
+        }
+        next += 1
+    }
+    People { who, heads }
+}
+
+/// What every dot is. Objects marked in `keep` are drawn even where rooms are empty.
+pub fn roles(r: Room, who: [u32], keep: [bool], m: Mesh, e: Eye, spots: [Spot]) -> Vec<u32> needs { std.tasks.Tasks } {
+    let out = Vec.filled<u32>(spots.len(), 0)
+    std.tasks.par_for_chunks_mut(mut out, e.w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * e.w + i
+            let s = spots[at]
+            if s.deep < 0.0 { continue }
+            let own = who[m.parts[s.face.to_u64()].to_u64()]
+            if own != 0 { run[i] = own; continue }
+            let p = e.at(f(at % e.w) + 0.5, f(at / e.w) + 0.5, s.deep)
+            let inside = p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1
+            let bare = p.z < r.empty && p.y > r.front && p.x > r.e0 && p.x < r.e1
+            run[i] = if inside && bare { if keep[m.faces[s.face.to_u64()].object.to_u64()] { 0 } else { EMPTY } } else if inside && p.y > r.back { BACK } else { 0 }
+        }
+    })
+    out
+}
+
+/// At night people stand in the light, wherever they are.
+pub fn light_people(mut light: [f32], mut room: [f32], role: [u32]) {
+    for i in 0..role.len() {
+        if role[i] < PERSON { continue }
+        light[i] = max(light[i], 0.60)
+        if room.len() > 0 { room[i] = max(room[i], 0.24) }
+    }
+}

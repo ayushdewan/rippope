@@ -1,0 +1,209 @@
+/// Reads a model of the city: its triangles, what they belong to, what they are made of, and the cameras that look at it.
+/// tools/blender/export_ink.py writes the folder. mesh.bin is little-endian: "INK1", the numbers of points and triangles, points as
+/// three f32, triangles as five u32 (three points, object, material with bit 31 for round). The rest are tables with one header line.
+/// Blender's axes are kept, so z points up.
+namespace ink
+
+/// A triangle: its corners, the object it belongs to and its material.
+@derive(Copy)
+pub struct Face { pub a: u32, pub b: u32, pub c: u32, pub object: u32, pub mat: u32 }
+/// Set in `Face.mat` where the shape is meant to look round.
+const ROUND: u32 = 0x80000000
+@inline(always) pub fn Face.stuff(q: Face) -> u64 { (q.mat & 0x7fffffff).to_u64() }
+@inline(always) pub fn Face.round(q: Face) -> bool { q.mat & ROUND != 0 }
+
+pub struct Mesh {
+    pub verts: Vec<V3>
+    pub faces: Vec<Face>
+    /// Facing at every corner of round shapes.
+    pub bends: Vec<V3>
+    /// For every triangle, the solid it is part of.
+    pub parts: Vec<u32>
+    /// For every object, whether it is too fine for the pen and left to the brush.
+    pub quiet: Vec<bool>
+    /// For every object, whether it is lettering, which the brush writes in the ink of its material.
+    pub print: Vec<bool>
+    /// For every material, whether one sees through it, and whether it is only a sheet of mist.
+    pub sheer: Vec<bool>
+    pub mist: Vec<bool>
+    /// For every material, whether it is the green of leaves: facets are not to be seen on those.
+    pub leafy: Vec<bool>
+    /// For every material, whether it is smoke or steam, whose round puffs are to run together.
+    pub puffy: Vec<bool>
+    /// For every material, whether it has the red of brick.
+    pub brick: Vec<bool>
+    /// For every material, whether it is skin.
+    pub skin: Vec<bool>
+    /// For every object, 0 or the number of the landmark it is part of, see `stand_out`.
+    pub star: Vec<u32>
+    /// Whether there are any landmarks.
+    pub starry: bool
+    /// For every triangle, whether it shines although its material does not say so.
+    pub lamp: Vec<bool>
+    /// Whether this is a house cut open, seen from close by, see room.blood.
+    pub house: bool
+}
+
+pub struct Thing { pub name: str, pub home: str }
+/// `row` is the palette's row for one object of this material alone, if it has one.
+pub struct Stuff { pub name: str, pub row: str, pub base: V3, pub shine: V3, pub alpha: f32 }
+pub struct Lamp { pub kind: str, pub at: V3, pub way: V3, pub tint: V3, pub power: f32, pub size: f32 }
+
+/// A camera as it was written down, for a picture of `w` by `h`.
+pub struct Shot { pub name: str, pub flat: bool, pub w: u64, pub h: u64, pub place: Vec<f32>, pub clip: Vec<f32> }
+
+pub struct Scene { pub mesh: Mesh, pub things: Vec<Thing>, pub stuffs: Vec<Stuff>, pub lamps: Vec<Lamp>, pub shots: Vec<Shot> }
+
+@inline(always)
+fn u32_at(b: [u8], at: u64) -> u32 { b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24) }
+
+pub enum Trouble { Bad { why: str } }
+
+fn read_mesh(path: str) -> Mesh needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let b = std.sys.Fs.read(path)?
+    if b.len() < 12 || b[0] != 73 || b[1] != 78 || b[2] != 75 || b[3] != 49 { fail Trouble.Bad { why: "$path does not begin with INK1" } }
+    let nv = u32_at(b, 4).to_u64()
+    let nf = u32_at(b, 8).to_u64()
+    if b.len() != 12 + nv * 12 + nf * 20 { fail Trouble.Bad { why: "$path should hold $nv corners and $nf triangles but is ${b.len()} bytes long" } }
+    let verts = Vec.with_capacity<V3>(nv)
+    for i in 0..nv {
+        let q = 12 + i * 12
+        verts.push(v3(std.f32.from_bits(u32_at(b, q)), std.f32.from_bits(u32_at(b, q + 4)), std.f32.from_bits(u32_at(b, q + 8))))
+    }
+    let faces = Vec.with_capacity<Face>(nf)
+    let from = 12 + nv * 12
+    for i in 0..nf {
+        let q = from + i * 20
+        faces.push(Face { a: u32_at(b, q), b: u32_at(b, q + 4), c: u32_at(b, q + 8), object: u32_at(b, q + 12), mat: u32_at(b, q + 16) })
+    }
+    Mesh { verts, faces, bends: Vec.filled<V3>(nv, V3 {}), parts: [], quiet: [], print: [], sheer: [], mist: [], leafy: [], puffy: [], brick: [], skin: [], star: [], starry: false, lamp: [], house: false }
+}
+
+/// Round shapes face, at each corner, the way their triangles there do on average.
+fn Mesh.bend(mut m: Mesh) {
+    for i in 0..m.faces.len() {
+        let t = m.faces[i]
+        if m.leafy[t.stuff()] { t.mat = t.mat | ROUND; m.faces[i] = t }
+        if !t.round() { continue }
+        let a = m.verts[t.a.to_u64()]
+        let n = m.verts[t.b.to_u64()].sub(a).cross(m.verts[t.c.to_u64()].sub(a))
+        for k in [t.a, t.b, t.c] { m.bends[k.to_u64()] = m.bends[k.to_u64()].add(n) }
+    }
+    for i in 0..m.bends.len() { m.bends[i] = m.bends[i].norm() }
+}
+
+pub fn number(s: str) -> f32 { std.num.parse_f32(s.trim()) ?? 0.0 }
+fn count(s: str) -> u64 { std.num.parse_u64(s.trim()) ?? 0 }
+
+/// The cells of a table, without its head line.
+pub fn rows(path: str) -> Vec<Vec<str>> needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.Malformed { .. } => { fail Trouble.Bad { why: "$path is not text" } }, _ => ? }
+    let out: Vec<Vec<str>> = []
+    let first = true
+    for line in text.lines() {
+        if first { first = false; continue }
+        if line.trim().len() > 0 { out.push(line.split("\t")) }
+    }
+    out
+}
+fn v3_at(r: Vec<str>, i: u64) -> V3 { v3(number(r[i]), number(r[i + 1]), number(r[i + 2])) }
+
+/// `leaves` says whether green things may be trees. Even then a green box is a board and stays one.
+pub fn read_scene(dir: str, leaves: bool) -> Scene needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let things: Vec<Thing> = []
+    for r in rows("$dir/objects.tsv")? { things.push(Thing { name: r[1].clone(), home: if r.len() > 2 { r[2].clone() } else { "" } }) }
+    let stuffs: Vec<Stuff> = []
+    for r in rows("$dir/materials.tsv")? { stuffs.push(Stuff { name: r[1].clone(), row: "", base: v3_at(r, 2), shine: v3_at(r, 5), alpha: if r.len() > 10 { number(r[10]) } else { 1.0 } }) }
+    let lamps: Vec<Lamp> = []
+    for r in rows("$dir/lights.tsv")? { lamps.push(Lamp { kind: r[0].clone(), at: v3_at(r, 1), way: v3_at(r, 4), tint: v3_at(r, 7), power: number(r[10]), size: if r.len() > 11 { number(r[11]) } else { 0.0 } }) }
+    let shots: Vec<Shot> = []
+    for r in rows("$dir/views.tsv")? {
+        if r.len() < 36 { fail Trouble.Bad { why: "a row of views.tsv has ${r.len()} cells, not 36" } }
+        let place: Vec<f32> = []
+        let clip: Vec<f32> = []
+        for i in 0..16 { place.push(number(r[4 + i])); clip.push(number(r[20 + i])) }
+        shots.push(Shot { name: r[0].clone(), flat: r[1] == "ORTHO", w: count(r[2]), h: count(r[3]), place, clip })
+    }
+    let mesh = read_mesh("$dir/mesh.bin")?
+    if std.sys.Fs.exists("$dir/parts.bin")? {
+        let b = std.sys.Fs.read("$dir/parts.bin")?
+        if b.len() != mesh.faces.len() * 4 { fail Trouble.Bad { why: "$dir/parts.bin does not fit mesh.bin" } }
+        for i in 0..mesh.faces.len() { mesh.parts.push(u32_at(b, i * 4)) }
+    } else { for t in mesh.faces { mesh.parts.push(t.object) } }
+    mesh.lamp = Vec.filled<bool>(mesh.faces.len(), false)
+    for t in things { mesh.quiet.push(t.home.contains("NoInk")); mesh.star.push(0) }
+    for s in stuffs { mesh.sheer.push(s.alpha < 0.5); mesh.mist.push(s.name.contains("Veil"))
+        // No name says tree. Copper roofs are green too, but bluer.
+        let c = s.base
+        mesh.leafy.push(leaves && c.y > c.x * 1.08 && c.z < c.y * 0.66 && !s.name.contains("gas") && !s.name.contains("glass"))
+        mesh.brick.push(c.x > c.y * 1.9)
+        mesh.skin.push(s.name.contains("skin"))
+        mesh.puffy.push(s.name.contains("smoke") || s.name.contains("Smoke") || s.name.contains("steam") || s.name.contains("Steam")) }
+    mesh.boxes_apart(mut stuffs)
+    mesh.bend()
+    Scene { mesh, things, stuffs, lamps, shots }
+}
+
+/// Adds a second material that is like `old` but may be painted apart from it. Returns its number.
+fn Mesh.twin(mut m: Mesh, mut stuffs: Vec<Stuff>, old: u64, row: str, leafy: bool) -> u32 {
+    let q = stuffs[old]
+    stuffs.push(Stuff { name: q.name.clone(), row: row.clone(), base: q.base, shine: q.shine, alpha: q.alpha })
+    m.sheer.push(m.sheer[old])
+    m.mist.push(m.mist[old])
+    m.leafy.push(leafy)
+    m.puffy.push(m.puffy[old])
+    m.brick.push(m.brick[old])
+    m.skin.push(m.skin[old])
+    stuffs.len().to_u32() - 1
+}
+
+/// Gives every object named in `rows` (as `=object`) a material of its own, so that the palette can paint it apart from others of its kind.
+pub fn Scene.single_out(mut s: Scene, rows: Vec<str>) {
+    for i in 0..s.things.len() {
+        let row = "=${s.things[i].name}"
+        if !rows.contains(row) { continue }
+        let fresh: Vec<(u64, u32)> = []
+        for q in 0..s.mesh.faces.len() {
+            let t = s.mesh.faces[q]
+            if t.object.to_u64() != i { continue }
+            let old = t.stuff()
+            let own: u32 = 0
+            for p in fresh { if p.0 == old { own = p.1 } }
+            if own == 0 {
+                own = s.mesh.twin(mut s.stuffs, old, row, s.mesh.leafy[old])
+                fresh.push((old, own))
+            }
+            s.mesh.faces[q] = Face { mat: (t.mat & ROUND) | own, ..t }
+        }
+    }
+}
+
+/// Names the landmarks: objects whose name contains the same one of `names` belong together and get a heavier outer line.
+pub fn Scene.stand_out(mut s: Scene, names: [str]) {
+    s.mesh.starry = names.len() > 0
+    for i in 0..s.things.len() {
+        for h in 0..names.len() { if s.things[i].name.contains(names[h]) { s.mesh.star[i] = h.to_u32() + 1 } }
+    }
+}
+
+/// Gives green boxes a material of their own that is not leaves.
+fn Mesh.boxes_apart(mut m: Mesh, mut stuffs: Vec<Stuff>) {
+    let size = Vec.filled<u32>(m.solids(), 0)
+    for p in m.parts { size[p.to_u64()] = size[p.to_u64()] + 1 }
+    let known = stuffs.len()
+    let flat = Vec.filled<u32>(known, 0)
+    for i in 0..m.faces.len() {
+        let t = m.faces[i]
+        let k = t.stuff()
+        if k >= known || !m.leafy[k] || t.round() || size[m.parts[i].to_u64()] > 12 { continue }
+        if flat[k] == 0 { flat[k] = m.twin(mut stuffs, k, "", false) }
+        m.faces[i] = Face { mat: flat[k], ..t }
+    }
+}
+
+/// How many solids there are, counting from 0 to the highest number in use.
+pub fn Mesh.solids(m: Mesh) -> u64 {
+    let count: u64 = 0
+    for p in m.parts { count = umax(count, p.to_u64() + 1) }
+    count
+}

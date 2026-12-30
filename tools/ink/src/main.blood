@@ -1,0 +1,249 @@
+/// Draws one view of a scene.
+///
+///     ink SCENE_FOLDER VIEW PALETTE.tsv[,MORE.tsv] OUT.png [options]
+///
+/// Rows of a later palette replace those of an earlier one. Where an option takes names (A,B), it means whatever has one of them somewhere
+/// in its own name. README.md has the options of every picture.
+///
+/// What is drawn, and how large:
+///     --size 1         size of the finished picture: 2 is twice as wide, with the same drawing on it, sharper
+///     --fine 2         dots looked at for every dot of the picture, across; 1 is quicker and rougher
+///     --soft 1         places looked at in every dot at the edge of a wash; 8 gives edges without steps, and smoother light
+///     --part x,y,w,h   only this part of the picture, as fractions
+///     --clear          a cut-out: no paper where nothing stands
+///     --only A,B       draw only what is in these collections
+///     --hold A,B       what is in these collections is not drawn but still hides what is behind it
+///
+/// The hand:
+///     --pen 1          its size: larger draws fewer, heavier lines
+///     --open 1         space between the lines of shading
+///     --bold 1         weight of the contours
+///     --stray 1        how far the brush wanders off the line
+///     --vary 0.16      how much the shading of one wall may lean away from that of the next
+///     --stars A,B      objects that are landmarks: they have a heavy black outer line, and everything else the dark of its own color
+///     --crowd          people and carts have an outer line
+///     --marks 0        how much slate, brick, paving, ripple and grass is drawn on empty surfaces; 1 is right for the map
+///     --earth A,B      materials that are cut ground, strewn with a few strokes and pebbles where the light leaves it bare
+///     --print A,B      objects that are lettering: written in solid ink, and what they stand on is not shaded
+///     --people h       how tall people are: they are found by their heads, get one firm outline and little shading, and faces
+///     --brick A,B      materials of a house that are brick, of which some bricks are drawn
+///     --no-leaves      nothing here is a tree, whatever its color
+///     --haze a,b       distances between which things fade away
+///     --floor z        what lies level below this height is street and takes only half shade
+///
+/// A house cut open:
+///     --house x0,z0,x1,z1,y   its inside from left to right and bottom to top, and where the back of its rooms begins, which is drawn paler
+///     --empty z,y,x0,x1       from x0 to x1 the rooms below z get only a flat wash behind y, because other sheets will lie over them
+///     --keep A,B              objects that are drawn there all the same
+///
+/// The light. A night picture has the outlines that the sun gives the day's, so give both the same options apart from the palette and --night:
+///     --sun x,y,z      toward the sun, if not the one of the scene
+///     --room 0         light from the scene's own wide lamps, for a building cut open; 1 is as strong as they are. 0.7,1.1 is 0.7 by day and 1.1 by night
+///     --airy A,B       objects that throw no shadow: a roof that is only there to be seen
+///     --night          the sun is a weak moon, and lamps are lit
+///     --moon x,y,z     at night, toward the moon, if it is not where the sun was
+///     --glow r         at night, how far a lamp reaches, as a length in the scene
+///     --shine A,B      at night, objects that are lamps although their material does not say so, such as the face of a clock
+///     --windows A,B    at night, objects whose windows are lit
+///     --indoor 2,3     at night, the only wide lamps that are lit, as rows of lights.tsv counted from 0; they light only what is before them
+///     --lamplit P.tsv  at night, the palette of what the wide lamps light, which is the day's
+///
+/// For looking into a picture:
+///     --step NAME      show one step instead: lines, outlines, wash, light, tone, patches
+///     --ask x,y,x,y    only say what stands at these places, in dots of the picture at size 1
+namespace ink.main
+
+fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+
+/// The options that are followed by something, and those that are not.
+fn with_value() -> Vec<str> {
+    ["--size", "--fine", "--soft", "--part", "--only", "--hold", "--pen", "--open", "--bold", "--stray", "--vary", "--stars", "--marks", "--earth", "--print", "--people", "--brick", "--haze", "--floor",
+        "--house", "--empty", "--keep", "--sun", "--room", "--airy", "--moon", "--glow", "--shine", "--windows", "--indoor", "--lamplit", "--step", "--ask"]
+}
+fn alone() -> Vec<str> { ["--clear", "--crowd", "--no-leaves", "--night"] }
+
+/// A misspelled option would only show as a picture that is not quite right, so it is refused.
+fn check(args: [str]) fails { ink.Trouble } {
+    let i: u64 = 4
+    while i < args.len() {
+        if with_value().contains(args[i]) && i + 1 < args.len() { i += 2 } else if alone().contains(args[i]) { i += 1 } else { fail ink.Trouble.Bad { why: "what does ${args[i]} mean?" } }
+    }
+}
+
+fn option(args: [str], name: str) -> Option<str> {
+    for i in 4..args.len() { if args[i] == name && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
+    .None
+}
+fn amount(args: [str], name: str, usual: f32) -> f32 { if option(args, name) is .Some(s) { ink.number(s) } else { usual } }
+fn whole(args: [str], name: str, usual: f32) -> u64 { ink.umax(amount(args, name, usual).to_u64(), 1) }
+fn numbers(s: str) -> Vec<f32> { [ink.number(q) for q in s.split(",")] }
+fn names(args: [str], name: str) -> Vec<str> { if option(args, name) is .Some(s) { [q.clone() for q in s.split(",") if q.len() > 0] } else { [] } }
+fn way(args: [str], name: str, usual: ink.V3) -> ink.V3 { if option(args, name) is .Some(s) { let q = numbers(s); ink.v3(q[0], q[1], q[2]).norm() } else { usual } }
+fn any_in(s: str, parts: [str]) -> bool { for p in parts { if s.contains(p) { return true } }; false }
+
+/// For every object, and for every material, whether an option names it.
+fn things_in(args: [str], name: str, all: [ink.Thing]) -> Vec<bool> { let parts = names(args, name); let out: Vec<bool> = []; for t in all { out.push(any_in(t.name, parts)) }; out }
+fn stuffs_in(args: [str], name: str, all: [ink.Stuff]) -> Vec<bool> { let parts = names(args, name); let out: Vec<bool> = []; for s in all { out.push(any_in(s.name, parts)) }; out }
+
+fn plain_picture(a: [f32], w: u64, fine: u64) -> image.Image needs { std.tasks.Tasks } {
+    let ow = w / fine
+    let oh = a.len() / w / fine
+    let px: Vec<ink.Dot> = []
+    for i in 0..ow * oh { let v = a[(i / ow) * fine * w + (i % ow) * fine]; px.push(ink.Dot { c: ink.v3(v, v, v), a: 1.0 }) }
+    ink.picture(px, ow)
+}
+
+pub fn main() fails { std.sys.IoError, image.Error, ink.Trouble } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let t0 = std.perf.now_ns()
+        let args = std.os.args()
+        if args.len() < 4 { say("usage: ink SCENE_FOLDER VIEW PALETTE.tsv[,MORE.tsv] OUT.png [options]"); return }
+        check(args)?
+        let out = args[3]
+        let night = args.contains("--night")
+        let clear = args.contains("--clear")
+
+        let scene = ink.read_scene(args[0], !args.contains("--no-leaves"))?
+        scene.single_out(ink.single_rows(args[2])?)
+        scene.stand_out(names(args, "--stars"))
+        let palette = ink.read_palette(args[2], scene.stuffs)?
+        let m = scene.mesh
+        let found: Option<u64> = .None
+        for i in 0..scene.shots.len() { if scene.shots[i].name == args[1] { found = .Some(i) } }
+        let .Some(which) = found else { fail ink.Trouble.Bad { why: "${args[0]} has no view called ${args[1]}" } }
+        let shot = scene.shots[which]
+        // A larger picture is the same sheet, looked at more closely.
+        let large = whole(args, "--size", 1.0)
+        shot.w = shot.w * large
+        shot.h = shot.h * large
+        let fine = whole(args, "--fine", 2.0)
+        let soft = whole(args, "--soft", 1.0)
+        let part: [f32; 4] = [0.0, 0.0, 1.0, 1.0]
+        if option(args, "--part") is .Some(s) { let q = numbers(s); for i in 0..4 { part[i] = q[i] } }
+        let eye = shot.eye(ink.f(fine), part)
+        // A line is as wide on a picture as it would be on one 2880 dots across, unless asked otherwise.
+        let pen = amount(args, "--pen", 1.0) * ink.f(shot.w * fine) / 5760.0
+        let hand = ink.Hand { open: amount(args, "--open", 1.0), bold: amount(args, "--bold", 1.0), stray: amount(args, "--stray", 1.0), vary: amount(args, "--vary", 0.16), crowd: args.contains("--crowd"), marks: amount(args, "--marks", 0.0) }
+
+        let only = names(args, "--only")
+        let hold = names(args, "--hold")
+        let held: Vec<bool> = []
+        for t in scene.things { held.push(any_in(t.home, hold)) }
+        let airy = things_in(args, "--airy", scene.things)
+        m.print = things_in(args, "--print", scene.things)
+        for i in 0..m.print.len() { if m.print[i] { m.quiet[i] = true } }
+        let use_: Vec<u32> = []
+        let glass: Vec<u32> = []
+        let casts: Vec<u32> = []
+        for i in 0..m.faces.len() {
+            let t = m.faces[i]
+            let at = t.object.to_u64()
+            if m.mist[t.stuff()] || !(held[at] || only.len() == 0 || any_in(scene.things[at].home, only)) { continue }
+            if m.sheer[t.stuff()] { glass.push(i.to_u32()); continue }
+            use_.push(i.to_u32())
+            if !airy[at] { casts.push(i.to_u32()) }
+        }
+        if use_.len() == 0 { fail ink.Trouble.Bad { why: "nothing left to draw" } }
+        say("read ${m.faces.len()} triangles, ${use_.len()} in use, ${(std.perf.now_ns() - t0) / 1000000} ms")
+
+        let tree = ink.grow(m, use_)
+        let panes: Option<ink.Tree> = if glass.len() > 0 { .Some(ink.grow(m, glass)) } else { .None }
+        let shadows: Option<ink.Tree> = if casts.len() > 0 && casts.len() < use_.len() { .Some(ink.grow(m, casts)) } else { .None }
+        let caster = if shadows is .Some(q) { q } else { tree }
+        say("sorted, ${(std.perf.now_ns() - t0) / 1000000} ms")
+        let spots = ink.look_once(tree, panes, m, eye, held)
+        let sum: f32 = 0.0
+        let seen: u64 = 0
+        for i in 0..spots.len() { if i % 7 == 0 && spots[i].deep >= 0.0 { sum += spots[i].deep; seen += 1 } }
+        // How much of the scene a dot covers in the middle of the picture.
+        let dot = eye.dot(sum / ink.f(ink.umax(seen, 1)))
+        say("looked at ${eye.w} x ${eye.h} dots, ${(std.perf.now_ns() - t0) / 1000000} ms")
+
+        if option(args, "--ask") is .Some(s) {
+            let q = numbers(s)
+            for i in 0..q.len() / 2 {
+                let k = ink.f(large * fine)
+                let p = spots[eye.dot_at(q[i * 2] * k - eye.left, q[i * 2 + 1] * k - eye.top)]
+                if p.deep < 0.0 { say("${q[i * 2]} ${q[i * 2 + 1]} nothing"); continue }
+                let t = m.faces[p.face.to_u64()]
+                say("${q[i * 2]} ${q[i * 2 + 1]} ${scene.things[t.object.to_u64()].name} ${scene.stuffs[t.stuff()].name} part ${m.parts[p.face.to_u64()]}")
+            }
+            return
+        }
+        // Numbers are missing only where the option is.
+        let q = numbers(option(args, "--house") ?? "0,0,0,0,0")
+        let z = numbers(option(args, "--empty") ?? "-1000000,0,0,0")
+        m.house = option(args, "--house") is .Some(_)
+        let tall = amount(args, "--people", 0.0)
+        let folk = ink.people(m, tall)
+        let keep = things_in(args, "--keep", scene.things)
+        let role: Vec<u32> = if !m.house && tall <= 0.0 { [] } else {
+            ink.roles(ink.Room { x0: q[0], z0: q[1], x1: q[2], z1: q[3], back: q[4], empty: z[0], front: z[1], e0: z[2], e1: z[3] }, folk.who, keep, m, eye, spots)
+        }
+
+        let bs = ink.borders(m, spots, eye)
+        let ps = ink.patches(m, spots, bs, dot)
+        ink.thin_out(mut bs, m, ps, 5.0 * pen, hand.crowd, clear)
+        say("${ps.list.len()} patches, ${(std.perf.now_ns() - t0) / 1000000} ms")
+
+        let much = numbers(option(args, "--room") ?? "0")
+        let day = ink.Day { reach: dot * 240.0 * pen, pen, rays: if soft > 1 { 14 } else { 6 }, room: much[0] }
+        let most: f32 = 0.0
+        for l in scene.lamps { if l.kind == "SUN" && l.power > most { most = l.power; day.toward = l.way.mul(-1.0).norm() } }
+        day.toward = way(args, "--sun", day.toward)
+        let (light, room) = ink.light_all(caster, m, eye, spots, ps, scene.lamps, [], day)
+        let noon = light.clone()
+        let warm: Vec<f32> = []
+        if night {
+            day = ink.Day { toward: way(args, "--moon", day.toward), sun: 0.62, sky: 0.44, room: much[much.len() - 1], dark: true, ..day }
+            let rows: Vec<f32> = if option(args, "--indoor") is .Some(s) { numbers(s) } else { [] }
+            let moonlit = ink.light_all(caster, m, eye, spots, ps, scene.lamps, rows, day)
+            light = moonlit.0
+            room = moonlit.1
+            ink.light_people(mut light, mut room, role)
+            let shine = things_in(args, "--shine", scene.things)
+            let windows = things_in(args, "--windows", scene.things)
+            let lamps = ink.kindle(mut m, scene.stuffs, palette.looks, amount(args, "--glow", 1.0), if day.room > 0.0 { 1.0 } else { 0.45 }, shine, windows)
+            say("${lamps.at.len()} lamps")
+            warm = ink.lamplight(lamps, tree, m, eye, spots)
+        }
+        say("lit, ${(std.perf.now_ns() - t0) / 1000000} ms")
+        let tone = ink.tones(light, warm, role, spots, m, palette.looks)
+
+        let step = option(args, "--step") ?? ""
+        let shown: Vec<f32> = if step == "light" { light.clone() } else if step == "tone" { [1.0 - v for v in tone] } else if step == "patches" { [ink.unit(ink.hash(v)) for v in ps.of] } else { [] }
+        let done = if shown.len() > 0 { plain_picture(shown, eye.w, fine) } else {
+            let lit = ink.Palette { looks: [], mood: ink.Mood {} }
+            if night && option(args, "--lamplit") is .Some(s) { lit = ink.read_palette(s, scene.stuffs)? }
+            let haze: Vec<f32> = if option(args, "--haze") is .Some(s) { numbers(s) } else { [0.0, 0.0] }
+            let desk = ink.Desk { e: eye, mesh: m, spots, ps, tone, light, noon, warm, room, role, day, looks: palette.looks, mood: palette.mood, lit, pen, hand, near: haze[0], far: haze[1], floor: amount(args, "--floor", -1000.0), clear }
+            let lines = ink.Drawing.new()
+            let inks = desk.inks()
+            let ground = desk.mood.paper
+            if step == "outlines" {
+                lines.append(ink.outline(desk, ink.edges(bs)))
+                inks = Vec.filled<ink.V3>(inks.len(), ink.V3 {})
+                ground = ink.v3(1.0, 1.0, 1.0)
+            } else if step != "wash" {
+                lines.append(ink.hatch(desk))
+                lines.append(ink.strew(desk, stuffs_in(args, "--earth", scene.stuffs)))
+                let hatched = lines.strokes.len()
+                say("$hatched strokes of shading, ${(std.perf.now_ns() - t0) / 1000000} ms")
+                lines.append(ink.bricks(desk, stuffs_in(args, "--brick", scene.stuffs)))
+                let edge = ink.edges(bs)
+                lines.append(ink.outline(desk, edge))
+                lines.append(ink.faces(desk, folk.heads))
+                lines.append(ink.heighten(desk, edge))
+                say("${lines.strokes.len() - hatched} strokes of contour and white, ${(std.perf.now_ns() - t0) / 1000000} ms")
+            }
+            let bare = step == "lines" || step == "outlines"
+            let px = if bare { Vec.filled<ink.Dot>((eye.w / fine) * (eye.h / fine), ink.Dot { c: ground, a: 1.0 }) } else { ink.lay_wash(desk, tree, fine, soft) }
+            say("washed, ${(std.perf.now_ns() - t0) / 1000000} ms")
+            ink.ink_over(mut px, eye.w / fine, 1.0 / ink.f(fine), lines, inks)
+            ink.picture(px, eye.w / fine)
+        }
+        if clear { ink.spread(mut done, 8) }
+        std.sys.Fs.write(out, image.png_encode(done)?)?
+        say("$out, ${done.w} x ${done.h}, ${(std.perf.now_ns() - t0) / 1000000} ms")
+    }
+}

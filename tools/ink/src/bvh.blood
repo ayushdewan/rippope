@@ -1,0 +1,339 @@
+/// From gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world), changed to take an indexed mesh.
+namespace ink
+
+@derive(Copy)
+struct Node {
+    lx: simd<f32, 4>, ly: simd<f32, 4>, lz: simd<f32, 4>
+    hx: simd<f32, 4>, hy: simd<f32, 4>, hz: simd<f32, 4>
+    /// Child node, or a run of triangles: top bit set, then first * 8 + count. All ones is empty.
+    kid: [u32; 4]
+}
+
+pub struct Tree {
+    nodes: Vec<Node>
+    /// Corner and two edges per triangle, in leaf order.
+    face: Vec<f32>
+    pub which: Vec<u32>
+}
+
+@derive(Copy)
+pub struct Hit { pub t: f32, pub tri: u32, pub u: f32, pub v: f32 }
+
+const NONE: u32 = 0xffffffff
+const TWIG_END: u32 = 0x80000000
+
+@derive(Copy)
+struct Box3 { lo: V3, hi: V3 }
+fn Box3.empty() -> Box3 { Box3 { lo: v3(1.0e30, 1.0e30, 1.0e30), hi: v3(-1.0e30, -1.0e30, -1.0e30) } }
+@inline(always) fn Box3.join(a: Box3, b: Box3) -> Box3 {
+    Box3 {
+        lo: v3(min(a.lo.x, b.lo.x), min(a.lo.y, b.lo.y), min(a.lo.z, b.lo.z)),
+        hi: v3(max(a.hi.x, b.hi.x), max(a.hi.y, b.hi.y), max(a.hi.z, b.hi.z)),
+    }
+}
+@inline(always) fn Box3.skin(a: Box3) -> f32 {
+    let d = a.hi.sub(a.lo)
+    if d.x < 0.0 { 0.0 } else { d.x * d.y + d.y * d.z + d.z * d.x }
+}
+
+/// A node while the tree is still two-way.
+@derive(Copy)
+struct Fork { box_: Box3, left: u32, right: u32, first: u32, count: u32 }
+
+fn face_box(m: Mesh, q: Face) -> Box3 {
+    let a = m.verts[q.a.to_u64()]
+    let b = m.verts[q.b.to_u64()]
+    let c = m.verts[q.c.to_u64()]
+    Box3 { lo: a, hi: a }.join(Box3 { lo: b, hi: b }).join(Box3 { lo: c, hi: c })
+}
+
+const BINS: u64 = 16
+
+/// Where to cut a run of triangles, by the usual guess of what rays will cost. Returns the split point.
+fn cut(boxes: [Box3], mut order: [u32], all: Box3) -> u64 {
+    let n = order.len()
+    let lo = v3(1.0e30, 1.0e30, 1.0e30)
+    let hi = v3(-1.0e30, -1.0e30, -1.0e30)
+    for i in order {
+        let b = boxes[i.to_u64()]
+        let c = b.lo.add(b.hi).mul(0.5)
+        lo = v3(min(lo.x, c.x), min(lo.y, c.y), min(lo.z, c.z))
+        hi = v3(max(hi.x, c.x), max(hi.y, c.y), max(hi.z, c.z))
+    }
+    let span = hi.sub(lo)
+    let best: f32 = 1.0e30
+    let best_axis: u64 = 3
+    let best_bin: u64 = 0
+    for axis in 0..3 {
+        let w = if axis == 0 { span.x } else if axis == 1 { span.y } else { span.z }
+        if w < 0.0000001 { continue }
+        let from = if axis == 0 { lo.x } else if axis == 1 { lo.y } else { lo.z }
+        let k = f(BINS) * 0.9999 / w
+        let count: [u64; 16] = [0; 16]
+        let bin: [Box3; 16] = [Box3.empty(); 16]
+        for i in order {
+            let b = boxes[i.to_u64()]
+            let c = if axis == 0 { b.lo.x + b.hi.x } else if axis == 1 { b.lo.y + b.hi.y } else { b.lo.z + b.hi.z }
+            let q = ((c * 0.5 - from) * k).to_u64()
+            count[q] = count[q] + 1
+            bin[q] = bin[q].join(b)
+        }
+        let right: [f32; 16] = [0.0; 16]
+        let acc = Box3.empty()
+        let num: u64 = 0
+        for j in 0..BINS - 1 {
+            let q = BINS - 1 - j
+            acc = acc.join(bin[q])
+            num += count[q]
+            right[q] = acc.skin() * f(num)
+        }
+        acc = Box3.empty()
+        num = 0
+        for q in 0..BINS - 1 {
+            acc = acc.join(bin[q])
+            num += count[q]
+            if num == 0 || num == n { continue }
+            let cost = acc.skin() * f(num) + right[q + 1]
+            if cost < best { best = cost; best_axis = axis; best_bin = q }
+        }
+    }
+    if best_axis == 3 { return n / 2 }
+    if n <= 4 && best >= all.skin() * f(n) { return 0 }
+    let w = if best_axis == 0 { span.x } else if best_axis == 1 { span.y } else { span.z }
+    let from = if best_axis == 0 { lo.x } else if best_axis == 1 { lo.y } else { lo.z }
+    let k = f(BINS) * 0.9999 / w
+    let at: u64 = 0
+    for j in 0..n {
+        let i = order[j]
+        let b = boxes[i.to_u64()]
+        let c = if best_axis == 0 { b.lo.x + b.hi.x } else if best_axis == 1 { b.lo.y + b.hi.y } else { b.lo.z + b.hi.z }
+        if ((c * 0.5 - from) * k).to_u64() <= best_bin {
+            order[j] = order[at]
+            order[at] = i
+            at += 1
+        }
+    }
+    if at == 0 || at == n { n / 2 } else { at }
+}
+
+/// `use_` lists the triangles that go into the tree. There must be at least one.
+pub fn grow(m: Mesh, use_: [u32]) -> Tree {
+    let n = use_.len()
+    let boxes = Vec.with_capacity<Box3>(n)
+    let order = Vec.with_capacity<u32>(n)
+    for i in 0..n { boxes.push(face_box(m, m.faces[use_[i].to_u64()])); order.push(i.to_u32()) }
+    let forks = Vec.with_capacity<Fork>(n)
+    let todo: Vec<u32> = []
+    let whole = Box3.empty()
+    for b in boxes { whole = whole.join(b) }
+    forks.push(Fork { box_: whole, left: NONE, right: NONE, first: 0, count: n.to_u32() })
+    todo.push(0)
+    while (try todo.pop()).ok() is .Some(id) {
+        let node = forks[id.to_u64()]
+        if node.count <= 2 { continue }
+        let from = node.first.to_u64()
+        let to = from + node.count.to_u64()
+        let at = cut(boxes, mut order[from..to], node.box_)
+        if at == 0 { continue }
+        let a = Box3.empty()
+        for i in from..from + at { a = a.join(boxes[order[i].to_u64()]) }
+        let b = Box3.empty()
+        for i in from + at..to { b = b.join(boxes[order[i].to_u64()]) }
+        let l = forks.len().to_u32()
+        forks.push(Fork { box_: a, left: NONE, right: NONE, first: node.first, count: at.to_u32() })
+        forks.push(Fork { box_: b, left: NONE, right: NONE, first: node.first + at.to_u32(), count: node.count - at.to_u32() })
+        forks[id.to_u64()] = Fork { left: l, right: l + 1, ..node }
+        todo.push(l)
+        todo.push(l + 1)
+    }
+    let nodes: Vec<Node> = []
+    let _ = pack(forks, 0, mut nodes)
+    let face = Vec.with_capacity<f32>(n * 9)
+    for i in order {
+        let t = m.faces[use_[i.to_u64()].to_u64()]
+        let a = m.verts[t.a.to_u64()]
+        let e = m.verts[t.b.to_u64()].sub(a)
+        let g = m.verts[t.c.to_u64()].sub(a)
+        face.push(a.x); face.push(a.y); face.push(a.z)
+        face.push(e.x); face.push(e.y); face.push(e.z)
+        face.push(g.x); face.push(g.y); face.push(g.z)
+    }
+    for i in 0..n { order[i] = use_[order[i].to_u64()] }
+    Tree { nodes, face, which: order }
+}
+
+/// Folds the two-way tree into four-way nodes.
+fn pack(forks: [Fork], root: u32, mut nodes: Vec<Node>) -> u32 {
+    let kids: [u32; 4] = [root, NONE, NONE, NONE]
+    let n: u64 = 1
+    while n < 4 {
+        let pick: u64 = 9
+        let big: f32 = -1.0
+        for i in 0..n {
+            let k = forks[kids[i].to_u64()]
+            if k.left != NONE && k.box_.skin() > big { big = k.box_.skin(); pick = i }
+        }
+        if pick == 9 { break }
+        let k = forks[kids[pick].to_u64()]
+        kids[pick] = k.left
+        kids[n] = k.right
+        n += 1
+    }
+    let at = nodes.len()
+    let lx: [f32; 4] = [1.0e30; 4]
+    let ly: [f32; 4] = [1.0e30; 4]
+    let lz: [f32; 4] = [1.0e30; 4]
+    let hx: [f32; 4] = [-1.0e30; 4]
+    let hy: [f32; 4] = [-1.0e30; 4]
+    let hz: [f32; 4] = [-1.0e30; 4]
+    for i in 0..n {
+        let b = forks[kids[i].to_u64()].box_
+        lx[i] = b.lo.x
+        ly[i] = b.lo.y
+        lz[i] = b.lo.z
+        hx[i] = b.hi.x
+        hy[i] = b.hi.y
+        hz[i] = b.hi.z
+    }
+    nodes.push(Node {
+        lx: std.simd.f32x4.from_array(lx), ly: std.simd.f32x4.from_array(ly), lz: std.simd.f32x4.from_array(lz),
+        hx: std.simd.f32x4.from_array(hx), hy: std.simd.f32x4.from_array(hy), hz: std.simd.f32x4.from_array(hz),
+        kid: [NONE; 4],
+    })
+    for i in 0..n {
+        let k = forks[kids[i].to_u64()]
+        let link = if k.left == NONE { TWIG_END | (k.first * 8 + k.count) } else { pack(forks, kids[i], mut nodes) }
+        nodes[at].kid[i] = link
+    }
+    at.to_u32()
+}
+
+@inline(always) fn steady(x: f32) -> f32 { if abs(x) < 0.00000001 { 0.00000001 } else { x } }
+
+/// The first thing a ray meets before `far`, or `t` = -1.
+pub fn Tree.meet(tree: Tree, o: V3, d: V3, near: f32, far: f32) -> Hit {
+    let best = Hit { t: -1.0, tri: NONE, u: 0.0, v: 0.0 }
+    let end = far
+    let ix = 1.0 / steady(d.x)
+    let iy = 1.0 / steady(d.y)
+    let iz = 1.0 / steady(d.z)
+    let ox = std.simd.f32x4.splat(o.x)
+    let oy = std.simd.f32x4.splat(o.y)
+    let oz = std.simd.f32x4.splat(o.z)
+    let vx = std.simd.f32x4.splat(ix)
+    let vy = std.simd.f32x4.splat(iy)
+    let vz = std.simd.f32x4.splat(iz)
+    let stack: [u32; 96] = [0; 96]
+    let top: u64 = 1
+    while top > 0 {
+        top -= 1
+        let id = stack[top]
+        if id & TWIG_END != 0 {
+            let run = id & 0x7fffffff
+            let first = (run >> 3).to_u64()
+            for i in first..first + (run & 7).to_u64() {
+                let q = i * 9
+                let e = v3(tree.face[q + 3], tree.face[q + 4], tree.face[q + 5])
+                let g = v3(tree.face[q + 6], tree.face[q + 7], tree.face[q + 8])
+                let p = d.cross(g)
+                let det = e.dot(p)
+                if abs(det) < 0.0000000000001 { continue }
+                let inv = 1.0 / det
+                let s = o.sub(v3(tree.face[q], tree.face[q + 1], tree.face[q + 2]))
+                let u = s.dot(p) * inv
+                if u < 0.0 || u > 1.0 { continue }
+                let r = s.cross(e)
+                let v = d.dot(r) * inv
+                if v < 0.0 || u + v > 1.0 { continue }
+                let t = g.dot(r) * inv
+                if t > near && t < end { end = t; best = Hit { t, tri: tree.which[i], u, v } }
+            }
+            continue
+        }
+        let node = tree.nodes[id.to_u64()]
+        let ax = ((if ix >= 0.0 { node.lx } else { node.hx }) - ox) * vx
+        let ay = ((if iy >= 0.0 { node.ly } else { node.hy }) - oy) * vy
+        let az = ((if iz >= 0.0 { node.lz } else { node.hz }) - oz) * vz
+        let bx = ((if ix >= 0.0 { node.hx } else { node.lx }) - ox) * vx
+        let by = ((if iy >= 0.0 { node.hy } else { node.ly }) - oy) * vy
+        let bz = ((if iz >= 0.0 { node.hz } else { node.lz }) - oz) * vz
+        let enter = std.simd.f32x4.max(std.simd.f32x4.max(ax, ay), std.simd.f32x4.max(az, std.simd.f32x4.splat(near)))
+        let leave = std.simd.f32x4.min(std.simd.f32x4.min(bx, by), std.simd.f32x4.min(bz, std.simd.f32x4.splat(end)))
+        let mask = std.simd.boolx4.bitmask(enter <= leave)
+        if mask == 0 { continue }
+        let te = std.simd.f32x4.to_array(enter)
+        // Nearest child goes on top of the pile.
+        let base = top
+        let dist: [f32; 4] = [0.0; 4]
+        for i in 0..4 {
+            if mask & (1 << i.to_u32()) == 0 { continue }
+            let link = node.kid[i]
+            if link == NONE { continue }
+            let j = top
+            while j > base && dist[j - base - 1] < te[i] {
+                stack[j] = stack[j - 1]
+                dist[j - base] = dist[j - base - 1]
+                j -= 1
+            }
+            stack[j] = link
+            dist[j - base] = te[i]
+            top += 1
+        }
+    }
+    best
+}
+
+/// Whether anything stands between `o` and `far` along `d`.
+pub fn Tree.blocked(tree: Tree, o: V3, d: V3, near: f32, far: f32) -> bool {
+    let ix = 1.0 / steady(d.x)
+    let iy = 1.0 / steady(d.y)
+    let iz = 1.0 / steady(d.z)
+    let ox = std.simd.f32x4.splat(o.x)
+    let oy = std.simd.f32x4.splat(o.y)
+    let oz = std.simd.f32x4.splat(o.z)
+    let vx = std.simd.f32x4.splat(ix)
+    let vy = std.simd.f32x4.splat(iy)
+    let vz = std.simd.f32x4.splat(iz)
+    let stack: [u32; 96] = [0; 96]
+    let top: u64 = 1
+    while top > 0 {
+        top -= 1
+        let id = stack[top]
+        if id & TWIG_END != 0 {
+            let run = id & 0x7fffffff
+            let first = (run >> 3).to_u64()
+            for i in first..first + (run & 7).to_u64() {
+                let q = i * 9
+                let e = v3(tree.face[q + 3], tree.face[q + 4], tree.face[q + 5])
+                let g = v3(tree.face[q + 6], tree.face[q + 7], tree.face[q + 8])
+                let p = d.cross(g)
+                let det = e.dot(p)
+                if abs(det) < 0.0000000000001 { continue }
+                let inv = 1.0 / det
+                let s = o.sub(v3(tree.face[q], tree.face[q + 1], tree.face[q + 2]))
+                let u = s.dot(p) * inv
+                if u < 0.0 || u > 1.0 { continue }
+                let r = s.cross(e)
+                let v = d.dot(r) * inv
+                if v < 0.0 || u + v > 1.0 { continue }
+                let t = g.dot(r) * inv
+                if t > near && t < far { return true }
+            }
+            continue
+        }
+        let node = tree.nodes[id.to_u64()]
+        let ax = ((if ix >= 0.0 { node.lx } else { node.hx }) - ox) * vx
+        let ay = ((if iy >= 0.0 { node.ly } else { node.hy }) - oy) * vy
+        let az = ((if iz >= 0.0 { node.lz } else { node.hz }) - oz) * vz
+        let bx = ((if ix >= 0.0 { node.hx } else { node.lx }) - ox) * vx
+        let by = ((if iy >= 0.0 { node.hy } else { node.ly }) - oy) * vy
+        let bz = ((if iz >= 0.0 { node.hz } else { node.lz }) - oz) * vz
+        let enter = std.simd.f32x4.max(std.simd.f32x4.max(ax, ay), std.simd.f32x4.max(az, std.simd.f32x4.splat(near)))
+        let leave = std.simd.f32x4.min(std.simd.f32x4.min(bx, by), std.simd.f32x4.min(bz, std.simd.f32x4.splat(far)))
+        let mask = std.simd.boolx4.bitmask(enter <= leave)
+        for i in 0..4 {
+            if mask & (1 << i.to_u32()) != 0 && node.kid[i] != NONE { stack[top] = node.kid[i]; top += 1 }
+        }
+    }
+    false
+}

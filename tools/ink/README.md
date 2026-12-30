@@ -1,0 +1,78 @@
+# The city in ink and wash
+
+`ink` draws the city that the Blender scripts model by hand: pen lines, hatching and thin washes on paper, by day and by night. It reads
+exported geometry and a palette and writes a PNG. Blender is only needed to export the scenes, and nothing is ever painted over a render.
+
+## Drawing the pictures
+
+    B="/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python"
+    $B tools/blender/export_ink.py -- build/ink/scenes london redhook amphitheatre    # once, and after a model has changed
+    uv run --with pillow tools/ink/draw.py                                            # all of them, by day and by night
+    uv run --with pillow tools/ink/draw.py --large                                    # london_atlas again, twice as large
+
+`draw.py` builds the program if `build/ink/ink` is missing (`tools/ink/build.sh` builds it again after a change) and writes to
+`build/ink/pictures`, or to `--out`. The options of every picture are in its table `PICTURES`. The files have the names that the game
+loads from `resources/props`: `<name>.webp` for day and `<name>_night.webp` for night. Copying them there is up to you.
+
+| Picture | Scene | Pixels |
+|---|---|---|
+| `london_atlas` | `london` | 2880x1800, opaque; 5760x3600 with `--large` |
+| `cutaway_arena` | `amphitheatre` | 2048x1600 |
+| `cutaway_shell`, `cutaway_z0`, `cutaway_b01`, `cutaway_lift` | `redhook`, one collection each | 2048x1600, 2052x720, 2052x675, 360x720 |
+
+The largest took 35 seconds and 2 GB of memory on an M1 Pro. The same input gives the same picture, byte for byte.
+
+For a quick look, run the program itself; the options are explained at the top of `src/main.blood`. `--fine 1` is a draft, `--part x,y,w,h`
+draws a piece, `--step NAME` shows one step alone, and `--ask x,y` says which object stands at a place.
+
+    build/ink/ink build/ink/scenes/redhook cutaway_z0 tools/ink/palettes/inkwash.tsv,tools/ink/palettes/redhook_day.tsv out.png --clear --only RH_Floor_Z0 --hold RH_Shell
+
+## Checking them
+
+    uv run --with pillow --with numpy tools/ink_check.py cutaway_z0 build/ink/pictures/cutaway_z0.webp
+    uv run --with pillow --with numpy tools/ink_check.py cutaway_z0 build/ink/pictures/cutaway_z0.webp --night build/ink/pictures/cutaway_z0_night.webp
+
+The first says whether everything stands where the game expects it, the second whether day and night can fade into each other.
+
+## How it works
+
+No light is ever shown. It only decides where the pen and the brush go.
+
+1. `scene` reads the model, `bvh` sorts it, and `view` looks once through every dot of the sheet: how far, facing where, which triangle.
+2. `patches` divides the sheet into faces and finds the borders between them. What is too small for a line gets none.
+3. `light` works out how dark each dot is: sun or moon, sky, the lamps of rooms, and by night whatever shines. `room` finds the people and the
+   backs of rooms in a house cut open.
+4. `hatch` turns darkness into lines that lie on each surface and grow fatter in the shade (`strokes` follows them). `marks` adds slates,
+   bricks, pebbles, leaves and faces. `outline` draws the contours.
+5. `wash` lays the colors in thin glazes, and `ink` puts the lines on top.
+
+Day and night share their outlines, since the weight of a line always comes from the day's sun. So a night picture must be given the options
+of the day's; `--night`, `--moon`, `--glow`, `--windows`, `--shine`, `--indoor` and `--lamplit` only add to them. `draw.py` sees to that.
+
+## Palettes
+
+`palettes/inkwash.tsv` is the day and `inknight.tsv` the night, for every scene. The columns are the wash (sRGB), the ink (sRGB), how strong the
+wash is, how much of the shading is hatched, and the weight of the line. The wash is light let through onto the paper, so give it lighter than the
+color you want to see. A row is named after a material, or
+
+- `=<object>` for one object only, such as `=CM_BigBen_limestone`
+- `*` for whatever has no row
+- `@paper`, `@shade`, `@deep`, `@cross`, `@highlight`, `@back`, `@lamp`, `@smog` for the whole sheet, see `Mood` in `src/look.blood`
+
+`<scene>_day.tsv` and `<scene>_night.tsv` hold the rows that one scene has differently. The columns for hatching and line must be the same by
+day and by night, or lines show twice while one picture fades into the other.
+
+## Adding a picture
+
+1. Give `tools/blender/export_ink.py` the scene, or a view in an existing one, with the camera, size and crop of the picture it replaces.
+2. Add a row to `PICTURES` in `draw.py`. A cut-out needs `--clear`. For a layer, `--only` names its collections and `--hold` those that stand in
+   front of it but belong to another layer. Set `--pen` so that lines are as wide as in the layers it will lie on.
+3. For another building cut open, start from the options in `CUT`; `--house` and `--people` treat the backs of its rooms and its people.
+4. Draw it, look at it at full size, and only then change colors, in a `<scene>_day.tsv` and `<scene>_night.tsv` of its own.
+5. Run both checks.
+
+## Where it comes from
+
+The way of drawing, and part of the code, comes from [gothic-world](https://github.com/kevintngo/gothic-world) by Kevin Ngo, under the MIT license
+in `LICENSE-gothic-world`. Of the files in `src`, `geo`, `bvh` and `strokes` are nearly as they were there; `ink`, `hatch`, `outline` and `wash` are
+adapted; `patches`, `view` and `light` hold single pieces of it. Each says so in its first lines. `scene`, `look`, `main`, `marks` and `room` are new.

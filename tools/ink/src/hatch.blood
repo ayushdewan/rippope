@@ -1,0 +1,322 @@
+/// Turns darkness into pen lines. Every face gets lines that run with its shape; the darker it is, the fatter they grow, and
+/// shadows bring a second and third set laid across.
+/// From gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world). New here: faces seen in perspective, no lines where there is no room
+/// for them, and lines that grow pale far away.
+namespace ink
+
+/// How the hand works, which differs with how near the subject is.
+@derive(Copy)
+pub struct Hand {
+    /// How much wider apart the lines of shading are, and how much heavier the contours, than a hand of this size makes them.
+    pub open: f32, pub bold: f32
+    /// How far the brush wanders off the line, 1 as on a map.
+    pub stray: f32
+    /// How differently the walls of neighboring solids are shaded, as the most by which their lines may lean.
+    pub vary: f32
+    /// Whether people and carts have an outer line.
+    pub crowd: bool
+    /// How much slate, brick, paving and ripple is drawn on what would be empty; 0 none.
+    pub marks: f32
+}
+
+/// What every step of the drawing needs to know.
+pub struct Desk {
+    pub e: Eye
+    pub mesh: Mesh
+    pub spots: Vec<Spot>
+    pub ps: Patches
+    /// How dark the pen should make every dot, 0 bare paper to 1 solid ink, and how light it is there.
+    pub tone: Vec<f32>
+    pub light: Vec<f32>
+    /// The light that sets the weight of outlines. It is the day's even at night, so that both pictures have the same lines.
+    pub noon: Vec<f32>
+    pub hand: Hand
+    pub looks: Vec<Look>
+    pub mood: Mood
+    /// Size of the hand: 1 draws a line about 1.3 dots wide in a finished picture 2880 dots wide.
+    pub pen: f32
+    /// Between these distances things fade into the smog.
+    pub near: f32, pub far: f32
+    /// What lies level below this height is street.
+    pub floor: f32
+    pub day: Day
+    /// How much lamplight falls on every dot; empty by day.
+    pub warm: Vec<f32>
+    /// How much every dot is lit by the wide lamps of a room, and the palette of what they light at night, without looks if there is none.
+    pub room: Vec<f32>
+    pub lit: Palette
+    /// What every dot is in a house cut open, see room.blood; empty if there is none.
+    pub role: Vec<u32>
+    /// Whether the sheet is left out where nothing stands.
+    pub clear: bool
+}
+/// How much of the farthest things the smog takes.
+const SMOG: f32 = 0.72
+
+@inline pub fn Desk.haze(k: Desk, deep: f32) -> f32 { if k.far <= k.near { 0.0 } else { step(k.near, k.far, deep) * SMOG } }
+@inline pub fn Desk.look(k: Desk, face: u32) -> Look { k.looks[k.mesh.faces[face.to_u64()].stuff()] }
+@inline pub fn Desk.role_at(k: Desk, at: u64) -> u32 { if k.role.len() == 0 { 0 } else { k.role[at] } }
+/// Places in the table of inks: first one for every material, then these.
+pub fn Desk.cross_ink(k: Desk) -> u32 { k.looks.len().to_u32() }
+pub fn Desk.edge_ink(k: Desk) -> u32 { k.looks.len().to_u32() + 1 }
+pub fn Desk.white_ink(k: Desk) -> u32 { k.looks.len().to_u32() + 2 }
+/// For the edge of a dark thing that is laid over a dark ground.
+pub fn Desk.rim_ink(k: Desk) -> u32 { k.looks.len().to_u32() + 3 }
+pub fn Desk.inks(k: Desk) -> Vec<V3> {
+    let out: Vec<V3> = [l.ink for l in k.looks]
+    out.push(k.mood.cross)
+    out.push(k.mood.edge)
+    out.push(k.mood.white)
+    out.push(k.mood.smog)
+    out
+}
+
+/// How much of the darkness is the pen's.
+pub fn tones(light: [f32], warm: [f32], role: [u32], spots: [Spot], m: Mesh, looks: [Look]) -> Vec<f32> needs { std.tasks.Tasks } {
+    let out = Vec.filled<f32>(spots.len(), 0.0)
+    std.tasks.par_for_chunks_mut(mut out, 16384, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 16384 + i
+            if spots[at].deep < 0.0 { continue }
+            let lk = looks[m.faces[spots[at].face.to_u64()].stuff()]
+            if lk.lay == Lay.Glow || m.lamp[spots[at].face.to_u64()] { continue }
+            // Pale things need less ink than dark ones in the same light.
+            let d = 1.0 - sat(light[at] * mix(0.72, 1.12, lk.pale()))
+            d = std.f32.pow(d, 1.25) * lk.hatch
+            if role.len() > 0 {
+                if role[at] == EMPTY { continue }
+                // The back of a room is even and never black. People are left nearly bare.
+                if role[at] == BACK { d = 0.26 * lk.hatch + d * 0.42 } else if role[at] >= PERSON { d = d * 0.62 }
+            }
+            // Leave slivers of paper even in the blackest places, so the shapes stay readable.
+            run[i] = sat(d - 0.12 * step(0.6, 1.0, d)) * if warm.len() > 0 { 1.0 - 0.8 * warm[at] } else { 1.0 }
+        }
+    })
+    out
+}
+
+/// Splits a wanted darkness between the three sets of lines. Each answer is the share covered.
+@inline
+fn shares(d: f32, set: u64) -> f32 {
+    let c1 = step(0.42, 0.97, d) * 0.55
+    let c2 = step(0.70, 1.02, d) * 0.5
+    if set == 1 { return c1 }
+    if set == 2 { return c2 }
+    sat(1.0 - (1.0 - d) / ((1.0 - c1) * (1.0 - c2)))
+}
+
+/// How fat a stroke may grow, as a share of the space it has. Only what is black by nature is filled.
+@inline fn most(lk: Look) -> f32 { mix(0.66, 0.40, step(0.03, 0.22, lk.pale())) }
+@inline fn Desk.pitch(k: Desk, p: Patch) -> f32 { 9.2 * k.pen * k.hand.open * mix(0.66, 1.0, step(14.0, 110.0, p.size / k.pen)) }
+/// Streets, seen between the houses.
+@inline fn Desk.street(k: Desk, p: Patch) -> bool { p.n.z > 0.95 && k.mesh.verts[k.mesh.faces[p.face.to_u64()].a.to_u64()].z < k.floor && k.look(p.face).lay != Lay.Water }
+
+/// Which way the lines of a patch run on the sheet, and how far apart they are.
+@derive(Copy)
+struct Lie {
+    x: f32, y: f32, pitch: f32, id: u32
+    /// Lines that lie on the surface itself: they are counted along `c`, from `mid` on, and so run together with distance as its edges do.
+    c: V3 = V3 {}, mid: V3 = V3 {}, flat: bool = false
+}
+
+/// Lines along `t` on a surface at `mid`, counted along `c`, `pitch` dots apart where they are nearest to `mid`.
+fn Desk.along(k: Desk, mid: V3, t: V3, c: V3, deep: f32, pitch: f32, id: u32) -> Option<Lie> {
+    let reach = k.e.dot(deep) * 20.0
+    let a = k.e.sheet(mid)
+    let d = k.e.sheet(mid.go(t, reach)).sub(a)
+    let g = k.e.sheet(mid.go(c, reach)).sub(a)
+    // Seen almost end on, a direction means nothing.
+    if d.len() < 2.5 { return .None }
+    let q = d.norm()
+    let gap = abs(q.x * g.y - q.y * g.x) / reach
+    if gap * reach < 1.6 { return .None }
+    .Some(Lie { x: q.x, y: q.y, pitch, id, c: c.mul(gap / pitch), mid, flat: true })
+}
+
+/// Lines of shading that turn with the surface. Front walls are shaded downward, side walls along their length, roofs down the slope,
+/// and what crosses them leans within the same surface.
+fn Desk.lie(k: Desk, i: u64, set: u64) -> Lie {
+    let none = Lie { x: 1.0, y: 0.0, pitch: 1.0, id: 0 }
+    let p = k.ps.list[i]
+    let t = k.mesh.faces[p.face.to_u64()]
+    let lk = k.look(p.face)
+    if i == 0 || k.mesh.quiet[t.object.to_u64()] || k.mesh.clump(t) || lk.lay == Lay.Glow || lk.hatch <= 0.0 { return none }
+    if p.wide < 15.0 * k.pen || p.area < 220.0 * k.pen * k.pen || p.words > 0.10 || lk.lay == Lay.Water { return none }
+    let street = k.street(p)
+    // One set is enough for people and for the back of a room.
+    if set > 0 && (street || k.role_at(p.at.to_u64()) != 0) { return none }
+    let id = hash3(i.to_u32(), set.to_u32(), 7) | 1
+    let pitch = k.pitch(p) * (if street { 0.80 } else { 0.92 }) * if set == 0 { 1.0 } else { 0.95 }
+    let n = p.n
+    let mid = k.e.at(p.cx, p.cy, p.deep)
+    let jitter = sway(hash(id))
+    if set == 0 && k.mesh.house && (p.long > 2.4 || (p.long > 1.5 && t.round())) {
+        // Whatever is long is drawn along its length, like the grain of wood or the fold of a cloth. Strokes across would cut it in slices.
+        let a = jitter * 0.05
+        return Lie { x: p.along.x * cos(a) - p.along.y * sin(a), y: p.along.x * sin(a) + p.along.y * cos(a), pitch, id }
+    }
+    let level = abs(n.z) > 0.95
+    if level {
+        // A shadow on the ground is drawn the way it falls, one on a terrace along it.
+        let a = if street { v3(k.day.toward.x, k.day.toward.y, 0.0).norm() } else { v3(1.0, 0.0, 0.0) }
+        let turn: f32 = if street { 0.0 } else if set == 0 { 0.12 + jitter * 0.08 } else if set == 1 { 1.05 } else { -0.85 }
+        let l = v3(a.x * cos(turn) - a.y * sin(turn), a.x * sin(turn) + a.y * cos(turn), 0.0)
+        // Ground runs through the whole picture, so its lines are counted on the sheet and stay evenly spaced.
+        let q = k.e.sheet(mid.go(l, k.e.dot(p.deep) * 40.0)).sub(k.e.sheet(mid)).norm()
+        return Lie { x: q.x, y: q.y, pitch, id }
+    }
+    let tu = v3(-n.y, n.x, 0.0).norm()
+    let tv = n.cross(tu)
+    // What was built of flat sides but is meant to be round counts as round too.
+    if t.round() || p.bent > 0.012 {
+        // A column is shaded along its length, or it looks like a screw; what is wide is shaded around, as a dome is built.
+        let slim = abs(n.z) < 0.30 && p.wide < 120.0 * k.pen
+        if set == 0 && !slim { return k.along(mid, tu, v3(0.0, 0.0, 1.0), p.deep, pitch, id) ?? none }
+        if slim && set == 0 {
+            let q = k.e.sheet(mid.go(v3(0.0, 0.0, 1.0), k.e.dot(p.deep) * 30.0)).sub(k.e.sheet(mid)).norm()
+            return Lie { x: q.x, y: q.y, pitch: pitch * 0.85, id }
+        }
+        let a: f32 = (if set == 1 { 1.5708 } else { 0.9 }) + jitter * 0.06
+        let d = tu.mul(cos(a)).go(tv, sin(a))
+        let q = k.e.sheet(mid.go(d, k.e.dot(p.deep) * 30.0)).sub(k.e.sheet(mid)).norm()
+        return Lie { x: q.x, y: q.y, pitch, id }
+    }
+    let front = abs(n.dot(k.e.right)) < 0.62
+    // Trim and the wall behind it lean differently, and so do the houses of a row.
+    let own = sway(hash2(t.object, k.mesh.parts[p.face.to_u64()])) * k.hand.vary
+    let base: f32 = if n.z > 0.25 { 1.5708 + own * 0.5 } else if front { 1.36 + own } else { 0.10 + own * 0.5 }
+    let turn = base + jitter * 0.05 + if set == 0 { 0.0 } else if set == 1 { if front { -0.72 } else { 0.80 } } else { if front { 0.62 } else { -0.66 } }
+    let d = tu.mul(cos(turn)).go(tv, sin(turn))
+    k.along(mid, d, n.cross(d), p.deep, pitch, id) ?? none
+}
+
+/// Lays out one set of lines over the whole picture.
+fn ways_for(k: Desk, set: u64) -> Vec<Way> needs { std.tasks.Tasks } {
+    let lies = Vec.with_capacity<Lie>(k.ps.list.len())
+    for i in 0..k.ps.list.len() { lies.push(if set > 2 { k.course(i, set) } else { k.lie(i, set) }) }
+    let e = k.e
+    let out = Vec.filled<Way>(k.spots.len(), Way { phi: 0.0, patch: 0 })
+    std.tasks.par_for_chunks_mut(mut out, e.w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * e.w + i
+            let own = k.ps.of[at]
+            let l = lies[own.to_u64()]
+            if l.id == 0 { continue }
+            // Where nothing is to be drawn there is no need to look for lines. A little beyond, so that strokes can thin out.
+            if set > 0 && set < 3 && k.tone[at] < 0.36 { continue }
+            let x = f(at % e.w) + 0.5
+            let y = f(at / e.w) + 0.5
+            let s = k.spots[at]
+            let t = k.mesh.faces[s.face.to_u64()]
+            let u = 1.0 / k.pen
+            let wave = noise2(x * 0.011 * u, y * 0.011 * u, l.id) * 0.3 + noise2(x * 0.04 * u, y * 0.04 * u, l.id) * 0.07
+            let lk = k.looks[t.stuff()]
+            let phi = if l.flat { e.at(x, y, s.deep).sub(l.mid).dot(l.c) } else { (x * l.y - y * l.x) / l.pitch }
+            if set > 2 { wave = wave * 0.35 }
+            if lk.lay == Lay.Water {
+                let p = v2((x + e.left) * u, (y + e.top) * u)
+                phi += noise2(p.x * 0.007, p.y * 0.024, 3) * 1.8 + noise2(p.x * 0.022, p.y * 0.055, 4) * 0.5
+            }
+            run[i] = Way { phi: phi + wave, patch: l.id }
+        }
+    })
+    out
+}
+
+/// Draws one set of lines, as strokes whose width follows the darkness.
+fn draw_set(k: Desk, ways: [Way], set: u64) -> Drawing {
+    let w = k.e.w
+    let trails = follow(ways, w, k.e.h, if set == 0 { 0.17 } else { 0.22 })
+    let out = Drawing.new()
+    let d = dice(900 + set.to_u32())
+    let dabs: Vec<Dab> = []
+    let least = 0.42 * k.pen
+    for run in trails.runs {
+        let from = run.0.to_u64()
+        let n = run.1.to_u64()
+        let mid = trails.pts[from + n / 2]
+        let at = umin(mid.y.to_u64(), k.e.h - 1) * w + umin(mid.x.to_u64(), w - 1)
+        let s = k.spots[at]
+        if s.deep < 0.0 { continue }
+        // In a house every line has its own luck, so that it is the same line by day and by night.
+        if k.mesh.house { d = dice(hash3(at.to_u32(), set.to_u32(), 31)) }
+        let q = k.ps.list[k.ps.of[at].to_u64()]
+        let street = k.street(q)
+        let pitch = k.pitch(q) * (if street { 0.76 } else { 1.0 }) * 0.95
+        let t = k.mesh.faces[s.face.to_u64()]
+        let lk = k.looks[t.stuff()]
+        // Its own lines take the color of the thing; the strokes laid across are the cool ink of shadow.
+        let ink: u32 = if set == 0 && k.role_at(at) != BACK { t.stuff().to_u32() } else { k.cross_ink() }
+        let faint = 1.0 - k.haze(s.deep)
+        let press = d.span(0.86, 1.14)
+        let stop = d.span(70.0, 260.0) * k.pen * k.hand.open
+        let gone: f32 = 0.0
+        let seed = d.seed()
+        dabs.clear()
+        let i: u64 = 0
+        let hop: u64 = umax((6.0 * k.pen).to_u64(), 2)
+        while i < n {
+            // Average a few neighbors, so the walk's little steps vanish.
+            let a = if i >= 3 { i - 3 } else { 0 }
+            let z = umin(i + 4, n)
+            let sum = v2(0.0, 0.0)
+            let dark: f32 = 0.0
+            for r in a..z {
+                let p = trails.pts[from + r]
+                sum = sum.add(p)
+                dark += k.tone[umin(p.y.to_u64(), k.e.h - 1) * w + umin(p.x.to_u64(), w - 1)]
+            }
+            let one = 1.0 / f(z - a)
+            let here = if i == 0 || i + 1 == n { trails.pts[from + i] } else { sum.mul(one) }
+            let shake = 1.0 + noise2(f(i) * 0.03 / k.pen, 3.5, seed) * 0.35
+            let ripple: f32 = if lk.lay == Lay.Water { sat(noise2(here.x * 0.014 / k.pen, here.y * 0.05 / k.pen, 66) * 3.0 + 0.45) * 0.62 } else { 1.0 }
+            let wide = (if street { min(shares(dark * one, set), 1.0) * 0.40 } else { min(shares(dark * one, set), most(lk)) }) * pitch * press * shake * ripple
+            if wide > least { dabs.push(Dab { x: here.x, y: here.y, w: wide }) }
+            if wide <= least || gone > stop {
+                lift(mut out, mut dabs, mut d, set, ink, faint, k.pen)
+                if gone > stop { i += (d.span(0.0, 7.0) * k.pen).to_u64(); gone = 0.0; stop = d.span(70.0, 260.0) * k.pen * k.hand.open }
+            }
+            gone += f(hop)
+            if i + 1 >= n { break }
+            i = umin(i + hop, n - 1)
+        }
+        lift(mut out, mut dabs, mut d, set, ink, faint, k.pen)
+    }
+    out
+}
+
+/// Lifts the pen: thins both ends and puts the stroke on the sheet.
+fn lift(mut out: Drawing, mut dabs: Vec<Dab>, mut d: Dice, set: u64, ink: u32, faint: f32, pen: f32) {
+    let n = dabs.len()
+    // A stray speck is not worth lifting the pen for.
+    if n >= 3 || (n == 2 && dabs[0].w > 3.0 * pen) {
+        let a = dabs[0]
+        let b = dabs[1]
+        let y = dabs[n - 2]
+        let z = dabs[n - 1]
+        let over: f32 = pen * if set == 0 { d.span(-1.5, 1.5) } else { d.span(-2.0, 3.0) }
+        let e = v2(a.x - b.x, a.y - b.y).norm()
+        dabs[0] = Dab { x: a.x + e.x * over, y: a.y + e.y * over, w: a.w * 0.5 }
+        let g = v2(z.x - y.x, z.y - y.y).norm()
+        dabs[n - 1] = Dab { x: z.x + g.x * over, y: z.y + g.y * over, w: z.w * 0.35 }
+        out.stroke(dabs, ink, d.span(0.84, 0.97) * faint, false)
+    }
+    dabs.clear()
+}
+
+pub fn hatch(k: Desk) -> Drawing needs { std.tasks.Tasks } {
+    let out = Drawing.new()
+    // One after the other: each needs eight bytes for every dot.
+    for set in 0..3 {
+        let ways = ways_for(k, set)
+        out.append(draw_set(k, ways, set))
+    }
+    if k.hand.marks > 0.0 {
+        for set in 3..5 {
+            let ways = ways_for(k, set)
+            out.append(draw_marks(k, ways, set))
+        }
+        out.append(scribble(k))
+    }
+    out
+}

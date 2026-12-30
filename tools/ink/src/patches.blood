@@ -1,0 +1,237 @@
+/// Divides the sheet into patches, each one face of one thing, and finds the borders between them.
+/// What kind of line a border gets comes from gothic-world by Kevin Ngo (MIT, see LICENSE-gothic-world). Measuring the patches is
+/// new: a whole city on one sheet has thousands of things too small for a line, and those are left to the brush.
+namespace ink
+
+/// A border is 0 nothing, 1 a slight one, 2 a corner of the shape, 3 the edge of something standing in front.
+/// Every dot keeps the one to its right in the low bits and the one below it in the next two.
+pub struct Borders { pub b: Vec<u8>, pub w: u64, pub h: u64 }
+@inline(always) pub fn Borders.right(q: Borders, i: u64) -> u8 { q.b[i] & 3 }
+@inline(always) pub fn Borders.down(q: Borders, i: u64) -> u8 { q.b[i] >> 2 }
+
+fn border(m: Mesh, a: Spot, b: Spot, pa: V3, pb: V3, dot: f32) -> u8 {
+    if a.deep < 0.0 && b.deep < 0.0 { return 0 }
+    if a.deep == -1.0 || b.deep == -1.0 { return 3 }
+    // From inside a glass house to outside it.
+    if (a.pane == NO_PANE) != (b.pane == NO_PANE) { return 2 }
+    if a.face == b.face { return 0 }
+    let gap = pb.sub(pa)
+    let off = min(abs(gap.dot(a.n)), abs(gap.dot(b.n)))
+    let q = m.faces[a.face.to_u64()]
+    let r = m.faces[b.face.to_u64()]
+    if m.clump(q) && m.clump(r) && m.leafy[q.stuff()] == m.leafy[r.stuff()] {
+        // Puffs of one plume, or balls of one crown: a slight line where one bulges over the next, and one shape around them all.
+        if abs(a.true_deep() - b.true_deep()) > dot * if m.puffy[q.stuff()] { 90.0 } else { 45.0 } { return 3 }
+        return if m.parts[a.face.to_u64()] == m.parts[b.face.to_u64()] { 0 } else { 1 }
+    }
+    if off > dot * 6.0 { return 3 }
+    let turn = a.n.dot(b.n)
+    let same = m.parts[a.face.to_u64()] == m.parts[b.face.to_u64()]
+    if q.stuff() != r.stuff() { return if q.object == r.object && turn > 0.97 && off < dot * 2.0 { 1 } else { 2 } }
+    if off > dot * 2.5 { return 2 }
+    if same && m.leafy[q.stuff()] { return 0 }
+    if q.round() && r.round() && same { return if turn < 0.80 { 2 } else { 0 } }
+    // The flat sides of a chimney or a dome are not corners.
+    if turn < (if same { 0.84 } else { 0.95 }) { return 2 }
+    // One house and the next in a row.
+    if !same && abs(a.n.z) < 0.9 { 1 } else { 0 }
+}
+
+/// Smoke and leaves: made of balls, but drawn as one thing.
+@inline pub fn Mesh.clump(m: Mesh, t: Face) -> bool { m.puffy[t.stuff()] || m.leafy[t.stuff()] }
+
+/// The balls that smoke and trees are made of run together.
+pub fn borders(m: Mesh, spots: [Spot], e: Eye) -> Borders needs { std.tasks.Tasks } {
+    let out = Vec.filled<u8>(spots.len(), 0)
+    std.tasks.par_for_chunks_mut(mut out, e.w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * e.w + i
+            let x = at % e.w
+            let y = at / e.w
+            let s = spots[at]
+            let p = e.at(f(x) + 0.5, f(y) + 0.5, s.true_deep())
+            let r: u8 = 0
+            let d: u8 = 0
+            if x + 1 < e.w {
+                let q = spots[at + 1]
+                r = border(m, s, q, p, e.at(f(x) + 1.5, f(y) + 0.5, q.true_deep()), e.dot(max(min(s.true_deep(), q.true_deep()), 0.0)))
+            }
+            if y + 1 < e.h {
+                let q = spots[at + e.w]
+                d = border(m, s, q, p, e.at(f(x) + 0.5, f(y) + 1.5, q.true_deep()), e.dot(max(min(s.true_deep(), q.true_deep()), 0.0)))
+            }
+            run[i] = r | (d << 2)
+        }
+    })
+    Borders { b: out, w: e.w, h: e.h }
+}
+
+@derive(Copy)
+pub struct Patch {
+    /// In dots: how many it has, how thick it is where it is thickest, and how large it looks.
+    pub area: f32, pub wide: f32, pub size: f32
+    /// How much of it lies beside fine things in its own plane: high on the board of a sign, between the letters.
+    pub words: f32
+    /// How far it is from flat: 0 for a wall, about 0.1 for the half of a column one sees.
+    pub bent: f32
+    pub cx: f32, pub cy: f32, pub deep: f32
+    pub n: V3
+    pub face: u32
+    /// Its first dot.
+    pub at: u32
+    /// In a house: which way it is longest on the sheet, and how many times longer than wide.
+    pub along: V2, pub long: f32
+}
+
+pub struct Patches { pub of: Vec<u32>, pub list: Vec<Patch> }
+
+fn root(mut up: [u32], i: u32) -> u32 {
+    let a = i
+    while up[a.to_u64()] != a {
+        let b = up[up[a.to_u64()].to_u64()]
+        up[a.to_u64()] = b
+        a = b
+    }
+    a
+}
+fn tie(mut up: [u32], a: u32, b: u32) {
+    let p = root(mut up, a)
+    let q = root(mut up, b)
+    if p < q { up[q.to_u64()] = p } else if q < p { up[p.to_u64()] = q }
+}
+
+/// Patch 0 is the bare paper.
+pub fn patches(m: Mesh, spots: [Spot], bs: Borders, dot: f32) -> Patches {
+    let n = spots.len()
+    let w = bs.w
+    let up = Vec.with_capacity<u32>(n)
+    for i in 0..n { up.push(i.to_u32()) }
+    for i in 0..n {
+        if spots[i].deep < 0.0 { continue }
+        let soft = m.clump(m.faces[spots[i].face.to_u64()])
+        if i % w + 1 < w && spots[i + 1].deep >= 0.0 && (bs.right(i) == 0 || (soft && bs.right(i) == 1)) { tie(mut up, i.to_u32(), i.to_u32() + 1) }
+        if i + w < n && spots[i + w].deep >= 0.0 && (bs.down(i) == 0 || (soft && bs.down(i) == 1)) { tie(mut up, i.to_u32(), (i + w).to_u32()) }
+    }
+    let list: Vec<Patch> = [Patch { area: 0.0, wide: 0.0, size: 0.0, words: 0.0, bent: 0.0, cx: 0.0, cy: 0.0, deep: -1.0, n: V3 {}, face: 0, at: 0, along: V2 { x: 1.0, y: 0.0 }, long: 1.0 }]
+    // The first dot of every patch is its root, so its number is known before the rest ask for it.
+    let of = Vec.filled<u32>(n, 0)
+    for i in 0..n {
+        let s = spots[i]
+        if s.deep < 0.0 { continue }
+        let r = root(mut up, i.to_u32()).to_u64()
+        if r == i { of[i] = list.len().to_u32(); list.push(Patch { face: s.face, at: i.to_u32(), ..list[0] }) } else { of[i] = of[r] }
+        let k = of[i].to_u64()
+        let p = list[k]
+        list[k] = Patch { area: p.area + 1.0, cx: p.cx + f(i % w), cy: p.cy + f(i / w), deep: p.deep + s.deep, n: p.n.add(s.n), ..p }
+    }
+    // How far every dot is from the border of its patch, found by going over the sheet once down and once up.
+    let far = Vec.filled<f32>(n, 0.0)
+    for i in 0..n {
+        if of[i] == 0 { continue }
+        let l = if i % w == 0 || bs.right(i - 1) != 0 { 0.0 } else { far[i - 1] }
+        let u = if i < w || bs.down(i - w) != 0 { 0.0 } else { far[i - w] }
+        far[i] = min(l, u) + 1.0
+    }
+    for q in 0..n {
+        let i = n - 1 - q
+        if of[i] == 0 { continue }
+        let r = if i % w + 1 == w || bs.right(i) != 0 { 0.0 } else { far[i + 1] }
+        let d = if i + w >= n || bs.down(i) != 0 { 0.0 } else { far[i + w] }
+        far[i] = min(far[i], min(r, d) + 1.0)
+        let k = of[i].to_u64()
+        if far[i] * 2.0 - 1.0 > list[k].wide { list[k] = Patch { wide: far[i] * 2.0 - 1.0, ..list[k] } }
+    }
+    for i in 0..n {
+        for side in 0..2 {
+            if (if side == 0 { bs.right(i) } else { bs.down(i) }) == 0 { continue }
+            let j = if side == 0 { i + 1 } else { i + w }
+            let (a, b) = (spots[i], spots[j])
+            if a.deep < 0.0 || b.deep < 0.0 || abs(a.deep - b.deep) > dot * 9.0 || a.n.dot(b.n) < 0.98 { continue }
+            let qa = m.quiet[m.faces[a.face.to_u64()].object.to_u64()]
+            let qb = m.quiet[m.faces[b.face.to_u64()].object.to_u64()]
+            if qa == qb { continue }
+            let k = (if qa { of[j] } else { of[i] }).to_u64()
+            // A board that is written on stays free of shading however large it is.
+            let much: f32 = if m.print[m.faces[a.face.to_u64()].object.to_u64()] || m.print[m.faces[b.face.to_u64()].object.to_u64()] { 40.0 } else { 1.0 }
+            list[k] = Patch { words: list[k].words + much, ..list[k] }
+            let g = (if qa { of[i] } else { of[j] }).to_u64()
+            list[g] = Patch { words: list[g].words + 1.0, ..list[g] }
+        }
+    }
+    for k in 1..list.len() {
+        let p = list[k]
+        let q = 1.0 / p.area
+        list[k] = Patch { cx: p.cx * q, cy: p.cy * q, deep: (p.deep + 1.0) * q, n: p.n.norm(), size: sqrt(p.area), words: p.words * q, bent: 1.0 - p.n.len() * q, ..p }
+    }
+    if m.house { stretch(of, mut list, w) }
+    Patches { of, list }
+}
+
+/// How the dots of a patch lie around its middle tells which way it runs.
+fn stretch(of: [u32], mut list: Vec<Patch>, w: u64) {
+    let lie = Vec.filled<V3>(list.len(), V3 {})
+    for i in 0..of.len() {
+        let k = of[i].to_u64()
+        if k == 0 { continue }
+        let x = f(i % w) - list[k].cx
+        let y = f(i / w) - list[k].cy
+        lie[k] = lie[k].add(v3(x * x, y * y, x * y))
+    }
+    for k in 1..list.len() {
+        let q = lie[k].mul(1.0 / list[k].area)
+        let half = (q.x - q.y) * 0.5
+        let r = sqrt(half * half + q.z * q.z)
+        let mid = (q.x + q.y) * 0.5
+        let along = if abs(q.z) > 0.0001 { v2(mid + r - q.y, q.z).norm() } else if q.x >= q.y { v2(1.0, 0.0) } else { v2(0.0, 1.0) }
+        list[k] = Patch { along, long: sqrt((mid + r + 0.1) / (max(mid - r, 0.0) + 0.1)), ..list[k] }
+    }
+}
+
+/// Takes away the borders that no pen could follow: beside a patch narrower than `least` dots, and around what is left to the brush.
+/// `crowd` keeps the outer edge of people and carts.
+/// With `rim`, whatever stands against the bare sheet keeps its edge there: a cut-out needs an unbroken one.
+pub fn thin_out(mut bs: Borders, m: Mesh, ps: Patches, least: f32, crowd: bool, rim: bool) needs { std.tasks.Tasks } {
+    let w = bs.w
+    let h = bs.h
+    let skip = Vec.with_capacity<bool>(ps.list.len())
+    let small = Vec.with_capacity<bool>(ps.list.len())
+    let fine = Vec.with_capacity<bool>(ps.list.len())
+    for i in 0..ps.list.len() {
+        let t = m.faces[ps.list[i].face.to_u64()]
+        // People, rigging and trim get no line. Trees do, though they are kept with those.
+        let quiet = m.quiet[t.object.to_u64()] && !(m.leafy[t.stuff()] || m.puffy[t.stuff()])
+        skip.push(i != 0 && (quiet || ps.list[i].wide < least))
+        small.push(i != 0 && quiet && ps.list[i].wide >= least * 1.2)
+        fine.push(i != 0 && quiet)
+    }
+    std.tasks.par_for_chunks_mut(mut bs.b, w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            if run[i] == 0 { continue }
+            let at = b * 8 * w + i
+            let a = skip[ps.of[at].to_u64()]
+            if rim {
+                let own = ps.of[at].to_u64()
+                let r = run[i] & 3
+                let d = run[i] >> 2
+                if r != 0 {
+                    let o = ps.of[at + 1].to_u64()
+                    let bare = own == 0 || o == 0
+                    if fine[own] || fine[o] || (!bare && (a || skip[o])) { r = 0 }
+                }
+                if d != 0 && at + w < w * h {
+                    let o = ps.of[at + w].to_u64()
+                    let bare = own == 0 || o == 0
+                    if fine[own] || fine[o] || (!bare && (a || skip[o])) { d = 0 }
+                }
+                run[i] = r | (d << 2)
+                continue
+            }
+            let r = run[i] & 3
+            let d = run[i] >> 2
+            let own = crowd && small[ps.of[at].to_u64()]
+            if r != 0 && (a || skip[ps.of[at + 1].to_u64()]) && !(r == 3 && (own || (crowd && small[ps.of[at + 1].to_u64()]))) { r = 0 }
+            if d != 0 && at + w < w * h && (a || skip[ps.of[at + w].to_u64()]) && !(d == 3 && (own || (crowd && small[ps.of[at + w].to_u64()]))) { d = 0 }
+            run[i] = r | (d << 2)
+        }
+    })
+}
