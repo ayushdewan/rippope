@@ -107,10 +107,30 @@ def types():
     return blood("check").returncode == 0
 
 
+# The tests that allow only so much real time are marked `@tag("real_time")`, and this is how many there are.
+REAL_TIME = "real_time"
+REAL_TIME_TESTS = 7
+
+
+def real_time_tests():
+    """Beside hundreds of others that compile and run programs these would mostly wait for their turn, and fail on a computer
+    with few cores although nothing is slow. So they run after them."""
+    ran = blood("test", "--tag", REAL_TIME, stdout=subprocess.PIPE, text=True)
+    print(ran.stdout, end="", flush=True)
+    picked = re.search(r"^ok .*\bpicked=(\d+)", ran.stdout, re.M)
+    if ran.returncode != 0 or not picked:
+        return False
+    if int(picked[1]) != REAL_TIME_TESTS:
+        print(f"{picked[1]} tests are marked {REAL_TIME} instead of {REAL_TIME_TESTS}. If that is meant to be, change it in tools/check.py.")
+        return False
+    return True
+
+
 def tests():
     if not ensure_blood_pkgs() or not ensure_web_packs():
         return False
-    return blood("test").returncode == 0
+    rest = blood("test", "--skip-tag", REAL_TIME).returncode == 0
+    return real_time_tests() and rest
 
 
 def test_data():

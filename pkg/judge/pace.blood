@@ -3,10 +3,15 @@
 /// Nothing here runs or measures anything, so a test can play any computer.
 namespace judge
 
-/// How long the calculation of `Meter.reference_ns` takes on the computer that the limits were set on, a MacBook Pro with M1 Pro.
+/// How long the calculation of `Meter.round_ns` takes on the computer that the limits were set on, a MacBook Pro with M1 Pro.
 const REFERENCE_NS: u64 = 2_200_000
 /// However slow a computer seems, it gives no more than this many times the limit.
 const SLOWEST: f64 = 4.0
+/// The calculation is repeated until it has worked for `WARM_NS`, and its best time counts. A processor that was idle takes
+/// 0.15 s to come up to its full speed, and measured any shorter it looks up to four times as slow as it is. On a busy computer
+/// that ends after `MEASURING_NS`.
+const WARM_NS: u64 = 200_000_000
+const MEASURING_NS: u64 = 1_000_000_000
 /// Two measurements that differ by less than this say the same.
 const SURELY: f64 = 1.1
 /// A program is waiting, not working, if it works for less than `STIRRING_NS` in as long as `STILL_NS`. Even with a hundred

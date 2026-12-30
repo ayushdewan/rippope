@@ -164,6 +164,7 @@ test "large inputs and outputs pass through without getting stuck" {
     }
 }
 
+@tag("real_time")
 test "a run is told step by step, and giving it up stops the program at once" {
     provide { std.sys.Host, Meter } {
         let req = quick(.Python, "import time\nx = input()\nif x == 'wait': time.sleep(4)\nprint(x)\n", ["a", "b", "wait", "c"])
@@ -236,6 +237,7 @@ test "graph checkers follow real links" {
     assert !check_answer(.ForwardOrder, "3 1\n1 2", "1 3 2", "2 1 3")
 }
 
+@tag("real_time")
 test "a right program passes though it takes longer than its limit, if it could not work all the time" {
     provide { std.sys.Host, Meter } {
         // It rests on its own, but looks from outside like one that gets its turn a fifth of the time.
@@ -257,18 +259,131 @@ test "a right program passes though it takes longer than its limit, if it could 
         }
         assert took > 1_250_000_000u64
         let .Some(r) = passed else { assert false; return }
+        std.sys.Stdio.eprintln("shown ${r.runtime_ms} ms, ${r.verdict}, '${r.stderr}'")
         assert r.verdict == .Accepted && r.runtime_ms >= 200 && r.runtime_ms < 1000
     }
 }
 
+@tag("real_time")
 test "a program that only waits is stopped soon after its limit" {
     provide { std.sys.Host, Meter } {
         let req = quick(.Python, "import time\ntime.sleep(60)\n", ["1"])
         req.time_limit_ms = 500
         let from = std.sys.Clock.now()
         let r = run_judge(req)
+        std.sys.Stdio.eprintln("shown ${r.cases[0].runtime_ms} ms, ${r.overall}, '${r.cases[0].stderr}'")
         assert std.sys.Clock.now() - from < 8_000_000_000u64
         assert r.overall == .TimeLimitExceeded && r.cases[0].stderr.contains("waiting") && r.cases[0].runtime_ms == 500
+    }
+}
+
+/// `code` as a program for `watch`.
+priv fn python(code: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } {
+    let env = Env.capture()
+    std.sys.Command {
+        program: pick_program(lang.Language.Python.spec().run.programs, env), args: ["-c", code.clone()], cwd: "/", env: .None,
+        stdout: .Capture, stderr: .Capture, timeout_ns: 60_000_000_000u64,
+    }
+}
+
+test "giving up a run, or a program taking too much memory, ends the measurement of this computer between two rounds" {
+    provide { std.sys.Host, Meter } {
+        // With a clock that stands still nothing here depends on how fast this computer is. Both programs use up their 20 ms.
+        provide { std.sys.Clock.Fixed } {
+            let stop = Stop.new()
+            let rounds: u64 = 0
+            let left = watch_with(python("while True: pass"), "", 1, stop, 0, 20) {
+                rounds += 1
+                if rounds == 3 {
+                    stop.give_up(1)
+                }
+                // Far from enough for an answer.
+                1000
+            }
+            assert left.end == .Stopped && rounds == 3
+
+            // It takes its memory only once it is being measured, however long that takes. Giving up is the way out if nobody looks.
+            rounds = 0
+            let hungry = "import time\nwhile time.process_time() < 0.5: pass\nx = b'x' * 200_000_000\nwhile True: pass"
+            let big = watch_with(python(hungry), "", 2, stop, 100_000, 20) {
+                rounds += 1
+                if rounds == 20_000 {
+                    stop.give_up(2)
+                }
+                let _ = Meter.round_ns()
+                1
+            }
+            assert big.end == .TooBig && rounds < 20_000 && big.peak_kb > 100_000
+        }
+    }
+}
+
+/// The clock of a judge that does not get its turn for a second, right after its first look at a program.
+priv layer std.sys.Clock.Late(move looks: std.sync.Atomic<u64>): std.sys.Clock needs { std.sys.Clock } {
+    fn now() -> u64 {
+        let at = std.sys.Clock.now()
+        // The first time it is asked is the program's start.
+        if looks.fetch_add(1u64, .AcqRel) == 1 {
+            std.sys.Clock.sleep(std.time.millis(1000))
+        }
+        at
+    }
+    ..
+}
+
+test "a program's time is what it worked, even if the judge notices its end a second late" {
+    provide { std.sys.Host, Meter } {
+        let cmd = python("import time\nwhile time.process_time() < 0.1: pass\nprint(time.process_time_ns())")
+        let from = std.sys.Clock.now()
+        let r = provide { std.sys.Clock.Late(std.sync.Atomic.new(0u64)) } { watch(cmd, "", 1, Stop.new(), 0, 20_000) }
+        assert std.sys.Clock.now() - from >= 1_000_000_000u64
+        // It tells itself how long it had worked just before its end.
+        let own = std.num.parse_u64(r.stdout.trim()) ?? 0
+        std.sys.Stdio.eprintln("measured ${r.cpu_ns / 1000} µs, by its own count ${own / 1000} µs")
+        assert r.end == .Exited { code: 0 } && own >= 100_000_000u64
+        assert r.cpu_ns >= own && r.cpu_ns < own + 500_000_000u64
+    }
+}
+
+/// Watches a shell do `script`.
+priv fn shell(script: str) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
+    let cmd = std.sys.Command {
+        program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", env: .None, stdout: .Capture, stderr: .Capture, timeout_ns: 60_000_000_000u64,
+    }
+    watch(cmd, "", 1, Stop.new(), 0)
+}
+
+test "what a program writes arrives whole, even if it closes its output early or leaves something running behind" {
+    provide { std.sys.Host, Meter } {
+        let early = shell("printf one; printf la >&2; exec 1>&-; sleep 0.05; printf ter >&2")
+        assert early.end == .Exited { code: 0 } && early.stdout == "one" && early.stderr == "later"
+        let silent = shell("printf x; exec 1>&- 2>&-; sleep 0.05; exit 3")
+        assert silent.end == .Exited { code: 3 } && silent.stdout == "x" && silent.stderr.is_empty()
+        let parent = shell("echo hi; sleep 5 & exit 0")
+        assert parent.end == .Exited { code: 0 } && parent.stdout == "hi\n" && parent.elapsed_ms < 5000
+        let much = shell("head -c 300000 /dev/zero >&2; head -c 400000 /dev/zero; printf '\\377'")
+        assert much.stderr.len() == 300_000 && much.stdout.len() == 400_003 && much.stdout.ends_with("\u{fffd}")
+        // The most it may write, on either of the two.
+        assert shell("exec yes").end == .Lost && shell("exec yes >&2").end == .Lost
+    }
+}
+
+test "no character is cut in two when a program ends before all of its output was read" {
+    provide { std.sys.Host, Meter } {
+        // The pipe takes all of this, so the program has long ended when the late judge begins to read. The odd first byte has
+        // every cut at an even place fall inside of a character.
+        for to in 1..3u64 {
+            let cmd = python("import os, time\ntime.sleep(0.3)\nos.write(${to}, b'x' + b'\\xc3\\xa9' * 30_000)\nos._exit(0)")
+            let r = provide { std.sys.Clock.Late(std.sync.Atomic.new(0u64)) } { watch(cmd, "", 1, Stop.new(), 0) }
+            assert (if to == 1 { r.stdout.clone() } else { r.stderr.clone() }) == "x${"é".repeat(30_000)}"
+        }
+        // More than the pipe takes, with a judge in time.
+        let much = python("import os\nt = b'x' + b'\\xc3\\xa9' * 300_000\nfor to in (1, 2):\n    at = 0\n    while at < len(t): at += os.write(to, t[at:])\nos._exit(0)")
+        let all = "x${"é".repeat(300_000)}"
+        for _ in 0..20u64 {
+            let r = watch(much, "", 1, Stop.new(), 0)
+            assert r.stdout == all && r.stderr == all
+        }
     }
 }
 

@@ -7,8 +7,10 @@ shareable extern service Meter {
     fn peak_kb(pid: i32) -> u64 = "rippope_judge_peak_kb"
     /// How long a process has worked so far, in nanoseconds of processor time, or 0 if it is gone.
     fn cpu_ns(pid: i32) -> u64 = "rippope_judge_cpu_ns"
-    /// How long a small fixed calculation takes right now, in nanoseconds of processor time. See `slowness_of`. Measuring takes 0.2 s.
-    fn reference_ns() -> u64 = "rippope_judge_reference_ns"
+    /// Whether a process has ended, as 1 or 0. Until it is waited for, the two above still tell what it took in all.
+    fn has_ended(pid: i32) -> u64 = "rippope_judge_has_ended"
+    /// Does a small fixed calculation of about 2 ms, and returns how long it took in nanoseconds of processor time.
+    fn round_ns() -> u64 = "rippope_judge_round_ns"
 }
 
 /// Which runs to give up, shared with whoever may change their mind.
@@ -46,7 +48,7 @@ priv struct Watched {
     stderr: str,
     elapsed_ms: u64,
     peak_kb: u64,
-    /// How long it worked. Up to the last look that is measured, and after it taken for the time that passed.
+    /// How long it worked, up to its very end if it ended by itself.
     cpu_ns: u64 = 0,
     /// Set if it was stopped by `Pace`.
     time_up: Option<TimeUp> = .None,
@@ -56,27 +58,98 @@ priv struct Watched {
 
 /// How often a running program is looked at. One that ends in between is noticed at once.
 const LOOK_NS: u64 = 3_000_000u64
+/// How often one is looked at that has closed its output and goes on.
+const SILENT_LOOK_MS: i64 = 1
+/// The most a program may write to its output, and as much again to its errors.
+const MOST_OUTPUT: u64 = 128 * 1024 * 1024
+/// How long to go on reading after a program's end. What it wrote itself takes far less.
+const LAST_WORDS_NS: u64 = 1_000_000_000
 
 priv fn cut_short(move end: End, elapsed_ms: u64, peak_kb: u64) -> Watched {
     Watched { end, stdout: "", stderr: "", elapsed_ms, peak_kb }
 }
 
+/// What a program has written so far, and which of the two it can still write to.
+priv struct Heard {
+    output: std.bytes.Bytes,
+    errors: std.bytes.Bytes,
+    speaks: bool = true,
+    complains: bool = true,
+}
+
+@derive(Eq)
+priv enum Word {
+    /// It wrote something, or closed one of the two.
+    Something,
+    /// Nothing came for as long as `LOOK_NS`.
+    Nothing,
+    /// It wrote more than `MOST_OUTPUT`, or cannot be listened to.
+    Lost,
+}
+
+/// Waits a moment for `child` to write something. That ends with the program too, which closes both. `wait_within` would do the
+/// same, but clears the program away in the same step, and then nobody can tell any more how long it worked.
+priv fn Heard.listen(mut h: Heard, mut child: std.sys.IoChild) -> Word {
+    // While it reads one, the library keeps what comes on the other, up to the same size.
+    let got: Result<u64, std.sys.IoError> = if h.speaks {
+        try { .Ok(child.read_stdout_within(mut h.output, LOOK_NS)?) } catch { e => .Err(e) }
+    } else {
+        try { .Ok(child.read_stderr_within(mut h.errors, LOOK_NS)?) } catch { e => .Err(e) }
+    }
+    match got {
+        .Ok(0) => {
+            if h.speaks { h.speaks = false } else { h.complains = false }
+            .Something
+        },
+        .Ok(_) => if h.output.len() > MOST_OUTPUT || h.errors.len() > MOST_OUTPUT { .Lost } else { .Something },
+        .Err(e) => if e.kind is .TimedOut { .Nothing } else { .Lost },
+    }
+}
+
+/// How long the calculation of `Meter.round_ns` takes at best right now, or nothing if `wanted` says between two rounds that
+/// nobody needs to know any more.
+priv fn measure(wanted: () -> bool, round: () -> u64) -> Option<u64> needs { std.sys.Clock } {
+    let from = std.sys.Clock.now()
+    let best = round()
+    let worked = best
+    while worked < WARM_NS && std.sys.Clock.now() - from < MEASURING_NS {
+        if !wanted() {
+            return .None
+        }
+        let took = round()
+        best = std.num.min(best, took)
+        worked += took
+    }
+    .Some(best)
+}
+
+/// How long that calculation takes on this computer, in nanoseconds of processor time. See `slowness_of`. Measuring takes 0.2 s.
+pub fn reference_ns() -> u64 needs { std.sys.Clock, Meter } {
+    measure({ => true }, { => Meter.round_ns() }) ?? 0
+}
+
 /// Runs `cmd` with `input` on its standard input. `run` is its number for `stop`, and a `memory_kb` of 0 is no limit. With a
 /// `work_ms` the program's time is up as `Pace` says, and without one as soon as the command's own has passed.
 priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb: u64, work_ms: u64 = 0) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
+    watch_with(cmd, input, run, stop, memory_kb, work_ms) { Meter.round_ns() }
+}
+
+/// The same with its own way to do a round of the calculation that tells how fast this computer is, so that a test can play one.
+priv fn watch_with(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb: u64, work_ms: u64, round: () -> u64) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
     let started: Result<std.sys.IoChild, std.sys.IoError> = try { .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() })?) } catch { e => .Err(e) }
     let child = match move started {
         .Ok(c) => move c,
         .Err(_) => return cut_short(.Lost, 0, 0),
     }
     let from = std.sys.Clock.now()
+    let pid = child.pid().to_i32()
     let bytes: [u8] = input
     let given: u64 = 0
     let open = true
     let peak: u64 = 0
     let cpu: u64 = 0
-    let looked = from
     let pace = Pace.new(work_ms)
+    let heard = Heard { output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new() }
     while true {
         // Hands over input as fast as the program takes it.
         let waiting = false
@@ -91,23 +164,34 @@ priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb:
             open = false
         }
         if waiting || !open {
-            let seen: Result<Option<std.sys.Exit>, std.sys.IoError> = try { .Ok(child.wait_within(LOOK_NS)?) } catch { e => .Err(e) }
-            match seen {
-                .Ok(.Some(_)) => break,
-                .Ok(.None) => {},
-                .Err(e) => {
-                    std.sys.IoChild.abort(move child)
-                    return cut_short(if e.kind is .TimedOut { .TimedOut } else { .Lost }, (std.sys.Clock.now() - from) / 1_000_000u64, peak)
-                },
+            let lost = false
+            if heard.speaks || heard.complains {
+                lost = heard.listen(mut child) == .Lost
+            } else {
+                std.sys.Clock.sleep(std.time.millis(SILENT_LOOK_MS))
+            }
+            if lost {
+                std.sys.IoChild.abort(move child)
+                return cut_short(.Lost, (std.sys.Clock.now() - from) / 1_000_000u64, peak)
             }
         }
-        peak = std.num.max(peak, Meter.peak_kb(child.pid().to_i32()))
-        cpu = std.num.max(cpu, Meter.cpu_ns(child.pid().to_i32()))
-        looked = std.sys.Clock.now()
-        let elapsed = looked - from
+        // Asked before the other two, so that they tell all of it once it has ended.
+        let ended = Meter.has_ended(pid) != 0
+        peak = std.num.max(peak, Meter.peak_kb(pid))
+        cpu = std.num.max(cpu, Meter.cpu_ns(pid))
+        if ended {
+            break
+        }
+        let elapsed = std.sys.Clock.now() - from
         let time_up: Option<TimeUp> = if work_ms > 0 { pace.look(elapsed, cpu) } else { .None }
-        if time_up == .Some(.Worked) && pace.measured(slowness_of(Meter.reference_ns())) {
-            time_up = .None
+        if time_up == .Some(.Worked) {
+            let took = measure({ =>
+                peak = std.num.max(peak, Meter.peak_kb(pid))
+                stop.wants(run) && !(memory_kb > 0 && peak > memory_kb)
+            }, round)
+            if took is .Some(ns) && pace.measured(slowness_of(ns)) {
+                time_up = .None
+            }
         }
         let end: Option<End> = if !stop.wants(run) {
             .Some(.Stopped)
@@ -123,12 +207,26 @@ priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb:
             return Watched { cpu_ns: cpu, time_up, slowness: pace.slowness, ..cut_short(why, elapsed / 1_000_000u64, peak) }
         }
     }
-    let ended = std.sys.Clock.now()
+    // What it wrote last is still on its way. All of it is read before it is turned into text, or a character could be cut in
+    // two. Only something that it started and left behind can still hold the two open or write more, and nobody waits for that.
+    let word: Word = .Something
+    let since = std.sys.Clock.now()
+    while word == .Something && (heard.speaks || heard.complains) && std.sys.Clock.now() - since < LAST_WORDS_NS {
+        word = heard.listen(mut child)
+    }
+    if word == .Lost {
+        std.sys.IoChild.abort(move child)
+        return cut_short(.Lost, (std.sys.Clock.now() - from) / 1_000_000u64, peak)
+    }
     try {
         let out = std.sys.IoChild.close(move child)?
+        let Heard { output, errors, .. } = move heard
+        let stdout = std.bytes.Bytes.into_str_lossy(move output)
+        // If something still holds the first open, the second was not read here but is in `out` as a whole.
+        let stderr = if errors.is_empty() { out.stderr.clone() } else { std.bytes.Bytes.into_str_lossy(move errors) }
         Watched {
-            end: .Exited { code: exit_code_i32(out.status) }, stdout: out.stdout, stderr: out.stderr, elapsed_ms: out.elapsed_ms, peak_kb: peak,
-            cpu_ns: cpu + (ended - looked), slowness: pace.slowness,
+            end: .Exited { code: exit_code_i32(out.status) }, stdout: move stdout, stderr: move stderr, elapsed_ms: out.elapsed_ms, peak_kb: peak,
+            cpu_ns: cpu, slowness: pace.slowness,
         }
     } catch {
         std.sys.IoError { kind, .. } => cut_short(if kind is .TimedOut { .TimedOut } else { .Lost }, (std.sys.Clock.now() - from) / 1_000_000u64, peak),

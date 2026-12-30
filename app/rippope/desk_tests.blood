@@ -15,6 +15,7 @@ priv fn pass_on(mut app: AppState, d: Desk) {
     }
 }
 
+@tag("real_time")
 test "code, verdicts and progress go through the workers to disk, and quitting mid-run is quick" {
     provide { std.sys.Host, judge.Meter, std.tasks.PoolTasks } {
         let dir = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/rippope_desk_${std.sys.Process.pid()}_${std.sys.Clock.now()}"

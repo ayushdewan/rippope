@@ -6,7 +6,7 @@ namespace rippope
 /// passed, tests in all, the time of the slowest test and of all together in milliseconds, and what the player reads in the end.
 fn run_trials(id: str, files: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, judge.Meter } {
     // What `REFERENCE_NS` in pkg/judge/pace.blood is set from, on a quiet computer.
-    std.sys.Stdio.eprintln("the reference calculation takes ${judge.Meter.reference_ns() / 1000} µs here")
+    std.sys.Stdio.eprintln("the reference calculation takes ${judge.reference_ns() / 1000} µs here")
     for file in files {
         let app = AppState.new(ui.FACE_MONO, 9.0)
         app.look.now_ns = 1_000_000_000u64

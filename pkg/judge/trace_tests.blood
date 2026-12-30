@@ -277,6 +277,7 @@ test "read_trace keeps 7-field hints and parses 5-part overload cap and cause" {
     assert t.message == "a used 520 of its 1000005 slots (factory limit: ${MAX_ELEMENTS})"
 }
 
+@tag("real_time")
 test "big buffers for C arrays, vectors, and Python lists track active slots without jamming" {
     provide { std.sys.Host, Meter } {
         let limit_ns: u64 = 8_000_000_000u64
@@ -309,6 +310,7 @@ test "big buffers for C arrays, vectors, and Python lists track active slots wit
     }
 }
 
+@tag("real_time")
 test "big buffers track uniform bases, sparse indices, pointer params, and 2D grids" {
     provide { std.sys.Host, Meter } {
         let limit_ns: u64 = 8_000_000_000u64
@@ -347,6 +349,7 @@ test "big buffers track uniform bases, sparse indices, pointer params, and 2D gr
     }
 }
 
+@tag("real_time")
 test "big buffers handle iota, used overload, iterators, Python heapq, and Python classes" {
     provide { std.sys.Host, Meter } {
         let limit_ns: u64 = 8_000_000_000u64

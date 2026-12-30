@@ -1,8 +1,10 @@
 // What another process takes, which macOS tells but cannot be asked to limit, and how fast this computer is.
+#include <errno.h>
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <stdint.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <time.h>
 
 // The most memory it has taken so far, in KiB, or 0 if it is gone.
@@ -23,9 +25,19 @@ uint64_t rippope_judge_cpu_ns(int32_t pid) {
     return (uint64_t)((unsigned __int128)(info.ri_user_time + info.ri_system_time) * tick.numer / tick.denom);
 }
 
+// 1 once it has ended, or 0. It is only looked at and not cleared away, so that what it took in all can still be asked.
+uint64_t rippope_judge_has_ended(int32_t pid) {
+    siginfo_t info = {0};
+    int got;
+    do {
+        got = waitid(P_PID, (id_t)pid, &info, WEXITED | WNOHANG | WNOWAIT);
+    } while (got != 0 && errno == EINTR);
+    return got != 0 || info.si_pid == pid;
+}
+
 // The processor time that a small fixed calculation takes: sorting numbers again and again, as solutions do, with comparisons,
 // jumps and small loads. It is not optimized, so that it hardly depends on how this file is compiled.
-__attribute__((optnone, noinline)) static uint64_t sorting_ns(void) {
+__attribute__((optnone, noinline)) uint64_t rippope_judge_round_ns(void) {
     enum { N = 2048, ROUNDS = 10 };
     uint32_t v[N];
     volatile uint32_t kept = 0;
@@ -58,16 +70,4 @@ __attribute__((optnone, noinline)) static uint64_t sorting_ns(void) {
         kept += v[N / 2];
     }
     return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - from;
-}
-
-// The best time of that calculation in 0.2 s of work, or in 1 s on a busy computer. A processor that was idle takes 0.15 s to come
-// up to its full speed, and measured any shorter it looks up to four times as slow as it is.
-uint64_t rippope_judge_reference_ns(void) {
-    uint64_t best = UINT64_MAX, worked = 0, from = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    while (worked < 200000000 && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - from < 1000000000) {
-        uint64_t took = sorting_ns();
-        worked += took;
-        if (took < best) best = took;
-    }
-    return best;
 }
