@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { env, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import {
   getProblemMeta,
@@ -35,6 +35,11 @@ import {
   readSandboxFileText,
 } from "./lib/sandbox";
 import { spendRunTx } from "./lib/runLimits";
+
+/** Whether a run was called off or given up. Whoever waited for it was told so, and nothing its sandbox still does may change that. */
+function isOver(job: Doc<"executionJobs">): boolean {
+  return job.cancelRequested || job.status === "cancelled" || job.status === "failed";
+}
 
 export const startJob = mutation({
   args: {
@@ -290,7 +295,7 @@ export const markSandboxLaunched = internalMutation({
   args: { jobId: v.id("executionJobs"), sandboxId: v.string(), execId: v.string() },
   handler: async (ctx, { jobId, sandboxId, execId }) => {
     const job = await ctx.db.get(jobId);
-    if (!job || job.cancelRequested || job.status === "cancelled") {
+    if (!job || isOver(job)) {
       return { cancelled: true };
     }
     await ctx.db.patch(jobId, {
@@ -324,7 +329,11 @@ export const appendStep = internalMutation({
   },
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
-    if (!job || job.cancelRequested || job.status === "cancelled") {
+    if (!job || isOver(job)) {
+      // Without a step that names them, nothing would ever delete these files.
+      for (const id of [args.traceStorageId, args.outputStorageId]) {
+        if (id) await ctx.storage.delete(id);
+      }
       return { cancelled: true };
     }
     const dup = await ctx.db
@@ -404,7 +413,8 @@ export const recordOfficialResult = internalMutation({
   },
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
-    if (!job || job.cancelRequested || job.status === "cancelled") return null;
+    // One that is completed goes on: a program that does not compile is, before its result gets here.
+    if (!job || isOver(job)) return null;
 
     let submissionId: Id<"submissions"> | undefined;
     if (job.kind === "judge_official") {
@@ -531,7 +541,7 @@ export const provisionAndLaunch = internalAction({
   args: { jobId: v.id("executionJobs") },
   handler: async (ctx, { jobId }) => {
     const snap = await ctx.runQuery(internal.execution.getJobInternal, { jobId });
-    if (!snap || snap.job.cancelRequested || snap.job.status === "cancelled") return;
+    if (!snap || isOver(snap.job)) return;
     const { job } = snap;
 
     if (!env.DAYTONA_API_KEY) {
