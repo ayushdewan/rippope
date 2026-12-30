@@ -519,3 +519,78 @@ pub fn draw_math_text(mut v: ui.View<Msg>, key: str, text: str, width: f32, size
     }
     v.describe(0u8, text)
 }
+
+/// Grids, tables and code are set at this size.
+const FIXED_TEXT: f32 = 12.0
+/// They get smaller, down to this, if every line then fits.
+const FIXED_LEAST: f32 = 5.9
+/// If even that is too wide, long lines go on below at this size.
+const FIXED_WRAPPED: f32 = 9.0
+
+/// Whether a paragraph is a grid, a table or code. Those have line breaks or two blanks in a row, and prose has neither.
+pub fn is_preformatted(text: str) -> bool {
+    text.contains("\n") || text.contains("  ")
+}
+
+/// The size for lines of up to `widest` characters in a column of `width` points, and how many characters a row holds.
+/// `em` is the width of a character, per point of size.
+pub fn fixed_fit(widest: u64, width: f32, em: f32) -> (f32, u64) {
+    let fits = width / (std.num.max(widest, 1u64).to_f32() * em)
+    if fits >= FIXED_LEAST { (std.f32.min(fits, FIXED_TEXT), widest) } else { (FIXED_WRAPPED, (width / (FIXED_WRAPPED * em)).to_u64()) }
+}
+
+/// The rows of a preformatted paragraph, none longer than `cols` characters. The rest of a longer line goes below it, a little
+/// further in than the line began.
+pub fn fixed_rows(text: str, cols: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        let rest = line.clone()
+        let xs = symbols(rest)
+        let start: u64 = 0
+        while start < xs.len() && xs[start].c == 32u32 {
+            start += 1
+        }
+        let hang = std.num.min(start + 2, cols / 2)
+        while xs.len() > cols {
+            // At the last blank that fits, or inside a word that is longer than a row.
+            let cut = cols
+            while cut > start && xs[cut].c != 32u32 {
+                cut -= 1
+            }
+            if cut <= start {
+                cut = cols
+            }
+            out.push(rest[0..xs[cut].at].clone())
+            while cut + 1 < xs.len() && xs[cut].c == 32u32 {
+                cut += 1
+            }
+            rest = "${" ".repeat(hang)}${rest[xs[cut].at..rest.len()]}"
+            xs = symbols(rest)
+            start = hang
+        }
+        out.push(move rest)
+    }
+    out
+}
+
+/// Draws a preformatted paragraph line by line in the face of program output, with its blanks and without mathematics.
+pub fn draw_fixed_text(look: Look, mut v: ui.View<Msg>, key: str, text: str, width: f32) {
+    let widest: u64 = 0
+    for line in text.split("\n") {
+        widest = std.num.max(widest, symbols(line).len())
+    }
+    let (size, cols) = fixed_fit(widest, width, look.char_w / CODE_FONT_SIZE)
+    let rows = fixed_rows(text, cols)
+    let line_h = std.f32.round(size * 1.4)
+    let font = ui.Font { size_pt: size, face: look.output_face, explicit_face: true }
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: line_h * rows.len().to_f32() } }) { v =>
+        for i in 0..rows.len() {
+            let _ = v.paint_text(rows[i], ui.PaintText {
+                at: ui.Rect { x: 0.0, y: line_h * i.to_f32(), w: width + size * 2.0, h: line_h },
+                color: look.pal.text_primary,
+                font,
+            })
+        }
+    }
+    v.describe(0u8, text)
+}

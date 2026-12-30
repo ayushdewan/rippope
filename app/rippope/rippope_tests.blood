@@ -476,7 +476,53 @@ test "code is run from the editor and not from the map" {
 test "lists and paragraphs of a statement are told apart" {
     assert list_mark("• First") == 4 && list_mark("1. First") == 3 && list_mark("12) x") == 4
     assert list_mark("2018 was") == 0 && list_mark("3 numbers") == 0 && list_mark("1.5 is") == 0 && list_mark("") == 0
+    assert list_mark("– Inner") == 4 && list_mark("1) Inner") == 3 && list_mark("–1 is") == 0 && list_mark("- 1") == 0
     assert paragraphs("a\n\nb") == ["a", "b"] && paragraphs("").is_empty()
+}
+
+test "marks of two digits get more room than bullets, though both take four bytes" {
+    assert list_mark("• x") == 4 && list_mark("10. x") == 4 && list_mark("10) x") == 4 && list_mark("9. x") == 3
+    assert mark_room("• x") == 15.0 && mark_room("– x") == 15.0 && mark_room("9. x") == 15.0 && mark_room("9) x") == 15.0
+    assert mark_room("10. x") == 24.0 && mark_room("10) x") == 24.0 && mark_room("99. x") == 24.0
+}
+
+/// Which of `paras` are in a list within a list.
+priv fn inner_items(paras: Vec<str>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for i in 0..paras.len() {
+        out.push(is_inner_item(paras, i))
+    }
+    out
+}
+
+test "a list within a list stands in, and the same marks on their own do not" {
+    assert inner_items(["• a", "– b", "– c", "• d"]) == [false, true, true, false]
+    assert inner_items(["1. a", "2. b", "1) c", "2) d", "3. e"]) == [false, false, true, true, false]
+    assert inner_items(["• a", "Words.", "1) b", "2) c"]) == [false, false, false, false]
+}
+
+test "grids, tables and code are told from prose" {
+    assert is_preformatted("..#\n#..") && is_preformatted("a  b") && is_preformatted("f(x):\n  return x")
+    assert !is_preformatted("One sentence. Another one.") && !is_preformatted("• item") && !is_preformatted("")
+}
+
+test "a grid is set smaller to fit, and only one that is far too wide is wrapped" {
+    // A character is 0.615 of the size wide, and the statement 284 points.
+    assert fixed_fit(10, 284.0, 0.615) == (12.0, 10)
+    let (small, all) = fixed_fit(60, 284.0, 0.615)
+    assert small < 8.0 && small >= 7.5 && all == 60
+    // The widest table there is.
+    assert fixed_fit(77, 284.0, 0.615).1 == 77
+    assert fixed_fit(80, 284.0, 0.615) == (9.0, 51)
+    assert fixed_fit(0, 284.0, 0.615).0 == 12.0
+}
+
+test "the lines of a grid keep their blanks, and long ones go on further in" {
+    assert fixed_rows("  a  b\n \n₀ ↔ c", 6) == ["  a  b", " ", "₀ ↔ c"]
+    assert fixed_rows("  one two three\nx", 10) == ["  one two", "    three", "x"]
+    assert fixed_rows("one two  three four", 7) == ["one two", "  three", "  four"]
+    assert fixed_rows("abcdefghij", 6) == ["abcdef", "  ghij"] && fixed_rows("abcdefghijklm", 6) == ["abcdef", "  ghij", "  klm"]
+    assert fixed_rows("        ab cd", 4).len() < 6
 }
 
 test "settings and progress this version does not know are saved again as they were" {

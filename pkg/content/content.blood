@@ -53,7 +53,7 @@ pub struct Problem {
     pub rating: u64,
     /// Algorithmic topic tags (e.g. "dp", "graphs", "greedy").
     pub tags: Vec<str>,
-    /// Floor or topic tier label (e.g. "Syntax Looms", "CSES Introductory I", "CF 1200–1400").
+    /// Floor or topic tier label (e.g. "Syntax Looms", "CSES Introductory I", "CF 1200–1400", "GCJ 800–1300").
     pub stratum: str,
 }
 
@@ -204,6 +204,18 @@ pub fn Library.tag(lib: Library, p: Problem) -> str {
     "${lib.packs[p.pack].name} ${p.number}"
 }
 
+/// Splits a number like `"2022r1a-A"` at its last `-`, into the round and the problem in it.
+priv fn split_round_index(number: str) -> (str, str) {
+    let i = number.len()
+    while i > 0 && number.byte(i - 1) != '-' {
+        i -= 1
+    }
+    if i == 0 {
+        return (number.clone(), "")
+    }
+    (number[0..i - 1].clone(), number[i..number.len()].clone())
+}
+
 /// Splits a Codeforces-style number like `"1920C1"` into `("1920", "C1")`.
 priv fn split_contest_index(number: str) -> (str, str) {
     let i: u64 = 0
@@ -222,7 +234,10 @@ priv fn split_contest_index(number: str) -> (str, str) {
 /// Where the official statement is.
 pub fn Library.url(lib: Library, p: Problem) -> str {
     let out = lib.packs[p.pack].address.replace("{id}", p.number)
-    if out.contains("{contest}") || out.contains("{index}") {
+    if out.contains("{round}") {
+        let (round, index) = split_round_index(p.number)
+        out.replace("{round}", round).replace("{index}", index)
+    } else if out.contains("{contest}") || out.contains("{index}") {
         let (contest, index) = split_contest_index(p.number)
         out.replace("{contest}", contest).replace("{index}", index)
     } else {

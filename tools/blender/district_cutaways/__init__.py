@@ -1,4 +1,4 @@
-"""12 Unique Victorian London District Architectural Section Cutaways (Ch 01..Ch 12).
+"""13 Unique Victorian London District Architectural Section Cutaways (Ch 01..Ch 13).
 
 Each module exposes `build_district_cutaway(coll)` building a complete 3-bay
 orthographic section cutaway aligned to `tools/blender/coords.py` (`Z0=0.0`,
@@ -25,6 +25,7 @@ DISTRICT_CUTAWAYS: Dict[int, Tuple[str, str, str]] = {
     10: ("ch10_telegraph",        "bits",     "Thames Telegraph Switchboard"),
     11: ("ch11_iron_foundry",     "geometry", "Westminster Iron Foundry"),
     12: ("ch12_thames_citadel",   "mastery",  "The Thames Citadel"),
+    13: ("ch13_hope_brewery",     "codejam",  "Hope Brewery"),
 }
 
 # The venue for matches between two players. It belongs to no chapter, so it is kept out of the table above.
@@ -32,7 +33,7 @@ ARENA_CUTAWAY: Tuple[str, str, str] = ("duel_arena", "arena", "Royal Duelling Am
 
 
 def cutaway_spec(plate: str) -> Tuple[str, str, str]:
-    """`(module_name, slug, display_title)` for plate name `ch01`..`ch12` or `arena`."""
+    """`(module_name, slug, display_title)` for plate name `ch01`..`ch13` or `arena`."""
     return ARENA_CUTAWAY if plate == "arena" else DISTRICT_CUTAWAYS[int(plate[2:])]
 
 

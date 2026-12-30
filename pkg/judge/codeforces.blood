@@ -12,11 +12,11 @@ struct Reader {
     is_bad: bool,
 }
 
-priv fn reader(text: str) -> Reader {
+fn reader(text: str) -> Reader {
     Reader { words: tokens(text), at: 0, is_bad: false }
 }
 
-priv fn Reader.word(mut r: Reader) -> str {
+fn Reader.word(mut r: Reader) -> str {
     if r.at >= r.words.len() {
         r.is_bad = true
         return ""
@@ -25,7 +25,7 @@ priv fn Reader.word(mut r: Reader) -> str {
     r.words[r.at - 1].clone()
 }
 
-priv fn Reader.within(mut r: Reader, low: i64, high: i64) -> i64 {
+fn Reader.within(mut r: Reader, low: i64, high: i64) -> i64 {
     let v = std.num.parse_i64(r.word()) ?? (low - 1)
     if v < low || v > high {
         r.is_bad = true
@@ -34,21 +34,21 @@ priv fn Reader.within(mut r: Reader, low: i64, high: i64) -> i64 {
     v
 }
 
-priv fn Reader.int(mut r: Reader) -> i64 {
+fn Reader.int(mut r: Reader) -> i64 {
     r.within(-FAR, FAR)
 }
 
 /// A count of at most `most`.
-priv fn Reader.size(mut r: Reader, most: u64 = 1_000_000) -> u64 {
+fn Reader.size(mut r: Reader, most: u64 = 1_000_000) -> u64 {
     r.within(0, most.to_i64()).to_u64()
 }
 
 /// One of 1..n, counted from zero.
-priv fn Reader.pick(mut r: Reader, n: u64) -> u64 {
+fn Reader.pick(mut r: Reader, n: u64) -> u64 {
     (r.within(1, n.to_i64()) - 1).to_u64()
 }
 
-priv fn Reader.ints(mut r: Reader, n: u64) -> Vec<i64> {
+fn Reader.ints(mut r: Reader, n: u64) -> Vec<i64> {
     let out: Vec<i64> = []
     for _ in 0..n {
         out.push(r.int())
@@ -56,7 +56,7 @@ priv fn Reader.ints(mut r: Reader, n: u64) -> Vec<i64> {
     out
 }
 
-priv fn Reader.list(mut r: Reader, n: u64) -> Vec<str> {
+fn Reader.list(mut r: Reader, n: u64) -> Vec<str> {
     let out: Vec<str> = []
     for _ in 0..n {
         out.push(r.word())
@@ -65,7 +65,7 @@ priv fn Reader.list(mut r: Reader, n: u64) -> Vec<str> {
 }
 
 /// `n` different numbers of 1..most, counted from zero.
-priv fn Reader.picks(mut r: Reader, n: u64, most: u64) -> Vec<u64> {
+fn Reader.picks(mut r: Reader, n: u64, most: u64) -> Vec<u64> {
     let seen = flags(most + 1)
     let out: Vec<u64> = []
     for _ in 0..n {
@@ -80,7 +80,7 @@ priv fn Reader.picks(mut r: Reader, n: u64, most: u64) -> Vec<u64> {
 }
 
 /// `m` pairs of nodes.
-priv fn Reader.pairs(mut r: Reader, m: u64, n: u64) -> Vec<(u64, u64)> {
+fn Reader.pairs(mut r: Reader, m: u64, n: u64) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for _ in 0..m {
         let a = r.pick(n)
@@ -95,11 +95,11 @@ priv fn Reader.says_yes(mut r: Reader) -> bool {
 }
 
 /// Everything was read, and all of it was fine.
-priv fn Reader.is_done(r: Reader) -> bool {
+fn Reader.is_done(r: Reader) -> bool {
     !r.is_bad && r.at == r.words.len()
 }
 
-priv fn flags(n: u64) -> Vec<bool> {
+fn flags(n: u64) -> Vec<bool> {
     let out: Vec<bool> = []
     for _ in 0..n {
         out.push(false)
@@ -107,7 +107,7 @@ priv fn flags(n: u64) -> Vec<bool> {
     out
 }
 
-priv fn zeros(n: u64) -> Vec<i64> {
+fn zeros(n: u64) -> Vec<i64> {
     let out: Vec<i64> = []
     for _ in 0..n {
         out.push(0)
@@ -133,7 +133,7 @@ struct Groups {
     up: Vec<u64>,
 }
 
-priv fn groups(n: u64) -> Groups {
+fn groups(n: u64) -> Groups {
     let g = Groups { up: [] }
     for i in 0..n {
         g.up.push(i)
@@ -141,7 +141,7 @@ priv fn groups(n: u64) -> Groups {
     g
 }
 
-priv fn Groups.head(g: Groups, of: u64) -> u64 {
+fn Groups.head(g: Groups, of: u64) -> u64 {
     let x = of
     while g.up[x] != x {
         x = g.up[x]
@@ -150,7 +150,7 @@ priv fn Groups.head(g: Groups, of: u64) -> u64 {
 }
 
 /// False if `a` and `b` were together already.
-priv fn Groups.join(mut g: Groups, a: u64, b: u64) -> bool {
+fn Groups.join(mut g: Groups, a: u64, b: u64) -> bool {
     let x = g.head(a)
     let y = g.head(b)
     g.up[x] = y
@@ -196,7 +196,7 @@ priv fn lower(b: u8) -> u8 {
     if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
 
-priv fn same_letters(a: str, b: str) -> bool {
+fn same_letters(a: str, b: str) -> bool {
     if a.len() != b.len() {
         return false
     }
@@ -208,7 +208,7 @@ priv fn same_letters(a: str, b: str) -> bool {
     true
 }
 
-priv fn any_case(e: Reader, o: Reader) -> bool {
+fn any_case(e: Reader, o: Reader) -> bool {
     if e.words.len() != o.words.len() {
         return false
     }
@@ -221,7 +221,7 @@ priv fn any_case(e: Reader, o: Reader) -> bool {
 }
 
 /// Every number is off by at most `by`, or by that part of itself.
-priv fn close(e: Reader, o: Reader, by: f64) -> bool {
+fn close(e: Reader, o: Reader, by: f64) -> bool {
     if e.words.len() != o.words.len() {
         return false
     }
@@ -240,7 +240,7 @@ priv fn close(e: Reader, o: Reader, by: f64) -> bool {
     true
 }
 
-priv fn decimal(word: str) -> Option<f64> {
+fn decimal(word: str) -> Option<f64> {
     try { .Some(std.num.parse_f64(word)?) } catch { std.Malformed { .. } => .None }
 }
 
@@ -1643,7 +1643,7 @@ priv fn constrained_tree(mut i: Reader, mut o: Reader) -> bool {
     true
 }
 
-priv fn zero_counts(n: u64) -> Vec<u64> {
+fn zero_counts(n: u64) -> Vec<u64> {
     let out: Vec<u64> = []
     for _ in 0..n {
         out.push(0)

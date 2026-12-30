@@ -6,6 +6,28 @@ priv fn canvas_sizes() -> Vec<(f32, f32)> {
     [(1010.0, 604.0), (1320.0, 794.0), (1720.0, 1034.0), (1100.0, 900.0)]
 }
 
+/// The canvas in the smallest window that the app allows.
+const LEAST_CANVAS: (f32, f32) = (960.0, 554.0)
+/// How many districts the map has room for: every one that there are anchors, an outline and a name for.
+const DISTRICTS: u64 = 14
+const BREWERY: u64 = 13
+/// Machines of a building of three floors.
+const MACHINES: u64 = 24
+
+/// All districts with a few problems each, and the brewery with two for every machine, whatever the packs hold.
+priv fn small_city() -> content.Library {
+    let chapters: Vec<str> = []
+    let problems: Vec<str> = []
+    for ch in 0..DISTRICTS {
+        let after = if ch == 0 { "" } else { ",\"after\":0" }
+        chapters.push("{\"title\":\"Topic ${ch}\",\"realm\":\"Realm ${ch}\",\"hue\":10337098,\"foes\":[\"mimic\",\"golem\"]${after}}")
+        for i in 0..if ch == BREWERY { MACHINES * 2 } else { 3u64 } {
+            problems.push("{\"id\":\"${ch}x${i}\",\"chapter\":${ch},\"title\":\"Problem ${ch}x${i}\",\"ms\":1000,\"mb\":256}")
+        }
+    }
+    content.load_json("[{\"id\":\"small\",\"name\":\"S\",\"site\":\"s\",\"address\":\"{id}\",\"chapters\":[${std.text.join(chapters, ",")}],\"problems\":[${std.text.join(problems, ",")}]}]")
+}
+
 /// The cards of `s` once its camera is at rest.
 priv fn settled_cards(s: State, c: campaign.State, w: f32, h: f32) -> Vec<MachineCard> {
     machine_cards(s, c, settled_plate(s, c, w, h), w, h)
@@ -77,7 +99,9 @@ test "the list of any machine opens clear of the panels, with a row for each of 
                 for card in cards {
                     assert card.machine != k || !rects_touch(card.at, list.at, 0.0)
                 }
-                for i in 0..count {
+                // A long list is rolled, and shows its first rows while the first problem is chosen.
+                assert list.rows == count || list.rolls()
+                for i in 0..list.rows {
                     let row = list.row(i)
                     assert row.y >= list.at.y && row.y + row.h <= list.at.y + list.at.h
                     assert list.problem_at(row.x + 5.0, row.y + row.h * 0.5) == .Some(first + i)
@@ -132,12 +156,14 @@ test "a click on a machine opens its list, one on a problem chooses it and the n
 test "every district has a plate in the whole city, clear of the others and of the panels" {
     let lib = content.load()
     let world = rippope.World { campaign: campaign.State.new(lib), lib: move lib, room: 0 }
-    for (w, h) in canvas_sizes() {
-        // As wide as the writing needs, more or less, with the most open problems there can be.
+    let sizes = canvas_sizes()
+    sizes.push(LEAST_CANVAS)
+    for (w, h) in sizes {
+        // As wide as the writing needs, more or less, with about the most open problems there can be.
         let wide: Vec<f32> = []
         let slim: Vec<f32> = []
-        for ch in 0..13u64 {
-            let line = "148 open · ${district_topic(ch)}"
+        for ch in 0..DISTRICTS {
+            let line = "${if ch == BREWERY { "658" } else { "148" }} open · ${district_topic(ch)}"
             let name = district_crest_name(world, ch).len().to_f32() * 6.45
             wide.push(std.num.max(name, line.len().to_f32() * 5.1) + PLATE_AROUND)
             slim.push(name + PLATE_AROUND)
@@ -157,7 +183,7 @@ test "every district has a plate in the whole city, clear of the others and of t
         }
         panels.push(arena_sight(london_plate_rect(w, h)))
         let plates = district_plates(wide, slim, london_plate_rect(w, h), panels, w, h)
-        assert plates.len() == 13
+        assert plates.len() == DISTRICTS
         for i in 0..plates.len() {
             let a = plates[i].at
             assert a.x >= 0.0 && a.x + a.w <= w && a.y >= 0.0 && a.y + a.h <= h
@@ -168,11 +194,26 @@ test "every district has a plate in the whole city, clear of the others and of t
             for panel in panels {
                 assert !rects_touch(a, panel, 0.0)
             }
+            // The brewery's tower is small enough to be hidden by another's plate, so none goes there.
+            assert plates[i].chapter == PLATE_SPARED || !rects_touch(a, brewery_sight(london_plate_rect(w, h)), 0.0)
             for j in 0..i {
                 assert !rects_touch(a, plates[j].at, 0.0) && plates[i].chapter != plates[j].chapter
             }
         }
     }
+}
+
+test "the plate under the pointer grows, but never over a marker that it stands beside" {
+    let at = ui.Rect { x: 200.0, y: 100.0, w: 160.0, h: PLATE_H }
+    let over = widened(DistrictPlate { chapter: 1, at, x: 280.0, y: 150.0 }, 200.0, 960.0)
+    assert over.x == 180.0 && over.w == 200.0 && over.y == at.y && over.h == at.h
+    let left = widened(DistrictPlate { chapter: 1, at, x: 376.0, y: 118.0 }, 200.0, 960.0)
+    assert left.x == 160.0 && left.w == 200.0
+    let right = widened(DistrictPlate { chapter: 1, at, x: 184.0, y: 118.0 }, 200.0, 960.0)
+    assert right.x == 200.0 && right.w == 200.0
+    // At the edge of a small window there is no room.
+    assert widened(DistrictPlate { chapter: 1, at: ui.Rect { x: 12.0, ..at }, x: 188.0, y: 118.0 }, 200.0, 960.0).w == at.w
+    assert widened(DistrictPlate { chapter: 1, at: ui.Rect { x: 780.0, ..at }, x: 764.0, y: 118.0 }, 200.0, 960.0).w == at.w
 }
 
 test "the lift board shows every floor of a building at once, with the finger post clear of it" {
@@ -211,10 +252,11 @@ priv fn middle_of(ch: u64, i: u64) -> (f32, f32) {
 }
 
 test "pointing anywhere at a district finds it, and nothing where there is none" {
-    let c = campaign.State.new(content.load())
+    let c = campaign.State.new(small_city())
+    assert c.chapter_count() == DISTRICTS
     for (w, h) in canvas_sizes() {
         let plate = london_plate_rect(w, h)
-        for ch in 0..13u64 {
+        for ch in 0..DISTRICTS {
             let (mx, my) = london_plate_xy(plate, ch)
             assert hit_test_london_plate(c, mx, my, w, h) == .Some(ch)
             // Every part of an outline belongs to its district or to one that stands in front of it.
@@ -243,7 +285,7 @@ priv fn wants_arena(mut out: rippope.Outbox) -> bool {
 }
 
 test "the amphitheatre answers to the pointer, on its own and in front of no district" {
-    let c = campaign.State.new(content.load())
+    let c = campaign.State.new(small_city())
     let out = rippope.Outbox.new()
     for (w, h) in canvas_sizes() {
         let s = State.new()
@@ -258,7 +300,7 @@ test "the amphitheatre answers to the pointer, on its own and in front of no dis
             mine += if hit_test_arena(s.london_cam, c, plate.x + u * plate.w, plate.y + v * plate.h, w, h) { 1u64 } else { 0u64 }
         }
         assert mine * 10 >= parts * 9
-        for ch in 0..13u64 {
+        for ch in 0..DISTRICTS {
             let (mx, my) = london_plate_xy(plate, ch)
             assert !hit_test_arena(s.london_cam, c, mx, my, w, h)
         }
@@ -295,7 +337,7 @@ test "ratings tell estimates apart, and topics leave out the tags that all of a 
         for k in 0..f.machine_count() {
             let (first, count) = f.machine(k)
             let (range, _, lowest, hardest) = machine_range(lib, f, k)
-            assert range.starts_with(lowest) && range.starts_with("~") == (f.chapter == 0) && range.ends_with("${hardest}")
+            assert range.starts_with(lowest) && range.starts_with("~") != lib.problems[first].id.starts_with("cf/") && range.ends_with("${hardest}")
             for idx in first..first + count {
                 assert lib.problems[idx].rating <= hardest
             }
@@ -327,11 +369,11 @@ test "clicking a landmark enters its building, and the elevator rides between it
     assert cses_in_rh_basement == 400
     assert c.chapter_strata(0, lib).len() == 11
 
-    // Switch to London 3D atlas: at default hero angle, all 13 Blender london_anchors hit-test cleanly.
+    // Switch to London 3D atlas: at default hero angle, all Blender london_anchors hit-test cleanly.
     assert update(mut s, .SetLens { lens: .London }, c, mut out) == .None
     assert s.lens == .London && london_is_default_angle(s.london_cam)
     let plate = london_plate_rect(1010.0, 604.0)
-    for ci in 0..13u64 {
+    for ci in 0..c.chapter_count() {
         let (px, py) = london_plate_xy(plate, ci)
         assert hit_test_london_plate(c, px, py, 1010.0, 604.0) == .Some(ci)
         assert hit_test_london(s.london_cam, c, px, py, 1010.0, 604.0) == .Some(ci)
@@ -425,7 +467,23 @@ test "every machine has a name of its own on its floor, and none is called after
         }
     }
     assert rippope.machine_name(0, 1, 0) == "Edge-Runner Mill" && rippope.machine_name(12, 2, 7) == "Plate Chest"
-    assert rippope.machine_name(0, 11, 0) == "" && rippope.machine_name(4, 3, 0) == "" && rippope.machine_name(13, 0, 0) == ""
+    assert rippope.machine_name(0, 11, 0) == "" && rippope.machine_name(4, 3, 0) == "" && rippope.machine_name(DISTRICTS, 0, 0) == ""
+    // The brewery's stand nowhere else, since creatures go by the name of the machine.
+    let elsewhere: Vec<str> = []
+    for ch in 0..BREWERY {
+        for depth in 0..11u64 {
+            for k in 0..8u64 {
+                elsewhere.push(rippope.machine_name(ch, depth, k))
+            }
+        }
+    }
+    let here: Vec<str> = []
+    for i in 0..MACHINES {
+        let name = rippope.machine_name(BREWERY, i / 8, i % 8)
+        assert !name.is_empty() && !elsewhere.contains(name) && !here.contains(name)
+        here.push(name)
+    }
+    assert here[0] == "Grain Hoist" && here[8] == "Brewing Copper" && here[23] == "Cask Washer"
 }
 
 test "machines count from left to right, and the back row comes first" {
@@ -443,7 +501,7 @@ test "machines count from left to right, and the back row comes first" {
 test "a building of three floors always shows the same machines, whichever floor is on show" {
     let c = campaign.State.new(content.load())
     let s = State.new()
-    for ch in 1..13u64 {
+    for ch in 1..c.chapter_count() {
         let floors = c.chapter_floors(ch)
         for fi in floors {
             s.show(c.floors[fi].first, c)
@@ -457,18 +515,84 @@ test "a building of three floors always shows the same machines, whichever floor
         }
     }
 
-    // All 13 buildings have pictures.
+    // Every building has its picture.
     let props = rippope.PropArt.none()
-    for ch in 0..13u64 {
+    for ch in 0..DISTRICTS {
         assert !cutaway_uses_plate(props, ch)
     }
     props.images.insert("cutaway_shell", ui.ImageId { raw: 1u32 })
-    for ch in 1..13u64 {
+    let known = rippope.prop_names()
+    for ch in 1..DISTRICTS {
+        assert known.contains(cutaway_district_prop(ch)) && known.contains(rippope.badge_name(ch))
         props.images.insert(cutaway_district_prop(ch), ui.ImageId { raw: (ch + 10).to_u32() })
     }
-    for ch in 0..13u64 {
+    for ch in 0..DISTRICTS {
         assert cutaway_uses_plate(props, ch)
     }
+    // One without a picture does not borrow that of another.
+    assert cutaway_district_prop(BREWERY) == "cutaway_ch13" && !cutaway_uses_plate(props, DISTRICTS)
+}
+
+/// A click of the pointer, down and up again.
+priv fn tap(mut s: State, c: campaign.State, x: f32, y: f32, w: f32, h: f32, mut out: rippope.Outbox) {
+    assert update(mut s, .Press { x, y, w, h }, c, mut out) == .None
+    assert update(mut s, .Release { x, y, w, h }, c, mut out) == .None
+}
+
+test "the Hope Brewery is chosen and entered from the city like the other districts" {
+    let lib = small_city()
+    let c = campaign.State.new(lib)
+    let out = rippope.Outbox.new()
+    let (row, line) = (london_outline_uv(BREWERY).len() / 2, london_outline_uv(ARENA_OUTLINE).len() / 2)
+    assert row > 8 && line > 8 && ARENA_OUTLINE == DISTRICTS && london_outline_uv(ARENA_OUTLINE + 1).is_empty()
+    let sizes = canvas_sizes()
+    sizes.push(LEAST_CANVAS)
+    for (w, h) in sizes {
+        let plate = london_plate_rect(w, h)
+        // The marker, the sign on the brewhouse tower, the windows under it, the kilns and the chimney.
+        let parts: [(f32, f32); 5] = [(0.18713, 0.23652), (0.1880, 0.2700), (0.1920, 0.3100), (0.1500, 0.3200), (0.2095, 0.2900)]
+        for (u, v) in parts {
+            let s = State.new()
+            s.lens = .London
+            s.duels = true
+            let (x, y) = london_uv_to_xy(plate, u, v)
+            assert update(mut s, .Hover { x, y, w, h }, c, mut out) == .None
+            assert s.hovered_chapter == .Some(BREWERY) && !s.hovered_arena
+            tap(mut s, c, x, y, w, h, mut out)
+            assert s.lens == .London && s.close && c.floors[s.view_floor].chapter == BREWERY && c.floors[s.view_floor].depth == 0
+            // The second click goes inside.
+            tap(mut s, c, x, y, w, h, mut out)
+            assert s.lens == .Cutaway && s.came_from == .London && !s.close && c.floors[s.view_floor].chapter == BREWERY
+            assert settled_cards(s, c, 1320.0, 794.0).len() == MACHINES
+        }
+        assert !wants_arena(mut out)
+
+        // The yard before it and the street are nobody's, and the amphitheatre is where it was.
+        let s = State.new()
+        s.lens = .London
+        s.duels = true
+        let (yx, yy) = london_uv_to_xy(plate, 0.1650, 0.3580)
+        assert hit_test_london(s.london_cam, c, yx, yy, w, h) == .None
+        let floor = s.view_floor
+        let (ax, ay) = arena_xy(plate)
+        tap(mut s, c, ax, ay, w, h, mut out)
+        assert wants_arena(mut out) && s.lens == .London && s.view_floor == floor
+    }
+
+    // Its machines are the last in the list, eight to a floor.
+    let floors = c.chapter_floors(BREWERY)
+    assert floors.len() == 3
+    for depth in 0..3u64 {
+        let f = c.floors[floors[depth]]
+        assert f.depth == depth && f.machine_count() == 8
+        assert rippope.machine_name(f.chapter, f.depth, f.machine_of(f.first)) == ["Grain Hoist", "Brewing Copper", "Porter Tun"][depth]
+    }
+    let world = rippope.World { campaign: move c, lib: move lib, room: 0 }
+    assert district_crest_name(world, BREWERY) == "Hope Brewery" && district_short_name(world, BREWERY) == "Hope Brewery"
+    assert district_topic(BREWERY) == "Code Jam, Kick Start" && district_topic(DISTRICTS).is_empty()
+    assert london_district_lore(BREWERY).starts_with("Malt, hops and patience")
+    // The finger post has as many boards as before: the chosen district, Red Hook and two more.
+    assert rail_district_hops(world, BREWERY, true).len() == POST_BOARDS && rail_district_hops(world, BREWERY, true)[0] == BREWERY
 }
 
 test "the camera moves in on a floor and back out, and one step leads back to London" {
@@ -618,7 +742,7 @@ test "the city can be pulled around by hand: what was taken hold of stays under 
         // Clicks land on what is drawn under them wherever the camera is.
         let plate = london_plate_rect(w, h)
         let now = city_seen(s, c, w, h)
-        for ci in 0..13u64 {
+        for ci in 0..c.chapter_count() {
             let (sx, sy) = london_plate_xy(now, ci)
             let (rx, ry) = resting_xy(plate, now, sx, sy)
             assert hit_test_london_plate(c, rx, ry, w, h) == .Some(ci)
@@ -744,7 +868,7 @@ test "whatever the camera sees, a click lands on the machine or district drawn u
             }
         }
         s.lens = .London
-        for ci in 0..13u64 {
+        for ci in 0..c.chapter_count() {
             assert update(mut s, .SelectChapter { chapter: ci, enter: false }, c, mut out) == .None
             let plate = london_plate_rect(w, h)
             let seen = wanted_eye(s, .London, c, plate, w, h).sees(plate, .London, w, h)

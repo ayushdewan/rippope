@@ -60,23 +60,10 @@ pub fn cutaway_basement_prop(depth: u64) -> str {
     }
 }
 
-/// Prop asset name for a London district cutaway (`1..12` -> `"cutaway_ch01".."cutaway_ch12"`, default `"cutaway_ch01"`).
+/// Prop asset name for a London district cutaway (`1..13` -> `"cutaway_ch01".."cutaway_ch13"`). One that there is no picture of
+/// is drawn by `build_cutaway_mesh`.
 pub fn cutaway_district_prop(chapter: u64) -> str {
-    match chapter {
-        1 => "cutaway_ch01",
-        2 => "cutaway_ch02",
-        3 => "cutaway_ch03",
-        4 => "cutaway_ch04",
-        5 => "cutaway_ch05",
-        6 => "cutaway_ch06",
-        7 => "cutaway_ch07",
-        8 => "cutaway_ch08",
-        9 => "cutaway_ch09",
-        10 => "cutaway_ch10",
-        11 => "cutaway_ch11",
-        12 => "cutaway_ch12",
-        _ => "cutaway_ch01",
-    }
+    if chapter < 10 { "cutaway_ch0${chapter}" } else { "cutaway_ch${chapter}" }
 }
 
 /// The part of the whole plate, in `(u, v)`, that each cutaway picture was cropped to. The same numbers are

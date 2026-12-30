@@ -69,6 +69,20 @@ describe("vaultCodec progress SAVE_VERSION=3", () => {
     expect(out.data.fields.get("language")).toBe("rust");
   });
 
+  it("keeps Code Jam's problems, whose names have dashes and underscores", () => {
+    const mine = "version=3\nactive_problem=gcj/2022r1a-A\nsolved=gcj/2022r1a-A\nbest_ms=gcj/2022r1a-A:15\n";
+    const theirs = "version=3\nsolved=gcj/ks2013_pr-A,cses/1068\nbest_ms=gcj/ks2013_pr-A:7,gcj/2022r1a-A:9\n";
+    const merged = mergeProgressSave(mine, theirs, "same_user_concurrent");
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    const out = decodeProgress(merged.text);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.data.solved).toEqual(["gcj/2022r1a-A", "gcj/ks2013_pr-A", "cses/1068"]);
+    expect(out.data.bestMs).toEqual(new Map([["gcj/2022r1a-A", 9], ["gcj/ks2013_pr-A", 7]]));
+    expect(out.data.fields.get("active_problem")).toBe("gcj/2022r1a-A");
+  });
+
   it("merges anonymous-to-account linking by summing keystrokes and keeping account UI prefs", () => {
     const merged = mergeProgressSave(sampleBase, sampleIncoming, "link_anonymous_to_account");
     expect(merged.ok).toBe(true);

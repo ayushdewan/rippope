@@ -176,6 +176,16 @@ DISTRICTS: Dict[int, DistrictSpec] = {
     12: DistrictSpec( 9.2,  2.7, 1.45, 3.45, COLL_FOUNDRY_ATMOS, "The Thames Citadel",          "#E85D6C"),
 }
 
+# Hope Brewery, the thirteenth chapter. It is one of the works of the city's fabric (`brewery` in `london/city_fabric.py`) and no
+# landmark that the city keeps clear of, so it stays out of `DISTRICTS`: with it there, the city would be laid out anew.
+# Its place is the middle of the brewhouse tower and the ridge of the lantern on it.
+BREWERY = 13
+# Every district of the map: what has an anchor, an outline and a plate in the app.
+MAP_DISTRICTS: Dict[int, DistrictSpec] = {
+    **DISTRICTS,
+    BREWERY: DistrictSpec(-10.75, 7.63, 1.30, 2.02, COLL_FABRIC, "Hope Brewery", "#9DBB4A"),
+}
+
 # Tight exclusion radii around each hero landmark so city_fabric.py can pack
 # 250+ Georgian townhouses, trees, and Wren spires right up to every hero courtyard
 # without colliding with hero facades.
@@ -213,6 +223,7 @@ PROGRESSION_ROADS: List[Tuple[int, int]] = [
     (7, 11),  # Greenwich Observatory -> Westminster Iron Foundry
     (3, 9),   # Big Ben Clockworks -> Fleet Street Press
     (3, 12),  # Big Ben Clockworks -> The Thames Citadel
+    (0, 13),  # Red Hook -> Hope Brewery
 ]
 
 # ---------------------------------------------------------------------------

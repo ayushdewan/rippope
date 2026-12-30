@@ -306,7 +306,9 @@ priv fn compute_floor_stratum(f: Floor, lib: content.Library) -> str {
             }
         }
     }
-    let range = if max_rating == 0 { "" } else if min_rating == max_rating { "CF ${min_rating}" } else { "CF ${min_rating}–${max_rating}" }
+    // Only Codeforces rates its own problems, so for other packs the numbers are estimates.
+    let about = if f.first < lib.problems.len() && lib.problems[f.first].pack < lib.packs.len() && lib.pack_of(lib.problems[f.first]).id != "cf" { "~" } else { "" }
+    let range = if max_rating == 0 { "" } else if min_rating == max_rating { "CF ${about}${min_rating}" } else { "CF ${about}${min_rating}–${max_rating}" }
     if f.chapter > 0 && !range.is_empty() {
         return range
     }

@@ -37,10 +37,13 @@ export const LIMITS = {
   maxGradedStdoutBytes: 8 * 1024 * 1024,
   maxTraceBytes: 16 * 1024 * 1024,
   minTimeLimitMs: 200,
+  // Custom runs. A problem that allows more for its own trials, as Code Jam's do, allows it here too.
   maxCustomTimeLimitMs: 10_000,
   traceTimeoutMs: 10_000,
   defaultMemoryLimitMb: 512,
+  // A run is given up after this long, and as long as its tests may take on top. See `watchdogMs`.
   watchdogTimeoutMs: 90_000,
+  watchdogMaxMs: 10 * 60 * 1000,
   daytonaDefaultImage: "rippope-sandbox",
   saveVersion: 3,
 } as const;
@@ -317,11 +320,40 @@ export function listTrialProblems(): ReadonlyArray<{ readonly problemId: string;
   return out;
 }
 
-/** The trial problems that two players of any strength can be given: neither unrated nor too hard for the time there is. */
+/**
+ * The trial problems that two players of any strength can be given: neither unrated nor too hard for the time there is, and with
+ * tests that nobody sees, or whoever prints the answers of the samples would win.
+ */
 export function listMatchProblems(): ReturnType<typeof listTrialProblems> {
   return listTrialProblems().filter(
-    ({ meta }) => meta.rating >= LIMITS.matchProblemMinRating && meta.rating <= LIMITS.matchProblemMaxRating,
+    ({ meta }) =>
+      meta.rating >= LIMITS.matchProblemMinRating && meta.rating <= LIMITS.matchProblemMaxRating && meta.hiddenCount > 0,
   );
+}
+
+/** What each test of a run may use: the problem's own limits on its trials, or what was asked for within bounds. */
+export function runLimits(
+  kind: JobKind,
+  meta: ProblemMeta,
+  asked: { readonly limitMs?: number; readonly memoryLimitMb?: number },
+): { readonly limitMs: number; readonly memoryLimitMb: number } {
+  if (kind === "judge_official") {
+    return { limitMs: meta.timeLimitMs, memoryLimitMb: meta.memoryLimitMb };
+  }
+  const mostMs = Math.max(LIMITS.maxCustomTimeLimitMs, meta.timeLimitMs);
+  const mostMb = Math.max(LIMITS.defaultMemoryLimitMb, meta.memoryLimitMb);
+  return {
+    limitMs:
+      kind === "trace"
+        ? LIMITS.traceTimeoutMs
+        : Math.min(Math.max(asked.limitMs ?? meta.timeLimitMs, LIMITS.minTimeLimitMs), mostMs),
+    memoryLimitMb: Math.min(Math.max(asked.memoryLimitMb ?? LIMITS.defaultMemoryLimitMb, 64), mostMb),
+  };
+}
+
+/** How long a run may take before it is given up, if every one of its tests uses up its time. */
+export function watchdogMs(limitMs: number, tests: number): number {
+  return Math.min(LIMITS.watchdogTimeoutMs + limitMs * tests, LIMITS.watchdogMaxMs);
 }
 
 export function parseProblemId(raw: string): ParseResult<ProblemId> {

@@ -11,7 +11,7 @@ Renders, each with transparent RGBA at two pixels a point:
   - `bill_sheet`, `bill_top`   the playbill in the corner: its paper down to the bottom edge, which the app cuts off at
                    the top, and its top edge with the clip that holds it
   - `ticket`       what one clicks on it to go in
-  - `badge_00` to `badge_12`   the emblem of each district
+  - `badge_00` to `badge_13`   the emblem of each district
 
 Everything is laid out in points of the app from the top left corner of its picture (`Piece`), so the numbers here are
 the ones that `app/rippope/map/signs.blood` places floors, needle and writing by. 100 points are one unit, which
@@ -390,11 +390,60 @@ def ticket():
 
 
 # ---- the emblems of the districts -------------------------------------------------------------------------------------
-FIELDS = ("indigo", "moss", "plum", "indigo", "teal", "cream", "mahogany", "indigo", "moss", "teal", "plum", "slateblue", "madder")
+FIELDS = ("indigo", "moss", "plum", "indigo", "teal", "cream", "mahogany", "indigo", "moss", "teal", "plum", "slateblue", "madder", "#849E43")
 
 
 def star(p, mat, x, y, r, d0, d1):
     p.flat(mat, [(x + (r if i % 2 == 0 else r * 0.45) * math.sin(math.pi * i / 5), y - (r if i % 2 == 0 else r * 0.45) * math.cos(math.pi * i / 5)) for i in range(10)], d0, d1)
+
+
+def cask(p, x, y0, y1, end, belly, d):
+    """An upright cask on its axis `x`, `belly` to each side in the middle and `end` at its heads, with two hoops printed on it."""
+
+    def staves(a, b, n=10):
+        side = []
+        for i in range(n + 1):
+            y = a + (b - a) * i / n
+            f = (2 * y - y0 - y1) / (y1 - y0)
+            side.append((belly - (belly - end) * f * f, y))
+        return [(x + r, y) for r, y in side] + [(x - r, y) for r, y in reversed(side)]
+
+    h = y1 - y0
+    p.flat("chestnut", staves(y0, y1), d, d + 3)
+    for a, b in ((0.13, 0.24), (0.76, 0.87)):
+        p.flat("weld", staves(y0 + a * h, y0 + b * h, n=4), d + 3.2, d + 3.3, printed=True)
+
+
+# One scale of a hop, as wide and as high as 1, and where they sit on the cone from its tip upwards, with their greens.
+HOP_SCALE = [(-0.26, 0.0), (0.26, 0.0), (0.46, 0.16), (0.50, 0.36), (0.36, 0.66), (0.0, 1.0), (-0.36, 0.66), (-0.50, 0.36), (-0.46, 0.16)]
+HOP_ROWS = ((0.60, (0.0,), "#A9C25C"), (0.39, (-0.21, 0.21), "#C3D36E"), (0.18, (-0.28, 0.28, 0.0), "#D6E08C"), (0.0, (-0.19, 0.19), "#C3D36E"))
+
+
+def hop(p, x, y, w, h, d):
+    """A hop cone that hangs from `(x, y)`. Only its outline is inked: the scales are printed on it with dark gaps between."""
+    sw, sh, gap = w * 0.46, h * 0.40, 0.55
+    scales = [(x + a * w, y + top * h, mat) for top, row, mat in HOP_ROWS for a in row]
+
+    def rim(cx, cy):
+        return [(cx + a * (sw + 2 * gap), cy - gap + b * (sh + 2 * gap)) for a, b in HOP_SCALE]
+
+    def reach(v):
+        """How far the scales stick out to a side at height `v`."""
+        out = 0.0
+        for cx, cy, _ in scales:
+            pts = rim(cx, cy)
+            for a, b in zip(pts, pts[1:] + pts[:1]):
+                if min(a[1], b[1]) <= v <= max(a[1], b[1]) and a[1] != b[1]:
+                    out = max(out, a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]) - x)
+        return out
+
+    top, low = y - gap + 0.02, y + HOP_ROWS[0][0] * h + sh + gap - 0.02
+    side = [(reach(v), v) for v in (top + (low - top) * i / 48 for i in range(49))]
+    p.flat("moss", [(x + r, v) for r, v in side] + [(x - r, v) for r, v in reversed(side)], d, d + 1)
+    for i, (cx, cy, mat) in enumerate(scales):
+        e = d + 1.05 + 0.12 * i
+        p.flat("moss", rim(cx, cy), e, e + 0.04, printed=True)
+        p.flat(mat, [(cx + a * sw, cy + b * sh) for a, b in HOP_SCALE], e + 0.05, e + 0.08, printed=True)
 
 
 def badge(i):
@@ -474,11 +523,14 @@ def badge(i):
         p.flat("coal", [(8.6, 17.4), (37.4, 17.4), (37.4, 21.6), (29.4, 24.6), (28.0, 30.0), (33.0, 33.6), (33.0, 36.8), (15.6, 36.8), (15.6, 33.6), (20.6, 30.0), (19.4, 25.0), (14.6, 23.6)], 1, 6)
         star(p, "ember", 28.0, 11.8, 4.6, 1, 5)
         star(p, "weld", 19.0, 12.6, 3.0, 1, 5)
-    else:  # The citadel
+    elif i == 12:  # The citadel
         p.flat("linen", [(14.0, 37.0), (14.0, 17.0), (17.6, 17.0), (17.6, 20.0), (22.0, 20.0), (22.0, 17.0), (26.0, 17.0), (26.0, 20.0), (30.4, 20.0), (30.4, 17.0), (34.0, 17.0), (34.0, 37.0)], 1, 5)
         p.flat("coal", [(20.6, 37.0), (20.6, 29.6), (22.0, 27.0), (c, 26.0), (26.0, 27.0), (27.4, 29.6), (27.4, 37.0)], 5, 5.4)
         p.rod("coal", [(c, 20.0, 3), (c, 8.6, 3)], 0.8)
         p.flat("weld", [(24.6, 8.4), (33.0, 11.0), (24.6, 13.8)], 2, 4)
+    else:  # A cask of the brewery with a hop on it
+        cask(p, c, 9.6, 38.6, 8.9, 12.9, 1)
+        hop(p, c, 14.8, 12.8, 19.4, 6)
     return p
 
 
@@ -488,7 +540,7 @@ PIECES = {
     "sign_left": lambda: sign_board("sign_left", PAPER, "umber", -1),
     "sign_here": lambda: sign_board("sign_here", GILT, "mahogany", 0),
     "bill_sheet": bill_sheet, "bill_top": bill_top, "ticket": ticket,
-    **{f"badge_{i:02d}": (lambda i=i: badge(i)) for i in range(13)},
+    **{f"badge_{i:02d}": (lambda i=i: badge(i)) for i in range(len(FIELDS))},
 }
 
 

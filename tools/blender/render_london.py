@@ -145,8 +145,8 @@ def export_anchors(scene, cam_obj, out_path: pathlib.Path) -> dict:
     beacon_uv_by_ch: Dict[int, List[float]] = {}
     base_uv_by_ch: Dict[int, List[float]] = {}
 
-    for ch in sorted(lc.DISTRICTS.keys()):
-        spec = lc.DISTRICTS[ch]
+    for ch in sorted(lc.MAP_DISTRICTS.keys()):
+        spec = lc.MAP_DISTRICTS[ch]
         beacon_3d = (spec.x, spec.y, spec.beacon_z)
         base_3d = (spec.x, spec.y, lc.GROUND_Z + 0.12)
 
@@ -201,8 +201,8 @@ def export_anchors(scene, cam_obj, out_path: pathlib.Path) -> dict:
         }
 
     # District-span projected bounds
-    all_pts = [(s.x, s.y, s.beacon_z) for s in lc.DISTRICTS.values()] + [
-        (s.x, s.y, lc.GROUND_Z) for s in lc.DISTRICTS.values()
+    all_pts = [(s.x, s.y, s.beacon_z) for s in lc.MAP_DISTRICTS.values()] + [
+        (s.x, s.y, lc.GROUND_Z) for s in lc.MAP_DISTRICTS.values()
     ]
     proj_env = [project_point(scene, cam_obj, p) for p in all_pts]
     bounds_uv = {

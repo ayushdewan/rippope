@@ -76,8 +76,8 @@ The names are painted on the ladder. The bands are only a suggestion around the 
 
 1. The page shows the cutaway itself, from `art/cutaway_arena.webp`. To show it inside the app too, add `"cutaway_arena"` to `PROP_FILES`
    in `app/rippope/props.blood` (and its count). `cutaway_crop` in `app/rippope/map/cutaway_anchors.blood` already knows it.
-2. The floors, the lift and its shaft line up with the twelve district buildings, so the map's floor zoom and lift would work unchanged.
-3. The arena is not a chapter. `london_districts` and the campaign must stay at chapters 0 to 12. Its outline is row 13 of
+2. The floors, the lift and its shaft line up with the thirteen district buildings, so the map's floor zoom and lift would work unchanged.
+3. The arena is not a chapter. `london_districts` and the campaign must stay at chapters 0 to 13. Its outline is row 14 of
    `london_outlines.blood`, which `tools/blender/outline_districts.py` writes.
 4. The districts' labels keep clear of the arena's dome (`arena_sight`), which the Kew Conservatory label would cover otherwise.
 5. Of the board only the clock and the two race lanes are live. Scores and shields matter once lockout matches can be started here.

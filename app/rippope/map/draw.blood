@@ -272,7 +272,7 @@ priv fn draw_cutaway_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope
         v.col("cutaway_top_card", ui.Box { w: .Fill, h: .Fill }) { v =>
             paint_machine_cards(s, world, cards, night, true, true, w, mut v)
         }
-        if open_list(s, world.campaign, cards, w, h) is .Some(list) {
+        if seen_list(s, world.campaign, cards, shot.roll, w, h) is .Some(list) {
             let opened = v.style(ui.Style { opacity: std.num.clamp((near - 1.0) * 8.0, 0.0, 1.0) })
             v.col("cutaway_list", ui.Box { w: .Fill, h: .Fill, style: opened }) { v =>
                 paint_machine_list(s, world, list, night, mut v)
@@ -303,6 +303,10 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
         v.key(ui.KeyIn.Down, ui.Mods {}, .Map { msg: .StepFloor { down: true } })
         v.key(ui.KeyIn.Right, ui.Mods {}, .Map { msg: .Step { forward: true } })
         v.key(ui.KeyIn.Left, ui.Mods {}, .Map { msg: .Step { forward: false } })
+        v.key(ui.KeyIn.PageDown, ui.Mods {}, .Map { msg: .StepFar { forward: true } })
+        v.key(ui.KeyIn.PageUp, ui.Mods {}, .Map { msg: .StepFar { forward: false } })
+        v.key(ui.KeyIn.Right, ui.Mods { shift: true }, .Map { msg: .StepMachine { forward: true } })
+        v.key(ui.KeyIn.Left, ui.Mods { shift: true }, .Map { msg: .StepMachine { forward: false } })
         match s.lens {
             .London => v.key(ui.KeyIn.Enter, ui.Mods {}, .Map { msg: .SetLens { lens: .Cutaway } }),
             .Cutaway => v.key(ui.KeyIn.Enter, ui.Mods {}, .Enter { idx: s.selected }),
@@ -331,7 +335,7 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
             let plates = if s.lens == .London { shown_plates(s, world, seen, canvas_w, canvas_h, mut v) } else { [] }
             let arena: Option<ui.Rect> = if s.lens == .London { arena_plate(s, seen, city_panels(s, world, canvas_w, canvas_h), canvas_w, canvas_h, mut v) } else { .None }
             let (w, h) = (canvas_w, canvas_h)
-            let list = open_list(s, world.campaign, cards, w, h)
+            let list = seen_list(s, world.campaign, cards, shot.roll, w, h)
             v.on_input { move ev =>
                 let on_arena = if arena is .Some(at) { holds(at, ev.x, ev.y) } else { false }
                 let (x, y) = if on_arena {
@@ -343,6 +347,12 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, presence: f32, m
                 }
                 let row: Option<u64> = if list is .Some(l) { l.problem_at(ev.x, ev.y) } else { .None }
                 let card = card_at(cards, ev.x, ev.y)
+                // A long list is rolled by the wheel and by its slide.
+                if list is .Some(l) {
+                    if l.answer(s.sliding, ev) is .Some(reply) {
+                        return reply
+                    }
+                }
                 match move ev.kind {
                     .Move => if s.grip.is_some() {
                         .Send(.Map { msg: .Drag { x: ev.x, y: ev.y, w, h } })

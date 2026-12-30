@@ -1,0 +1,2334 @@
+/// Checkers for Code Jam and Kick Start problems where more than one output is correct. `tools/packs/codejam/checkers.tsv`
+/// says which problem uses which. An answer is a list of cases under headings like "Case #1:", and each is judged on its own.
+namespace judge
+
+/// The words under each heading. None if the headings are not Case #1, Case #2 and so on.
+priv fn cases(text: str) -> Option<Vec<Reader>> {
+    let words = tokens(text)
+    let out: Vec<Reader> = []
+    let at: u64 = 0
+    while at < words.len() {
+        if words[at] == "Case" && at + 1 < words.len() && words[at + 1] == "#${out.len() + 1}:" {
+            out.push(Reader { words: [], at: 0, is_bad: false })
+            at += 2
+            continue
+        }
+        if out.is_empty() {
+            return .None
+        }
+        out[out.len() - 1].words.push(words[at].clone())
+        at += 1
+    }
+    .Some(out)
+}
+
+/// The case holds this one word and no more, as when there is no answer.
+priv fn Reader.is_only(r: Reader, word: str) -> bool {
+    r.words.len() == 1 && same_letters(r.words[0], word)
+}
+
+/// Says the same as `e`, which leaves nothing to read.
+priv fn Reader.echoes(mut o: Reader, e: Reader) -> bool {
+    o.at = o.words.len()
+    any_case(e, o)
+}
+
+priv fn Reader.says(mut r: Reader, word: str) -> bool {
+    same_letters(r.word(), word)
+}
+
+/// The next word, if it has nothing but characters of `of`.
+priv fn Reader.word_of(mut r: Reader, of: str) -> str {
+    let word = r.word()
+    for k in 0..word.len() {
+        if letter_count(of, word.byte(k)) == 0 {
+            r.is_bad = true
+        }
+    }
+    word
+}
+
+/// `n` rows of `m` characters of `of` each. Blank rows if there are none like that, so that reading them does no harm.
+priv fn Reader.grid(mut r: Reader, n: u64, m: u64, of: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in 0..n {
+        let row = r.word_of(of)
+        if row.len() != m {
+            r.is_bad = true
+        }
+        out.push(move row)
+    }
+    if r.is_bad {
+        let blank = ""
+        for _ in 0..m {
+            blank.push(" ")
+        }
+        for k in 0..n {
+            out[k] = blank.clone()
+        }
+    }
+    out
+}
+
+priv fn Reader.points(mut r: Reader, n: u64) -> Vec<(i64, i64)> {
+    let out: Vec<(i64, i64)> = []
+    for _ in 0..n {
+        let x = r.int()
+        let y = r.int()
+        out.push((x, y))
+    }
+    out
+}
+
+/// A number with a point or an exponent, of a size that sums and squares can take.
+priv fn Reader.real(mut r: Reader) -> f64 {
+    let v = decimal(r.word()) ?? 1.0e30
+    if !(v > -1.0e12 && v < 1.0e12) {
+        r.is_bad = true
+        return 0.0
+    }
+    v
+}
+
+priv fn size_of(v: i64) -> i64 {
+    if v < 0 { -v } else { v }
+}
+
+/// Above zero if the way from `a` by `b` to `c` turns left, below if it turns right.
+priv fn turn(a: (i64, i64), b: (i64, i64), c: (i64, i64)) -> i64 {
+    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+}
+
+/// `p` is on the straight line from `a` to `b`, given that all three are in line.
+priv fn is_between(a: (i64, i64), b: (i64, i64), p: (i64, i64)) -> bool {
+    p.0 >= std.num.min(a.0, b.0) && p.0 <= std.num.max(a.0, b.0) && p.1 >= std.num.min(a.1, b.1) && p.1 <= std.num.max(a.1, b.1)
+}
+
+/// The two lines have a point in common.
+priv fn do_touch(a: (i64, i64), b: (i64, i64), c: (i64, i64), d: (i64, i64)) -> bool {
+    let r = turn(a, b, c)
+    let s = turn(a, b, d)
+    let t = turn(c, d, a)
+    let u = turn(c, d, b)
+    if ((r > 0 && s < 0) || (r < 0 && s > 0)) && ((t > 0 && u < 0) || (t < 0 && u > 0)) {
+        return true
+    }
+    (r == 0 && is_between(a, b, c)) || (s == 0 && is_between(a, b, d)) || (t == 0 && is_between(c, d, a)) || (u == 0 && is_between(c, d, b))
+}
+
+/// The sides of the polygon meet only where one follows the other.
+priv fn is_simple(at: Vec<(i64, i64)>, may_go_straight: bool) -> bool {
+    let n = at.len()
+    for a in 0..n {
+        let p = at[a]
+        let q = at[(a + 1) % n]
+        let r = at[(a + 2) % n]
+        if turn(p, q, r) == 0 && (!may_go_straight || !is_between(p, r, q) || p == q || q == r) {
+            return false
+        }
+        for b in a + 2..n {
+            if (b + 1) % n != a && do_touch(p, q, at[b], at[(b + 1) % n]) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Twice the area.
+priv fn doubled_area(at: Vec<(i64, i64)>) -> std.bigint.BigInt {
+    let sum = std.bigint.BigInt.zero()
+    for k in 2..at.len() {
+        sum = sum.add(std.bigint.BigInt.from_i64(turn(at[0], at[k - 1], at[k])))
+    }
+    sum.abs()
+}
+
+/// How many of each letter A to Z.
+priv fn letters(word: str) -> Vec<u64> {
+    let out = zero_counts(26)
+    for k in 0..word.len() {
+        let b = word.byte(k)
+        if b >= 65u8 && b <= 90u8 {
+            out[(b - 65u8).to_u64()] += 1
+        }
+    }
+    out
+}
+
+/// A number of any length, written with nothing but digits.
+priv fn long_number(word: str) -> Option<std.bigint.BigInt> {
+    if word.is_empty() || word.len() > 200 {
+        return .None
+    }
+    for k in 0..word.len() {
+        if word.byte(k) < 48u8 || word.byte(k) > 57u8 {
+            return .None
+        }
+    }
+    try { .Some(std.bigint.BigInt.parse(word)?) } catch { std.Malformed { .. } => .None }
+}
+
+/// 2008r2-B: a triangle on the paper with an area of `area / 2`.
+priv fn gcj_triangle(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.int()
+    let m = i.int()
+    let area = i.int()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let at = o.points(3)
+    for p in at {
+        if p.0 < 0 || p.0 > n || p.1 < 0 || p.1 > m {
+            return false
+        }
+    }
+    size_of(turn(at[0], at[1], at[2])) == area
+}
+
+/// 2011r1b-C: every room has a pillar of each flavor. There can be as many flavors as the smallest room has pillars.
+priv fn gcj_kittens(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let from: Vec<u64> = []
+    let to: Vec<u64> = []
+    for _ in 0..m {
+        from.push(i.pick(n))
+    }
+    for _ in 0..m {
+        to.push(i.pick(n))
+    }
+    let count = o.size(n)
+    let flavor: Vec<u64> = []
+    for _ in 0..n {
+        flavor.push(o.pick(count))
+    }
+    if o.is_bad {
+        return false
+    }
+    // The shortest walls cut off their rooms first. What is left at the end is the last room.
+    let next: Vec<u64> = []
+    for k in 0..n {
+        next.push(k + 1)
+    }
+    let least = n
+    for span in 2..n {
+        for k in 0..m {
+            if to[k] == from[k] + span {
+                least = std.num.min(least, corners(next, flavor, from[k], to[k], count))
+                next[from[k]] = to[k]
+            }
+        }
+    }
+    std.num.min(least, corners(next, flavor, 0, n - 1, count)) == count
+}
+
+/// How many pillars a room has, or 0 if a flavor is missing there.
+priv fn corners(next: Vec<u64>, flavor: Vec<u64>, from: u64, to: u64, count: u64) -> u64 {
+    let has = flags(count)
+    let at = from
+    let found: u64 = 1
+    has[flavor[at]] = true
+    while at != to {
+        at = next[at]
+        has[flavor[at]] = true
+        found += 1
+    }
+    if has.contains(false) { 0 } else { found }
+}
+
+/// 2012r1b-C: two different groups of the numbers with the same sum, one after the other.
+priv fn gcj_equal_sums(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let all = i.ints(n)
+    if e.is_only("Impossible") {
+        return o.echoes(e)
+    }
+    // The published sample has this word there, though the statement does not ask for it.
+    let is_said = o.words.len() > 0 && same_letters(o.words[0], "Possible")
+    if is_said {
+        let _ = o.word()
+    }
+    let picked = o.ints(o.words.len() - o.at)
+    let sum: i64 = 0
+    for v in picked {
+        if !all.contains(v) || picked.len() > n * 2 {
+            return false
+        }
+        sum += v
+    }
+    let first: Vec<i64> = []
+    let second: Vec<i64> = []
+    let left = sum
+    for v in picked {
+        // All numbers are above zero, so the first group ends where half the sum is reached.
+        if left * 2 > sum {
+            if first.contains(v) {
+                return false
+            }
+            first.push(v)
+            left -= v
+        } else {
+            if second.contains(v) {
+                return false
+            }
+            second.push(v)
+        }
+    }
+    first.sort()
+    second.sort()
+    !first.is_empty() && left * 2 == sum && first != second
+}
+
+/// 2013r1c-B: jumps of 1, 2, 3 and so on that end at the point. The visible set, with points up to 100, allows 500 jumps.
+priv fn gcj_pogo(mut i: Reader, mut o: Reader) -> bool {
+    let x = i.int()
+    let y = i.int()
+    let far = size_of(x) + size_of(y)
+    let least: u64 = 0
+    let sum: i64 = 0
+    while sum < far || (sum - far) % 2 != 0 {
+        least += 1
+        sum += least.to_i64()
+    }
+    let jumps = o.word_of("NSEW")
+    if jumps.len() > (if size_of(x) <= 100 && size_of(y) <= 100 { 500 } else { least }) {
+        return false
+    }
+    for k in 0..jumps.len() {
+        let by = (k + 1).to_i64()
+        match jumps.byte(k) {
+            78u8 => y -= by,
+            83u8 => y += by,
+            69u8 => x -= by,
+            _ => x += by,
+        }
+    }
+    x == 0 && y == 0
+}
+
+/// 2014qr-C: one click opens all cells without a mine.
+priv fn gcj_mines(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let mines = i.size()
+    if e.is_only("Impossible") {
+        return o.echoes(e)
+    }
+    let grid = o.grid(n, m, ".*c")
+    if o.is_bad {
+        return false
+    }
+    let queue: Vec<(u64, u64)> = []
+    let is_open = flags(n * m)
+    let found: u64 = 0
+    for r in 0..n {
+        for c in 0..m {
+            if grid[r].byte(c) == 42u8 {
+                found += 1
+            } else if grid[r].byte(c) == 99u8 {
+                queue.push((r, c))
+                is_open[r * m + c] = true
+            }
+        }
+    }
+    if found != mines || queue.len() != 1 {
+        return false
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let (r, c) = queue[head]
+        head += 1
+        let near = around(n, m, r, c)
+        let is_safe = true
+        for (y, x) in near {
+            is_safe = is_safe && grid[y].byte(x) != 42u8
+        }
+        for (y, x) in near {
+            if is_safe && !is_open[y * m + x] {
+                is_open[y * m + x] = true
+                queue.push((y, x))
+            }
+        }
+    }
+    queue.len() + mines == n * m
+}
+
+/// The cells that touch this one, corners too.
+priv fn around(n: u64, m: u64, r: u64, c: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for y in (if r > 0 { r - 1 } else { 0 })..std.num.min(r + 2, n) {
+        for x in (if c > 0 { c - 1 } else { 0 })..std.num.min(c + 2, m) {
+            if y != r || x != c {
+                out.push((y, x))
+            }
+        }
+    }
+    out
+}
+
+/// 2016iow-D: the whole alphabet, with none of the passwords in it.
+priv fn gcj_passwords(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let words = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let all = o.word()
+    if all.len() != 26 || letters(all).contains(0) {
+        return false
+    }
+    for word in words {
+        if all.contains(word) {
+            return false
+        }
+    }
+    true
+}
+
+/// 2016qr-C: different jamcoins, each with a divisor for every base from 2 to 10.
+priv fn gcj_coin_jam(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let count = i.size()
+    let seen = Set.new<str>()
+    for _ in 0..count {
+        let coin = o.word_of("01")
+        if o.is_bad || coin.len() != n || coin.byte(0) != 49u8 || coin.byte(n - 1) != 49u8 || !seen.insert(coin.clone()) {
+            return false
+        }
+        for base in 2..11 {
+            let .Some(divisor) = long_number(o.word()) else { return false }
+            let is_divided = try {
+                let value = std.bigint.BigInt.parse_radix(coin, base.to_u32())?
+                divisor.sub(std.bigint.BigInt.one()).is_pos() && value.sub(divisor).is_pos() && value.rem(divisor)?.is_zero()
+            } catch { std.Malformed { .. } => false, std.DivByZero { .. } => false }
+            if !is_divided {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2016qr-D: tiles that show between them whether any of the first ones is gold.
+priv fn gcj_fractiles(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let k = i.int()
+    let depth = i.size()
+    let most = i.size()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let last: i64 = 1
+    for _ in 0..depth {
+        last *= k
+    }
+    let count = o.words.len()
+    if count == 0 || count > most {
+        return false
+    }
+    // A tile is gold if one of its digits in base k stands for a golden tile.
+    let shows = flags(k.to_u64())
+    let picked: Vec<i64> = []
+    for _ in 0..count {
+        let tile = o.within(1, last) - 1
+        if picked.contains(tile) {
+            return false
+        }
+        picked.push(tile)
+        for _ in 0..depth {
+            shows[(tile % k).to_u64()] = true
+            tile /= k
+        }
+    }
+    !shows.contains(false)
+}
+
+/// 2016r1c-A, 2018pr-B: nobody holds more than half of the seats at any time.
+priv fn gcj_evacuation(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let seats = i.ints(n)
+    let left: i64 = 0
+    for v in seats {
+        left += v
+    }
+    while left > 0 {
+        let step = o.word()
+        if step.is_empty() || step.len() > 2 {
+            return false
+        }
+        for k in 0..step.len() {
+            let b = step.byte(k)
+            if b < 65u8 || (b - 65u8).to_u64() >= n || seats[(b - 65u8).to_u64()] == 0 {
+                return false
+            }
+            seats[(b - 65u8).to_u64()] -= 1
+            left -= 1
+        }
+        for v in seats {
+            if v * 2 > left {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2016r1c-B: exactly `m` ways to slide from the first building to the last.
+priv fn gcj_slides(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.int()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let is_possible = o.says("POSSIBLE")
+    let grid = o.grid(n, n, "01")
+    if !is_possible || o.is_bad {
+        return false
+    }
+    for k in 0..n {
+        if grid[k].byte(k) != 48u8 || grid[n - 1].byte(k) != 48u8 {
+            return false
+        }
+    }
+    // Ways of one length to the last building, longer and longer. Beyond n buildings they go round in circles for ever.
+    let ways = zeros(n)
+    ways[n - 1] = 1
+    let sum: i64 = 0
+    for length in 1..n * 2 {
+        let before = zeros(n)
+        for r in 0..n {
+            for c in 0..n {
+                if grid[r].byte(c) == 49u8 {
+                    before[r] = std.num.min(before[r] + ways[c], FAR * 2)
+                }
+            }
+        }
+        ways = move before
+        if length >= n && ways[0] > 0 {
+            return false
+        }
+        sum = std.num.min(sum + ways[0], FAR * 2)
+    }
+    sum == m
+}
+
+/// 2016r1c-C: as many outfits as can be, with no pair of pieces worn more than `k` times.
+priv fn gcj_outfits(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let jackets = i.size()
+    let pants = i.size()
+    let shirts = i.size()
+    let k = i.size()
+    let count = o.size()
+    if count != e.size() {
+        return false
+    }
+    let worn = flags(jackets * pants * shirts)
+    let first = zero_counts(jackets * pants)
+    let second = zero_counts(jackets * shirts)
+    let third = zero_counts(pants * shirts)
+    for _ in 0..count {
+        let a = o.pick(jackets)
+        let b = o.pick(pants)
+        let c = o.pick(shirts)
+        if o.is_bad || worn[(a * pants + b) * shirts + c] {
+            return false
+        }
+        worn[(a * pants + b) * shirts + c] = true
+        first[a * pants + b] += 1
+        second[a * shirts + c] += 1
+        third[b * shirts + c] += 1
+        if first[a * pants + b] > k || second[a * shirts + c] > k || third[b * shirts + c] > k {
+            return false
+        }
+    }
+    true
+}
+
+/// 2017iow-C: a grid of at most `d` by `d` with exactly `n` times I/O in it, in any of the eight directions.
+priv fn gcj_word_search(mut i: Reader, mut o: Reader) -> bool {
+    let d = i.size()
+    let n = i.size()
+    let rows = o.words.len()
+    if rows == 0 || rows > d {
+        return false
+    }
+    let columns = o.words[0].len()
+    let grid = o.grid(rows, columns, "I/O")
+    if o.is_bad || columns > d {
+        return false
+    }
+    let found: u64 = 0
+    for r in 0..rows {
+        for c in 0..columns {
+            for (y, x) in around(rows, columns, r, c) {
+                // The cell on the other side of the slash.
+                if grid[r].byte(c) == 47u8 && grid[y].byte(x) == 73u8 && r * 2 >= y && c * 2 >= x && r * 2 - y < rows && c * 2 - x < columns
+                    && grid[r * 2 - y].byte(c * 2 - x) == 79u8 {
+                    found += 1
+                }
+            }
+        }
+    }
+    found == n
+}
+
+/// 2017qr-D: a stage with as many style points as can be, and the list of what was added or turned into an o.
+priv fn gcj_fashion_show(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let stage: Vec<u8> = []
+    for _ in 0..n * n {
+        stage.push(46u8)
+    }
+    for _ in 0..i.size() {
+        let kind = i.word()
+        let r = i.pick(n)
+        let c = i.pick(n)
+        stage[r * n + c] = kind.byte(0)
+    }
+    let points = o.size()
+    if points != e.size() {
+        return false
+    }
+    let is_new = flags(n * n)
+    for _ in 0..o.size(n * n) {
+        let kind = o.word_of("+xo")
+        let r = o.pick(n)
+        let c = o.pick(n)
+        let at = r * n + c
+        if o.is_bad || kind.len() != 1 || is_new[at] || (stage[at] != 46u8 && (stage[at] == 111u8 || kind != "o")) {
+            return false
+        }
+        is_new[at] = true
+        stage[at] = kind.byte(0)
+    }
+    // One model at most in a row or a column is not a +, and one at most on a diagonal is not an x.
+    let rows = zero_counts(n)
+    let columns = zero_counts(n)
+    let rising = zero_counts(n * 2)
+    let falling = zero_counts(n * 2)
+    let sum: u64 = 0
+    for r in 0..n {
+        for c in 0..n {
+            let kind = stage[r * n + c]
+            if kind != 46u8 && kind != 43u8 {
+                rows[r] += 1
+                columns[c] += 1
+                if rows[r] > 1 || columns[c] > 1 {
+                    return false
+                }
+            }
+            if kind != 46u8 && kind != 120u8 {
+                rising[r + c] += 1
+                falling[r + n - c] += 1
+                if rising[r + c] > 1 || falling[r + n - c] > 1 {
+                    return false
+                }
+            }
+            sum += if kind == 46u8 { 0u64 } else if kind == 111u8 { 2u64 } else { 1u64 }
+        }
+    }
+    sum == points
+}
+
+/// 2017r1a-A: every letter gets one full rectangle around the cell it had.
+priv fn gcj_cake(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let given = i.list(n)
+    let cake = o.grid(n, m, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    if o.is_bad {
+        return false
+    }
+    for r in 0..n {
+        for c in 0..m {
+            if given[r].byte(c) != 63u8 && given[r].byte(c) != cake[r].byte(c) {
+                return false
+            }
+        }
+    }
+    let total: u64 = 0
+    for r in 0..n {
+        for c in 0..m {
+            let b = given[r].byte(c)
+            if b == 63u8 {
+                continue
+            }
+            // The rectangle through the cell, as far as its row and column go.
+            let left = c
+            while left > 0 && cake[r].byte(left - 1) == b {
+                left -= 1
+            }
+            let right = c + 1
+            while right < m && cake[r].byte(right) == b {
+                right += 1
+            }
+            let top = r
+            while top > 0 && cake[top - 1].byte(c) == b {
+                top -= 1
+            }
+            let bottom = r + 1
+            while bottom < n && cake[bottom].byte(c) == b {
+                bottom += 1
+            }
+            for y in top..bottom {
+                for x in left..right {
+                    if cake[y].byte(x) != b {
+                        return false
+                    }
+                }
+            }
+            total += (bottom - top) * (right - left)
+        }
+    }
+    total == n * m
+}
+
+/// 2017r1b-B: a ring of unicorns where no neighbors share a color of hair.
+priv fn gcj_unicorns(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let counts = i.ints(6)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let ring = o.word_of("ROYGBV")
+    if o.is_bad || ring.len() != n {
+        return false
+    }
+    for k in 0..6 {
+        if letter_count(ring, "ROYGBV".byte(k)).to_i64() != counts[k] {
+            return false
+        }
+    }
+    for k in 0..n {
+        if hair(ring.byte(k)) & hair(ring.byte((k + 1) % n)) != 0 {
+            return false
+        }
+    }
+    true
+}
+
+/// Red is 1, yellow 2 and blue 4.
+priv fn hair(b: u8) -> u64 {
+    match b {
+        82u8 => 1,
+        79u8 => 3,
+        89u8 => 2,
+        71u8 => 6,
+        66u8 => 4,
+        _ => 5,
+    }
+}
+
+/// 2018qr-D: three middles of faces of a cube with a shadow of this area.
+priv fn gcj_shadow(mut i: Reader, mut o: Reader) -> bool {
+    let area = i.real()
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    let z: Vec<f64> = []
+    for _ in 0..3 {
+        x.push(o.real())
+        y.push(o.real())
+        z.push(o.real())
+    }
+    // The millionth that the statement allows, and a little for rounding.
+    let room = 0.000001001
+    let shadow = 0.0
+    for a in 0..3 {
+        let b = (a + 1) % 3
+        let length = std.f64.hypot(std.f64.hypot(x[a], y[a]), z[a])
+        let slant = (x[a] * x[b] + y[a] * y[b] + z[a] * z[b]) * 4.0
+        if !is_near(length, 0.5, room) || !is_near(slant, 0.0, room) {
+            return false
+        }
+        let part = x[a] * z[b] - z[a] * x[b]
+        shadow += 4.0 * (if part < 0.0 { 0.0 - part } else { part })
+    }
+    is_near(shadow, area, room)
+}
+
+priv fn is_near(a: f64, b: f64, by: f64) -> bool {
+    a - b <= by && b - a <= by
+}
+
+/// 2018r1c-A: a word that is not on the list, with every letter taken from its column.
+priv fn gcj_new_word(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let words = i.list(n)
+    if e.is_only("-") {
+        return o.echoes(e)
+    }
+    let mine = o.word()
+    if mine.len() != m || words.contains(mine) {
+        return false
+    }
+    for c in 0..m {
+        let is_there = false
+        for word in words {
+            is_there = is_there || word.byte(c) == mine.byte(c)
+        }
+        if !is_there {
+            return false
+        }
+    }
+    true
+}
+
+/// 2019iow-A: following the doors, exactly `k` players get out.
+priv fn gcj_grid_escape(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let k = i.size()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let is_possible = o.says("POSSIBLE")
+    let doors = o.grid(n, m, "NSEW")
+    if !is_possible || o.is_bad {
+        return false
+    }
+    let free: u64 = 0
+    for start in 0..n * m {
+        // One row and column more on each side, so that nothing drops below zero.
+        let r = start / m + 1
+        let c = start % m + 1
+        for _ in 0..n * m {
+            if r == 0 || c == 0 || r > n || c > m {
+                break
+            }
+            match doors[r - 1].byte(c - 1) {
+                78u8 => r -= 1,
+                83u8 => r += 1,
+                69u8 => c += 1,
+                _ => c -= 1,
+            }
+        }
+        if r == 0 || c == 0 || r > n || c > m {
+            free += 1
+        }
+    }
+    free == k
+}
+
+/// 2019qr-A: two numbers without a 4 that add up to `n`.
+priv fn gcj_no_fours(mut i: Reader, mut o: Reader) -> bool {
+    let .Some(n) = long_number(i.word()) else { return false }
+    let .Some(a) = long_number(o.word_of("012356789")) else { return false }
+    let .Some(b) = long_number(o.word_of("012356789")) else { return false }
+    a.is_pos() && b.is_pos() && a.add(b).sub(n).is_zero()
+}
+
+/// 2019qr-B: a way to the far corner that never takes the same step from the same cell as the other one.
+priv fn gcj_own_way(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let other = i.word()
+    let mine = o.word_of("ES")
+    if o.is_bad || mine.len() != other.len() || letter_count(mine, 69u8) + 1 != n {
+        return false
+    }
+    let east: u64 = 0
+    let other_east: u64 = 0
+    for k in 0..mine.len() {
+        if east == other_east && mine.byte(k) == other.byte(k) {
+            return false
+        }
+        east += if mine.byte(k) == 69u8 { 1u64 } else { 0u64 }
+        other_east += if other.byte(k) == 69u8 { 1u64 } else { 0u64 }
+    }
+    true
+}
+
+/// 2019r1a-A: all cells once, each out of reach of a queen on the last.
+priv fn gcj_pylons(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let seen = flags(n * m)
+    let at: Vec<(u64, u64)> = []
+    for k in 0..n * m {
+        let r = o.pick(n)
+        let c = o.pick(m)
+        if o.is_bad || seen[r * m + c] {
+            return false
+        }
+        seen[r * m + c] = true
+        at.push((r, c))
+        if k > 0 {
+            let (y, x) = at[k - 1]
+            if r == y || c == x || r + c == y + x || r + x == y + c {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2019r1c-A: a program that beats every other one.
+priv fn gcj_robots(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let others = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let mine = o.word_of("RPS")
+    if o.is_bad || mine.len() > 500 {
+        return false
+    }
+    for other in others {
+        let is_won = false
+        for k in 0..mine.len() * other.len() {
+            let a = mine.byte(k % mine.len())
+            let b = other.byte(k % other.len())
+            if a != b {
+                is_won = (a == 82u8 && b == 83u8) || (a == 83u8 && b == 80u8) || (a == 80u8 && b == 82u8)
+                break
+            }
+        }
+        if !is_won {
+            return false
+        }
+    }
+    true
+}
+
+/// 2020iow-B: the pans never differ by more than one marble, on the way up and on the way down.
+priv fn gcj_scale(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let order = i.picks(n, n)
+    let pans = o.word_of("LR")
+    if o.is_bad || pans.len() != n {
+        return false
+    }
+    let gap: i64 = 0
+    for k in 0..n * 2 {
+        let is_left = pans.byte(if k < n { k } else { order[k - n] }) == 76u8
+        gap += if is_left == (k < n) { 1i64 } else { -1i64 }
+        if size_of(gap) > 1 {
+            return false
+        }
+    }
+    true
+}
+
+/// 2020qr-C: neither parent has two tasks at a time.
+priv fn gcj_two_parents(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let task = i.points(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let who = o.word_of("CJ")
+    if o.is_bad || who.len() != n {
+        return false
+    }
+    for a in 0..n {
+        for b in 0..a {
+            if who.byte(a) == who.byte(b) && task[a].0 < task[b].1 && task[b].0 < task[a].1 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2020qr-E: a Latin square with this trace.
+priv fn gcj_latin_square(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let trace = i.size()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let in_column = flags(n * n)
+    let sum: u64 = 0
+    for r in 0..n {
+        let row = o.picks(n, n)
+        for c in 0..n {
+            if in_column[row[c] * n + c] {
+                return false
+            }
+            in_column[row[c] * n + c] = true
+        }
+        sum += row[r] + 1
+    }
+    sum == trace
+}
+
+/// 2020r1a-A: a name that all patterns fit.
+priv fn gcj_patterns(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let patterns = i.list(n)
+    if e.is_only("*") {
+        return o.echoes(e)
+    }
+    let name = o.word_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    if o.is_bad || name.len() > 10_000 {
+        return false
+    }
+    for pattern in patterns {
+        if !does_fit(pattern, name) {
+            return false
+        }
+    }
+    true
+}
+
+/// A star stands for any letters or none.
+priv fn does_fit(pattern: str, name: str) -> bool {
+    let at: u64 = 0
+    let p: u64 = 0
+    // Where the last star was, and where the text after it was tried last.
+    let star = pattern.len()
+    let tried: u64 = 0
+    while at < name.len() {
+        if p < pattern.len() && pattern.byte(p) == 42u8 {
+            star = p
+            tried = at
+            p += 1
+        } else if p < pattern.len() && pattern.byte(p) == name.byte(at) {
+            p += 1
+            at += 1
+        } else if star < pattern.len() {
+            tried += 1
+            at = tried
+            p = star + 1
+        } else {
+            return false
+        }
+    }
+    while p < pattern.len() && pattern.byte(p) == 42u8 {
+        p += 1
+    }
+    p == pattern.len()
+}
+
+/// 2020r1a-B: a walk through Pascal's triangle whose numbers add up to `n`.
+priv fn gcj_pascal_walk(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.int()
+    let steps = o.words.len() / 2
+    if steps == 0 || steps > 500 {
+        return false
+    }
+    let walk: Vec<(i64, i64)> = []
+    let sum: i64 = 0
+    for k in 0..steps {
+        let r = o.within(1, 1000)
+        let c = o.within(1, r)
+        if o.is_bad || walk.contains((r, c)) || (k == 0 && r != 1) {
+            return false
+        }
+        if k > 0 {
+            let down = r - walk[k - 1].0
+            let right = c - walk[k - 1].1
+            // The two above, the two beside and the two below.
+            if size_of(down) > 1 || size_of(right) > 1 || down + right == 0 && down != 0 {
+                return false
+            }
+        }
+        walk.push((r, c))
+        let value: i64 = 1
+        for j in 1..std.num.min(c, r - c + 1) {
+            value = value * (r - j) / j
+            if value > n {
+                return false
+            }
+        }
+        sum += value
+    }
+    sum == n
+}
+
+/// 2020r1b-C: as few swaps of piles as can be put the ranks in order.
+priv fn gcj_ranks(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let ranks = i.size()
+    let suits = i.size()
+    let count = o.size()
+    if count != e.size() {
+        return false
+    }
+    let deck: Vec<u64> = []
+    for k in 0..ranks * suits {
+        deck.push(k % ranks)
+    }
+    for _ in 0..count {
+        let a = o.size(deck.len())
+        let b = o.size(deck.len())
+        if a == 0 || b == 0 || a + b > deck.len() {
+            return false
+        }
+        let next: Vec<u64> = []
+        for k in 0..deck.len() {
+            next.push(if k < b { deck[a + k] } else if k < a + b { deck[k - b] } else { deck[k] })
+        }
+        deck = move next
+    }
+    for k in 0..deck.len() {
+        if deck[k] != k / suits {
+            return false
+        }
+    }
+    true
+}
+
+/// 2021qr-C: a list that Reversort sorts at exactly this cost.
+priv fn gcj_reversort(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let cost = i.size()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let list = o.picks(n, n)
+    if o.is_bad {
+        return false
+    }
+    let sum: u64 = 0
+    for k in 0..n - 1 {
+        let j = k
+        while list[j] != k {
+            j += 1
+        }
+        sum += j - k + 1
+        let low = k
+        while low < j {
+            let t = list[low]
+            list[low] = list[j]
+            list[j] = t
+            low += 1
+            j -= 1
+        }
+    }
+    sum == cost
+}
+
+/// The numbers of the checker below are far too long, so it works with what they leave when divided by this prime.
+const PRIME: i64 = 1_000_000_007
+
+priv fn residue(digits: str) -> i64 {
+    let out: i64 = 0
+    for k in 0..digits.len() {
+        out = (out * 10 + (digits.byte(k) - 48u8).to_i64()) % PRIME
+    }
+    out
+}
+
+/// One divided by `v`.
+priv fn inverse(v: i64) -> i64 {
+    let out: i64 = 1
+    let square = v % PRIME
+    let left = PRIME - 2
+    while left > 0 {
+        if left % 2 == 1 {
+            out = out * square % PRIME
+        }
+        square = square * square % PRIME
+        left /= 2
+    }
+    out
+}
+
+/// 2021r1a-C: answers whose expected score is the best there is.
+priv fn gcj_hacked_exam(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let questions = i.size()
+    let sheets: Vec<str> = []
+    let scores: Vec<i64> = []
+    for _ in 0..n {
+        sheets.push(i.word())
+        scores.push(i.int())
+    }
+    let mine = o.word_of("TF")
+    let best = o.word()
+    if o.is_bad || mine.len() != questions || e.words.len() != 2 || best != e.words[1] {
+        return false
+    }
+    // Questions fall into four kinds by who agrees with the first sheet: bit 0 for the second, bit 1 for the third.
+    let size = zeros(4)
+    let agree = zeros(4)
+    for q in 0..questions {
+        let kind: u64 = 0
+        for k in 1..n {
+            if sheets[k].byte(q) == sheets[0].byte(q) {
+                kind += k
+            }
+        }
+        size[kind] += 1
+        if mine.byte(q) == sheets[0].byte(q) {
+            agree[kind] += 1
+        }
+    }
+    // right[k]: the first sheet is right in so many questions of kind k. Each such split counts for the keys that have it.
+    let keys: i64 = 0
+    let points: i64 = 0
+    let right = zeros(4)
+    for a in 0..size[0] + 1 {
+        for b in 0..size[1] + 1 {
+            for c in 0..size[2] + 1 {
+                right[0] = a
+                right[1] = b
+                right[2] = c
+                right[3] = scores[0] - a - b - c
+                if right[3] < 0 || right[3] > size[3] {
+                    continue
+                }
+                let is_key = true
+                for k in 1..n {
+                    let score: i64 = 0
+                    for kind in 0..4 {
+                        score += if kind == k || kind == 3 { right[kind] } else { size[kind] - right[kind] }
+                    }
+                    is_key = is_key && score == scores[k]
+                }
+                if !is_key {
+                    continue
+                }
+                let count: i64 = 1
+                let mean: i64 = 0
+                for kind in 0..4 {
+                    if size[kind] > 0 {
+                        count = count * choices(size[kind], right[kind]) % PRIME
+                        let sum = agree[kind] * right[kind] + (size[kind] - agree[kind]) * (size[kind] - right[kind])
+                        mean = (mean + sum * inverse(size[kind])) % PRIME
+                    }
+                }
+                keys = (keys + count) % PRIME
+                points = (points + count * mean) % PRIME
+            }
+        }
+    }
+    let parts = best.split("/")
+    parts.len() == 2 && points * residue(parts[1]) % PRIME == keys * residue(parts[0]) % PRIME
+}
+
+/// In how many ways `k` of `n` can be picked.
+priv fn choices(n: i64, k: i64) -> i64 {
+    let out: i64 = 1
+    let under: i64 = 1
+    for j in 0..k {
+        out = out * (n - j) % PRIME
+        under = under * (j + 1) % PRIME
+    }
+    out * inverse(under) % PRIME
+}
+
+/// 2021r1b-A: the hands at this time are the three given ones, all turned by the same angle.
+priv fn gcj_clock(mut i: Reader, mut o: Reader) -> bool {
+    let full: i64 = 43_200_000_000_000
+    let given = i.ints(3)
+    let h = o.within(0, 11)
+    let m = o.within(0, 59)
+    let s = o.within(0, 59)
+    let time = ((h * 60 + m) * 60 + s) * 1_000_000_000 + o.within(0, 999_999_999)
+    given.sort()
+    for a in given {
+        let turned = (a + full - time) % full
+        let hands = [a, (time * 12 + turned) % full, (time * 720 + turned) % full]
+        hands.sort()
+        if hands[0] == given[0] && hands[1] == given[1] && hands[2] == given[2] {
+            return true
+        }
+    }
+    false
+}
+
+/// 2022qr-B: a color that all three printers have the ink for.
+priv fn gcj_printing(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let ink = i.ints(12)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let sum: i64 = 0
+    for k in 0..4 {
+        let v = o.within(0, 1_000_000)
+        if v > ink[k] || v > ink[k + 4] || v > ink[k + 8] {
+            return false
+        }
+        sum += v
+    }
+    sum == 1_000_000
+}
+
+/// 2022r1c-A: all towers on top of each other, with equal letters in one group.
+priv fn gcj_towers(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let towers = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let whole = o.word_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    if o.is_bad {
+        return false
+    }
+    let seen: Vec<u8> = []
+    for k in 0..whole.len() {
+        if k == 0 || whole.byte(k) != whole.byte(k - 1) {
+            if seen.contains(whole.byte(k)) {
+                return false
+            }
+            seen.push(whole.byte(k))
+        }
+    }
+    // Towers of a single letter come before the one that goes on from this letter to the next.
+    let used = flags(n)
+    let at: u64 = 0
+    for _ in 0..n {
+        let next = n
+        for k in 0..n {
+            if !used[k] && whole[at..whole.len()].starts_with(towers[k]) && (next == n || letter_count(towers[k], whole.byte(at)) == towers[k].len()) {
+                next = k
+            }
+        }
+        if next == n {
+            return false
+        }
+        used[next] = true
+        at += towers[next].len()
+    }
+    at == whole.len()
+}
+
+/// 2022r1c-B: with a few numbers more, the square of the sum is the sum of the squares.
+priv fn gcj_squary(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let most = i.size()
+    let list = i.ints(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let more = o.words.len()
+    if more == 0 || more > most {
+        return false
+    }
+    for _ in 0..more {
+        list.push(o.int())
+    }
+    let sum = std.bigint.BigInt.zero()
+    let squares = std.bigint.BigInt.zero()
+    for v in list {
+        let big = std.bigint.BigInt.from_i64(v)
+        sum = sum.add(big)
+        squares = squares.add(big.mul(big))
+    }
+    sum.mul(sum).sub(squares).is_zero()
+}
+
+/// `a` comes before `b` in the dictionary, or is the same.
+priv fn is_in_order(a: str, b: str) -> bool {
+    let k: u64 = 0
+    while k < a.len() && k < b.len() && a.byte(k) == b.byte(k) {
+        k += 1
+    }
+    k == a.len() || (k < b.len() && a.byte(k) < b.byte(k))
+}
+
+/// 2023c-A: the letters of each part in an order that sorts the parts.
+priv fn gcj_game_sort(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let parts = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let mine = o.list(n)
+    for k in 0..n {
+        if mine[k].len() != parts[k].len() || letters(mine[k]) != letters(parts[k]) || (k > 0 && !is_in_order(mine[k - 1], mine[k])) {
+            return false
+        }
+    }
+    true
+}
+
+/// 2023c-E: parts that no order of their letters can sort.
+priv fn gcj_game_split(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let whole = i.word()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let parts = o.list(n)
+    if o.is_bad || std.text.join(parts, "") != whole {
+        return false
+    }
+    let last = ""
+    for part in parts {
+        let .Some(next) = first_from(letters(part), last) else { return true }
+        last = move next
+    }
+    false
+}
+
+/// The first order of the letters that does not come before `floor`.
+priv fn first_from(move left: Vec<u64>, floor: str) -> Option<str> {
+    let total: u64 = 0
+    for v in left {
+        total += v
+    }
+    // How much of `floor` can be copied, and the longest copy after which the rest can still follow.
+    let best: Option<u64> = .None
+    let now = left.clone()
+    for k in 0..floor.len() + 1 {
+        if k == floor.len() {
+            best = .Some(k)
+            break
+        }
+        let b = (floor.byte(k) - 65u8).to_u64()
+        for v in b + 1..26 {
+            if now[v] > 0 {
+                best = .Some(k)
+            }
+        }
+        if now[b] == 0 {
+            break
+        }
+        now[b] -= 1
+    }
+    let .Some(kept) = best else { return .None }
+    let out = std.bytes.Bytes.with_capacity(total)
+    for k in 0..kept {
+        out.push_byte(floor.byte(k))
+        left[(floor.byte(k) - 65u8).to_u64()] -= 1
+    }
+    if kept < floor.len() {
+        let v = (floor.byte(kept) - 65u8).to_u64() + 1
+        while left[v] == 0 {
+            v += 1
+        }
+        out.push_byte(65u8 + v.to_u8())
+        left[v] -= 1
+    }
+    for v in 0..26 {
+        for _ in 0..left[v] {
+            out.push_byte(65u8 + v.to_u8())
+        }
+    }
+    .Some(out.to_str() ?? "")
+}
+
+/// ks2020c-B: every shape is put up after the ones right below it.
+priv fn gcj_stable_wall(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let wall = i.list(n)
+    if e.is_only("-1") {
+        return o.echoes(e)
+    }
+    let order = o.word_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    // When each letter is put up, counted from 1. The others stay at 0.
+    let when = zero_counts(256)
+    for k in 0..order.len() {
+        if when[order.byte(k).to_u64()] != 0 {
+            return false
+        }
+        when[order.byte(k).to_u64()] = k + 1
+    }
+    let is_used = flags(256)
+    for r in 0..n {
+        for c in 0..m {
+            let here = wall[r].byte(c).to_u64()
+            is_used[here] = true
+            if when[here] == 0 || (r + 1 < n && when[wall[r + 1].byte(c).to_u64()] > when[here]) {
+                return false
+            }
+        }
+    }
+    for k in 0..order.len() {
+        if !is_used[order.byte(k).to_u64()] {
+            return false
+        }
+    }
+    true
+}
+
+/// ks2020e-B: `a` buildings show from the left, `b` from the right and `c` from both sides.
+priv fn gcj_buildings(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let wanted = i.ints(3)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let height: Vec<i64> = []
+    for _ in 0..n {
+        height.push(o.within(1, n.to_i64()))
+    }
+    let seen = zeros(3)
+    for k in 0..n {
+        let from_left = true
+        let from_right = true
+        for j in 0..n {
+            if height[j] > height[k] {
+                from_left = from_left && j > k
+                from_right = from_right && j < k
+            }
+        }
+        seen[0] += if from_left { 1i64 } else { 0i64 }
+        seen[1] += if from_right { 1i64 } else { 0i64 }
+        seen[2] += if from_left && from_right { 1i64 } else { 0i64 }
+    }
+    seen == wanted
+}
+
+/// ks2021e-A: the same letters, none of them where it was.
+priv fn gcj_anagram(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let old = i.word()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let new = o.word()
+    if new.len() != old.len() {
+        return false
+    }
+    let counts = zeros(256)
+    for k in 0..old.len() {
+        if old.byte(k) == new.byte(k) {
+            return false
+        }
+        counts[old.byte(k).to_u64()] += 1
+        counts[new.byte(k).to_u64()] -= 1
+    }
+    counts == zeros(256)
+}
+
+/// ks2021g-D: a polygon with `n` real corners and an area of `area / 2`.
+priv fn gcj_polygon(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let area = i.int()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let at: Vec<(i64, i64)> = []
+    for _ in 0..n {
+        let x = o.within(0, 1_000_000_000)
+        let y = o.within(0, 1_000_000_000)
+        at.push((x, y))
+    }
+    !o.is_bad && doubled_area(at).sub(std.bigint.BigInt.from_i64(area)).is_zero() && is_simple(at, false)
+}
+
+/// ks2022b-D: a round trip through all empty cells, four of them for each star in the input.
+priv fn gcj_tour(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let blocks = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let steps = o.word_of("NSEW")
+    let empty: u64 = 0
+    for row in blocks {
+        empty += letter_count(row, 42u8) * 4
+    }
+    if o.is_bad || steps.len() != empty {
+        return false
+    }
+    let seen = flags(n * m * 4)
+    let r: u64 = 0
+    let c: u64 = 0
+    for k in 0..steps.len() {
+        match steps.byte(k) {
+            78u8 if r > 0 => r -= 1,
+            83u8 => r += 1,
+            69u8 => c += 1,
+            87u8 if c > 0 => c -= 1,
+            _ => return false,
+        }
+        if r >= n * 2 || c >= m * 2 || blocks[r / 2].byte(c / 2) != 42u8 || seen[r * m * 2 + c] {
+            return false
+        }
+        seen[r * m * 2 + c] = true
+    }
+    r == 0 && c == 0
+}
+
+/// ks2022c-A: the old password with as little as can be added to follow the rules.
+priv fn gcj_password(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let _ = i.size()
+    let old = i.word()
+    let new = o.word()
+    if !new.starts_with(old) || new.len() < 7 || e.words.len() != 1 || new.len() != e.words[0].len() {
+        return false
+    }
+    let kinds = flags(4)
+    for k in 0..new.len() {
+        let b = new.byte(k)
+        if b >= 65u8 && b <= 90u8 {
+            kinds[0] = true
+        } else if b >= 97u8 && b <= 122u8 {
+            kinds[1] = true
+        } else if b >= 48u8 && b <= 57u8 {
+            kinds[2] = true
+        } else if letter_count("#@*&", b) == 1 {
+            kinds[3] = true
+        } else {
+            return false
+        }
+    }
+    !kinds.contains(false)
+}
+
+/// ks2022c-B: some of 1..n, whose sum is to the sum of the others as `x` to `y`.
+priv fn gcj_partition(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let x = i.int()
+    let y = i.int()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let count = o.size(n)
+    let sum: u64 = 0
+    for v in o.picks(count, n) {
+        sum += v + 1
+    }
+    count > 0 && sum.to_i64() * y == (n * (n + 1) / 2 - sum).to_i64() * x
+}
+
+/// 2012r2-B: circles around points on the mat that do not cross.
+priv fn gcj_aerobics(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let width = i.real()
+    let length = i.real()
+    let reach: Vec<f64> = []
+    for _ in 0..n {
+        reach.push(i.real())
+    }
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    for a in 0..n {
+        x.push(o.real())
+        y.push(o.real())
+        if x[a] < 0.0 || x[a] > width || y[a] < 0.0 || y[a] > length {
+            return false
+        }
+        for b in 0..a {
+            // A millionth part for rounding.
+            if std.f64.hypot(x[a] - x[b], y[a] - y[b]) < (reach[a] + reach[b]) * 0.999999 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2012r2-C: heights for which every peak sees the one it should as the highest.
+priv fn gcj_mountains(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let sees: Vec<u64> = []
+    for _ in 0..n - 1 {
+        sees.push(i.pick(n))
+    }
+    if e.is_only("Impossible") {
+        return o.echoes(e)
+    }
+    let at: Vec<(i64, i64)> = []
+    for k in 0..n {
+        at.push((k.to_i64(), o.within(0, 1_000_000_000)))
+    }
+    for k in 0..n - 1 {
+        for j in k + 1..n {
+            let side = turn(at[k], at[sees[k]], at[j])
+            if side > 0 || (side == 0 && j < sees[k]) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// 2013r3-B: a fence through all posts around more than half of what could be fenced in.
+priv fn gcj_fence(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let post = i.points(n)
+    let seen = flags(n)
+    let at: Vec<(i64, i64)> = []
+    for _ in 0..n {
+        let k = o.within(0, n.to_i64() - 1).to_u64()
+        if o.is_bad || seen[k] {
+            return false
+        }
+        seen[k] = true
+        at.push(post[k])
+    }
+    if !is_simple(at, true) {
+        return false
+    }
+    // The hull, once along the bottom and once along the top.
+    post.sort()
+    let hull: Vec<(i64, i64)> = []
+    for side in 0..2 {
+        let base = hull.len()
+        for k in 0..n {
+            let p = post[if side == 0 { k } else { n - 1 - k }]
+            while hull.len() >= base + 2 && turn(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0 {
+                let _ = hull.pop() ?? (0, 0)
+            }
+            hull.push(p)
+        }
+        // The other side begins where this one ends.
+        let _ = hull.pop() ?? (0, 0)
+    }
+    let area = doubled_area(at)
+    area.add(area).sub(doubled_area(hull)).is_pos()
+}
+
+/// Where something goes on after a mirror: steps down and to the right.
+priv fn bounce(mirror: u8, step: (i64, i64)) -> (i64, i64) {
+    if mirror == 47u8 { (-step.1, -step.0) } else { (step.1, step.0) }
+}
+
+/// 2016r2-C: hedges that lead every courtier to the one they love.
+priv fn gcj_hedges(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let count = (n + m) * 2
+    let lovers = i.picks(count, count)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let grid = o.grid(n, m, "/\\")
+    if o.is_bad {
+        return false
+    }
+    // Where everybody lives and which way they go in, clockwise from the top left.
+    let rows = n.to_i64()
+    let columns = m.to_i64()
+    let home: Vec<(i64, i64)> = []
+    let entry: Vec<(i64, i64)> = []
+    for k in 0..columns {
+        home.push((-1, k))
+        entry.push((1, 0))
+    }
+    for k in 0..rows {
+        home.push((k, columns))
+        entry.push((0, -1))
+    }
+    for k in 0..columns {
+        home.push((rows, columns - 1 - k))
+        entry.push((-1, 0))
+    }
+    for k in 0..rows {
+        home.push((rows - 1 - k, -1))
+        entry.push((0, 1))
+    }
+    for k in 0..n + m {
+        let step = entry[lovers[k * 2]]
+        let r = home[lovers[k * 2]].0 + step.0
+        let c = home[lovers[k * 2]].1 + step.1
+        while r >= 0 && c >= 0 && r < rows && c < columns {
+            step = bounce(grid[r.to_u64()].byte(c.to_u64()), step)
+            r += step.0
+            c += step.1
+        }
+        if home[lovers[k * 2 + 1]] != (r, c) {
+            return false
+        }
+    }
+    true
+}
+
+/// 2017r2-C: with some shooters turned, beams cross every empty cell and hit no shooter.
+priv fn gcj_beams(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let old = i.list(n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let is_possible = o.says("POSSIBLE")
+    let grid = o.grid(n, m, "/\\-|#.")
+    if !is_possible || o.is_bad {
+        return false
+    }
+    let is_lit = flags(n * m)
+    for start in 0..n * m {
+        let kind = grid[start / m].byte(start % m)
+        let was = old[start / m].byte(start % m)
+        let is_shooter = kind == 45u8 || kind == 124u8
+        if is_shooter != (was == 45u8 || was == 124u8) || (!is_shooter && kind != was) {
+            return false
+        }
+        if !is_shooter {
+            continue
+        }
+        for sign in [1i64, -1i64] {
+            let step = if kind == 45u8 { (0i64, sign) } else { (sign, 0i64) }
+            let r = (start / m).to_i64() + step.0
+            let c = (start % m).to_i64() + step.1
+            while r >= 0 && c >= 0 && r < n.to_i64() && c < m.to_i64() {
+                let here = grid[r.to_u64()].byte(c.to_u64())
+                if here == 45u8 || here == 124u8 {
+                    return false
+                }
+                if here == 35u8 {
+                    break
+                }
+                if here == 46u8 {
+                    is_lit[r.to_u64() * m + c.to_u64()] = true
+                } else {
+                    step = bounce(here, step)
+                }
+                r += step.0
+                c += step.1
+            }
+        }
+    }
+    for k in 0..n * m {
+        if grid[k / m].byte(k % m) == 46u8 && !is_lit[k] {
+            return false
+        }
+    }
+    true
+}
+
+/// 2017r2-D: soldiers and turrets in an order that works, for as many turrets as can be.
+priv fn gcj_turrets(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let m = i.size()
+    let n = i.size()
+    let moves = i.size()
+    let city = std.text.join(i.list(n), "")
+    let soldiers: Vec<u64> = []
+    let turrets: Vec<u64> = []
+    for k in 0..city.len() {
+        if city.byte(k) == 83u8 {
+            soldiers.push(k)
+        } else if city.byte(k) == 84u8 {
+            turrets.push(k)
+        }
+    }
+    let count = o.size(turrets.len())
+    if count != e.size() {
+        return false
+    }
+    let is_down = flags(turrets.len())
+    let is_spent = flags(soldiers.len())
+    for _ in 0..count {
+        let s = o.pick(soldiers.len())
+        let t = o.pick(turrets.len())
+        if o.is_bad || is_spent[s] || is_down[t] {
+            return false
+        }
+        // A soldier may step into sight of a turret that stands, but not out of it, nor onto the turret.
+        let is_seen = flags(n * m)
+        let is_blocked = flags(n * m)
+        for k in 0..turrets.len() {
+            if !is_down[k] {
+                is_blocked[turrets[k]] = true
+                for at in in_sight(city, m, turrets[k]) {
+                    is_seen[at] = true
+                }
+            }
+        }
+        let is_target = flags(n * m)
+        for at in in_sight(city, m, turrets[t]) {
+            is_target[at] = true
+        }
+        let steps = zero_counts(n * m)
+        let queue: Vec<u64> = [soldiers[s]]
+        steps[soldiers[s]] = 1
+        let is_hit = is_target[soldiers[s]]
+        let head: u64 = 0
+        while head < queue.len() && !is_hit {
+            let at = queue[head]
+            head += 1
+            if is_seen[at] || steps[at] > moves {
+                continue
+            }
+            for next in beside(n * m, m, at) {
+                if steps[next] == 0 && city.byte(next) != 35u8 && !is_blocked[next] {
+                    steps[next] = steps[at] + 1
+                    is_hit = is_hit || is_target[next]
+                    queue.push(next)
+                }
+            }
+        }
+        if !is_hit {
+            return false
+        }
+        is_spent[s] = true
+        is_down[t] = true
+    }
+    true
+}
+
+/// The cells above, below, left and right in a grid of `size` cells, `m` in a row.
+priv fn beside(size: u64, m: u64, at: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if at >= m {
+        out.push(at - m)
+    }
+    if at + m < size {
+        out.push(at + m)
+    }
+    if at % m > 0 {
+        out.push(at - 1)
+    }
+    if at % m + 1 < m {
+        out.push(at + 1)
+    }
+    out
+}
+
+/// The cells in line with this one, up to the next building on each side, and the cell itself.
+priv fn in_sight(city: str, m: u64, from: u64) -> Vec<u64> {
+    let out: Vec<u64> = [from]
+    for way in 0..4 {
+        let at = from
+        while true {
+            // The next cell on this way is the one that `beside` tells for it.
+            let next = city.len()
+            if way == 0 && at >= m {
+                next = at - m
+            } else if way == 1 {
+                next = at + m
+            } else if way == 2 && at % m > 0 {
+                next = at - 1
+            } else if way == 3 && at % m + 1 < m {
+                next = at + 1
+            }
+            if next >= city.len() || city.byte(next) == 35u8 {
+                break
+            }
+            out.push(next)
+            at = next
+        }
+    }
+    out
+}
+
+/// 2017r3-B: news that are not zero and not too big, and as much given as got for everybody.
+priv fn gcj_news(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let talks = i.pairs(m, n)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let most = (n * n).to_i64()
+    let gap = zeros(n)
+    for (a, b) in talks {
+        let v = o.within(-most, most)
+        if v == 0 {
+            return false
+        }
+        gap[a] -= v
+        gap[b] += v
+    }
+    gap == zeros(n)
+}
+
+/// 2018r2-A: ramps that drop the balls where they were seen, in as few rows as can be.
+priv fn gcj_falling_balls(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let m = i.size()
+    let wanted = i.ints(m)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let n = o.size(m + 1)
+    if n == 0 || n != e.size() {
+        return false
+    }
+    let grid = o.grid(n, m, "./\\")
+    if o.is_bad {
+        return false
+    }
+    for r in 0..n {
+        for c in 0..m {
+            let is_ramp = grid[r].byte(c) != 46u8
+            if (is_ramp && (r + 1 == n || c == 0 || c + 1 == m)) || (c > 0 && grid[r].byte(c) == 47u8 && grid[r].byte(c - 1) == 92u8) {
+                return false
+            }
+        }
+    }
+    let balls = zeros(m)
+    for start in 0..m {
+        let c = start
+        for r in 0..n {
+            match grid[r].byte(c) {
+                47u8 => c -= 1,
+                92u8 => c += 1,
+                _ => {}
+            }
+        }
+        balls[c] += 1
+    }
+    balls == wanted
+}
+
+/// 2019r3-C: hallways through corners that join all cells of either company.
+priv fn gcj_duplex(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let owner = std.text.join(i.list(n), "")
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let is_possible = o.says("POSSIBLE")
+    let grid = o.grid(n - 1, m - 1, "/\\.")
+    if !is_possible || o.is_bad {
+        return false
+    }
+    let parts = groups(n * m)
+    for at in 0..n * m {
+        for next in beside(n * m, m, at) {
+            if owner.byte(at) == owner.byte(next) {
+                let _ = parts.join(at, next)
+            }
+        }
+    }
+    for r in 0..n - 1 {
+        for c in 0..m - 1 {
+            if grid[r].byte(c) != 46u8 {
+                let is_rising = grid[r].byte(c) == 47u8
+                let above = r * m + (if is_rising { c + 1 } else { c })
+                let below = (r + 1) * m + (if is_rising { c } else { c + 1 })
+                if owner.byte(above) != owner.byte(below) {
+                    return false
+                }
+                let _ = parts.join(above, below)
+            }
+        }
+    }
+    let found: Vec<u64> = []
+    for at in 0..n * m {
+        if parts.head(at) == at {
+            found.push(at)
+        }
+    }
+    found.len() == 2 && owner.byte(found[0]) != owner.byte(found[1])
+}
+
+/// 2020r2-B: latencies that spread the update just as it was seen.
+priv fn gcj_update(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let known = i.ints(n - 1)
+    let links = i.pairs(m, n)
+    let takes: Vec<i64> = []
+    for _ in 0..m {
+        takes.push(o.within(1, 1_000_000))
+    }
+    let when = zeros(n)
+    for k in 1..n {
+        when[k] = FAR
+    }
+    for _ in 0..n {
+        for k in 0..m {
+            let (a, b) = links[k]
+            when[a] = std.num.min(when[a], when[b] + takes[k])
+            when[b] = std.num.min(when[b], when[a] + takes[k])
+        }
+    }
+    for k in 1..n {
+        let before: i64 = 0
+        for v in when {
+            before += if v < when[k] { 1i64 } else { 0i64 }
+        }
+        if known[k - 1] != (if known[k - 1] > 0 { when[k] } else { -before }) {
+            return false
+        }
+    }
+    true
+}
+
+/// How many letters have to be put in, taken out or changed to turn `a` into `b`.
+priv fn edits(a: str, b: str) -> u64 {
+    let row: Vec<u64> = []
+    for k in 0..b.len() + 1 {
+        row.push(k)
+    }
+    for r in 0..a.len() {
+        let corner = row[0]
+        row[0] = r + 1
+        for c in 0..b.len() {
+            let same = corner + (if a.byte(r) == b.byte(c) { 0u64 } else { 1u64 })
+            corner = row[c + 1]
+            row[c + 1] = std.num.min(same, std.num.min(row[c], row[c + 1]) + 1)
+        }
+    }
+    row[b.len()]
+}
+
+/// 2020r3-A: a name as near to both as the stored one, and as fair.
+priv fn gcj_compromise(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let a = i.word()
+    let b = i.word()
+    let mine = o.word_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    let best = e.word()
+    if o.is_bad || mine.len() > a.len() + b.len() {
+        return false
+    }
+    let to_a = edits(a, mine)
+    let to_b = edits(b, mine)
+    let least = edits(a, best) + edits(b, best)
+    to_a + to_b == least && std.num.max(to_a, to_b) == std.num.max(edits(a, best), edits(b, best))
+}
+
+/// 2021r3-B: so many forward slashes in each row and column, and no square of any size.
+priv fn gcj_square_free(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let in_row = i.ints(n)
+    let in_column = i.ints(m)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let is_possible = o.says("POSSIBLE")
+    let grid = o.grid(n, m, "/\\")
+    if !is_possible || o.is_bad {
+        return false
+    }
+    for r in 0..n {
+        for c in 0..m {
+            if grid[r].byte(c) == 47u8 {
+                in_row[r] -= 1
+                in_column[c] -= 1
+            }
+        }
+    }
+    if in_row != zeros(n) || in_column != zeros(m) {
+        return false
+    }
+    // A square of size `k` has its top between the columns c - 1 and c of row r.
+    for r in 0..n {
+        for c in 1..m {
+            for k in 1..std.num.min(c, m - c) + 1 {
+                if r + k * 2 > n {
+                    break
+                }
+                let is_square = true
+                for d in 0..k {
+                    is_square = is_square && grid[r + d].byte(c - 1 - d) == 47u8 && grid[r + d].byte(c + d) == 92u8
+                        && grid[r + k + d].byte(c - k + d) == 92u8 && grid[r + k + d].byte(c + k - 1 - d) == 47u8
+                }
+                if is_square {
+                    return false
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Row and column of a room, when the rooms of an `n` by `n` house are numbered in a spiral.
+priv fn spiral_room(n: i64, room: i64) -> (i64, i64) {
+    let ring: i64 = 0
+    let side = n - 1
+    let left = room - 1
+    while side > 0 && left >= side * 4 {
+        left -= side * 4
+        side -= 2
+        ring += 1
+    }
+    if side <= 0 || left < side {
+        return (ring, ring + left)
+    }
+    if left < side * 2 {
+        return (ring + left - side, ring + side)
+    }
+    if left < side * 3 {
+        return (ring + side, ring + side * 3 - left)
+    }
+    (ring + side * 4 - left, ring)
+}
+
+/// 2022r2-A: shortcuts between rooms side by side that make the way exactly `k` moves long.
+priv fn gcj_spiral(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.int()
+    let k = i.int()
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let at: i64 = 1
+    let moves: i64 = 0
+    for _ in 0..o.size(n.to_u64()) {
+        let a = o.within(at, n * n)
+        let b = o.within(at, n * n)
+        if o.is_bad || b <= a + 1 {
+            return false
+        }
+        let (r, c) = spiral_room(n, a)
+        let (y, x) = spiral_room(n, b)
+        if size_of(r - y) + size_of(c - x) != 1 {
+            return false
+        }
+        moves += a - at + 1
+        at = b
+    }
+    moves + n * n - at == k
+}
+
+/// 2022r2-C: every child in turn takes one of the nearest sweets, and the first sweet stays.
+priv fn gcj_jelly(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let child = i.points(n)
+    let sweet = i.points(n + 1)
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    if !o.says("POSSIBLE") {
+        return false
+    }
+    let is_done = flags(n)
+    let is_gone = flags(n + 1)
+    for _ in 0..n {
+        let a = o.pick(n)
+        let b = o.pick(n + 1)
+        if o.is_bad || b == 0 || is_done[a] || is_gone[b] {
+            return false
+        }
+        for k in 0..n + 1 {
+            if !is_gone[k] && apart(child[a], sweet[k]) < apart(child[a], sweet[b]) {
+                return false
+            }
+        }
+        is_done[a] = true
+        is_gone[b] = true
+    }
+    true
+}
+
+/// The square of the distance.
+priv fn apart(a: (i64, i64), b: (i64, i64)) -> i64 {
+    (a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)
+}
+
+/// 2022r3-C: any three rooms in a row have three different mascots.
+priv fn gcj_mascots(mut i: Reader, e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let exits: Vec<Vec<u64>> = [[], []]
+    for side in 0..2 {
+        for _ in 0..n {
+            exits[side].push(i.pick(n))
+        }
+    }
+    if e.is_only("IMPOSSIBLE") {
+        return o.echoes(e)
+    }
+    let who = o.word_of("ACDEHIJKMORST")
+    if o.is_bad || who.len() != n {
+        return false
+    }
+    for a in 0..n {
+        for first in exits {
+            for second in exits {
+                if who.byte(a) == who.byte(first[a]) || who.byte(a) == who.byte(second[first[a]]) {
+                    return false
+                }
+            }
+        }
+    }
+    true
+}
+
+/// 2011wf-E: a probability that is close enough, and exactly the right bet.
+priv fn gcj_first_close(mut e: Reader, mut o: Reader) -> bool {
+    let a = e.real()
+    let b = o.real()
+    is_near(a, b, 0.000001 * std.num.max(1.0, a)) && e.word() == o.word()
+}
+
+/// The part of `check_answer` for Code Jam.
+fn check_codejam(checker: Checker, input: str, expected: str, actual: str) -> bool {
+    // Headings are no numbers, so these find each case where it has to be.
+    match checker {
+        .GcjClose5 => return close(reader(expected), reader(actual), 0.00001),
+        .GcjClose3 => return close(reader(expected), reader(actual), 0.001),
+        .GcjClose9 => return close(reader(expected), reader(actual), 0.000000001),
+        .GcjSampled => return close(reader(expected), reader(actual), 0.03),
+        _ => {}
+    }
+    let .Some(want) = cases(expected) else { return false }
+    let .Some(out) = cases(actual) else { return false }
+    let i = reader(input)
+    let count = i.size()
+    if want.len() != count || out.len() != count {
+        return false
+    }
+    for k in 0..count {
+        if !check_case(checker, mut i, want[k].clone(), mut out[k]) || !out[k].is_done() {
+            return false
+        }
+    }
+    true
+}
+
+/// Judges one case. Reads all of its input, so that the next one can follow.
+priv fn check_case(checker: Checker, mut i: Reader, move e: Reader, mut o: Reader) -> bool {
+    match checker {
+        .GcjFirstClose => gcj_first_close(mut e, mut o),
+        .GcjTriangle => gcj_triangle(mut i, e, mut o),
+        .GcjKittens => gcj_kittens(mut i, mut o),
+        .GcjEqualSums => gcj_equal_sums(mut i, e, mut o),
+        .GcjPogo => gcj_pogo(mut i, mut o),
+        .GcjMines => gcj_mines(mut i, e, mut o),
+        .GcjPasswords => gcj_passwords(mut i, e, mut o),
+        .GcjCoinJam => gcj_coin_jam(mut i, mut o),
+        .GcjFractiles => gcj_fractiles(mut i, e, mut o),
+        .GcjEvacuation => gcj_evacuation(mut i, mut o),
+        .GcjSlides => gcj_slides(mut i, e, mut o),
+        .GcjOutfits => gcj_outfits(mut i, mut e, mut o),
+        .GcjWordSearch => gcj_word_search(mut i, mut o),
+        .GcjFashionShow => gcj_fashion_show(mut i, mut e, mut o),
+        .GcjCake => gcj_cake(mut i, mut o),
+        .GcjUnicorns => gcj_unicorns(mut i, e, mut o),
+        .GcjShadow => gcj_shadow(mut i, mut o),
+        .GcjNewWord => gcj_new_word(mut i, e, mut o),
+        .GcjGridEscape => gcj_grid_escape(mut i, e, mut o),
+        .GcjNoFours => gcj_no_fours(mut i, mut o),
+        .GcjOwnWay => gcj_own_way(mut i, mut o),
+        .GcjPylons => gcj_pylons(mut i, e, mut o),
+        .GcjRobots => gcj_robots(mut i, e, mut o),
+        .GcjScale => gcj_scale(mut i, mut o),
+        .GcjTwoParents => gcj_two_parents(mut i, e, mut o),
+        .GcjLatinSquare => gcj_latin_square(mut i, e, mut o),
+        .GcjPatterns => gcj_patterns(mut i, e, mut o),
+        .GcjPascalWalk => gcj_pascal_walk(mut i, mut o),
+        .GcjRanks => gcj_ranks(mut i, mut e, mut o),
+        .GcjReversort => gcj_reversort(mut i, e, mut o),
+        .GcjHackedExam => gcj_hacked_exam(mut i, e, mut o),
+        .GcjClock => gcj_clock(mut i, mut o),
+        .GcjPrinting => gcj_printing(mut i, e, mut o),
+        .GcjTowers => gcj_towers(mut i, e, mut o),
+        .GcjSquary => gcj_squary(mut i, e, mut o),
+        .GcjGameSort => gcj_game_sort(mut i, e, mut o),
+        .GcjGameSplit => gcj_game_split(mut i, e, mut o),
+        .GcjStableWall => gcj_stable_wall(mut i, e, mut o),
+        .GcjBuildings => gcj_buildings(mut i, e, mut o),
+        .GcjAnagram => gcj_anagram(mut i, e, mut o),
+        .GcjPolygon => gcj_polygon(mut i, e, mut o),
+        .GcjTour => gcj_tour(mut i, e, mut o),
+        .GcjPassword => gcj_password(mut i, e, mut o),
+        .GcjPartition => gcj_partition(mut i, e, mut o),
+        .GcjAerobics => gcj_aerobics(mut i, mut o),
+        .GcjMountains => gcj_mountains(mut i, e, mut o),
+        .GcjFence => gcj_fence(mut i, mut o),
+        .GcjHedges => gcj_hedges(mut i, e, mut o),
+        .GcjBeams => gcj_beams(mut i, e, mut o),
+        .GcjTurrets => gcj_turrets(mut i, mut e, mut o),
+        .GcjNews => gcj_news(mut i, e, mut o),
+        .GcjFallingBalls => gcj_falling_balls(mut i, mut e, mut o),
+        .GcjDuplex => gcj_duplex(mut i, e, mut o),
+        .GcjUpdate => gcj_update(mut i, mut o),
+        .GcjCompromise => gcj_compromise(mut i, mut e, mut o),
+        .GcjSquareFree => gcj_square_free(mut i, e, mut o),
+        .GcjSpiral => gcj_spiral(mut i, e, mut o),
+        .GcjJelly => gcj_jelly(mut i, e, mut o),
+        .GcjMascots => gcj_mascots(mut i, e, mut o),
+        _ => false,
+    }
+}
