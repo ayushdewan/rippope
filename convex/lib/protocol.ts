@@ -8,7 +8,7 @@ export const LIMITS = {
   // the prices of 2026 ($0.067 an hour) makes 1,000 runs $0.20 as a rule and $11 at the very worst. An account costs nothing
   // to make, so it is the limit for the whole app that keeps the bill down; the others keep one player from using it all.
   anonRunsPerDay: 50,
-  linkedRunsPerDay: 300,
+  linkedRunsPerDay: 100,
   appRunsPerDay: 1_000,
   matchSubmitCooldownMs: 3_000,
   matchDefaultDuelMs: 15 * 60 * 1000,
