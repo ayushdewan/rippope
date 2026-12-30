@@ -3,6 +3,7 @@ import {
   getProblemMeta,
   LANG_CAPABILITIES,
   LIMITS,
+  listDuelProblems,
   listMatchProblems,
   listTrialProblems,
   parseClientSessionId,
@@ -88,12 +89,19 @@ describe("protocol boundary parsers", () => {
       expect(meta.rating).toBeLessThanOrEqual(LIMITS.matchProblemMaxRating);
       // Printing the answers of the samples must not win.
       expect(meta.hiddenCount).toBeGreaterThan(0);
-      // Nobody loses a duel because all tests together took too long.
-      expect((meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs, problemId).toBeLessThanOrEqual(LIMITS.testBudgetMs);
     }
     // Estimated ratings are good enough, as for CSES.
     const packs = new Set(pool.map(({ problemId }) => problemId.split("/")[0]));
     expect([...packs].sort()).toEqual(["cf", "cses", "gcj", "redhook"]);
+  });
+
+  it("has no duel, of a chosen chapter or not, that all tests together could decide by taking too long", () => {
+    const duels = new Set(listDuelProblems().map(({ problemId }) => problemId));
+    for (const { problemId, meta } of listTrialProblems()) {
+      const fits = (meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs <= LIMITS.testBudgetMs;
+      expect(duels.has(problemId), problemId).toBe(fits);
+    }
+    expect(listMatchProblems().every(({ problemId }) => duels.has(problemId))).toBe(true);
   });
 
   it("lets a custom run have what the problem's own trials have, and no more than there is for others", () => {

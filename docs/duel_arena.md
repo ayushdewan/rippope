@@ -19,7 +19,8 @@ both get the same problem, and the first to pass every test wins. The desktop ap
 `convex/lib/matchEngine.ts`, which is the place for another way of pairing. Ratings already change after every duel, also after random ones.
 
 Whoever waits asks again every 20 seconds (`matchQueueBeatMs`), and a ticket nobody renews is void after two minutes. Problems come
-from those rated 800 to 1600 (`matchProblemMinRating`, `matchProblemMaxRating`) whose tests fit in 2 minutes together (`testBudgetMs`).
+from those rated 800 to 1600 (`matchProblemMinRating`, `matchProblemMaxRating`). Every duel, that of a chosen chapter too, leaves
+out the problems whose tests may take more than 2 minutes together (`testBudgetMs`).
 
 **Leaving** a duel by closing the page or signing out shows the rival a notice at once; a page that crashed or lost its connection
 is noticed after 75 seconds (2.5 times `matchPresenceBeatMs`). Whoever is not back within a minute (`matchAwayMs`) loses, which the page

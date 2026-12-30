@@ -327,18 +327,23 @@ export function listTrialProblems(): ReadonlyArray<{ readonly problemId: string;
   return out;
 }
 
+/** The trial problems whose tests fit in `testBudgetMs` even if each takes all its time, so that no duel is lost to that. */
+export function listDuelProblems(): ReturnType<typeof listTrialProblems> {
+  return listTrialProblems().filter(
+    ({ meta }) => (meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs <= LIMITS.testBudgetMs,
+  );
+}
+
 /**
- * The trial problems that two players of any strength can be given: neither unrated nor too hard for the time there is, and with
- * tests that nobody sees, or whoever prints the answers of the samples would win. Their tests fit in `testBudgetMs` even if each
- * takes all its time, so that no duel is lost to that.
+ * The duel problems that two players of any strength can be given: neither unrated nor too hard for the time there is, and with
+ * tests that nobody sees, or whoever prints the answers of the samples would win.
  */
 export function listMatchProblems(): ReturnType<typeof listTrialProblems> {
-  return listTrialProblems().filter(
+  return listDuelProblems().filter(
     ({ meta }) =>
       meta.rating >= LIMITS.matchProblemMinRating &&
       meta.rating <= LIMITS.matchProblemMaxRating &&
-      meta.hiddenCount > 0 &&
-      (meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs <= LIMITS.testBudgetMs,
+      meta.hiddenCount > 0,
   );
 }
 

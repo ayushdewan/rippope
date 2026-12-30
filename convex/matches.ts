@@ -33,8 +33,8 @@ import { displayNameOf } from "./lib/names";
 import {
   getProblemMeta,
   LIMITS,
+  listDuelProblems,
   listMatchProblems,
-  listTrialProblems,
   MATCHMAKING,
   parseJoinCode,
   vLangId,
@@ -864,8 +864,8 @@ export const beginActiveMatch = internalMutation({
 
     const solvedByA = new Set(solvesA.map((s) => s.problemId));
     const solvedByB = new Set(solvesB.map((s) => s.problemId));
-    // A host who chose a chapter gets all of it, however hard.
-    const pool = match.chapterFilter === undefined ? listMatchProblems() : listTrialProblems();
+    // A host who chose a chapter gets all of it that fits in a duel, however hard.
+    const pool = match.chapterFilter === undefined ? listMatchProblems() : listDuelProblems();
     const trialCandidates = pool.map(({ problemId, meta }) => ({
       problemId,
       chapter: meta.chapter,
