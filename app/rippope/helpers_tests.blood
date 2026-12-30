@@ -47,3 +47,11 @@ fn asked_trace(mut app: AppState) -> Option<judge.TraceRequest> {
     }
     .None
 }
+
+/// Gives the first room a large test behind its four others.
+fn enlarge(mut app: AppState) {
+    app.world.lib.problems[0].hidden_cases.push(judge.TestCaseInput {
+        label: "Large #5", input: "", expected: "", is_hidden: true,
+        large: .Some(judge.Large { file: "none.zst", sha256: "", bytes: 1, limit_ms: 2000, size: "200,000 numbers" }),
+    })
+}

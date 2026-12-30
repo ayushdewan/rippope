@@ -69,6 +69,25 @@ priv fn with_trailing_nl(s: str) -> str {
     b.to_str() ?? ""
 }
 
+/// Where two large answers first differ, as two short lines to lay side by side, or nothing if they are the same. Like
+/// `compare_outputs` it ignores how they are split into lines.
+pub fn first_difference(expected: str, actual: str) -> Option<(str, str)> {
+    let want = tokens(expected)
+    let got = tokens(actual)
+    let i: u64 = 0
+    while i < want.len() && i < got.len() && want[i] == got[i] {
+        i += 1
+    }
+    if i == want.len() && i == got.len() {
+        return .None
+    }
+    .Some((value_line(want, i, want.len()), value_line(got, i, want.len())))
+}
+
+priv fn value_line(values: Vec<str>, i: u64, count: u64) -> str {
+    "Value ${i + 1} of ${count}: ${if i < values.len() { truncate_preview(values[i], 200) } else { "nothing" }}"
+}
+
 /// Compares `expected` and `actual` after CP whitespace normalization.
 /// Returns `(true, [])` on match, or `(false, diff_lines)` produced via `diff.diff_lines` on mismatch.
 pub fn compare_outputs(expected: str, actual: str, max_diff_lines: u64 = 14) -> (bool, Vec<DiffLine>) {

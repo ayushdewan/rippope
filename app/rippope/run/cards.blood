@@ -185,6 +185,11 @@ pub fn snippet(expected: str, cols: u64) -> (Laid, u64) {
     (move laid, shown)
 }
 
+/// What the card of a hidden test shows, and how many marks that takes. A large one names its size, which takes none.
+fn hidden_text(c: judge.TestCaseInput, cols: u64) -> (Laid, u64) {
+    if c.large is .Some(big) { (lay_out(big.size, cols, SMUDGED_ROWS, 1), 0) } else { snippet(c.expected, cols) }
+}
+
 /// Fits the marks of a whole answer to its snippet.
 pub fn snippet_marks(marks: Vec<Mark>, shown: u64) -> Vec<Mark> {
     let out: Vec<Mark> = []
@@ -215,7 +220,7 @@ fn State.numbers_lit(s: State, room: u64, p: content.Problem, now_ns: u64, char_
         if t <= 0.0 {
             break
         }
-        let n = if i < first { split_tokens(p.samples[i].expected).len() } else { snippet(p.hidden_cases[i - first].expected, well_cols(char_w)).1 }
+        let n = if i < first { split_tokens(p.samples[i].expected).len() } else { hidden_text(p.hidden_cases[i - first], well_cols(char_w)).1 }
         for j in 0..n {
             if t >= token_at(j, n) {
                 total += 1
@@ -857,14 +862,15 @@ pub fn draw_smudged(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
     let first = prob.samples.len()
     let i = turn ?? first + n - 1
     let expected = prob.hidden_cases[i - first].expected
+    let is_large = prob.hidden_cases[i - first].large.is_some()
     let t = s.case_progress(world.room, look.now_ns, i)
     let marks: Vec<Mark> = []
     let verdict: Option<bool> = .None
     let note = ""
-    let (laid, shown) = snippet(expected, well_cols(look.char_w))
+    let (laid, shown) = hidden_text(prob.hidden_cases[i - first], well_cols(look.char_w))
     if t > 0.0 {
         if s.case_result(world.room, i) is .Some(r) {
-            marks = snippet_marks(expected_marks(prob.checker, expected, r), shown)
+            marks = if is_large { [] } else { snippet_marks(expected_marks(prob.checker, expected, r), shown) }
             verdict = .Some(r.verdict == .Accepted)
             if t >= SEAL_AT {
                 note = "${r.verdict.short_code()}  ${r.runtime_ms} ms"
@@ -872,13 +878,13 @@ pub fn draw_smudged(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
         }
     }
     for c in prob.hidden_cases {
-        let (other, _) = snippet(c.expected, well_cols(look.char_w))
+        let (other, _) = hidden_text(c, well_cols(look.char_w))
         if other.rows > laid.rows {
             laid.rows = other.rows
         }
     }
-    let label = if prob.checker != .Exact { "Expected, or any valid answer" } else { "Expected" }
-    let well = Well { label, laid: move laid, marks: move marks, paced: true, alarm: false, smudged: true }
+    let label = if is_large { "Input" } else if prob.checker != .Exact { "Expected, or any valid answer" } else { "Expected" }
+    let well = Well { label, laid: move laid, marks: move marks, paced: true, alarm: false, smudged: !is_large }
     let h = BAND_H + 9.0 + well.height() + CARD_MARGIN * 2.0
     // Clipped only while it slides, so the seal can slam down past the card's edge.
     let shell = v.style(ui.Style { clip_children: room < 0.99, pad: ui.Insets.xy(11.0, 0.0) })

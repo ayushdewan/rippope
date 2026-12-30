@@ -15,6 +15,8 @@ struct Busy {
     lang: lang.Language,
     kind: TrialKind,
     total: u64,
+    /// Whether the last test is a large one.
+    ends_large: bool,
     /// Exactly what was sent, since the editor can change before the verdict lands.
     source: str,
     /// What the room's cards showed before.
@@ -101,6 +103,8 @@ pub struct Finished {
     pub total: u64,
     pub max_ms: u64,
     pub diagnostics: Vec<lang.Diagnostic>,
+    /// What to say if only the large test was not passed in time, or nothing.
+    pub too_slow: str,
 }
 
 pub fn State.new(rooms: u64) -> State {
@@ -189,6 +193,8 @@ pub fn update(mut s: State, msg: Msg, room: u64, look: rippope.Look, mut out: ri
         .CardPick { i } => {
             if s.is_official_view(room) && s.case_progress(room, now_ns, i) > 0.0 {
                 s.picked_card = .Some(i)
+            } else if s.was_spared(room, i) {
+                out.say("This card turns over once every other test passes")
             } else {
                 out.say("Run your code to turn this card over")
             }
@@ -268,6 +274,12 @@ fn State.is_waiting(s: State, room: u64, i: u64) -> bool {
     s.is_running(room) && (if s.reports[room] is .Some(rep) { i >= rep.cases.len() } else { true })
 }
 
+/// Whether test `i` of `room` was left out of the last run, as a large one is once another has failed.
+fn State.was_spared(s: State, room: u64, i: u64) -> bool {
+    let .Some(rep) = s.reports[room] else { return false }
+    !s.is_running(room) && !rep.cases.is_empty() && i >= rep.cases.len() && i < rep.total
+}
+
 fn State.language(s: State) -> str {
     if s.busy is .Some(b) { b.lang.label() } else { "code" }
 }
@@ -290,10 +302,11 @@ pub fn State.is_custom_view(s: State, room: u64) -> bool {
 /// Sends a program off to be judged against `cases`.
 pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language, source: str, kind: TrialKind, move cases: Vec<judge.TestCaseInput>, now_ns: u64, mut out: rippope.Outbox) {
     let total = cases.len()
+    let ends_large = total > 0 && cases[total - 1].large.is_some()
     s.run += 1
     let before_kind = s.report_kind[room]
     s.report_kind[room] = kind
-    s.busy = .Some(Busy { room, lang: l, kind, total, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None), before_kind })
+    s.busy = .Some(Busy { room, lang: l, kind, total, ends_large, source: source.clone(), before: std.mem.replace(mut s.reports[room], .None), before_kind })
     s.cast_start_ns = .Some(now_ns)
     s.cast_room = room
     s.exit_start_ns = .None
@@ -403,9 +416,11 @@ pub fn State.follow(mut s: State, run: u64, move e: judge.Event, now_ns: u64) ->
             .None
         },
         .Done { report } => {
+            let ran = report.cases.len()
+            let too_slow = if b.ends_large && ran == report.total && report.cases[ran - 1].verdict == .TimeLimitExceeded { report.cases[ran - 1].stderr.clone() } else { "" }
             let done = Finished {
                 room, lang: b.lang, kind: b.kind, source: b.source.clone(), overall: report.overall, passed: report.passed, total: report.total,
-                max_ms: report.max_runtime_ms, diagnostics: report.diagnostics.clone(),
+                max_ms: report.max_runtime_ms, diagnostics: report.diagnostics.clone(), too_slow: move too_slow,
             }
             let had_any = if s.reports[room] is .Some(rep) { !rep.cases.is_empty() } else { false }
             if !had_any {

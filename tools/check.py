@@ -113,15 +113,20 @@ def tests():
     return blood("test").returncode == 0
 
 
+def test_data():
+    """The large tests are as listed, and all test data together stays under its limit."""
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "build_large.py"), "--check"], cwd=ROOT, env=ENV).returncode == 0
+
+
 def desktop():
-    if not ensure_blood_pkgs() or not ensure_web_packs():
+    if not test_data() or not ensure_blood_pkgs() or not ensure_web_packs():
         return False
     with tempfile.TemporaryDirectory() as out:
         return blood("build", "app/rippope", "-o", f"{out}/rippope").returncode == 0
 
 
 def web():
-    if not ensure_blood_pkgs():
+    if not test_data() or not ensure_blood_pkgs():
         return False
     return subprocess.run([ROOT / "tools" / "build_web.py"], cwd=ROOT, env=ENV).returncode == 0
 

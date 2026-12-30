@@ -53,3 +53,54 @@ test "a failed build points at its line and ends the run" {
     assert r.overall == .CompileError && r.diagnostics.len() == 1 && r.diagnostics[0].line == 3 && r.compile_ms == 9
     assert report(g.refuse("no compiler")).overall == .JudgeError
 }
+
+/// A request whose last test is a large one that has been opened.
+priv fn with_large() -> judge.Request {
+    let req = request(.Cpp)
+    req.cases.push(judge.TestCaseInput {
+        label: "Large #3", input: "9", expected: "9 8 7", is_hidden: true,
+        large: .Some(judge.Large { file: "a.zst", sha256: "", bytes: 0, limit_ms: 2500, size: "200,000 numbers" }),
+    })
+    req
+}
+
+test "a large test has its own limit and says that the program is right but too slow" {
+    let g = judge.Grader.new(with_large())
+    let _ = g.built(true, "", 5)
+    let _ = g.tested(run("3 10 5"))
+    let _ = g.tested(run("1"))
+    assert !g.spares(2)
+    let _ = g.tested(run("", -9, true))
+    let r = report(g.finish())
+    assert r.overall == .TimeLimitExceeded && r.passed == 2 && r.total == 3
+    assert r.cases[2].stderr == "Right so far, but too slow: stopped after 2.5 s with 200,000 numbers."
+}
+
+test "a large test is spared once another has failed, and then has no result" {
+    let g = judge.Grader.new(with_large())
+    let _ = g.built(true, "", 5)
+    let _ = g.tested(run("3 10 5"))
+    let _ = g.tested(run("2"))
+    assert !g.spares(1) && g.spares(2)
+    let r = report(g.finish())
+    assert r.overall == .WrongAnswer && r.passed == 1 && r.total == 3 && r.cases.len() == 2
+    // Without a failure it may not go missing.
+    let h = judge.Grader.new(with_large())
+    let _ = h.built(true, "", 5)
+    let _ = h.tested(run("3 10 5"))
+    let _ = h.tested(run("1"))
+    assert report(h.finish()).overall == .JudgeError
+}
+
+// The backend's grader uses the same code and says itself when time is up. These hold its verdicts still.
+test "only whoever ran the program says when its time was up" {
+    let late = run("1")
+    late.elapsed_ms = 60_000
+    let r = graded([run("3 10 5"), late])
+    assert r.overall == .Accepted && r.cases[1].runtime_ms == 60_000 && r.max_runtime_ms == 60_000
+    let slow = graded([run("3 10 5"), run("", -9, true)])
+    assert slow.cases[1].verdict == .TimeLimitExceeded && slow.cases[1].stderr == "Exceeded time limit of 1000 ms" && slow.cases[1].runtime_ms == 7
+    let greedy = run("", -9, true)
+    greedy.peak_kb = 300 * 1024
+    assert graded([run("3 10 5"), greedy]).overall == .MemoryLimitExceeded
+}

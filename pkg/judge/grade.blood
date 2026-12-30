@@ -11,6 +11,8 @@ pub struct Run {
     pub elapsed_ms: u64,
     /// The most memory it took, or 0 if nobody could tell.
     pub peak_kb: u64 = 0,
+    /// Why it was stopped, if that was not for working too long.
+    pub idle: str = "",
 }
 
 /// The shortest time limit a program is held to, since starting one takes a while.
@@ -18,10 +20,21 @@ fn time_limit(req: Request) -> u64 {
     std.num.max(req.time_limit_ms, 200)
 }
 
+/// The time limit of test `idx`: the problem's, unless it is a large test with its own.
+fn case_limit(req: Request, idx: u64) -> u64 {
+    if req.cases[idx].large is .Some(big) { std.num.max(big.limit_ms, 200) } else { time_limit(req) }
+}
+
+/// A limit the way people say it, as in "2 s" or "2.5 s".
+fn seconds(ms: u64) -> str {
+    let tenths = (ms + 50) / 100
+    if tenths % 10 == 0 { "${tenths / 10} s" } else { "${tenths / 10}.${tenths % 10} s" }
+}
+
 /// Grades test `idx` of a request.
 fn grade_run(req: Request, idx: u64, run: Run) -> TestCaseResult {
     let tc = req.cases[idx]
-    let limit_ms = time_limit(req)
+    let limit_ms = case_limit(req, idx)
     let r = failed_case(idx, tc, .Accepted, run.elapsed_ms, run.exit_code, "")
     r.actual = truncate_preview(run.stdout, MAX_CAPTURED_PREVIEW)
     if req.memory_limit_mb > 0 && run.peak_kb > req.memory_limit_mb * 1024 {
@@ -32,7 +45,13 @@ fn grade_run(req: Request, idx: u64, run: Run) -> TestCaseResult {
     if run.timed_out {
         r.verdict = .TimeLimitExceeded
         r.runtime_ms = if run.elapsed_ms > 0 { run.elapsed_ms } else { limit_ms }
-        r.stderr = "Exceeded time limit of ${limit_ms} ms"
+        r.stderr = if !run.idle.is_empty() {
+            run.idle.clone()
+        } else if tc.large is .Some(big) {
+            "Right so far, but too slow: stopped after ${seconds(limit_ms)} with ${big.size}."
+        } else {
+            "Exceeded time limit of ${limit_ms} ms"
+        }
         return r
     }
     if run.exit_code != 0 {
@@ -47,6 +66,14 @@ fn grade_run(req: Request, idx: u64, run: Run) -> TestCaseResult {
         return r
     }
     r.stderr = truncate_preview(run.stderr, MAX_CAPTURED_PREVIEW)
+    if tc.large.is_some() {
+        // Comparing line by line would take far too long, and nobody would read it.
+        if first_difference(tc.expected, run.stdout) is .Some((want, got)) {
+            r.verdict = .WrongAnswer
+            r.diff_lines = [DiffLine { kind: .Expected, text: move want }, DiffLine { kind: .Actual, text: move got }]
+        }
+        return r
+    }
     // Ask the checker first: a diff against one of many valid answers is wasted work.
     if !check_answer(req.checker, tc.input, tc.expected, run.stdout) {
         let (matched, diff_lines) = compare_outputs(tc.expected, run.stdout)
@@ -127,14 +154,27 @@ pub fn Grader.missed(mut g: Grader, why: str) -> Event {
     .Tested { result: move result }
 }
 
+/// Whether test `i` need not be run: a large one takes long, and says nothing new about a program that has already failed.
+pub fn Grader.spares(g: Grader, i: u64) -> bool {
+    if g.req.cases[i].large.is_none() {
+        return false
+    }
+    for r in g.results {
+        if r.verdict != .Accepted {
+            return true
+        }
+    }
+    false
+}
+
 /// Ends the run without a verdict, because the judge itself could not do its work.
 pub fn Grader.refuse(g: Grader, why: str) -> Event {
     .Done { report: error_report(g.req, .JudgeError, why, g.compile_ms) }
 }
 
-/// The verdict. Tests that never ran are no pass.
+/// The verdict. Tests that never ran are no pass, and those that were spared have no result.
 pub fn Grader.finish(mut g: Grader) -> Event {
-    while g.results.len() < g.req.cases.len() {
+    while g.results.len() < g.req.cases.len() && !g.spares(g.results.len()) {
         let _ = g.missed("This test did not run")
     }
     .Done { report: total_up(g.req, g.compile_ms, g.said, g.diagnostics.clone(), g.results.clone()) }

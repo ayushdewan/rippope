@@ -69,7 +69,7 @@ pub fn editor_viewport_id() -> ui.Id {
 }
 
 pub fn AppState.new(code_face: u8, char_w: f32) -> AppState {
-    AppState.new_with(content.load(), code_face, char_w)
+    AppState.new_with(content.load_with_large(), code_face, char_w)
 }
 
 pub fn AppState.new_with(move lib: content.Library, code_face: u8, char_w: f32) -> AppState {
@@ -309,7 +309,7 @@ pub fn AppState.judged(mut s: AppState, run: u64, move e: judge.Event) {
         (_, .JudgeError) => "The judge could not run. Details are in the right panel.",
         (_, .CompileError) => "✗ ${done.overall.label()}. Details are in the right panel.",
         (.Custom, _) => "✗ Custom ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
-        (.Official, _) => "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
+        (.Official, _) => if done.too_slow.is_empty() { "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed" } else { "✗ ${done.too_slow}" },
     })
     if done.room == s.world.room {
         s.out.say("Scoring ${done.total} tests…")

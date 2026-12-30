@@ -1,0 +1,107 @@
+namespace solution
+
+/// The next whole number of the input.
+priv fn number(d: [u8], mut at: u64) -> u64 {
+    while d[at] <= ' ' {
+        at += 1
+    }
+    let x: u64 = 0
+    while at < d.len() && d[at] > ' ' {
+        x = x * 10 + (d[at] - '0').to_u64()
+        at += 1
+    }
+    x
+}
+
+/// Puts square `i` into the queue unless it is known already.
+priv fn reach(mut dist: Vec<i64>, mut q: Vec<u64>, i: u64, far: i64) {
+    if dist[i] < 0 {
+        dist[i] = far
+        q.push(i)
+    }
+}
+
+/// Is one square within `k` of all squares that are farther than `k` from an office?
+priv fn fits(dist: Vec<i64>, rows: i64, cols: i64, k: i64) -> bool {
+    let hs: i64 = -1000000
+    let ls: i64 = 1000000
+    let hd: i64 = -1000000
+    let ld: i64 = 1000000
+    let i: u64 = 0
+    for r in 0..rows {
+        for c in 0..cols {
+            if dist[i] > k {
+                hs = std.num.max(hs, r + c)
+                ls = std.num.min(ls, r + c)
+                hd = std.num.max(hd, r - c)
+                ld = std.num.min(ld, r - c)
+            }
+            i += 1
+        }
+    }
+    for r in 0..rows {
+        for c in 0..cols {
+            if hs - k <= r + c && r + c <= ls + k && hd - k <= r - c && r - c <= ld + k {
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let d = buf.view_of()
+        let at: u64 = 0
+        let out = ""
+        let t = number(d, mut at)
+        for tc in 1..=t {
+            let rows = number(d, mut at)
+            let cols = number(d, mut at)
+            let dist: Vec<i64> = []
+            let q: Vec<u64> = []
+            while dist.len() < rows * cols {
+                if d[at] == '1' {
+                    q.push(dist.len())
+                    dist.push(0)
+                } else if d[at] == '0' {
+                    dist.push(-1)
+                }
+                at += 1
+            }
+            let head: u64 = 0
+            while head < q.len() {
+                let i: u64 = q[head]
+                let far: i64 = dist[i] + 1
+                head += 1
+                if i >= cols {
+                    reach(mut dist, mut q, i - cols, far)
+                }
+                if i + cols < rows * cols {
+                    reach(mut dist, mut q, i + cols, far)
+                }
+                if i % cols > 0 {
+                    reach(mut dist, mut q, i - 1, far)
+                }
+                if i % cols + 1 < cols {
+                    reach(mut dist, mut q, i + 1, far)
+                }
+            }
+            let lo: i64 = 0
+            let hi: i64 = (rows + cols).to_i64()
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if fits(dist, rows.to_i64(), cols.to_i64(), mid) {
+                    hi = mid
+                } else {
+                    lo = mid + 1
+                }
+            }
+            out.push("Case #${tc}: ${lo}\n")
+        }
+        let _ = try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

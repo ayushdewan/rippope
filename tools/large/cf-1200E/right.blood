@@ -1,0 +1,41 @@
+namespace solution
+
+// goes from "k letters of w match" to the state after the letter c
+priv fn next(w: [u8], back: [u64], state: u64, c: u8) -> u64 {
+    let k = state
+    while k > 0 && (k == w.len() || w[k] != c) { k = back[k - 1] }
+    if w[k] == c { k + 1 } else { k }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let b = buf.view_of()
+        let at: u64 = 0
+        while b[at] > ' ' { at += 1 }
+        let res: Vec<u8> = std.Vec.with_capacity(b.len())
+        let back: Vec<u64> = std.Vec.with_capacity(b.len())
+        while true {
+            while at < b.len() && b[at] <= ' ' { at += 1 }
+            if at == b.len() { break }
+            let from = at
+            while at < b.len() && b[at] > ' ' { at += 1 }
+            let w = b[from..at]
+            back.clear()
+            back.push(0)
+            let k: u64 = 0
+            for i in 1..w.len() {
+                k = next(w, back, k, w[i])
+                back.push(k)
+            }
+            k = 0
+            let tail = if res.len() > w.len() { res.len() - w.len() } else { 0 }
+            for i in tail..res.len() { k = next(w, back, k, res[i]) }
+            for i in k..w.len() { res.push(w[i]) }
+        }
+        res.push('\n')
+        let _ = try { std.sys.Stdio.write_out(res)? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

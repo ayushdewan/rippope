@@ -1,0 +1,40 @@
+namespace solution
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let b = buf.view_of()
+        // skip the number, the string is what follows
+        let from: u64 = 0
+        while b[from] > ' ' { from += 1 }
+        while b[from] <= ' ' { from += 1 }
+        let to: u64 = from
+        while to < b.len() && b[to] > ' ' { to += 1 }
+        let count: Vec<u64> = std.Vec.filled(128, 0)
+        for i in from..to { count[b[i].to_u64()] = 1 }
+        let kinds: u64 = 0
+        for i in 0..128u64 {
+            kinds += count[i]
+            count[i] = 0
+        }
+        let have: u64 = 0
+        let left: u64 = from
+        let best: u64 = to - from
+        for r in from..to {
+            let c = b[r].to_u64()
+            if count[c] == 0 { have += 1 }
+            count[c] += 1
+            while have == kinds {
+                best = std.num.min(best, r - left + 1)
+                let d = b[left].to_u64()
+                count[d] -= 1
+                if count[d] == 0 { have -= 1 }
+                left += 1
+            }
+        }
+        let out = "$best\n"
+        let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(out))? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

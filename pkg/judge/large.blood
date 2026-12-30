@@ -1,0 +1,35 @@
+/// Opening large tests. Each is a file of its own that `tools/build_large.py` packs with zstd: a line with the sizes of the input
+/// and of the answer in bytes, then the input, then the answer.
+namespace judge
+
+pub const LARGE_DIR: str = "resources/large"
+
+/// The input and the answer of a large test, or what is wrong with its file.
+fn read_large(big: Large, dir: str = LARGE_DIR) -> Result<(str, str), str> needs { std.sys.Fs } {
+    let path = "${dir}/${big.file}"
+    let packed = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .Err("The large test ${path} is missing. tools/build_large.py makes it.") }
+    if unpack_large(packed, big) is .Some(opened) { .Ok(move opened) } else { .Err("The large test ${path} is damaged. tools/build_large.py makes it anew.") }
+}
+
+/// Nothing if `packed` does not hold exactly what `big` says.
+fn unpack_large(packed: [u8], big: Large) -> Option<(str, str)> {
+    let bytes = try { std.compress.zstd.decompress(packed, big.bytes)? } catch { _ => return .None }
+    let digest = std.crypto.sha256(bytes)
+    let sum: Vec<u8> = []
+    for i in 0..32u64 {
+        sum.push(digest[i])
+    }
+    if std.text.to_hex(sum) != big.sha256 {
+        return .None
+    }
+    let text = try { std.text.from_utf8(bytes)? } catch { _ => return .None }
+    let line = try { std.text.find(text, "\n")? } catch { _ => return .None }
+    let gap = try { std.text.find(text[0..line], " ")? } catch { _ => return .None }
+    let input_len = try { std.num.parse_u64(text[0..gap])? } catch { _ => return .None }
+    let answer_len = try { std.num.parse_u64(text[gap + 1..line])? } catch { _ => return .None }
+    let from = line + 1
+    if from + input_len + answer_len != text.len() {
+        return .None
+    }
+    .Some((text[from..from + input_len].clone(), text[from + input_len..text.len()].clone()))
+}

@@ -267,3 +267,54 @@ test "gems come ten at a time, and the next ten follow when those are scored" {
     let _ = app.advance(app.look.now_ns + 60_000_000_000u64)
     assert app.run.gem_row(alchemy, app.look.now_ns, n) == 1
 }
+
+test "a large test is one more hidden card, which shows its size and says when the program is too slow" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    rippope.enlarge(mut app)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    app.run_code()
+    let .Some(req) = rippope.asked_judge(mut app) else { assert false; return }
+    assert req.cases.len() == 5 && req.cases[4].large.is_some()
+    let (shown, marks) = hidden_text(req.cases[4], 30)
+    assert shown.words[0].text == "200,000" && marks == 0
+    let good = app.world.lib.problems[0].samples[0].expected.clone()
+    let cases: Vec<judge.TestCaseResult> = [result(0, .Accepted, good), result(1, .Accepted, good), result(2, .Accepted, good), result(3, .Accepted, good), result(4, .TimeLimitExceeded, "")]
+    cases[4].stderr = "Right so far, but too slow: stopped after 2 s with 200,000 numbers."
+    rippope.conclude(mut app, judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: .TimeLimitExceeded, compile_ms: 1, max_runtime_ms: 2000, passed: 4, total: 5,
+        compile_stderr: "", diagnostics: [], cases: move cases,
+    })
+    // It can be drawn while it is scored and once it is open.
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let each = strike_ns(5)
+    let _ = app.advance(start + each * 9 / 2)
+    assert app.run.smudged_case(app.world, app.look) == .Some(4)
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+    let _ = app.advance(start + each * 5 + FINALE_NS + 1)
+    assert app.out.banner == "✗ Right so far, but too slow: stopped after 2 s with 200,000 numbers."
+    assert app.run.open_hidden(app.world, app.look) == .Some(4)
+    w.invalidate()
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+}
+
+test "a large test that was spared stays face down and says why" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    rippope.enlarge(mut app)
+    app.look.now_ns = 1_000_000_000u64
+    let good = app.world.lib.problems[0].samples[0].expected.clone()
+    rippope.conclude(mut app, judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: .WrongAnswer, compile_ms: 1, max_runtime_ms: 1, passed: 3, total: 5, compile_stderr: "", diagnostics: [],
+        cases: [result(0, .Accepted, good), result(1, .Accepted, good), result(2, .WrongAnswer, "3 99"), result(3, .Accepted, good)],
+    })
+    let _ = app.advance(21_000_000_000u64)
+    assert app.out.banner == "✗ Wrong Answer: 3 of 5 tests passed"
+    assert !app.run.is_waiting(0, 4) && app.run.case_progress(0, app.look.now_ns, 4) == 0.0
+    assert app.run.was_spared(0, 4) && !app.run.was_spared(0, 3)
+    let _ = update(mut app.run, .CardPick { i: 4 }, 0, app.look, mut app.out)
+    assert app.run.picked_card.is_none() && app.out.banner == "This card turns over once every other test passes"
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+}

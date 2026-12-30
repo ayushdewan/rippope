@@ -1,0 +1,58 @@
+namespace judge.tests
+
+const S: u64 = 1_000_000_000
+
+/// Plays a program that works for `share` of the time in steps of 3 ms, until its time is up or it has worked for `needs_ns`.
+/// Returns why it was stopped, if it was, and when it ended.
+priv fn play(limit_ms: u64, share: f64, needs_ns: u64) -> (Option<judge.TimeUp>, u64) {
+    let p = judge.Pace.new(limit_ms)
+    let now: u64 = 0
+    loop {
+        now += 3_000_000
+        let cpu = (now.to_f64() * share).to_u64()
+        if cpu >= needs_ns {
+            return (.None, now)
+        }
+        if p.look(now, cpu) is .Some(why) {
+            return (.Some(why), now)
+        }
+    }
+}
+
+test "a program may work for its limit, however long that takes on a busy computer" {
+    let (alone, at) = play(2000, 1.0, 100 * S)
+    assert alone == .Some(.Worked) && at >= 2 * S && at < 2 * S + 10_000_000
+    // The same program among many others, right and wrong.
+    let (busy, _) = play(2000, 0.15, 19 * S / 10)
+    assert busy.is_none()
+    let (slow, _) = play(2000, 0.15, 100 * S)
+    assert slow == .Some(.Worked)
+}
+
+test "a program that waits is stopped soon, and one that hardly gets its turn much later" {
+    let (asleep, at) = play(1000, 0.0, S)
+    assert asleep == .Some(.Waited) && at <= 3 * S
+    // A long limit is not cut short.
+    let (patient, late) = play(9000, 0.0, S)
+    assert patient == .Some(.Waited) && late >= 9 * S && late <= 12 * S
+    let (starved, end) = play(1000, 0.05, S)
+    assert starved == .Some(.Starved) && end >= 10 * S && end < 11 * S
+}
+
+test "a slower computer gives more time, but never more than four times as much, and a faster one no less" {
+    assert judge.slowness_of(judge.REFERENCE_NS / 2) == 1.0 && judge.slowness_of(0) == 1.0
+    assert judge.slowness_of(judge.REFERENCE_NS * 2) == 2.0
+    assert judge.slowness_of(judge.REFERENCE_NS * 50) == 4.0
+    assert judge.here_ns(1500, 2.0) == 3 * S
+    assert judge.there_ms(3 * S, 2.0) == 1500
+}
+
+test "a slow computer is noticed when a program has used up its limit, and a small difference is not" {
+    let p = judge.Pace.new(1000)
+    assert p.look(S, S) == .Some(.Worked)
+    assert !p.measured(1.05) && p.look(S, S) == .Some(.Worked)
+    assert p.measured(2.0) && p.look(S, S) == .None && p.look(2 * S, 2 * S) == .Some(.Worked)
+    // It does not take back what it gave, and may give more.
+    assert !p.measured(1.0) && p.look(3 * S, 19 * S / 10) == .None
+    assert p.measured(3.0) && p.look(3 * S, 2 * S) == .None
+}

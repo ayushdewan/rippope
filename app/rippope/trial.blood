@@ -1,0 +1,45 @@
+/// Judging programs from files without a window, the way the Run button does. `tools/prove_large.py` uses it to show that the
+/// large tests stop slow solutions and let right ones pass.
+namespace rippope
+
+/// Has the game judge each program in `files` on the problem `id`. Tells about each in a line of its own: file, verdict, tests
+/// passed, tests in all, the time of the slowest test and of all together in milliseconds, and what the player reads in the end.
+fn run_trials(id: str, files: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, judge.Meter } {
+    // What `REFERENCE_NS` in pkg/judge/pace.blood is set from, on a quiet computer.
+    std.sys.Stdio.eprintln("the reference calculation takes ${judge.Meter.reference_ns() / 1000} µs here")
+    for file in files {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        let .Some(room) = app.world.lib.find(id) else {
+            std.sys.Stdio.eprintln("no such problem: ${id}")
+            return 1u8
+        }
+        let code = try { std.sys.Fs.read_text(file)? } catch { _ => {
+            std.sys.Stdio.eprintln("cannot read ${file}")
+            return 1u8
+        } }
+        app.enter(room)
+        for l in lang.ALL {
+            if file.ends_with(".${l.spec().ext}") {
+                app.use_language(l)
+            }
+        }
+        app.edit.replace(code)
+        app.run_code()
+        app.perform_headless()
+        let .Some(rep) = app.run.reports[room] else {
+            std.sys.Stdio.eprintln("nothing was judged for ${file}")
+            return 1u8
+        }
+        let all_ms: u64 = 0
+        for c in rep.cases {
+            all_ms += c.runtime_ms
+        }
+        let line = "${file}\t${rep.overall.short_code()}\t${rep.passed}\t${rep.total}\t${rep.max_runtime_ms}\t${all_ms}"
+        // To the end of the fight, where the verdict is told.
+        let _ = app.advance(app.look.now_ns + 600_000_000_000u64)
+        let words = "${line}\t${app.out.banner.replace("\n", " ")}\n"
+        try { std.sys.Stdio.write_out(words)? } catch { _ => return 1u8 }
+    }
+    0u8
+}

@@ -96,6 +96,35 @@ describe("grader.wasm contract", () => {
     expect(hidden.result.marks.every((m) => m === 1 || m === 2)).toBe(true);
   });
 
+  // The desktop has large tests and judges by processor time. Duels have neither: these hold the grader's verdicts still.
+  it("leaves it to the sandbox to say when time was up, whatever the times it reports", () => {
+    const spec = grader.getProblemInputs("cses/1068");
+    const run = { stdout: "3 10 5 16 8 4 2 1\n", stderr: "", exitCode: 0, timedOut: false, elapsedMs: 60_000, cpuMs: 50_000, peakKb: 2048, outputTruncated: false };
+    const grade = (caseIndex: number, more: Partial<typeof run>) =>
+      grader.gradeCase({ mode: "official", problemId: "cses/1068", caseIndex, lang: "cpp", run: { ...run, ...more } }).result;
+    expect(grade(0, {})).toMatchObject({ verdict: "Accepted", runtimeMs: 60_000 });
+    expect(grade(0, { stdout: "", timedOut: true, elapsedMs: 5, cpuMs: 1 })).toMatchObject({
+      verdict: "TimeLimitExceeded",
+      runtimeMs: 5,
+      stderr: `Exceeded time limit of ${spec.timeLimitMs} ms`,
+    });
+    expect(grade(spec.sampleCount, { stdout: "", timedOut: true })).toMatchObject({
+      verdict: "TimeLimitExceeded",
+      stderr: `Exceeded time limit of ${spec.timeLimitMs} ms`,
+    });
+  });
+
+  it("knows nothing of the large tests, which only the desktop has", () => {
+    for (const problemId of ["cf/1198B", "cf/600B", "gcj/ks2020c-D"]) {
+      const spec = grader.getProblemInputs(problemId);
+      expect(spec.inputs.length).toBe(spec.sampleCount + spec.hiddenCount);
+      for (const input of spec.inputs) {
+        expect(input.length).toBeGreaterThan(0);
+        expect(input.length).toBeLessThan(20_000);
+      }
+    }
+  });
+
   it("grades custom test cases and parses C++ compile diagnostics", () => {
     const custom = grader.gradeCase({
       mode: "custom",

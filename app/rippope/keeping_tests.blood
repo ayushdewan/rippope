@@ -194,3 +194,28 @@ test "custom test cases survive reopen, round-trip on disk, and damaged files st
         }
     }
 }
+
+test "a room solved before it got a large test stays solved, even if the next run is too slow for it" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let report = judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: .Accepted, compile_ms: 1, max_runtime_ms: 7, passed: 4, total: 4, compile_stderr: "", diagnostics: [], cases: [],
+    }
+    conclude(mut app, report.clone())
+    assert app.world.campaign.is_solved(0)
+    let later = reopened(mut app)
+    enlarge(mut later)
+    assert later.world.campaign.is_solved(0)
+    let slow = move report
+    slow.overall = .TimeLimitExceeded
+    slow.total = 5
+    conclude(mut later, slow)
+    assert later.world.campaign.is_solved(0)
+    // The file that says so is left as it is.
+    later.leave()
+    for e in move later.take_effects() {
+        if e is .Keep { parcel } {
+            assert parcel.key != vault.PROGRESS
+        }
+    }
+}

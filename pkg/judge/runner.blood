@@ -272,11 +272,35 @@ pub fn run_job(move req: Request, env: Env, stop: Stop, tell: |move Event| -> ()
     }
 
     // One test after another, so they do not slow each other down.
-    let cmd = tool_command(spec.run, env, work_dir, name, time_limit(g.req))
+    let cmd = tool_command(spec.run, env, work_dir, name, 0)
     let memory_kb = g.req.memory_limit_mb * 1024
     for i in 0..g.req.cases.len() {
-        let ran = watch(cmd, g.req.cases[i].input, run, stop, memory_kb)
-        let left = Run { stdout: ran.stdout.clone(), stderr: ran.stderr.clone(), exit_code: -9, timed_out: ran.end == .TimedOut, elapsed_ms: ran.elapsed_ms, peak_kb: ran.peak_kb }
+        if g.spares(i) {
+            break
+        }
+        if g.req.cases[i].large.clone() is .Some(big) {
+            let opened = read_large(big)
+            match move opened {
+                .Ok((input, expected)) => {
+                    g.req.cases[i].input = move input
+                    g.req.cases[i].expected = move expected
+                },
+                .Err(why) => {
+                    tell(g.missed(why))
+                    continue
+                },
+            }
+        }
+        let limit_ms = case_limit(g.req, i)
+        cmd.timeout_ns = longest_ns(limit_ms)
+        let ran = watch(cmd, g.req.cases[i].input, run, stop, memory_kb, limit_ms)
+        let timed_out = ran.end == .TimedOut
+        let left = Run {
+            stdout: ran.stdout.clone(), stderr: ran.stderr.clone(), exit_code: -9, timed_out,
+            // In time is in time, even if the last look was a moment too late to tell.
+            elapsed_ms: if timed_out { limit_ms } else { std.num.min(there_ms(ran.cpu_ns, ran.slowness), limit_ms) },
+            peak_kb: ran.peak_kb, idle: if ran.time_up is .Some(why) { why_idle(why, ran.elapsed_ms) } else { "" },
+        }
         match ran.end {
             .Stopped => return false,
             .Lost => tell(g.missed("Could not start ${cmd.program}")),

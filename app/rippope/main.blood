@@ -835,6 +835,15 @@ pub fn main() -> u8 {
         if find_clean_arg(args, "--dev-capture") is .Some(rect_spec) {
             return run_dev_capture(rect_spec)
         }
+        if find_clean_arg(args, "--judge") is .Some(id) {
+            let files: Vec<str> = []
+            for i in 0..args.len() {
+                if i > 0 && !args[i].starts_with("--") && args[i] != id {
+                    files.push(args[i].clone())
+                }
+            }
+            return run_trials(id, files)
+        }
         if find_arg_value(args, "--screenshot-hero") is .Some(out_path) {
             return run_hero_sheet(out_path)
         }

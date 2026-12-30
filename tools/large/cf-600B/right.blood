@@ -1,0 +1,42 @@
+namespace solution
+
+priv fn number(b: [u8], mut at: u64) -> i64 {
+    while b[at] <= ' ' { at += 1 }
+    let minus = b[at] == '-'
+    if minus { at += 1 }
+    let x: i64 = 0
+    while at < b.len() && b[at] > ' ' {
+        x = x * 10 + (b[at] - '0').to_i64()
+        at += 1
+    }
+    if minus { -x } else { x }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let b = buf.view_of()
+        let at: u64 = 0
+        let n = number(b, mut at).to_u64()
+        let m = number(b, mut at).to_u64()
+        let a: Vec<i64> = std.Vec.with_capacity(n)
+        for _ in 0..n { a.push(number(b, mut at)) }
+        a.sort()
+        let out = std.bytes.Bytes.new()
+        for _ in 0..m {
+            let x = number(b, mut at)
+            let lo: u64 = 0
+            let hi: u64 = n
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if a[mid] <= x { lo = mid + 1 } else { hi = mid }
+            }
+            out.push_u64(lo)
+            out.push_byte(' ')
+        }
+        out.push_byte('\n')
+        let _ = try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

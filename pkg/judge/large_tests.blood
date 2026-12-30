@@ -1,0 +1,53 @@
+namespace judge
+
+/// `text` as a large test in a folder of its own, and what the list says about it.
+priv fn packed(dir: str, text: str, limit_ms: u64 = 1000) -> Large needs { std.sys.Fs } {
+    let bytes: [u8] = text
+    assert make_dir_quiet(dir)
+    let squeezed = std.compress.zstd.compress(bytes)
+    try { std.sys.Fs.write_atomic("${dir}/t.zst", squeezed)? } catch { _ => assert false }
+    let digest = std.crypto.sha256(bytes)
+    let sum: Vec<u8> = []
+    for i in 0..32u64 {
+        sum.push(digest[i])
+    }
+    Large { file: "t.zst", sha256: std.text.to_hex(sum), bytes: text.len(), limit_ms, size: "9 numbers" }
+}
+
+test "a large test comes out of its file whole, and a damaged or missing one is noticed" {
+    provide { std.sys.Host } {
+        let dir = "${temp_root()}/rippope_large_${std.sys.Process.pid()}"
+        defer { let _ = remove_tree_quiet(dir) }
+        let big = packed(dir, "4 2\n1 2\n3\n")
+        let opened = read_large(big, dir)
+        match move opened {
+            .Ok((input, answer)) => { assert input == "1 2\n" && answer == "3\n" },
+            .Err(_) => { assert false },
+        }
+        let other = big.clone()
+        other.sha256 = "00"
+        assert read_large(other, dir) is .Err(_)
+        let short = big.clone()
+        short.bytes = 3
+        assert read_large(short, dir) is .Err(_)
+        // Sizes that do not add up.
+        assert read_large(packed(dir, "9 2\n1 2\n3\n"), dir) is .Err(_)
+        assert read_large(packed(dir, "no sizes"), dir) is .Err(_)
+        assert remove_tree_quiet(dir)
+        let gone = read_large(big, dir)
+        match move gone {
+            .Ok(_) => { assert false },
+            .Err(why) => { assert why.contains("missing") },
+        }
+    }
+}
+
+test "large answers are compared without a line by line difference" {
+    assert first_difference("1 2 3\n", "1\n2\n3") == .None
+    let (want, got) = first_difference("1 2 3", "1 5 3") ?? ("", "")
+    assert want == "Value 2 of 3: 2" && got == "Value 2 of 3: 5"
+    let (_, short) = first_difference("1 2 3", "1 2") ?? ("", "")
+    assert short == "Value 3 of 3: nothing"
+    let (over, extra) = first_difference("1", "1 7") ?? ("", "")
+    assert over == "Value 2 of 1: nothing" && extra == "Value 2 of 1: 7"
+}

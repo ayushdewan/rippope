@@ -5,6 +5,10 @@ namespace judge
 shareable extern service Meter {
     /// The most memory a process has taken so far, in KiB, or 0 if it is gone.
     fn peak_kb(pid: i32) -> u64 = "rippope_judge_peak_kb"
+    /// How long a process has worked so far, in nanoseconds of processor time, or 0 if it is gone.
+    fn cpu_ns(pid: i32) -> u64 = "rippope_judge_cpu_ns"
+    /// How long a small fixed calculation takes right now, in nanoseconds of processor time. See `slowness_of`. Measuring takes 0.2 s.
+    fn reference_ns() -> u64 = "rippope_judge_reference_ns"
 }
 
 /// Which runs to give up, shared with whoever may change their mind.
@@ -42,6 +46,12 @@ priv struct Watched {
     stderr: str,
     elapsed_ms: u64,
     peak_kb: u64,
+    /// How long it worked. Up to the last look that is measured, and after it taken for the time that passed.
+    cpu_ns: u64 = 0,
+    /// Set if it was stopped by `Pace`.
+    time_up: Option<TimeUp> = .None,
+    /// How much slower this computer is than the one the limits were set on, as far as that had to be known.
+    slowness: f64 = 1.0,
 }
 
 /// How often a running program is looked at. One that ends in between is noticed at once.
@@ -51,8 +61,9 @@ priv fn cut_short(move end: End, elapsed_ms: u64, peak_kb: u64) -> Watched {
     Watched { end, stdout: "", stderr: "", elapsed_ms, peak_kb }
 }
 
-/// Runs `cmd` with `input` on its standard input. `run` is its number for `stop`, and a `memory_kb` of 0 is no limit.
-priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb: u64) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
+/// Runs `cmd` with `input` on its standard input. `run` is its number for `stop`, and a `memory_kb` of 0 is no limit. With a
+/// `work_ms` the program's time is up as `Pace` says, and without one as soon as the command's own has passed.
+priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb: u64, work_ms: u64 = 0) -> Watched needs { std.sys.Process, std.sys.Clock, Meter } {
     let started: Result<std.sys.IoChild, std.sys.IoError> = try { .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() })?) } catch { e => .Err(e) }
     let child = match move started {
         .Ok(c) => move c,
@@ -63,6 +74,9 @@ priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb:
     let given: u64 = 0
     let open = true
     let peak: u64 = 0
+    let cpu: u64 = 0
+    let looked = from
+    let pace = Pace.new(work_ms)
     while true {
         // Hands over input as fast as the program takes it.
         let waiting = false
@@ -88,24 +102,34 @@ priv fn watch(cmd: std.sys.Command, input: str, run: u64, stop: Stop, memory_kb:
             }
         }
         peak = std.num.max(peak, Meter.peak_kb(child.pid().to_i32()))
-        let elapsed = std.sys.Clock.now() - from
+        cpu = std.num.max(cpu, Meter.cpu_ns(child.pid().to_i32()))
+        looked = std.sys.Clock.now()
+        let elapsed = looked - from
+        let time_up: Option<TimeUp> = if work_ms > 0 { pace.look(elapsed, cpu) } else { .None }
+        if time_up == .Some(.Worked) && pace.measured(slowness_of(Meter.reference_ns())) {
+            time_up = .None
+        }
         let end: Option<End> = if !stop.wants(run) {
             .Some(.Stopped)
         } else if memory_kb > 0 && peak > memory_kb {
             .Some(.TooBig)
-        } else if elapsed >= cmd.timeout_ns {
+        } else if time_up.is_some() || elapsed >= cmd.timeout_ns {
             .Some(.TimedOut)
         } else {
             .None
         }
         if end is .Some(why) {
             std.sys.IoChild.abort(move child)
-            return cut_short(why, elapsed / 1_000_000u64, peak)
+            return Watched { cpu_ns: cpu, time_up, slowness: pace.slowness, ..cut_short(why, elapsed / 1_000_000u64, peak) }
         }
     }
+    let ended = std.sys.Clock.now()
     try {
         let out = std.sys.IoChild.close(move child)?
-        Watched { end: .Exited { code: exit_code_i32(out.status) }, stdout: out.stdout, stderr: out.stderr, elapsed_ms: out.elapsed_ms, peak_kb: peak }
+        Watched {
+            end: .Exited { code: exit_code_i32(out.status) }, stdout: out.stdout, stderr: out.stderr, elapsed_ms: out.elapsed_ms, peak_kb: peak,
+            cpu_ns: cpu + (ended - looked), slowness: pace.slowness,
+        }
     } catch {
         std.sys.IoError { kind, .. } => cut_short(if kind is .TimedOut { .TimedOut } else { .Lost }, (std.sys.Clock.now() - from) / 1_000_000u64, peak),
     }

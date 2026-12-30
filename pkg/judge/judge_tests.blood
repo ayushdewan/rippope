@@ -235,3 +235,54 @@ test "graph checkers follow real links" {
     assert check_answer(.ForwardOrder, "3 1\n1 2", "1 3 2", "3 1 2")
     assert !check_answer(.ForwardOrder, "3 1\n1 2", "1 3 2", "2 1 3")
 }
+
+test "a right program passes though it takes longer than its limit, if it could not work all the time" {
+    provide { std.sys.Host, Meter } {
+        // It rests on its own, but looks from outside like one that gets its turn a fifth of the time.
+        let work = "#include <bits/stdc++.h>\n#include <unistd.h>\nint main() { int n; std::cin >> n; for (int i = 0; i < 25; i++) { clock_t from = clock(); while (clock() - from < CLOCKS_PER_SEC / 80) {} usleep(50000); } std::cout << n; }\n"
+        let req = quick(.Cpp, work, ["1"])
+        req.time_limit_ms = 1000
+        let built: u64 = 0
+        let passed: Option<TestCaseResult> = .None
+        let took: u64 = 0
+        let _ = run_job(move req, Env.capture(), Stop.new()) { move e =>
+            match move e {
+                .Built { .. } => built = std.sys.Clock.now(),
+                .Tested { result } => {
+                    took = std.sys.Clock.now() - built
+                    passed = .Some(move result)
+                },
+                .Done { .. } => {},
+            }
+        }
+        assert took > 1_250_000_000u64
+        let .Some(r) = passed else { assert false; return }
+        assert r.verdict == .Accepted && r.runtime_ms >= 200 && r.runtime_ms < 1000
+    }
+}
+
+test "a program that only waits is stopped soon after its limit" {
+    provide { std.sys.Host, Meter } {
+        let req = quick(.Python, "import time\ntime.sleep(60)\n", ["1"])
+        req.time_limit_ms = 500
+        let from = std.sys.Clock.now()
+        let r = run_judge(req)
+        assert std.sys.Clock.now() - from < 8_000_000_000u64
+        assert r.overall == .TimeLimitExceeded && r.cases[0].stderr.contains("waiting") && r.cases[0].runtime_ms == 500
+    }
+}
+
+test "a missing large test ends the run with a clear message, and is not opened once another test has failed" {
+    provide { std.sys.Host, Meter } {
+        let req = quick(.Python, "print(1)\n", ["1"])
+        req.cases.push(TestCaseInput {
+            label: "Large #2", input: "", expected: "", is_hidden: true,
+            large: .Some(Large { file: "none/such.zst", sha256: "", bytes: 1, limit_ms: 1000, size: "9 numbers" }),
+        })
+        let r = run_judge(req)
+        assert r.overall == .JudgeError && r.passed == 1 && r.cases[1].stderr.contains("missing")
+        req.source = "print(2)\n"
+        let wrong = run_judge(req)
+        assert wrong.overall == .WrongAnswer && wrong.cases.len() == 1 && wrong.total == 2
+    }
+}

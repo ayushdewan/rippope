@@ -46,6 +46,13 @@ ones show only their beginning. Cards turn over as their tests finish, so a slow
 card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
 that holds the cards still, which also lets the app idle.
 
+Twenty rooms end with a large test, which a program that is right but slow cannot finish in time. It runs last, and only if
+all others pass. Then its card says so, as in "Right so far, but too slow: stopped after 2 s with 200,000 numbers." Only the
+desktop app has these tests; duels are judged without them.
+
+On the desktop a program's time is the time the processor works for it, so a busy computer does no harm, and a slower computer
+than the one the limits were set on gives up to four times as much. A program that only waits is stopped as well.
+
 ## Debugger
 
 ![Visual factory debugger stepping through Sum of Two Values with dials, an array conveyor, a map rack, moving parcels, and watched variables](docs/media/debugger.webp)
@@ -296,6 +303,11 @@ Problems come in packs, one folder each in `tools/packs`, and are known by ids s
 `tools/build_pack.py` turns them into `pkg/content/packs_data.blood`; its first lines say what a pack holds. Each problem
 names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`,
 `pkg/judge/codeforces.blood` and `pkg/judge/codejam.blood`.
+
+Large tests are made by the scripts in `tools/large`, a folder for each. `tools/build_large.py` runs them, has two right
+solutions agree on the answers and packs each test into a file in `resources/large`, with a list of sizes, hashes and limits
+in `pkg/content/large_data.blood`. Files and list are in git, so building the app needs none of this. `tools/prove_large.py`
+has the game judge the right and the slow solutions. All test data together may take 100 MB; the build stops if it takes more.
 
 Every problem has a rating on the Codeforces scale and topic tags. Those of Codeforces problems are the official ones, in
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES and Code Jam have no

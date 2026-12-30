@@ -1,0 +1,107 @@
+/// How long a program may run. What counts is the time it has worked, not the time that has passed, or a right program would
+/// fail whenever the computer is busy. The limits were set on one computer, so a slower one gives more.
+/// Nothing here runs or measures anything, so a test can play any computer.
+namespace judge
+
+/// How long the calculation of `Meter.reference_ns` takes on the computer that the limits were set on, a MacBook Pro with M1 Pro.
+const REFERENCE_NS: u64 = 2_200_000
+/// However slow a computer seems, it gives no more than this many times the limit.
+const SLOWEST: f64 = 4.0
+/// Two measurements that differ by less than this say the same.
+const SURELY: f64 = 1.1
+/// A program is waiting, not working, if it works for less than `STIRRING_NS` in as long as `STILL_NS`. Even with a hundred
+/// others at its side it would get more than that.
+const STILL_NS: u64 = 2_000_000_000
+const STIRRING_NS: u64 = 40_000_000
+/// One that works, but hardly gets its turn, may still take this many times as long as it may work, and `PATIENCE_NS` at least.
+const PATIENCE: u64 = 10
+const PATIENCE_NS: u64 = 10_000_000_000
+
+/// How many times slower this computer is than the one the limits were set on, from how long the calculation took here.
+/// A faster one counts as equal: nobody is held to less than the limit that the problem names.
+fn slowness_of(took_ns: u64) -> f64 {
+    let times = took_ns.to_f64() / REFERENCE_NS.to_f64()
+    if times < 1.0 { 1.0 } else if times > SLOWEST { SLOWEST } else { times }
+}
+
+/// `ms` of work on the computer the limits were set on, in nanoseconds of this one.
+fn here_ns(ms: u64, slowness: f64) -> u64 {
+    (ms.to_f64() * slowness * 1_000_000.0).to_u64()
+}
+
+/// The other way round: what `ns` of work here would have been there, in milliseconds. This is what a player gets to see, so
+/// that a program that was given more time still stays below the limit beside it.
+fn there_ms(ns: u64, slowness: f64) -> u64 {
+    (ns.to_f64() / slowness / 1_000_000.0).to_u64()
+}
+
+/// How long a program may take in all, if it may work for `limit_ns`.
+fn patience_ns(limit_ns: u64) -> u64 {
+    std.num.max(limit_ns * PATIENCE, PATIENCE_NS)
+}
+
+/// Why a program's time is up.
+@derive(Copy, Eq, Show)
+enum TimeUp {
+    /// It has worked for as long as it may.
+    Worked,
+    /// It has stopped working and waits for something that does not come.
+    Waited,
+    /// It never got enough of the processor.
+    Starved,
+}
+
+/// Follows one program's time.
+struct Pace {
+    /// Its limit on the computer the limits were set on, and how much slower this one is.
+    priv limit_ms: u64,
+    slowness: f64 = 1.0,
+    priv limit_ns: u64,
+    /// When the current look at whether it works began, and how long it had worked by then.
+    priv since_ns: u64,
+    priv worked_ns: u64,
+}
+
+fn Pace.new(limit_ms: u64) -> Pace {
+    Pace { limit_ms, limit_ns: here_ns(limit_ms, 1.0), since_ns: 0, worked_ns: 0 }
+}
+
+/// Takes in how slow the computer is. That takes a moment to measure, so it is only done once a program has used up its limit,
+/// and again when it has used up what it got then. Returns whether the program gets more time.
+fn Pace.measured(mut p: Pace, slowness: f64) -> bool {
+    if slowness < p.slowness * SURELY {
+        return false
+    }
+    p.slowness = slowness
+    p.limit_ns = here_ns(p.limit_ms, slowness)
+    true
+}
+
+/// How long a program may take at the very most, whatever this computer turns out to be.
+fn longest_ns(limit_ms: u64) -> u64 {
+    patience_ns(here_ns(limit_ms, SLOWEST))
+}
+
+/// Takes in that a program has worked for `cpu_ns` by the time `elapsed_ns` have passed since its start.
+fn Pace.look(mut p: Pace, elapsed_ns: u64, cpu_ns: u64) -> Option<TimeUp> {
+    if cpu_ns >= p.limit_ns {
+        return .Some(.Worked)
+    }
+    if elapsed_ns >= p.since_ns + STILL_NS {
+        if elapsed_ns >= p.limit_ns && cpu_ns < p.worked_ns + STIRRING_NS {
+            return .Some(.Waited)
+        }
+        p.since_ns = elapsed_ns
+        p.worked_ns = cpu_ns
+    }
+    if elapsed_ns >= patience_ns(p.limit_ns) { .Some(.Starved) } else { .None }
+}
+
+/// What to tell a player whose program was stopped although it had not worked for too long.
+fn why_idle(why: TimeUp, elapsed_ms: u64) -> str {
+    match why {
+        .Worked => "",
+        .Waited => "Stopped after ${seconds(elapsed_ms)}, because it had stopped working and was waiting for something.",
+        .Starved => "Stopped after ${seconds(elapsed_ms)}, of which it could work only a small part. Is this computer very busy?",
+    }
+}

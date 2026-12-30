@@ -1,0 +1,42 @@
+namespace solution
+
+const INF: u64 = 1000000000
+
+priv fn number(b: [u8], mut at: u64) -> u64 {
+    while b[at] <= ' ' { at += 1 }
+    let x: u64 = 0
+    while at < b.len() && b[at] > ' ' {
+        x = x * 10 + (b[at] - '0').to_u64()
+        at += 1
+    }
+    x
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let b = buf.view_of()
+        let at: u64 = 0
+        let n = number(b, mut at)
+        let s: Vec<u64> = std.Vec.with_capacity(n)
+        let c: Vec<u64> = std.Vec.with_capacity(n)
+        for _ in 0..n { s.push(number(b, mut at)) }
+        for _ in 0..n { c.push(number(b, mut at)) }
+        let best = INF
+        for j in 0..n {
+            let left = INF
+            let right = INF
+            for i in 0..j {
+                if s[i] < s[j] && c[i] < left { left = c[i] }
+            }
+            for k in (j + 1)..n {
+                if s[k] > s[j] && c[k] < right { right = c[k] }
+            }
+            if left < INF && right < INF { best = std.num.min(best, left + c[j] + right) }
+        }
+        let out = if best == INF { "-1\n" } else { "$best\n" }
+        let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(out))? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

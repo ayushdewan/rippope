@@ -1,0 +1,66 @@
+namespace solution
+
+/// The next whole number of the input.
+priv fn number(d: [u8], mut at: u64) -> u64 {
+    while d[at] <= ' ' {
+        at += 1
+    }
+    let x: u64 = 0
+    while at < d.len() && d[at] > ' ' {
+        x = x * 10 + (d[at] - '0').to_u64()
+        at += 1
+    }
+    x
+}
+
+/// The haircuts begun up to `time`.
+priv fn begun(m: Vec<u64>, time: u64) -> u64 {
+    let c: u64 = 0
+    for x in m {
+        c += time / x + 1
+    }
+    c
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let buf = std.bytes.Bytes.new()
+        let _ = try { while std.sys.Stdio.read_in(mut buf)? > 0 {} } catch { std.sys.IoError { .. } => () }
+        let d = buf.view_of()
+        let at: u64 = 0
+        let out = ""
+        let t = number(d, mut at)
+        for tc in 1..=t {
+            let b = number(d, mut at)
+            let n = number(d, mut at)
+            let m: Vec<u64> = []
+            for i in 0..b {
+                m.push(number(d, mut at))
+            }
+            let lo: u64 = 0
+            let hi: u64 = n * 100000
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if begun(m, mid) >= n {
+                    hi = mid
+                } else {
+                    lo = mid + 1
+                }
+            }
+            let left: u64 = if lo > 0 { n - begun(m, lo - 1) } else { n }
+            let who: u64 = 0
+            for i in 0..b {
+                if lo % m[i] == 0 {
+                    left -= 1
+                    if left == 0 {
+                        who = i + 1
+                        break
+                    }
+                }
+            }
+            out.push("Case #${tc}: ${who}\n")
+        }
+        let _ = try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => () }
+        0u8
+    }
+}

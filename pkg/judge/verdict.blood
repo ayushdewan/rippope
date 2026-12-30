@@ -45,6 +45,21 @@ pub struct TestCaseInput {
     pub input: str,
     pub expected: str,
     pub is_hidden: bool = false,
+    /// Set for a large test, whose input and answer stay in their file until it is run.
+    pub large: Option<Large> = .None,
+}
+
+/// A test so large that a slow solution cannot finish it in time. Only the desktop has them. `tools/build_large.py` makes them.
+pub struct Large {
+    /// Where it is, below `LARGE_DIR`.
+    pub file: str,
+    /// Of what is in the file once it is unpacked, in hexadecimal, and how many bytes that is.
+    pub sha256: str,
+    pub bytes: u64,
+    /// Its own time limit, which may be shorter than the problem's.
+    pub limit_ms: u64,
+    /// What is large about it, as in "200,000 numbers".
+    pub size: str,
 }
 
 /// Kind of line inside a `WrongAnswer` expected-vs-actual diff.

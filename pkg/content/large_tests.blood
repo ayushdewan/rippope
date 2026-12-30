@@ -1,0 +1,37 @@
+namespace content
+
+test "every large test on the list belongs to a problem, comes last there and can stop a slow solution" {
+    let plain = load()
+    let lib = load()
+    assert lib.add_large(LARGE_DATA) == .Some(20)
+    let found: u64 = 0
+    for i in 0..lib.problems.len() {
+        let p = lib.problems[i]
+        let before = plain.problems[i].cases()
+        let cases = p.cases()
+        for c in before {
+            assert c.large.is_none()
+        }
+        if cases.len() == before.len() {
+            continue
+        }
+        assert cases.len() == before.len() + 1
+        let last = cases[before.len()]
+        let .Some(big) = last.large else { assert false; return }
+        found += 1
+        // Whoever compares a large answer does it word by word.
+        assert p.checker == .Exact && last.is_hidden && last.label == "Large #${cases.len()}"
+        assert big.file == "${p.id}.zst" && big.sha256.len() == 64 && big.bytes > 0 && big.bytes <= 8_000_000
+        assert big.limit_ms >= 1000 && big.limit_ms <= 15_000 && !big.size.is_empty()
+    }
+    assert found == 20
+}
+
+test "a list of large tests that makes no sense adds nothing" {
+    let lib = load_json(r#"[{"id":"a","name":"A","site":"","address":"","chapters":[{"title":"","realm":"","hue":0,"foes":[]}],"problems":[{"id":"1","title":"T","chapter":0,"ms":1000,"mb":64,"tests":[["1","1"]],"samples":1}]}]"#)
+    assert lib.problems.len() == 1
+    assert lib.add_large("nonsense") == .None && lib.problems[0].hidden_cases.is_empty()
+    let entry = r#"[{"id":"a/2","file":"a/2.zst","sha256":"","bytes":1,"packed":1,"ms":1000,"size":"9 numbers"}]"#
+    assert lib.add_large(entry) == .Some(0) && lib.problems[0].hidden_cases.is_empty()
+    assert lib.add_large(entry.replace("a/2", "a/1")) == .Some(1) && lib.problems[0].hidden_cases[0].label == "Large #2"
+}
