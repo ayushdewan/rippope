@@ -16,7 +16,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import urllib.request
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -33,27 +32,23 @@ SPRITE, FOE = (260, 320), (288, 288)
 # ink lines bear a lower quality better than fewer pixels, which would save less.
 RGBA_QUALITY, FOE_QUALITY, HERO_QUALITY = 92, 75, 85
 
-# macOS comes with these two. Everyone else gets them from here, under the SIL Open Font License.
-GOOGLE_FONTS = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
+# macOS comes with these two, so the desktop app has them already. The page gets them from here, under the SIL Open Font License.
+# They are from github.com/google/fonts, ofl/stixtwomath and ofl/stixtwotext.
+STIX_FONTS = ROOT / "web" / "fonts"
 STIX = {
-    "STIXTwoMath": ("stixtwomath/STIXTwoMath-Regular.ttf", "562551b15b836e6e01d1b7350909baf3c8c8d83260c1190fbf4544333e6936de"),
-    "STIXTwoTextItalic": ("stixtwotext/STIXTwoText-Italic%5Bwght%5D.ttf", "88c0e2e316eaff56eddc9e51e4850317e2a1e490bbf758b2dec4793aedba9c74"),
-    "OFL": ("stixtwotext/OFL.txt", "62c0967a997b9691326d35b1f90baf085a557327b711618bc4161325ce1bb1b2"),
+    "STIXTwoMath": ("STIXTwoMath-Regular.ttf", "562551b15b836e6e01d1b7350909baf3c8c8d83260c1190fbf4544333e6936de"),
+    "STIXTwoTextItalic": ("STIXTwoText-Italic.ttf", "88c0e2e316eaff56eddc9e51e4850317e2a1e490bbf758b2dec4793aedba9c74"),
+    "OFL": ("STIXTwo-OFL.txt", "62c0967a997b9691326d35b1f90baf085a557327b711618bc4161325ce1bb1b2"),
 }
 # Letters, Greek, punctuation, super- and subscripts, arrows and mathematical symbols.
 MATH_RANGES = [(0x20, 0x250), (0x2B0, 0x400), (0x2000, 0x2400), (0x25A0, 0x2600), (0x27C0, 0x2B00), (0x1D400, 0x1D800)]
 
 
-def fetched(name):
-    path, sha = STIX[name]
-    kept = ROOT / "build" / "fonts" / pathlib.Path(path).name
-    if not kept.exists():
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(GOOGLE_FONTS + path) as r:
-            kept.write_bytes(r.read())
-    data = kept.read_bytes()
+def stix(name):
+    file, sha = STIX[name]
+    data = (STIX_FONTS / file).read_bytes()
     if hashlib.sha256(data).hexdigest() != sha:
-        raise SystemExit(f"{kept} is not the file this was written for: {hashlib.sha256(data).hexdigest()}")
+        raise SystemExit(f"{STIX_FONTS / file} is not the file this was written for: {hashlib.sha256(data).hexdigest()}")
     return data
 
 
@@ -93,11 +88,11 @@ def build_fonts():
     for cut, name in (("SemiBold", "Grenze"), ("Medium", "GrenzeMedium"), ("MediumItalic", "GrenzeMediumItalic")):
         save_font(lining(TTFont(fonts / f"Grenze-{cut}.ttf")), name)
     codes = {c for a, b in MATH_RANGES for c in range(a, b)}
-    save_font(TTFont(io.BytesIO(fetched("STIXTwoMath"))), "STIXTwoMath", codes)
-    italic = instancer.instantiateVariableFont(TTFont(io.BytesIO(fetched("STIXTwoTextItalic"))), {"wght": 400})
+    save_font(TTFont(io.BytesIO(stix("STIXTwoMath"))), "STIXTwoMath", codes)
+    italic = instancer.instantiateVariableFont(TTFont(io.BytesIO(stix("STIXTwoTextItalic"))), {"wght": 400})
     save_font(italic, "STIXTwoTextItalic", codes)
     shutil.copy(fonts / "Grenze-OFL.txt", OUT / "fonts")
-    (OUT / "fonts" / "STIXTwo-OFL.txt").write_bytes(fetched("OFL"))
+    (OUT / "fonts" / "STIXTwo-OFL.txt").write_bytes(stix("OFL"))
 
 
 def _encode_sprite(job):

@@ -119,7 +119,8 @@ line up with it. `tools/build_props.py` (needs Pillow and numpy) bakes `resource
 flame into a loop. Run it with `--blockouts DIR` to get the blockouts for new art.
 
 Headings and buttons are set in [Grenze](https://github.com/Omnibus-Type/Grenze) (SIL Open Font License,
-see `resources/fonts/Grenze-OFL.txt`). Themes change the code colors only; the rest of the interface
+see `resources/fonts/Grenze-OFL.txt`), and math in the browser in STIX Two (the same license, see
+`web/fonts/STIXTwo-OFL.txt`). Themes change the code colors only; the rest of the interface
 keeps the game's palette, defined in `app/rippope/theme.blood`.
 
 ## Saving

@@ -56,8 +56,9 @@ ALLOWED = {
 _PKGS_FETCHED = False
 
 
-def blood(*args, **more):
-    return subprocess.run(["blood", *args], cwd=ROOT, env=ENV, **more)
+def blood(*args, start=False, **more):
+    """Runs Blood to its end, or with `start` only starts it."""
+    return (subprocess.Popen if start else subprocess.run)(["blood", *args], cwd=ROOT, env=ENV, **more)
 
 
 def ensure_blood_pkgs():
@@ -110,18 +111,51 @@ def types():
 # The tests that allow only so much real time are marked `@tag("real_time")`, and this is how many there are.
 REAL_TIME = "real_time"
 REAL_TIME_TESTS = 7
+# What went wrong with the tests: for each that failed its name, the place and the first lines of what it printed.
+FAILED_TESTS = []
+
+
+def blood_test(*args):
+    """Runs tests and returns whether all passed, and how many were picked. Adds those that failed to FAILED_TESTS."""
+    # A test may print anything, and half a letter must not end this.
+    run = blood("test", *args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", start=True)
+    name, picked, more = "", None, 0
+    for line in run.stdout:
+        print(line, end="", flush=True)
+        if test := re.match(r"(\S.*) \(depth \d+, ", line):
+            name = test[1]
+        elif re.match(r"  \w+ cases=\d+: ", line):
+            # "fail", or "timeout".
+            FAILED_TESTS.extend([name, line.rstrip()[:400]])
+            more = 5
+        elif line.startswith("refused "):
+            # It could not be built.
+            FAILED_TESTS.append(line.rstrip()[:400])
+            more = 5
+        elif line.startswith("  rerun: "):
+            more = 0
+        elif summary := re.search(r"\blisted=.*\bpicked=(\d+)", line):
+            picked = int(summary[1])
+        elif line.startswith("blood failure: "):
+            # The place, which comes after all that the test printed, and then the two sides that differ.
+            FAILED_TESTS.append(f"  {line.rstrip()[:400]}")
+            more = 2
+        elif more and line.strip():
+            FAILED_TESTS.append(f"  {line.rstrip()[:400]}")
+            more -= 1
+    return run.wait() == 0, picked
 
 
 def real_time_tests():
     """Beside hundreds of others that compile and run programs these would mostly wait for their turn, and fail on a computer
     with few cores although nothing is slow. So they run after them."""
-    ran = blood("test", "--tag", REAL_TIME, stdout=subprocess.PIPE, text=True)
-    print(ran.stdout, end="", flush=True)
-    picked = re.search(r"^ok .*\bpicked=(\d+)", ran.stdout, re.M)
-    if ran.returncode != 0 or not picked:
+    good, picked = blood_test("--tag", REAL_TIME)
+    if not good:
         return False
-    if int(picked[1]) != REAL_TIME_TESTS:
-        print(f"{picked[1]} tests are marked {REAL_TIME} instead of {REAL_TIME_TESTS}. If that is meant to be, change it in tools/check.py.")
+    if picked != REAL_TIME_TESTS:
+        wrong = f"{picked} tests are marked {REAL_TIME} instead of {REAL_TIME_TESTS}. If that is meant to be, change it in tools/check.py."
+        print(wrong)
+        FAILED_TESTS.append(wrong)
         return False
     return True
 
@@ -129,7 +163,7 @@ def real_time_tests():
 def tests():
     if not ensure_blood_pkgs() or not ensure_web_packs():
         return False
-    rest = blood("test", "--skip-tag", REAL_TIME).returncode == 0
+    rest, _ = blood_test("--skip-tag", REAL_TIME)
     return real_time_tests() and rest
 
 
@@ -269,6 +303,17 @@ DEFAULT_STEPS = ["types", "deps", "tests", "desktop", "web", "backend"]
 STEPS = {"types": types, "deps": deps, "tests": tests, "desktop": desktop, "web": web, "backend": backend, "stress": stress}
 
 
+def note(name, good, seconds):
+    """On GitHub, tells how a part went in a note. Those can be read without a login, unlike the log."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    lines = [f"{'ok' if good else 'FAIL'} {name}, {seconds:.0f} s"]
+    if name == "tests" and not good:
+        lines += FAILED_TESTS
+    text = "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::{'notice' if good else 'error'} title=check::{text}", flush=True)
+
+
 def main():
     if sys.argv[1:] == ["--hook"]:
         hook = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--git-path", "hooks/pre-commit"], cwd=ROOT, text=True).strip())
@@ -286,7 +331,9 @@ def main():
     for name in wanted:
         start = time.monotonic()
         good = STEPS[name]()
-        print(f"{'ok  ' if good else 'FAIL'} {name}, {time.monotonic() - start:.0f} s", flush=True)
+        seconds = time.monotonic() - start
+        print(f"{'ok  ' if good else 'FAIL'} {name}, {seconds:.0f} s", flush=True)
+        note(name, good, seconds)
         if not good:
             failed.append(name)
     sys.exit(1 if failed else 0)
