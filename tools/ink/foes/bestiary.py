@@ -53,7 +53,10 @@ def paw(f, hip, knee, foot, r=0.17, mat="iron"):
 # File names of the pictures and the module that builds each.
 MODULES = {"loom": "loom", "weaver": "weaver", "engine": "engine", "hydra": "engine", "still": "still", "press": "press", "loco": "loco", "lens": "lens",
            "clock_flatbed": "clock", "wraith": "wraith", "wraith_white": "wraith", "wraith_indigo": "wraith",
-           "stevedore": "stevedore", "moth": "moth", "mangle": "mangle", "crab": "crab", "mole": "mole", "turner": "turner"}
+           "stevedore": "stevedore", "moth": "moth", "mangle": "mangle", "crab": "crab", "mole": "mole", "turner": "turner",
+           "dancer": "dancer", "wheel": "wheel", "snail": "snail", "tortoise": "tortoise", "hand": "hand", "cabinet": "cabinet", "quill": "quill", "devil": "devil",
+           "elephant": "elephant", "tup": "tup", "drain": "drain", "diver": "diver", "fly": "fly", "arum": "arum", "lamp": "lamp", "shears": "shears",
+           "balance": "balance", "bell": "bell", "organ": "organ", "angel": "angel", "ticker": "ticker", "kraken": "kraken"}
 
 
 def creature(name):

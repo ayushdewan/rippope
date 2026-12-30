@@ -2,14 +2,15 @@
 
 The city has 376 machines on 47 floors. They have 354 different names and hold 1,608 problems, 408 of them in Red Hook. Six designs came first. This plan adds 30, of which the Grandfather is made in his `flatbed` variant, so 36 bodies cover everything. Of the 354 names, 299 fit well, 47 fairly and 8 loosely.
 
-**Drawn since:** Dye Wraith (with *white* and *indigo*), Stevedore, Book Moth, Mangle Toad, Kiln Hermit, Heap Mole and Old Turner, numbers 1 to 4 and 6 to 8
-below. Where a variant is not drawn yet, `foes.tsv` names the plain body, or a color that comes closest. That covers 178 of the 376 machines, 49 of
-them in Red Hook, and 743 problems. The Spinning Jenny is next; until then the loom stands in for her in the Warping Mill, the first room of all.
+**All 30 are drawn.** Every one of the 376 machines has a creature in ink, so the nine old ones only step in where a picture is missing. Of the
+variants, *white* and *indigo* of the Dye Wraith and *flatbed* of the Grandfather are made, and of the bosses the Pattern Queen and the Hydra of
+Columns. Where a variant is not drawn yet, `foes.tsv` names the plain body or the color that comes closest, so 44 of the 47 floors show some picture
+more than once. Next are the variants that section 3 says to make first, then the other bosses of section 4.
 
 What shaped the plan:
 
 - **The six alone are not enough.** They cover 211 problems, and only 54 of the 408 in Red Hook. The lens is almost absent there.
-- **The first two enemies anybody meets have no design yet.** They are the Warping Mill and the Sizing Frame. Until the Spinning Jenny and the Mangle Toad exist, give both the Jacquard Loom. That makes six of the eight rooms on G a loom, so pull these two forward if G should look right first.
+- **The first two enemies anybody meets** are in the Warping Mill and the Sizing Frame. With looms in both, six of the eight rooms on G would be looms, so the Spinning Jenny and the Mangle Toad live there.
 - **The last room of a floor is always its eighth machine**, which is seldom the grand one: a mangle, a pair of scales, a sofa. Section 4 therefore puts the boss of the floor's grandest machine there.
 - **Things that are not machines have three answers.** What lies in a heap gets the mole, what is carried gets the stevedore, and a place where somebody sits or stands gets the Invisible Hand.
 - **Pictures are heavy, variants included.** One creature has 62 moving frames. The 57 frames of tank engine, press and still that exist so far average 32 KB, which makes 2 MB a creature: about 105 MB for 36 bodies and 17 bosses, and another 350 MB if all 176 variants were made. The whole sprites folder is 167 MB today. Section 3 says which variants are worth it first.
@@ -58,7 +59,7 @@ Two shortcuts:
 - **If thirty is too many**, leave out the last four. That costs 96 problems. Stand-ins: Printer's Devil: the printing press; Switchboard Kraken: the Tape Chameleon; Cracked Bell: the Grandfather; Titan Arum: the Lady of the Lilies.
 - **Shared mechanics.** Jenny and the Runaway Wheel are one limb repeated six times and turn by a sixth, so their loops close by themselves. Snail, Hermit and Tortoise are all a shell on a simple body. Whoever builds one should build the next.
 
-## 2. The designs still to make
+## 2. The thirty designs
 
 Each is meant to differ from the others in posture first, then in face and weapon. No new design has teeth: only Shearjaw bites at all, with one clean blade. Each heading is the title used after "The". The first eight have rough poses in `bestiary/rough/` of the battle scratch folder.
 
