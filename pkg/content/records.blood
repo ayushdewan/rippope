@@ -1,0 +1,40 @@
+/// Reading one problem without the others. The backend's grader needs one at a time and has little memory, so `tools/build_pack.py --records`
+/// gives it the tests of every problem as records: a line with the problem's id and a size in bytes, then that many bytes of JSON, a `ProblemData`.
+namespace content
+
+/// Where the record of `id` begins and ends. Goes from size to size and reads no record on the way.
+fn find_record(records: str, id: str) -> Option<(u64, u64)> {
+    let at: u64 = 0
+    while at < records.len() {
+        let from = at
+        while records.byte(at) != ' ' {
+            at += 1
+        }
+        let found = records[from..at] == id
+        at += 1
+        let size: u64 = 0
+        while records.byte(at) != '\n' {
+            size = size * 10 + (records.byte(at) - '0').to_u64()
+            at += 1
+        }
+        at += 1
+        if found {
+            return .Some((at, at + size))
+        }
+        at += size
+    }
+    .None
+}
+
+/// A library with nothing in it but the problem `id`, or with nothing at all if `records` has no such problem.
+pub fn load_one(records: str, id: str) -> Library {
+    let .Some((from, to)) = find_record(records, id) else { return Library { packs: [], chapters: [], problems: [] } }
+    let slash = std.text.find(id, "/") ?? id.len()
+    // The same reader as for whole packs, so that cases get the same order and labels.
+    let pack = r#"[{"id":""#.clone()
+    pack.push(id[0..slash])
+    pack.push(r#"","name":"","site":"","address":"","chapters":[{"title":"","realm":"","hue":0,"foes":[]}],"problems":["#)
+    pack.push(records[from..to])
+    pack.push("]}]")
+    load_json(pack)
+}

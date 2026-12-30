@@ -1,0 +1,19 @@
+namespace content
+
+const TWO_RECORDS: str = r#"cf/1A 81
+{"id":"1A","chapter":0,"title":"","ms":1,"mb":2,"samples":1,"tests":[["é","2"]]}cf/1 89
+{"id":"1","chapter":0,"title":"","ms":3,"mb":4,"samples":1,"tests":[["5","6"],["7","8"]]}"#
+
+test "one problem is read out of many records" {
+    let lib = load_one(TWO_RECORDS, "cf/1")
+    assert lib.problems.len() == 1 && lib.problems[0].id == "cf/1" && lib.problems[0].time_limit_ms == 3
+    assert lib.problems[0].samples.len() == 1 && lib.problems[0].hidden_cases.len() == 1
+    assert lib.problems[0].hidden_cases[0].label == "Hidden #2" && lib.problems[0].hidden_cases[0].expected == "8"
+    assert load_one(TWO_RECORDS, "cf/1A").problems[0].samples[0].input == "é"
+}
+
+test "a problem that no record is about gives an empty library" {
+    assert load_one(TWO_RECORDS, "cf/2").problems.is_empty()
+    assert load_one(TWO_RECORDS, "").problems.is_empty()
+    assert load_one("", "cf/1").problems.is_empty()
+}
