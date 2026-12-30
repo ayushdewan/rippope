@@ -163,7 +163,8 @@ fn unpack_art(file: Vec<u8>) -> Option<image.Image> {
 }
 
 /// Where pictures of any kind are looked for, in turn: the folders that `RIPPOPE_ART` names, with `:` between them, for
-/// trying out other art, then the game's own.
+/// trying out other art, then the game's own. The city, the hall, the heroes and the machines are in ink and wash. What is not drawn
+/// that way yet comes from `resources`. `tools/build_web.py` packs the same folders for the browser.
 pub fn art_folders() -> Vec<str> needs { std.sys.Env } {
     let folders: Vec<str> = []
     if std.sys.Env.var("RIPPOPE_ART") is .Some(others) {
@@ -173,8 +174,9 @@ pub fn art_folders() -> Vec<str> needs { std.sys.Env } {
             }
         }
     }
-    folders.push("resources/props")
-    folders.push("resources/sprites")
+    for folder in ["tools/ink/final", "tools/ink/battle", "resources/props", "resources/sprites"] {
+        folders.push(folder.clone())
+    }
     folders
 }
 

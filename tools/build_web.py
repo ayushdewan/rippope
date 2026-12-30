@@ -25,6 +25,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "resources"
+INK = ROOT / "tools" / "ink"
 OUT = ROOT / "build" / "web"
 # The sizes of sprites that are bare RGBA. Those that are WebP say it themselves.
 SPRITE, FOE = (260, 320), (288, 288)
@@ -111,21 +112,24 @@ def _encode_sprite(path_str):
 
 
 def build_art():
-    rgba_paths = sorted((RESOURCES / "sprites").glob("*.rgba"))
+    """Packs what the desktop app would show (`art_folders` in app/rippope/props.blood): ink and wash first, then the older art."""
+    scenery = {path.stem: path for path in (RESOURCES / "props").glob("*.webp")}
+    drawn = {path.stem: path for folder in ("final", "battle") for path in (INK / folder).glob("*.webp")}
+    props = scenery | {name: path for name, path in drawn.items() if name.removesuffix("_night") in scenery}
+    figures = {path.stem: path for path in (RESOURCES / "sprites").glob("*.webp")}
+    figures |= {name: path for name, path in drawn.items() if name not in props}
+    for path in (props | figures).values():
+        shutil.copy(path, OUT / "art")
+    # As on the desktop, WebP comes before RGBA of the same name.
+    rgba_paths = [str(p) for p in sorted((RESOURCES / "sprites").glob("*.rgba")) if p.stem not in figures]
     (ROOT / "build" / "sprites").mkdir(parents=True, exist_ok=True)
     workers = max(1, min(os.cpu_count() or 4, 8))
     with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-        sprites = {name: f"{name}.rgba" for name in pool.map(_encode_sprite, [str(p) for p in rgba_paths])}
-    # As on the desktop, WebP comes before RGBA of the same name.
-    for path in sorted((RESOURCES / "sprites").glob("*.webp")):
-        shutil.copy(path, OUT / "art")
-        sprites[path.stem] = path.name
-    props = [path.stem for path in sorted((RESOURCES / "props").glob("*.webp"))]
-    for name in props:
-        shutil.copy(RESOURCES / "props" / f"{name}.webp", OUT / "art")
+        packed = list(pool.map(_encode_sprite, rgba_paths))
     # The page loads the props at once, and the sprites when the app asks for them. Those are WebP here in any case, but the app
     # wants to know what they were made from.
-    (OUT / "art" / "index.json").write_text(json.dumps({"props": props, "sprites": sorted(sprites.values())}))
+    sprites = [path.name for path in figures.values()] + [f"{name}.rgba" for name in packed]
+    (OUT / "art" / "index.json").write_text(json.dumps({"props": sorted(props), "sprites": sorted(sprites)}))
 
 
 def hidden_sentinels():

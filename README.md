@@ -99,7 +99,8 @@ same script cuts it out and bakes it.
 A machine can have a creature of its own: the machine itself, come alive, in ink and watercolour like the city in
 `tools/ink`. `tools/ink/foes/foes.tsv` says who lives where, and `tools/foe_table.py` turns it into
 `app/rippope/foe_designs.blood`. A machine whose creature has no pictures yet keeps one of the nine. These creatures and
-the heroes drawn to match are in `tools/ink/battle` and show with `RIPPOPE_ART`. Only the hero of the language in use and
+the heroes drawn to match are in `tools/ink/battle`, the city by day and by night in `tools/ink/final`. The game looks there
+first, and in `resources` for what is not drawn that way yet. Only the hero of the language in use and
 the creature of the open room are kept in memory (`app/rippope/wardrobe.blood`).
 
 The rooms, bridges, braziers, chests and backdrops were painted the same way, with the heroes and creatures as

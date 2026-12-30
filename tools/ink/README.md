@@ -12,7 +12,8 @@ exported geometry and a palette and writes a PNG. Blender is only needed to expo
 
 `draw.py` builds the program if `build/ink/ink` is missing (`tools/ink/build.sh` builds it again after a change) and writes to
 `build/ink/pictures`, or to `--out`. The options of every picture are in its table `PICTURES`. The files have the names that the game
-loads from `resources/props`: `<name>.webp` for day and `<name>_night.webp` for night. Copying them there is up to you.
+loads: `<name>.webp` for day and `<name>_night.webp` for night. Copy them to `final` to have the game show them. `resources/props` keeps the
+Blender pictures, because `tools/ink_check.py` compares with them.
 
 | Picture | Scene | Pixels |
 |---|---|---|
@@ -107,9 +108,10 @@ The hall of the fights, its flames and the chests:
 
 ## The finished pictures
 
-`final` holds the city by day and by night, `battle` the hall, the heroes and the enemies. The game shows them with
+`final` holds the city by day and by night, `battle` the hall, the heroes and the enemies. The desktop app looks there before it looks in
+`resources` (`art_folders` in `app/rippope/props.blood`), and `tools/build_web.py` packs them for the browser. To try out others:
 
-    RIPPOPE_ART=$PWD/tools/ink/final:$PWD/tools/ink/battle ./build/rippope
+    RIPPOPE_ART=$PWD/build/ink/pictures ./build/rippope
 
 ## Where it comes from
 
