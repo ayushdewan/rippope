@@ -1,0 +1,15 @@
+namespace bgpu_core
+
+test "a wait that the driver calls over goes on until the counter is there" {
+    let behind: Option<u64> = .None
+    assert after_look(false, false, 1000, u64.MAX, mut behind) == .GoOn && behind is .None
+    // Over too early, for as long as it may be.
+    assert after_look(true, false, 2000, u64.MAX, mut behind) == .Pause && behind == .Some(2000)
+    assert after_look(true, false, BEHIND_NS, u64.MAX, mut behind) == .Pause
+    assert after_look(true, true, BEHIND_NS, u64.MAX, mut behind) == .Reached
+    assert after_look(true, false, BEHIND_NS + 2000, u64.MAX, mut behind) == .GiveUp
+    // Out of time, whatever the driver says. A counter that is there by then still counts.
+    let fresh: Option<u64> = .None
+    assert after_look(false, false, 0, 0, mut fresh) == .GiveUp && after_look(true, false, 0, 0, mut fresh) == .GiveUp
+    assert after_look(true, true, 0, 0, mut fresh) == .Reached
+}

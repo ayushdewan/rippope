@@ -8,3 +8,5 @@ Changed here, each marked with `rippope:`:
 
 - `pkg/bgpu-vk/loader.blood` looks for `vendor/moltenvk/libMoltenVK.dylib` before the system's Vulkan on macOS.
 - `pkg/bgpu-hal/vulkan/surface.blood` makes surfaces from a `CAMetalLayer`, passed as the `ns_view` of an AppKit handle.
+- `pkg/bgpu-core/device/poll.blood` goes on waiting when the driver calls a wait over before the fence's counter is there, as
+  MoltenVK does under load. `poll_tests.blood` beside it is ours.

@@ -17,6 +17,10 @@ pub fn WaitIdleError.text(e: WaitIdleError) -> str {
 
 /// How long the lock is held at once while waiting for the GPU. In between, other threads get their turn.
 priv const WAIT_SLICE_NS: u64 = 1000000
+/// rippope: how long the counter may stay behind once the driver has said that a wait is over, and how long to pause between two
+/// looks at it. Under load it was there up to 14 ms later.
+priv const BEHIND_NS: u64 = 5000000000
+priv const PAUSE_NS: u64 = 50000
 
 /// Lets go of what the GPU has finished with and does what waited for that, such as mapping buffers. `Wait` first waits for
 /// a submission, or for the last one.
@@ -37,11 +41,21 @@ fn poll_locked(locked: std.sync.Shared<std.sync.Mutex<Locked>>, how: bgpu_types.
         target = .Some(index)
         let left = if timeout is .Some(t) { t.ns.to_u64() } else { u64.MAX }
         let start = std.perf.now_ns()
+        let behind: Option<u64> = .None
         while !reached {
             let spent = std.perf.now_ns() - start
             let slice = std.num.min(WAIT_SLICE_NS, left.saturating_sub(spent))
-            reached = std.sync.Shared.with_mutex(locked, |mut l: Locked| -> bool { wait_for(mut l.state.slot[0], mut l.gear, index, slice)? })
-            if !reached && spent >= left { break }
+            let (is_over, done) = std.sync.Shared.with_mutex(locked, |mut l: Locked| -> (bool, u64) { wait_for(mut l.state.slot[0], mut l.gear, index, slice)? })
+            match after_look(is_over, done >= index, spent, left, mut behind) {
+                .Reached => reached = true,
+                .GoOn => {},
+                .Pause => {
+                    // The next wait would be over at once too, and others want the lock.
+                    let from = std.perf.now_ns()
+                    while std.perf.now_ns() - from < PAUSE_NS {}
+                },
+                .GiveUp => break,
+            }
         }
     }
     std.sync.Shared.with_mutex(locked, |mut l: Locked| -> bgpu_types.PollStatus {
@@ -51,8 +65,27 @@ fn poll_locked(locked: std.sync.Shared<std.sync.Mutex<Locked>>, how: bgpu_types.
     })
 }
 
-priv fn wait_for(mut s: State, mut g: Gear, index: u64, ns: u64) -> bool needs { bgpu_hal.Gpu, std.Log } fails { WaitIdleError } {
-    try { g.hal.wait(s.fence, index, .Some(std.time.nanos(ns)))? } catch { e => fail WaitIdleError.Device(s.hal_error(e)) }
+@derive(Copy, Eq, Show)
+enum Step { Reached, GoOn, Pause, GiveUp }
+
+/// What to do after a look at a wait: whether the driver calls it over, whether the counter is there, and how long it has taken of
+/// the time there is. `behind` keeps since when the first was so without the second.
+/// rippope: only both together count. MoltenVK can call a wait over a little before the counter is there, which used to end as a
+/// timeout.
+fn after_look(is_over: bool, is_there: bool, spent: u64, left: u64, mut behind: Option<u64>) -> Step {
+    if is_over && is_there { return .Reached }
+    if spent >= left { return .GiveUp }
+    if !is_over { return .GoOn }
+    let since = behind ?? spent
+    behind = .Some(since)
+    if spent - since >= BEHIND_NS { .GiveUp } else { .Pause }
+}
+
+/// Whether the wait is over, and what the counter says after it.
+priv fn wait_for(mut s: State, mut g: Gear, index: u64, ns: u64) -> (bool, u64) needs { bgpu_hal.Gpu, std.Log } fails { WaitIdleError } {
+    let is_over = try { g.hal.wait(s.fence, index, .Some(std.time.nanos(ns)))? } catch { e => fail WaitIdleError.Device(s.hal_error(e)) }
+    let done = try { g.hal.get_fence_value(s.fence)? } catch { e => fail WaitIdleError.Device(s.hal_error(e)) }
+    (is_over, done)
 }
 
 /// Everything that is due. `target` is what was waited for, and `reached` whether it was in time.
