@@ -3,7 +3,7 @@
 The city has 376 machines on 47 floors. They have 354 different names and hold 1,608 problems, 408 of them in Red Hook. Six designs came first. This plan adds 30, of which the Grandfather is made in his `flatbed` variant, so 36 bodies cover everything. Of the 354 names, 299 fit well, 47 fairly and 8 loosely.
 
 **All 30 are drawn**, with the 62 variants that section 3 says to make first, the 17 bosses of section 4 and the 23 pictures of the Hope Brewery. Every
-one of the 376 machines has a creature in ink, so the nine old ones only step in where a picture is missing. 129 of the 287 names that
+one of the 400 machines, the brewery's 24 included, has a creature in ink, so the nine old ones only step in where a picture is missing. 129 of the 287 names that
 want a variant have it. For the others `foes.tsv` names the plain body or the variant that comes closest, and 16 of the 47 floors still show one picture in
 two rooms, 15 of them because this plan gives both rooms the same one. `foes_plan.tsv` says for every machine which picture it should have in the end.
 Next are the other variants of section 3, and *web* of the Mangle Toad, who should hold the last room of Fleet Street 2.
