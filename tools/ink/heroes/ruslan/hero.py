@@ -1,8 +1,9 @@
 """Ruslan: a surveyor in a patched coat, with ledgers under one arm, a crab on top of them and brass dividers on his staff. See ../HOWTO.md.
 
-He is exact, dry and unhurried. He measures the foe with the dividers and strikes once; the crab does the fidgeting, the hiding and the
-cheering for him. All parts are ready pictures in parts/, which make_parts.py paints: paint.py cuts them out of the paintings along their
-contours and paints on what lay hidden, and dividers.py paints the head of the staff from a small model, so that it can turn and open.
+He is exact, dry and unhurried. He measures the foe with the dividers and strikes once; the crab does the fidgeting and the hiding for him.
+Only when he has won does he throw up his staff and laugh, and the crab cheers along. All parts are ready pictures in parts/, which
+make_parts.py paints: paint.py cuts them out of the paintings along their contours and paints on what lay hidden, and dividers.py paints the
+head of the staff from a small model, so that it can turn and open.
 
 Three puppets make up a frame: the man, his staff and the crab. The staff goes where the hand is, the crab where the ledger is.
 """
@@ -86,11 +87,26 @@ HURT = Drawing(
         ("sleeve_staff", ["sh_r-el_r"]), ("forearm_staff", ["el_r-ha_r"]), ("cuff_staff", ["el_r-ha_r"]), ("ledgers", ["bk0-bk1"]), ("sleeve_book", ["sh_l-el_l"]),
         ("cuff_book", ["el_l-ha_l"]), ("forearm_book", ["el_l-ha_l"])))
 
+WON = Drawing(
+    "victory", "ruslan/tier1_victory.png", foot=(300, 1002), size=1.24,
+    joints=dict(
+        hips=(338, 558), chest=(325, 425), neck=(298, 355), head=(290, 255),
+        sh_l=(205, 395), el_l=(135, 500), ha_l=(235, 565), sh_r=(370, 368), el_r=(434, 312), ha_r=(498, 228),
+        hip_l=(270, 610), kn_l=(220, 760), an_l=(185, 920), to_l=(180, 985), hip_r=(360, 610), kn_r=(358, 780), an_r=(375, 910), to_r=(435, 965),
+        tl0=(235, 610), tl1=(150, 690), tl2=(105, 790), tr0=(405, 590), tr1=(440, 690), tr2=(478, 785), tb0=(310, 680), tb1=(300, 780), ap0=(340, 550), ap1=(330, 745),
+        bk0=(232, 565), bk1=(225, 455), fi_a=(508, 205), fi_b=(497, 250),
+    ), parent=HANG,
+    layers=layers(
+        "victory", ("coat_back", ["hips", *TAIL_B, "tr1-tr2", "tl1-tl2"]), ("leg_far", LEG_R), ("boot_far", ["kn_r-an_r", "an_r-to_r"]), ("leg_near", LEG_L), ("boot_near", ["kn_l-an_l", "an_l-to_l"]),
+        ("torso", CHEST), ("apron", ["hips", "ap0-ap1"]), ("sleeve_staff", ["sh_r-el_r"]), ("coat_right", [*CHEST, *TAIL_R]), ("head", ["neck-head"]),
+        ("forearm_staff", ["el_r-ha_r"]), ("cuff_staff", ["el_r-ha_r"]), ("coat_left", [*CHEST, "sh_l-el_l", *TAIL_L]), ("ledgers", ["bk0-bk1"]),
+        ("forearm_book", ["el_l-ha_l"]), ("cuff_book", ["el_l-ha_l"]), ("fingers_staff", ["fi_a-fi_b"])))
+
 # What is drawn in front of the ledger, and in front of the staff.
-OVER_LEDGER = {"idle": ["forearm_book", "cuff_book"], "cast": ["forearm_book", "cuff_book"], "hurt": ["sleeve_book", "cuff_book", "forearm_book"]}
-OVER_STAFF = {"idle": ["fingers_staff"], "cast": ["fingers_staff"], "hurt": ["sleeve_staff", "forearm_staff", "cuff_staff"]}
+OVER_LEDGER = {"idle": ["forearm_book", "cuff_book"], "victory": ["forearm_book", "cuff_book"], "cast": ["forearm_book", "cuff_book"], "hurt": ["sleeve_book", "cuff_book", "forearm_book"]}
+OVER_STAFF = {"idle": ["fingers_staff"], "victory": ["fingers_staff"], "cast": ["fingers_staff"], "hurt": ["sleeve_staff", "forearm_staff", "cuff_staff"]}
 # Where the crab stands on the upper edge of the ledger, and how that edge slopes.
-PERCH = {"idle": ((236, 311), 0.0), "cast": ((177, 424), 0.0), "hurt": ((284, 236), -19.0)}
+PERCH = {"idle": ((236, 311), 0.0), "victory": ((222, 468), 0.0), "cast": ((177, 424), 0.0), "hurt": ((284, 236), -19.0)}
 
 CRAB = Drawing("crab", "ruslan/tier1_idle.png", foot=(236, 311),
                joints=dict(lg0=(212, 292), lg1=(262, 292), bd0=(238, 293), bd1=(238, 268), cl0=(217, 293), cl1=(250, 316), cr0=(276, 286), cr1=(261, 307)), parent=dict(cl0="bd0", bd1="bd0", cr0="bd0", cl1="cl0", cr1="cr0"),
@@ -98,7 +114,7 @@ CRAB = Drawing("crab", "ruslan/tier1_idle.png", foot=(236, 311),
 CHEER = Drawing("cheer", "ruslan/tier1_victory.png", foot=(222, 468), size=1.24,
                 joints=dict(lg0=(205, 450), lg1=(245, 450), bd0=(222, 448), bd1=(222, 418), cl0=(206, 441), cl1=(188, 405), cr0=(242, 434), cr1=(250, 400)), parent=dict(cl0="bd0", bd1="bd0", cr0="bd0", cl1="cl0", cr1="cr0"),
                 layers=[Layer(n, picture=f"parts/victory/{n}.png", bones=[b]) for n, b in (("body", "bd0-bd1"), ("claw_l", "cl0-cl1"), ("claw_r", "cr0-cr1"), ("legs", "lg0-lg1"))])
-DRAWINGS = {"idle": IDLE, "cast": CAST, "hurt": HURT, "crab": CRAB, "cheer": CHEER}
+DRAWINGS = {"idle": IDLE, "cast": CAST, "hurt": HURT, "victory": WON, "crab": CRAB, "cheer": CHEER}
 
 
 # The staff ----------------------------------------------------------------------------------------------------------------------------------
@@ -136,7 +152,7 @@ class Staff:
 
 
 # How the fist holds the staff in each painting: degrees from how it leans in the picture of him standing.
-HELD = {"idle": 0.0, "cast": 21.0, "hurt": 135.0}
+HELD = {"idle": 0.0, "cast": 21.0, "hurt": 135.0, "victory": 3.0}
 
 
 def shown(pose, names):
@@ -374,44 +390,65 @@ def failure():
 
 # Won ----------------------------------------------------------------------------------------------------------------------------------------
 
-DOWN = (51.0, -168.0)  # his hand when the staff stands on the ground
-DOWN_GRIP, DOWN_LEAN = 40.0, -9.0
+# What is higher than 357 above the ground is not seen, so he holds the staff close under the dividers and a little to the side.
+HIGH, HIGH_LEAN, HIGH_GRIP = (86.0, -276.0), 11.0, 62.0
 
 
-def won(i):
-    """He straightens up, sets the staff on the ground, nods once, and that is all."""
+def raised(i):
+    """The staff goes up, he laughs, and once more he thrusts it up as high as he can."""
+    p = WON.pose()
+    up = track(i, (3, 26), (5, -5, quick), (6.5, 0), (8, 9), (9.4, -7, quick), (11, 0), (13, 1), (16, 58))
+    p.shift("hips", 0.0, track(i, (3, 9), (5, -3, quick), (6.5, 0), (8, 5), (9.4, -4, quick), (11, 0), (13, 0), (16, 3)))
+    p.turn("chest", track(i, (3, 5), (5, -2.5, quick), (6.5, 0), (8, 2.5), (9.4, -3, quick), (11.5, 0), (16, 0)))
+    p.turn("head", track(i, (3, 6), (5.5, -5), (8, 3), (10, -7), (12.5, -2), (16, 3)))
+    p.reach("ha_r", HIGH[0] + track(i, (3, -10), (5, 0), (13, 0), (16, -8)), HIGH[1] + up, follow=0.0)
+    return p
+
+
+def gathering(i):
+    """Out of the fight: he draws the staff in and goes down a little before he stands up with it."""
+    p = CAST.pose()
+    p.shift("hips", track(i, (0, 0), (2, -3), (3, 1)), track(i, (0, 0), (2, 8), (3, 2, gather)))
+    p.turn("chest", track(i, (0, 0), (2, 6), (3, -2, gather)))
+    p.turn("head", track(i, (0, -2), (2, 7), (3, 0)))
+    p.reach("ha_r", track(i, (0, 60), (2, 46), (3, 62, gather)), track(i, (0, -187), (2, -158), (3, -205, gather)), follow=0.0)
+    return p
+
+
+def lowered(i):
+    """The staff comes back to where he holds it when he stands; the smile stays a moment longer."""
     p = standing(0)
     x, y = IDLE.world(IDLE.joints["ha_r"])
-    p.reach("ha_r", track(i, (3, x), (6, DOWN[0]), (15.5, DOWN[0]), (18.5, x)), track(i, (3, y), (4, y - 9), (6, DOWN[1], gather), (15.5, DOWN[1]), (18.5, y)), follow=0.0)
-    p.shift("chest", 0.0, track(i, (2, 0), (4, -2.5), (6, 1.0, gather), (7, 0), (15, 0)))
-    p.turn("head", track(i, (4, 0), (5.5, -3), (8.2, 10), (9.4, 10), (11.5, -2), (15, 0)))
-    p.shift("head", track(i, (6, 0), (8.2, 1.5), (9.4, 1.5), (11.5, 0)), track(i, (6, 0), (8.2, 2.0), (9.4, 2.0), (11.5, 0)))
-    if 7 <= i <= 9:
-        p.swap("head", "head_blink")
-    elif 9 < i < 18:
-        p.swap("head", "head_smile")
-    return p
+    p.reach("ha_r", x + track(i, (15, 8), (18.5, 0)), y + track(i, (15, -24), (17.5, 2), (18.6, 0)), follow=0.0)
+    return p.swap("head", "head_smile") if i < 18 else p
 
 
 def celebrate():
     held, out, poses = Staff("celebrate"), [], []
     a = strike()[15]
     for i in range(20):
-        u = track(i, (0, 0), (4, 1.0))
-        p = a if i == 0 else between(a, won(i), u) if i < 2 else between(won(i), a, 1 - u)
-        poses.append(p)
+        if i < 3:
+            poses.append(a if i == 0 else gathering(i))
+        elif i < 5:
+            # The stance of the fight becomes the one of joy while the staff goes up too fast to be followed.
+            poses.append(between(raised(i), gathering(3), [0.55, 0.12][i - 3]))
+        elif i < 16:
+            poses.append(raised(i) if i < 14 else between(raised(i), lowered(16), [0.1, 0.45][i - 14]))
+        else:
+            poses.append(between(lowered(i), raised(16), [0.3, 0.06][i - 16]) if i < 18 else lowered(i))
     trail(poses[1:-1], CLOTH, stiff=60, damp=9, seconds=0.09, share=0.8)
     poses[0], poses[-1] = a, standing(0)
     for i, p in enumerate(poses):
-        lean = track(i, (0, GUARD_LEAN), (4, -4), (6, DOWN_LEAN), (15.5, DOWN_LEAN), (18.5, 0))
-        s = (held, lean, dict(grip=track(i, (3, GRIP), (6, DOWN_GRIP, gather), (15.5, DOWN_GRIP), (18.5, GRIP)), short=track(i, (0, 0.92), (3, 1.0)), 
-                              opened=round(track(i, (0, 36), (4, 23.5))), fire=round(track(i, (0, 1.0), (5.5, 1.0), (6, 1.4), (10, 1.1), (14, 1.0)), 1), phase=(i - 1) / 20 % 1 if i < 19 else 0.0))
-        if 5 <= i <= 16:
-            hop = [3, 0, 9, 11, 3, 0, 8, 10, 2, 0, 6, 1][i - 5]
-            sway = [0, -8, -12, 4, 12, 8, -10, -12, 6, 10, -6, 0][i - 5]
+        lean = track(i, (0, GUARD_LEAN), (2, -16), (4, HIGH_LEAN + 5, quick), (6, HIGH_LEAN), (8, HIGH_LEAN - 5), (9.4, HIGH_LEAN + 4), (11, HIGH_LEAN), (13, HIGH_LEAN), (18, 0))
+        s = (held, lean, dict(grip=track(i, (1, GRIP), (4, HIGH_GRIP), (13, HIGH_GRIP), (17.5, GRIP)), short=track(i, (0, 0.92), (3, 1.0)),
+                              opened=round(track(i, (0, 36), (3, 23.5), (9, 23.5), (10, 30), (13, 23.5))),
+                              fire=round(track(i, (0, 1.0), (3, 1.0), (5, 1.5), (7, 1.1), (8, 1.0), (9.4, 1.7), (13, 1.2), (17, 1.0)), 1), phase=(i - 1) / 20 % 1 if i < 19 else 0.0))
+        if 4 <= i <= 15:
+            hop = [4, 9, 3, 0, 0, 11, 9, 2, 0, 7, 5, 0][i - 4]
+            sway = [0, -8, -12, 4, 10, 0, -10, -12, 6, 10, -4, 0][i - 4]
             k = perch(p, cheer(0.6 if hop else -1.0, sway, sway * 1.2 + 6, sway * 1.2 - 6), 0, hop * 0.45)
         else:
-            k = perch(p, crab(track(i, (0, 0), (3, 1.5), (4, -2.5), (17, 1.5), (18, 0)), 0, track(i, (1, 0), (4, 40), (17, 20), (18, 0))))
+            k = perch(p, crab(track(i, (0, 0), (2, -2.5), (3, 1.5), (16, 1.5), (18, 0)), 0, track(i, (1, 0), (3, 40), (16, 20), (18, 0))))
         out.append(figure(p, s, k))
     return out
 
