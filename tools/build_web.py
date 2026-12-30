@@ -29,6 +29,9 @@ INK = ROOT / "tools" / "ink"
 OUT = ROOT / "build" / "web"
 # The sizes of sprites that are bare RGBA. Those that are WebP say it themselves.
 SPRITE, FOE = (260, 320), (288, 288)
+# WebP quality in the page. The drawn figures are smaller there than in the repository, where the desktop app reads them. Their
+# ink lines bear a lower quality better than fewer pixels, which would save less.
+RGBA_QUALITY, FOE_QUALITY, HERO_QUALITY = 92, 75, 85
 
 # macOS comes with these two. Everyone else gets them from here, under the SIL Open Font License.
 GOOGLE_FONTS = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
@@ -97,15 +100,20 @@ def build_fonts():
     (OUT / "fonts" / "STIXTwo-OFL.txt").write_bytes(fetched("OFL"))
 
 
-def _encode_sprite(path_str):
+def _encode_sprite(job):
+    path_str, quality = job
     path = pathlib.Path(path_str)
-    pixels = path.read_bytes()
-    # Packing hundreds of frames takes minutes, so each is kept under what it was made from.
-    kept = ROOT / "build" / "sprites" / f"{path.stem}-{hashlib.sha256(pixels).hexdigest()[:16]}.webp"
+    data = path.read_bytes()
+    # Packing thousands of frames takes minutes, so each is kept under what it was made from and how.
+    kept = ROOT / "build" / "sprites" / f"{path.stem}-{hashlib.sha256(data).hexdigest()[:16]}-q{quality}.webp"
     if not kept.exists():
-        size = FOE if path.stem.startswith("foe_") else SPRITE
+        if path.suffix == ".rgba":
+            image = Image.frombytes("RGBA", FOE if path.stem.startswith("foe_") else SPRITE, data)
+        else:
+            image = Image.open(io.BytesIO(data)).convert("RGBA")
         new = kept.with_suffix(".new")
-        Image.frombytes("RGBA", size, pixels).save(new, "WEBP", quality=92, method=6)
+        # An alpha_quality of 100 takes 60 times as long and saves nothing.
+        image.save(new, "WEBP", quality=quality, alpha_quality=99, method=6)
         new.rename(kept)
     shutil.copy(kept, OUT / "art" / f"{path.stem}.webp")
     return path.stem
@@ -118,14 +126,16 @@ def build_art():
     props = scenery | {name: path for name, path in drawn.items() if name.removesuffix("_night") in scenery}
     figures = {path.stem: path for path in (RESOURCES / "sprites").glob("*.webp")}
     figures |= {name: path for name, path in drawn.items() if name not in props}
-    for path in (props | figures).values():
+    for path in props.values():
         shutil.copy(path, OUT / "art")
     # As on the desktop, WebP comes before RGBA of the same name.
     rgba_paths = [str(p) for p in sorted((RESOURCES / "sprites").glob("*.rgba")) if p.stem not in figures]
+    jobs = [(str(path), FOE_QUALITY if name.startswith("foe_") else HERO_QUALITY) for name, path in figures.items()]
     (ROOT / "build" / "sprites").mkdir(parents=True, exist_ok=True)
     workers = max(1, min(os.cpu_count() or 4, 8))
     with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-        packed = list(pool.map(_encode_sprite, rgba_paths))
+        packed = list(pool.map(_encode_sprite, [(path, RGBA_QUALITY) for path in rgba_paths]))
+        list(pool.map(_encode_sprite, jobs, chunksize=16))
     # The page loads the props at once, and the sprites when the app asks for them. Those are WebP here in any case, but the app
     # wants to know what they were made from.
     sprites = [path.name for path in figures.values()] + [f"{name}.rgba" for name in packed]

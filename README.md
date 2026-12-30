@@ -238,7 +238,7 @@ An account can start 5 runs a minute and 300 a day, and all accounts together 1,
 the bill of Daytona down, as anyone can make another account. They are all in `LIMITS` in `convex/lib/protocol.ts`.
 Days begin at midnight UTC. Raising a daily limit that has been reached only helps from the next one on.
 
-To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 420 MB for
+To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 250 MB for
 any web server, over HTTPS or on localhost.
 
 The browser version cannot run programs offline, or read the interface to a screen reader.
