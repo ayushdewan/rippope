@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-from kit import TAU, Foe, apply, curve, keys, move, scale, stuff, turn
+from kit import TAU, Foe, apply, curve, frames, keys, move, scale, stuff, turn
 from still import play
 from ticker import Way
 
@@ -115,9 +115,9 @@ def alike(f, first, straight):
         f.holds[i] = c, now, np.vstack([p, p.mean(0), p.mean(0)])
 
 
-def braid(f, way):
+def braid(f, way, thick=THICK, turns=12, wide=1.15, mats=("cord", "thread2")):
     """A cord in its cotton braid, with a light thread that winds around it."""
-    r = np.interp(np.linspace(0, 1, POINTS), np.linspace(0, 1, len(THICK)), THICK)
+    r = np.interp(np.linspace(0, 1, POINTS), np.linspace(0, 1, len(thick)), thick)
     k = AROUND + 1
     a = np.arange(k) / AROUND * TAU
     s = np.linspace(0, LONG, POINTS)
@@ -128,18 +128,18 @@ def braid(f, way):
         tri = [t for i in range(POINTS - 1) for j in range(AROUND) for q in (i * k + j,) for t in ((q, q + 1, q + k), (q + 1, q + k + 1, q + k))]
         weld = np.arange(POINTS * k)
         weld[AROUND::k] -= AROUND
-        f.add("cord", pts.reshape(-1, 3), tri, True, None, (np.repeat(s, k), np.tile(a, POINTS) * 0.12, 0.12), weld)
+        f.add(mats[0], pts.reshape(-1, 3), tri, True, None, (np.repeat(s, k), np.tile(a, POINTS) * 0.12, 0.12), weld)
         # The light thread: a band that lies on the cord and goes around it every so often
-        n, turns = 190, 12
+        n = 190
         t = np.linspace(0.02, 0.985, n) * (POINTS - 1)
         get = lambda q: np.stack([np.interp(t, np.arange(POINTS), q[:, c]) for c in range(q.shape[1])], 1)
         c, x, y, rr = get(way.p), get(way.side), get(way.up), np.interp(t, np.arange(POINTS), r) + 0.012
         b = np.linspace(0, turns * TAU, n)
-        rows, flat, across = [], [], np.linspace(-1.15, 1.15, 7)
+        rows, flat, across = [], [], np.linspace(-wide, wide, 7)
         for d in across:
             rows.append(c + rr[:, None] * (np.cos(b + d)[:, None] * x + np.sin(b + d)[:, None] * y))
             flat.append(np.stack([t / (POINTS - 1) * LONG, np.cos(b + d) * rr, np.sin(b + d) * rr], 1))
-        f.add("thread2", np.vstack(rows), [q for m in range(6) for i in range(m * n, m * n + n - 1) for q in ((i, i + 1, i + n),
+        f.add(mats[1], np.vstack(rows), [q for m in range(6) for i in range(m * n, m * n + n - 1) for q in ((i, i + 1, i + n),
             (i + 1, i + n + 1, i + n))], True, None,
               (np.tile(t / (POINTS - 1) * LONG, 7), np.repeat(across * 0.12, n), 1.0))
         flat = np.vstack(flat)
@@ -523,3 +523,205 @@ FOES = {
     "kraken": dict(make=functools.partial(kraken, cabinet, braid, plug), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(64, 8, 14),
                    stuffs=STUFFS, **VIEW),
 }
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The cable tank: what lay in it under water, coil on coil, has got up. The coils are its head and the open ends its arms
+# ---------------------------------------------------------------------------------------------------------------------
+RIM, TANK = 1.0, 1.1  # how high the tank is, and its radius
+WET = dict(sag=0.0, swell=0.0, slop=0.0, pool=0.0)  # how far the coils have sunk together, breath, how the water stands, and what has run out
+TURNS, WINDS = 8.6, 330
+OUTLINE = ((0.0, 0.14, 0.3, 0.45, 0.6, 0.74, 0.87, 1.0), (0.78, 0.8, 0.88, 0.9, 0.8, 0.6, 0.34,
+                                                          0.08))  # how far out the coils lie, from the lowest up
+
+
+def coils(p):
+    """The way of the cable from the tank to its end on top, and how thick it is. The tank stands, the upper coils go with the head."""
+    t = np.linspace(0, 1, WINDS)
+    s = p["sag"]
+    thick = 0.195 - 0.085 * t ** 1.6
+    z = RIM - 0.06 + np.concatenate([[0], np.cumsum(1.8 * (thick[1:] + thick[:-1]) / 2 * np.diff(t) * TURNS)])
+    a = t * TURNS * TAU + 0.6
+    r = np.interp(t, *OUTLINE) * (1 + 0.035 * p["swell"] * np.sin(math.pi * np.clip(t * 1.2, 0, 1)))
+    r = r + s * (0.1 + 0.26 * t + 0.07 * np.sin(2.3 * a / TAU * 2 + 1))
+    z = RIM - 0.06 + (z - RIM + 0.06) * (1 - 0.55 * s) + 0.06 * s * np.sin(a * 0.5 + 2)
+    q = np.stack([r * np.cos(a) + 0.24 * s * t, r * np.sin(a) - 0.1 * s * t, z], 1)
+    # The end stands up like the point of a nightcap and nods a little
+    lean = np.clip((t - 0.93) / 0.07, 0, 1)
+    q += np.stack([0.34 * lean, 0 * t, 0.42 * lean * (1 - 0.6 * s)], 1)
+    m = head(p) @ np.linalg.inv(head(REST))
+    w = np.clip((z - RIM) / 0.9, 0, 1)
+    w = (w * w * (3 - 2 * w))[:, None]
+    return q + (apply(m, q) - q) * w, thick
+
+
+def tank(f, p):
+    """Riveted iron, red with lead, and the water that keeps the cable from drying out."""
+    f.lathe("tank", [(0.1, 0.02), (TANK, 0.02), (TANK, RIM)], 56, crease=30)
+    for z in (0.09, 0.52, RIM - 0.05):
+        f.lathe("tank2", [(TANK - 0.01, z - 0.075), (TANK + 0.045, z - 0.07), (TANK + 0.045, z + 0.07), (TANK - 0.01, z + 0.075)], 56, crease=30)
+    f.lathe("steel", [(TANK - 0.08, RIM - 0.04), (TANK - 0.08, RIM + 0.05), (TANK + 0.09, RIM + 0.05), (TANK + 0.09, RIM), (TANK, RIM)], 56,
+            crease=30)
+    for i in range(30):
+        a = i / 30 * TAU
+        for z in (0.09, 0.52):
+            f.rivets("rivet", [((TANK + 0.045) * math.cos(a), (TANK + 0.045) * math.sin(a), z)], 0.032, (math.cos(a), math.sin(a), 0))
+    for i in range(10):
+        a = (i + 0.5) / 10 * TAU
+        with f.frame(turn("z", math.degrees(a)), move(TANK + 0.02, 0, 0)):
+            f.block("tank2", (0.05, 0.11, RIM - 0.1), (0, 0, RIM / 2), bevel=0.012)
+    # A cock to let it off, and the glass that shows how much there is
+    with f.frame(turn("z", -58), move(TANK, 0, 0.24), turn("y", 90)):
+        f.lathe("brass", [(0.03, 0.0), (0.1, 0.0), (0.1, 0.05), (0.06, 0.07), (0.06, 0.26), (0.03, 0.27)], 16, crease=40)
+        f.rod("brass", (-0.2, 0, 0.17), (0.18, 0, 0.17), 0.045, segs=12)
+        with f.frame(move(-0.22, 0, 0.17), turn("y", -90)):
+            f.ring("lake", 0.1, 0.026, segs=22, thin=8)
+            f.rod("lake", (-0.1, 0, 0), (0.1, 0, 0), 0.018, segs=8)
+    s = p["slop"]
+    with f.frame(move(0, 0, RIM - 0.1), turn("y", 3.0 * s)):
+        f.lathe("water", [(TANK - 0.09, 0.0), (0.05, 0.02)], 40)
+
+
+def heap(f, p):
+    """The head: the coils with two port lights for eyes, and the bell mouth between them that a cable is paid out through."""
+    with f.frame(np.linalg.inv(head(p))):
+        tank(f, p)
+        way, thick = coils(p)
+        f.tube("cable", way, thick, 14, up=(0, 0, 1))
+        # Brass tape laid round it, as on the arms
+        n, turns = 1500, 66
+        s = np.linspace(0.004, 0.99, n) * (WINDS - 1)
+        get = lambda q: np.stack([np.interp(s, np.arange(WINDS), q[:, k]) for k in range(q.shape[1])], 1)
+        fr = np.array(frames(way, (0, 0, 1)))
+        c, x, y, r = get(way), get(fr[:, :3, 0]), get(fr[:, :3, 1]), np.interp(s, np.arange(WINDS), thick) + 0.012
+        b = np.linspace(0, turns * TAU, n)
+        rows = [c + r[:, None] * (np.cos(b + d)[:, None] * x + np.sin(b + d)[:, None] * y) for d in np.linspace(-0.9, 0.9, 5)]
+        f.add("tape", np.vstack(rows), [q for m in range(4) for i in range(m * n, m * n + n - 1) for q in ((i, i + 1, i + n),
+                (i + 1, i + n + 1, i + n))], True,
+              None, (np.tile(s * 0.05, 5), np.repeat(np.linspace(-0.1, 0.1, 5), n), 1.0))
+        pool(f, p)
+    # When the coils sink the eyes stay on top of them, or the arms would lie over the face
+    s = max(p["sag"], 0.0)
+    high, out = 0.46 + 0.14 * s, 0.98 + 0.06 * s
+    for k, a in ((0, -31), (1, 31)):
+        with f.frame(move(0, 0, high - 0.16 * s * k), turn("z", a * (1 + 0.16 * s)), move(0, -out, 0), turn("x", 10 - 24 * s),
+                     turn("y", (2 * k - 1) * 9 * s)):
+            with f.frame(turn("x", 90)):
+                f.lathe("gilt", [(0.3, -0.34), (0.4, -0.3), (0.44, 0.0), (0.42, 0.04)], 30, crease=40)
+            with f.frame(scale(1.08), move(-EYES[k][0], 0.5, -EYES[k][1])):
+                eye(f, p, k)
+    with f.frame(move(0, -out - 0.02 + p["horn"], 0.46 - 0.5 - 0.3 * s), turn("x", 90 + 22)):
+        f.lathe("horn", [(0.1, -0.12), (0.1, 0.0), (0.12, 0.12), (0.2, 0.22), (0.235, 0.235), (0.22, 0.26), (0.13, 0.17), (0.04, 0.05)], 28,
+                crease=170)
+        f.lathe("dark", [(0.13, 0.15), (0.01, 0.12)], 20)
+
+
+def pool(f, p):
+    """The water over the rim and on the floor."""
+    q = p["pool"]
+    wavy = lambda c: c * np.stack([*[1 + 0.06 * np.sin(5 * np.arctan2(c[:, 1], c[:, 0]) + 1) + 0.03 * np.sin(9 * np.arctan2(c[:, 1], c[:, 0]))] * 2,
+                                   np.ones(len(c))], 1)
+    lit = move(0, 0, 60)
+    for mat, more, h in (("foam", 0.07, 0.012), ("water", 0.0, 0.022), ("water2", -0.5, 0.03)):
+        m = move(0.0, -0.75, 0) @ scale(max((1.95 * q + more) if q > 0 else 0, NONE), max((0.92 * q + more * 0.6) if q > 0 else 0, NONE), 1)
+        with f.passing(m, lit=lit @ m), f.shaped(wavy):
+            f.lathe(mat, [(1.0, 0.0), (0.985, h), (0.03, h)], 56, crease=30)
+    # Three tongues that fall over the edge while it runs
+    flow = max(min(q * 5, 1.0) - max((q - 0.55) / 0.45, 0.0), 0.0)
+    for i, a in enumerate((-128, -84, -44)):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        way = curve([(c * (TANK - 0.1), s * (TANK - 0.1), RIM + 0.04), (c * (TANK + 0.12), s * (TANK + 0.12), RIM + 0.05),
+                     (c * (TANK + 0.26), s * (TANK + 0.26), RIM * 0.55),
+                     (c * (TANK + 0.32), s * (TANK + 0.32), 0.03)], 14)
+        with f.passing(np.eye(4), lit=lit):
+            for mat, wide, lift in (("water", 0.42, 0.0), ("foam", 0.1, 0.035)):
+                f.ribbon(mat, way, max(wide * flow, NONE) * np.array([0.7, 1.0, 0.9, 1.2]), max(0.06 * flow, NONE), side=(-s, c, 0), lift=lift * flow)
+        for j in range(3):
+            b = math.radians(a - 16 + 16 * j)
+            with f.passing(move((TANK + 0.36) * math.cos(b), (TANK + 0.36) * math.sin(b), 0.05) @ scale(max((0.11 + 0.03 * (j % 2)) * flow, NONE)),
+                           lit=lit):
+                f.ball("foam", (0, 0, 0), 1.0, 12)
+
+
+ARMOUR = [0.215, 0.205, 0.185, 0.165, 0.145, 0.13]
+
+
+def armoured(f, way):
+    braid(f, way, ARMOUR, 13, 0.9, ("cable", "tape"))
+
+
+def core(f, way):
+    """An end of the cable, cut open: tape, gutta-percha, and the seven copper wires, spread like a claw."""
+    m = way.at(way.long)
+    with f.passing(m, scale(0.98)):
+        f.lathe("gilt", [(0.02, -0.08), (0.14, -0.08), (0.165, -0.05), (0.165, 0.06), (0.14, 0.09), (0.02, 0.09)], 18, crease=40)
+        f.lathe("percha", [(0.02, 0.08), (0.115, 0.08), (0.115, 0.3), (0.095, 0.33), (0.02, 0.33)], 16, crease=50)
+        f.rod("copper", (0, 0, 0.3), (0, 0, 0.8), 0.036, 0.022, segs=8)
+        for i in range(6):
+            a = i / 6 * TAU
+            c, s = math.cos(a), math.sin(a)
+            f.tube("copper", curve([(0.045 * c, 0.045 * s, 0.3), (0.06 * c, 0.06 * s, 0.42), (0.17 * c, 0.17 * s, 0.58), (0.2 * c, 0.2 * s, 0.74)],
+                                   9),
+                   [0.036, 0.034, 0.022], 8)
+
+
+def tank_clip(base, i, poses=None, **fixed):
+    """A clip of the board as the tank does it: it has no shutters and no bells, but water."""
+    last = 23 if base is idle else {id(hit): 7, id(strike): 13, id(fall): 15}[id(base)]
+    out = {**START, **WET, **base(i)}
+    if poses:
+        out.update(play(i, {**START, **WET}, poses))
+    return {**out, **fixed} if i not in (0, last) or base in (idle, fall) else {**START, **WET}
+
+
+def tank_idle(i):
+    """The arms go round as with the board, and the coils breathe."""
+    w = i / 24 * TAU
+    return {**tank_clip(idle, i), "swell": math.sin(w), "slop": math.sin(w)}
+
+
+def tank_hit(i):
+    return tank_clip(hit, i, [(0, {}), (1, dict(sag=0.3, slop=2.0, swell=-1.0)), (2, dict(sag=0.2, slop=1.0)), (3, dict(sag=-0.08, slop=-2.0)),
+                              (5, dict(sag=0.05, slop=1.0)),
+                              (7, {})])
+
+
+def tank_strike(i):
+    return tank_clip(strike, i, [(0, {}), (2, dict(sag=0.1, swell=1.0)), (5, dict(sag=0.2, swell=2.0, slop=-1.5)), (6, dict(sag=0.0, swell=0.0)),
+                                 (7, dict(sag=-0.12, swell=-1.5, slop=2.5)), (9, dict(sag=-0.08, slop=1.0)), (11, dict(sag=0.03, slop=-1.0)),
+                                 (13, {})])
+
+
+def tank_fall(i):
+    """The current leaves it: the arms go limp, the coils sink together, one on the other, and press the water over the edge."""
+    if i == 0:
+        return {**START, **WET}
+    out = tank_clip(fall, i, [(0, {}), (2, dict(sag=-0.16, swell=1.5, slop=-1.0)), (3, dict(sag=-0.14, swell=1.0, slop=1.5)), (5.6, dict(sag=0.2)),
+                              (7.8, dict(sag=0.62, pool=0.1)), (9, dict(sag=1.05, pool=0.34, slop=2.0)), (10, dict(sag=0.9, pool=0.55, slop=-1.0)),
+                              (11, dict(sag=1.0, pool=0.72)), (15, dict(sag=1.0, pool=1.0))])
+    x, y, z = out["at"]
+    lids = play(i, START, [(0, {}), (9, dict(lids=((0.4, -6.0), (0.34, -14.0)))), (10, dict(lids=((0.2, -4.0), (0.2, -10.0)))),
+                           (12, dict(lids=((0.5, -8.0), (0.6, -18.0)))), (15, dict(lids=((0.68, -8.0), (0.8, -18.0))))])["lids"]
+    return {**out, "at": (x, y, 1.8 + (z - 1.8) * 0.3), "lids": lids if i > 8 else out["lids"]}
+
+
+STUFFS_CABLE = {
+    **{k: STUFFS[k] for k in ("white", "dark", "pupil", "shine", "horn", "spark")},
+    "gilt": stuff((255, 204, 84), (104, 56, 6), 1.0, 0.3),
+    "shutter": stuff((226, 96, 60), (84, 20, 12), 1.0, 0.26),
+    "shutter2": stuff((196, 72, 48), (76, 16, 10), 1.0, 0.3),
+    "glow2": stuff((250, 226, 110), (110, 70, 6), 1.0, 0.0, 0.8, True),
+    "cable": stuff((92, 98, 142), (18, 18, 38), 1.0, 0.36),
+    "tape": stuff((250, 200, 96), (96, 54, 10), 1.0, 0.16, 0.0),
+    "percha": stuff((58, 50, 66), (16, 12, 22), 1.0, 0.4),
+    "copper": stuff((255, 146, 84), (104, 34, 10), 1.0, 0.2, 0.8),
+    "tank": stuff((200, 78, 54), (72, 16, 12), 1.0, 0.42),
+    "tank2": stuff((226, 108, 70), (80, 22, 14), 1.0, 0.36),
+    "rivet": stuff((250, 190, 150), (90, 36, 20), 0.9, 0.1, 0.7),
+    "water": stuff((92, 190, 206), (10, 62, 78), 1.0, 0.14, 0.8),
+    "water2": stuff((160, 226, 232), (18, 78, 92), 0.9, 0.06, 0.7),
+    "foam": stuff((250, 253, 250), (70, 100, 112), 0.4, 0.1, 0.8),
+}
+FOES["kraken_cable"] = dict(make=functools.partial(kraken, heap, armoured, core, **WET),
+                            clips=dict(idle=tank_idle, hit=tank_hit, strike=tank_strike, fall=tank_fall),
+                            room=(64, 8, 14), stuffs=STUFFS_CABLE, **VIEW)

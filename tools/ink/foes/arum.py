@@ -368,22 +368,26 @@ def throat_at(p, base):
     return base @ move(0, 0, SOIL) @ turn("z", p["turned"]) @ turn("y", -lean) @ turn("x", side) @ move(0, 0, 0.32)
 
 
-def arum(crown, **change):
+def arum(crown, stand=None, leaf=None, **change):
+    """`crown` is what grows on the stalk. `stand(f)` can take the place of the pot, and `leaf(f, k, way)` that of the near and the far bract."""
     p = {**REST, **change}
     f = Foe()
     base = move(*p["pot"]) @ turn("y", -p["tip"][0]) @ turn("x", p["tip"][1])
     throat = throat_at(p, base)
     with f.frame(base):
-        pot(f)
-        for i, (a, z) in enumerate(ROOTS):
-            breach(f, a, z, i)
+        if stand:
+            stand(f)
+        else:
+            pot(f)
+            for i, (a, z) in enumerate(ROOTS):
+                breach(f, a, z, i)
     for i in range(len(ROOTS)):
         root(f, i, p, base)
     a = (base @ v(0, 0, SOIL - 0.1, 1))[:3]
     f.tube("stalk", curve([a, throat[:3, 3] - throat[:3, 2] * 0.1, throat[:3, 3] + throat[:3, 2] * 0.06], 10), [0.34, 0.3, 0.36], 20)
     crown(f, p, throat)
-    for way in p["hands"]:
-        bract(f, np.array(way))
+    for k, way in enumerate(p["hands"]):
+        leaf(f, k, np.array(way)) if leaf else bract(f, np.array(way))
     for i, (x, y, z, size) in enumerate(p["grains"]):
         with f.passing(move(x, y, z), turn("z", 37 * i), turn("x", 50 * i), scale(max(size, NONE))):
             f.ball("pollen", (0, 0, 0), (1, 0.7, 0.7), 8)
@@ -523,6 +527,165 @@ LAST = (((-3.0, 0.55, 1.6), 0.42, 0.0), ((-2.5, 0.35, 1.8), 0.34, 0.3), ((0.0, 0
         ((0.0, 0.0, 0.0), 0.0, 9.0))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The cooper's bloom: a cask that is being raised about a fire. It grows on the block, and that is a stump with its roots
+# ---------------------------------------------------------------------------------------------------------------------
+STAVES = 13
+BLAZE = ((0.0, 0.4), (0.12, 0.6), (0.24, 0.76), (0.36, 0.8), (0.5, 0.68), (0.62, 0.52), (0.74, 0.38), (0.86, 0.22), (0.95, 0.09), (1.0, 0.015))
+
+
+def block(f):
+    f.lathe("bark", [(0.1, 0.0), (0.9, 0.0), (0.86, 0.12), (0.78, 0.32), (0.79, 0.6), (0.86, 0.8), (0.9, 0.9), (0.86, 0.95)], 40, crease=50)
+    rng = np.random.default_rng(4)
+    for i in range(22):
+        a = i / 22 * 360 + rng.uniform(-5, 5)
+        with f.frame(turn("z", a)):
+            f.tube("bark", curve([(0.87, 0, 0.03), (0.785, 0.02, 0.32), (0.8, -0.02, 0.6), (0.88, 0, 0.9)], 8), [0.03, rng.uniform(0.04, 0.06),
+                0.045, 0.03], 6)
+    f.lathe("wood", [(0.87, 0.95), (0.85, 0.965), (0.05, 0.965)], 36, crease=80)
+    for q in (0.36, 0.56, 0.73):
+        f.lathe("ring", [(q, 0.968), (q + 0.03, 0.968)], 36)
+    f.lathe("iron", [(0.82, 0.62), (0.87, 0.62), (0.885, 0.76), (0.83, 0.76)], 40)
+    # Chips that fell beside the adze
+    for a, z, d in ((-58, 0.98, 20), (-20, 0.98, 70), (36, 0.985, -30), (200, 0.98, 10), (250, 0.98, 50)):
+        with f.frame(turn("z", a), move(-0.76, 0, z), turn("z", d), turn("y", 12)):
+            f.block("wood", (0.26, 0.12, 0.04), taper=(0.7, 0.8))
+
+
+def staves(f, p):
+    """Half a cask: the staves stand upright in two hoops and splay above them. They open, shut and fall by the same numbers as the ruff."""
+    ties = []
+    for k in range(STAVES):
+        a = (k + 0.5) / STAVES * 360
+        w = math.radians(a)
+        back = (1 - math.cos(w)) / 2
+        lean = math.radians(min((66 - 36 * back ** 0.7) * p["open"] + 45 * p["droop"] + p["limp"] * (95 * back + 15), 120))
+        long = 2.35 + 0.35 * back
+        out, side = v(-math.cos(w), -math.sin(w), 0), v(math.sin(w), -math.cos(w), 0)
+        t = np.linspace(0, 1, 14)
+        bend = lean * np.clip((t - 0.26) / 0.3, 0, 1) ** 0.8 + 0.06
+        d = long / 13
+        r = 0.76 + np.concatenate([[0], np.cumsum(np.sin(bend[1:]) * d)])
+        z = -0.32 + np.concatenate([[0], np.cumsum(np.cos(bend[1:]) * d)])
+        way = on_floor(f, np.outer(r, out) + np.outer(z, v(0, 0, 1)), 0.13)
+        broad = [0.37, 0.39, 0.41, 0.46, 0.5, 0.5, 0.46]
+        inner = 1 if np.cross(way[1] - way[0], side).dot(out) < 0 else -1
+        f.ribbon(("stave", "stave2", "stave")[k % 3], way, broad, 0.09, side=side)
+        f.ribbon("toast", way, broad, 0.02, side=side, u=(-0.5, 0.5), span=(0.02, 0.45), lift=0.05 * inner)
+        f.ribbon("croze", way, broad, 0.02, side=side, u=(-0.5, 0.5), span=(0.87, 0.91), lift=0.05 * inner)
+        # The wall of the cask is lit as if nothing hung over it, or it would be the darkest thing here
+        with f.passing(np.eye(4), lit=np.linalg.inv(f.at) @ move(0, 0, 60) @ f.at):
+            f.ribbon(("stave", "stave2", "stave")[k % 3], way, broad, 0.02, side=side, span=(0.0, 0.34), lift=-0.05 * inner)
+        ties.append((way, np.array([-inner * unit(np.cross(way[i + 1] - way[i], side)) for i in range(13)])))
+    for i, wide in ((1, 0.11), (4, 0.1)):
+        ring = curve([way[i] + n[i] * 0.075 for way, n in ties], 66, closed=True)
+        f.tube("iron", ring, wide, 8, flat=0.4, up=(0, 0, 1), caps=False)
+
+
+def blaze(f, p, way, q):
+    """The fire is the spike: three tongues in one another, the brighter ones nearer to the viewer, and smaller ones that lick at its sides."""
+    n, w = len(way), p.get("flick", 0.0) * TAU
+    t = np.linspace(0, 1, n)
+    near = f.at[:3, :3].T @ NEAR
+    fr = frames(way, (-1, 0, 0))
+    side = np.array([unit(np.cross(near, m[:3, 2])) for m in fr])
+    dance = side * (0.13 * np.clip(t - 0.4, 0, 1) * np.sin(w - t * 8.5) * 1.6)[:, None]
+    girth = np.interp(t, *np.array(BLAZE).T) * (1 + 0.07 * np.sin(2 * w - t * 13)) * q
+    for mat, big, long, lift in (("flame", 1.0, 1.0, 0.0), ("flame2", 0.8, 0.84, 0.28), ("flame3", 0.5, 0.62, 0.56)):
+        cut = np.linspace(0, long, n)
+        path = np.stack([np.interp(cut, t, (way + dance)[:, j]) for j in range(3)], 1)
+        g = np.interp(cut, t, girth) * big * np.minimum(1, (1 - t) * 3.2 + 0.02)
+        f.tube(mat, path + near * (lift * np.interp(cut, t, girth))[:, None], g, 26, up=near)
+    for k, (at_, s, long) in enumerate(((0.2, 1, 1.0), (0.26, -1, 1.15), (0.42, 1, 1.05), (0.5, -1, 0.95), (0.64, 1, 0.7))):
+        i = int(at_ * (n - 1))
+        far = long * q * (0.85 + 0.28 * math.sin((1 + k % 2) * w + k * 2.1))
+        c, u, d = way[i] + dance[i], side[i] * s, fr[i][:3, 2]
+        f.tube(("flame", "flame2")[k % 2], curve([c + u * girth[i] * 0.55, c + u * (girth[i] + 0.16 * far) + d * 0.35 * far,
+                                                 c + u * (girth[i] + 0.1 * far) + d * far], 12), [0.27 * q, 0.2 * q, 0.012], 12)
+
+
+def bloom(f, p, throat):
+    q = p.get("fire", 1.0)
+    with f.frame(throat):
+        way = spike_way(p, throat) * (0.25 + 0.75 * q)
+        blaze(f, p, way, 0.4 + 0.6 * q)
+        i = int(round(FACE / SPIKE * (len(way) - 1)))
+        with f.frame(frames(way, (-1, 0, 0))[i] @ turn("z", 180 + p["twist"]), move(-0.17 * q, 0, 0), scale(0.5 + 0.5 * q)):
+            eyes(f, p)
+            mouth(f, p)
+        # The cresset, a basket of iron
+        for r, z in ((0.36, 0.0), (0.56, 0.2)):
+            with f.frame(move(0, 0, z)):
+                f.ring("iron", r, 0.045, segs=30, thin=8)
+        for k in range(9):
+            a = (k + 0.5) / 9 * TAU
+            f.tube("iron", curve([(x * math.cos(a), x * math.sin(a), z) for x, z in ((0.34, -0.02), (0.5, 0.08), (0.56, 0.2), (0.64, 0.34))], 10),
+                0.035, 8)
+        with f.frame(turn("y", -p["nod"][0]), turn("x", p["nod"][1])):
+            staves(f, p)
+    # Sparks go up by themselves
+    top = at_(throat, *way[-8])
+    for k in range(6):
+        t = (p.get("flick", 0.0) + k / 6) % 1.0
+        c = top + on_sheet(0.45 * math.sin(k * 2.4) + 0.12 * math.sin(t * 7 + k), 0.2 + 1.0 * t, 0.3)
+        with f.passing(move(*c), scale(max(math.sin(math.pi * t) * q * (0.07, 0.05, 0.06)[k % 3], NONE))):
+            f.ball("pollen", (0, 0, 0), 1.0, 8)
+
+
+def at_(m, *q):
+    return (m @ v(*q, 1))[:3]
+
+
+def tools(f, k, way):
+    """An adze is its far hand; the near one is a long shaving."""
+    path = curve(way, 30)
+    if k == 0:
+        d = path[-1] - path[-4]
+        a0 = math.atan2(d @ UP, d @ RIGHT)
+        turns = np.linspace(0, 1, 26)[1:]
+        curl, c = [], path[-1]
+        for x in turns:
+            a0 -= 0.36
+            c = c + (RIGHT * math.cos(a0) + UP * math.sin(a0)) * (0.13 - 0.075 * x) + NEAR * 0.012
+            curl.append(c)
+        path = np.vstack([path, curl])
+        path[:, 2] = np.maximum(path[:, 2], 0.22)
+        q = np.gradient(path, axis=0)
+        side = np.array([unit(np.cross(NEAR, unit(e)) * 0.35 + NEAR) for e in q])
+        f.ribbon("shaving", path, [0.16, 0.34, 0.42, 0.42, 0.4, 0.36, 0.3], 0.03, side=side)
+        return
+    f.tube("handle", path, [0.07, 0.085, 0.075, 0.075, 0.09, 0.08], 14)
+    d = unit(path[-1] - path[-5])
+    m = np.eye(4)
+    m[:3, 1], m[:3, 2] = d, unit(NEAR - d * NEAR.dot(d))
+    m[:3, 0], m[:3, 3] = np.cross(m[:3, 1], m[:3, 2]), path[-3]
+    # On the floor it falls over on its side
+    flat = next((a for a in range(0, 181, 4) if (m @ turn("y", a) @ v(-1.2, -0.35, 0, 1))[2] > 0.12), 90)
+    with f.frame(m, turn("y", flat), scale(-1.05, 1.05, 1.15)):
+        # Seen from the side: the poll, the eye and the blade, bent like a hoe
+        f.plate("steel", [(0.12, 0.15), (0.45, 0.14), (0.8, 0.03), (1.08, -0.2), (1.12, -0.33), (0.98, -0.25), (0.74, -0.09), (0.42, -0.02), (0.12,
+            -0.06)], 0.36)
+        f.block("iron", (0.3, 0.34, 0.34), (0.0, 0.04, 0), 0.04)
+        f.block("iron", (0.3, 0.22, 0.24), (-0.26, 0.06, 0), 0.04)
+
+
+def stave_clip(clip, fire):
+    """The clip of the arum with a fire that burns: `fire(i)` is how large it is, and it flickers once around in each clip."""
+    long = {"idle": 24, "hit": 7, "strike": 13, "fall": 16}[clip.__name__]
+    return lambda i: {**clip(i), "flick": i / long, "fire": fire(i)}
+
+
+def stave_fall(i):
+    """The fire goes out."""
+    pose = stave_clip(fall, lambda i: float(np.interp(i, (0, 2, 5, 8, 12, 15), (1.0, 1.1, 0.95, 0.6, 0.22, 0.1))))(i)
+    throat = throat_at({**REST, **pose}, move(*pose["pot"]) @ turn("y", -pose["tip"][0]) @ turn("x", pose["tip"][1]))
+    reek = []
+    for start, right, size in ((7.5, -0.1, 0.5), (9.0, 0.15, 0.6), (10.6, -0.2, 0.5)):
+        t = (i - start) / 6.5
+        reek.append((*(throat[:3, 3] + on_sheet(right - 0.3 * t, 0.5 + 2.4 * max(t, 0), 1.0)).tolist(), size, t) if 0 < t < 1 else (0.0,) * 5)
+    return {**pose, "wisps": (*pose["wisps"][:4], *reek)}
+
+
 FOES = {
     "arum": dict(
         make=functools.partial(arum, titan), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(146, 16, 14), **VIEW,
@@ -555,4 +718,300 @@ FOES = {
             "vapour2": stuff((220, 136, 50), (120, 72, 10), 1.0, 0.0, 0.0),
         },
     ),
+    "arum_stave": dict(
+        make=functools.partial(arum, bloom, block, tools), room=(90, 16, 74), **VIEW,
+        clips=dict(idle=stave_clip(idle, lambda i: 1.0), hit=stave_clip(hit, lambda i: (1, 0.62, 0.55, 0.6, 0.9, 1.15, 1.06, 1)[i]),
+                   strike=stave_clip(strike, lambda i: (1, 0.95, 0.88, 0.84, 0.95, 1.1, 1.15, 1.15, 1.12, 1.05, 1, 1, 1, 1)[i]), fall=stave_fall),
+        stuffs={
+            "bark": stuff((150, 104, 76), (54, 28, 20), 1.0, 0.55),
+            "wood": stuff((250, 212, 146), (104, 64, 26), 1.0, 0.25),
+            "ring": stuff((196, 146, 88), (104, 64, 26), 1.0, 0.0, 0.0),
+            "root": stuff((168, 118, 84), (54, 28, 20), 1.0, 0.55),
+            "root2": stuff((198, 148, 104), (54, 28, 20), 1.0, 0.4),
+            "stalk": stuff((122, 132, 166), (24, 26, 44), 1.0, 0.5),
+            "iron": stuff((122, 132, 166), (24, 26, 44), 1.0, 0.5),
+            "stave": stuff((255, 232, 180), (104, 66, 30), 1.0, 0.24),
+            "stave2": stuff((250, 214, 150), (104, 66, 30), 1.0, 0.26),
+            "toast": stuff((240, 176, 104), (110, 58, 20), 1.0, 0.25),
+            "croze": stuff((120, 70, 40), (70, 34, 16), 1.0, 0.0, 0.5),
+            "flame": stuff((255, 132, 40), (142, 34, 6), 1.0, 0.0, 0.9, True),
+            "flame2": stuff((255, 194, 62), (170, 72, 6), 1.0, 0.0, 0.7, True),
+            "flame3": stuff((255, 236, 136), (180, 104, 14), 1.0, 0.0, 0.6, True),
+            "lid": stuff((250, 112, 52), (120, 26, 8), 1.0, 0.0, 0.9, True),
+            "white": stuff((255, 252, 240), (70, 40, 40), 0.5, 0.05),
+            "iris": stuff((72, 150, 214), (12, 44, 90), 1.0, 0.0, 0.7, True),
+            "glint": stuff((255, 252, 240), (40, 30, 30), 0.4, 0.0, 0.0, True),
+            "brow": stuff((70, 58, 70), (20, 14, 22), 1.0, 0.3),
+            "lips": stuff((196, 48, 32), (90, 14, 8), 1.0, 0.1),
+            "handle": stuff((226, 176, 112), (78, 46, 20), 1.0, 0.45),
+            "shaving": stuff((255, 226, 168), (110, 70, 30), 0.9, 0.2),
+            "pollen": stuff((255, 190, 60), (170, 72, 6), 1.0, 0.0, 0.6, True),
+        },
+    ),
 }
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The banana: torn leaves for the ruff, and a whole bunch with its purple bell for the club. It came wrapped in sacking
+# ---------------------------------------------------------------------------------------------------------------------
+LEAVES = 9
+HANDS = 7  # rows of fruit, which growers call hands
+STEM = ((0.0, 0.32), (0.3, 0.44), (0.55, 0.6), (0.72, 0.58), (0.88, 0.36), (1.0, 0.2))
+
+
+def along(rows, x):
+    """The row at `x`, 0..1, between those there are."""
+    t = np.linspace(0, 1, len(rows))
+    return np.array([np.interp(x, t, rows[:, i]) for i in range(3)])
+
+
+def torn(f, path, top, broad, seed, strips=7, hang=0.3):
+    """A banana leaf: the wind has torn both of its sides into strips down to the rib. `top` is where its upper side looks at every point."""
+    rng = np.random.default_rng(seed)
+    d = np.gradient(path, axis=0)
+    long = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
+    w = np.linspace(0, 1, 6)[:, None]
+    for s in (-1, 1):
+        for j in range(strips):
+            x = 0.08 + 0.9 * (j + 0.5) / strips
+            c, q, up = along(path, x), unit(along(d, x)), unit(along(top, x))
+            far = np.interp(x, np.linspace(0, 1, len(broad)), broad) * rng.uniform(0.9, 1.1)
+            go = unit(np.cross(q, up) * s + q * rng.uniform(0.2, 0.55))
+            way = c + go * far * w - up * far * hang * rng.uniform(0.4, 1.7) * w * w
+            step = 0.9 * long / strips
+            f.ribbon(("blade", "blade2")[(j + (s > 0)) % 2], on_floor(f, way, 0.05), [step * 1.04, step * 1.0, step * 0.9, step * 0.62], 0.025, side=q)
+    f.tube("rib", on_floor(f, path + top * 0.02, 0.05), [0.075, 0.055, 0.04, 0.015], 8)
+
+
+def fan(f, p):
+    """The leaves stand around the throat, and open, shut and hang by the numbers of the ruff."""
+    q = {**p, "droop": p["droop"] + 0.22, "open": min(p["open"], 1.16)}
+    for k in range(LEAVES):
+        a = (k + 0.5) / LEAVES * 360
+        r, z, lean, _ = fold_line(a, q)
+        w = math.radians(a)
+        out = v(-math.cos(w), -math.sin(w), 0)
+        r = 0.3 + (r - 0.4) * 1.06
+        torn(f, np.outer(r, out) + np.outer(z * 1.06, v(0, 0, 1)), np.outer(-np.cos(lean), out) + np.outer(np.sin(lean), v(0, 0, 1)),
+             [0.2, 0.44, 0.56, 0.54, 0.4, 0.16], seed=k + 20)
+
+
+def bunch(f, way, roll):
+    """Rows of fruit that all bend toward the tip, and the bell of the flower at the end."""
+    fr = frames(way, (-1, 0, 0))
+    f.tube("stem2", way[17:38], [0.24, 0.17, 0.15, 0.15], 12)
+    for row in range(HANDS):
+        i = 21 + 2 * row
+        size = 1.06 - 0.055 * row
+        for k in range(9):
+            with f.frame(fr[i], turn("z", (k + 0.5 * (row % 2)) * 40 + roll), scale(size)):
+                pts = curve([(0.1, 0, -0.04), (0.33, 0, -0.06), (0.5, 0, 0.12), (0.52, 0, 0.42)], 9)
+                f.tube(("fruit", "fruit", "fruit2")[(k + row) % 3], on_floor(f, pts, 0.09), [0.055, 0.115, 0.13, 0.12, 0.05], 7)
+                f.ball("tip", on_floor(f, pts[-1:], 0.09)[0], 0.05, 8)
+    f.tube("bell", way[34:], [0.16, 0.3, 0.31, 0.25, 0.14, 0.015], 18)
+    for k in range(3):
+        # A few of its scales curl away from it
+        with f.frame(fr[36], turn("z", 40 + 120 * k + roll)):
+            f.ribbon("bell2", on_floor(f, curve([(0.27, 0, 0.1), (0.36, 0, 0.24), (0.5, 0, 0.26), (0.58, 0, 0.12)], 9), 0.05), [0.24, 0.32, 0.24, 0.05], 0.03,
+                     side=(0, 1, 0))
+
+
+def plantain(f, p, throat):
+    with f.frame(throat):
+        way = spike_way(p, throat)
+        f.tube("stem", way[:21], np.interp(np.linspace(0, 1, 21), *np.array(STEM).T), 26)
+        bunch(f, way, p["roll"])
+        i = int(round(FACE / SPIKE * (len(way) - 1)))
+        with f.frame(frames(way, (-1, 0, 0))[i] @ turn("z", 180 + p["twist"])):
+            eyes(f, p)
+            mouth(f, p)
+        with f.frame(turn("y", -p["nod"][0]), turn("x", p["nod"][1])):
+            fan(f, p)
+
+
+def sacking(f):
+    """The ball of the roots, tied up in sacking for the journey, and never planted."""
+    wall = [(0.1, 0.0), (0.6, 0.0), (0.8, 0.1), (0.92, 0.32), (0.91, 0.5), (0.8, 0.7), (0.58, 0.84), (0.46, 0.9)]
+    f.lathe("sack", wall, 40)
+    way = curve([(r, 0, z) for r, z in wall[1:]], 16) + v(0.02, 0, 0)
+    for a in (20, 92, 164, 236, 308):
+        with f.frame(turn("z", a)):
+            f.tube("rope", way, 0.035, 8)
+    # Its neck: a frill of cloth over the rope that ties it
+    for k in range(12):
+        with f.frame(turn("z", 30 * k)):
+            f.ribbon(("sack", "sack2")[k % 2], curve([(0.46, 0, 0.88), (0.5, 0, 0.98), (0.66 + 0.05 * (k % 3), 0, 1.06)], 7), [0.26, 0.3, 0.34], 0.03, side=(0, 1, 0))
+    for z in (0.87, 0.93):
+        with f.frame(move(0, 0, z)):
+            f.ring("rope", 0.49, 0.045, segs=36, thin=8)
+    near = NEAR[:2] / np.linalg.norm(NEAR[:2])
+    with f.frame(aim((near[0] * 0.93, near[1] * 0.93, 0.42), (near[0], near[1], 0.06)), turn("z", -90 + 8)):
+        f.block("sack2", (0.5, 0.36, 0.05), bevel=0.015)
+        for x, y, w, h in ((0, 0.14, 0.42, 0.02), (0, -0.14, 0.42, 0.02), (0.21, 0, 0.02, 0.26), (-0.21, 0, 0.02, 0.26)):
+            for j in range(4):
+                u = (j - 1.5) / 4
+                f.block("stitch", (w / 7 if w > h else 0.05, h / 6 if h > w else 0.05, 0.02), (x + u * w * (w > h), y + u * h * (h > w), 0.03))
+
+
+def torn_hand(f, k, way):
+    path = curve(way[0] + (way - way[0]) * 0.95, 16)
+    torn(f, path, np.tile(NEAR * 0.92 + UP * 0.4, (16, 1)), [0.12, 0.34, 0.42, 0.36, 0.14], seed=k + 40, strips=6, hang=0.25)
+
+
+FOES["arum_banana"] = dict(
+    make=functools.partial(arum, plantain, sacking, torn_hand), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(146, 16, 14), **VIEW,
+    stuffs={
+        "blade": stuff((112, 186, 86), (18, 58, 32), 1.0, 0.3), "blade2": stuff((168, 208, 92), (34, 70, 24), 1.0, 0.3),
+        "rib": stuff((246, 234, 150), (84, 82, 24), 1.0, 0.0, 0.8),
+        "stem": stuff((198, 214, 128), (56, 72, 30), 1.0, 0.35), "stem2": stuff((150, 176, 88), (44, 60, 24), 1.0, 0.3),
+        "stalk": stuff((150, 184, 104), (34, 58, 28), 1.0, 0.45),
+        "fruit": stuff((255, 216, 66), (132, 76, 8), 1.0, 0.16, 0.8), "fruit2": stuff((244, 228, 96), (110, 84, 12), 1.0, 0.16, 0.8),
+        "tip": stuff((92, 62, 40), (40, 22, 14), 1.0, 0.0, 0.6),
+        "bell": stuff((176, 52, 106), (62, 8, 44), 1.0, 0.3), "bell2": stuff((232, 104, 118), (90, 16, 44), 1.0, 0.1, 0.8),
+        "sack": stuff((222, 184, 130), (88, 54, 32), 1.0, 0.5), "sack2": stuff((240, 206, 152), (88, 54, 32), 1.0, 0.4),
+        "stitch": stuff((120, 60, 40), (60, 26, 18), 1.0, 0.0, 0.0), "rope": stuff((250, 224, 168), (104, 66, 34), 1.0, 0.1, 0.8),
+        "root": stuff((190, 142, 104), (62, 32, 24), 1.0, 0.55), "root2": stuff((222, 180, 134), (62, 32, 24), 1.0, 0.4),
+        "lid": stuff((196, 66, 116), (70, 10, 48), 1.0, 0.3), "white": stuff((255, 250, 232), (70, 50, 50), 0.6, 0.1),
+        "iris": stuff((226, 132, 40), (90, 34, 4), 1.0, 0.0, 0.7, True), "glint": stuff((255, 252, 240), (40, 30, 30), 0.4, 0.0, 0.0, True),
+        "brow": stuff((58, 104, 62), (14, 34, 20), 1.0, 0.4), "lips": stuff((206, 58, 84), (72, 6, 30), 1.0, 0.15),
+        "pollen": stuff((255, 226, 110), (140, 84, 10), 1.0, 0.0, 0.7, True),
+        "vapour": stuff((255, 240, 190), (140, 104, 40), 0.95, 0.0, 0.0), "vapour2": stuff((236, 206, 134), (130, 90, 30), 1.0, 0.0, 0.0),
+    },
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The great palm: the spike is a trunk, and its crown is at the top of it. It lives in the white tub of an orangery
+# ---------------------------------------------------------------------------------------------------------------------
+FRONDS = 11
+TOP = 25  # the point of the spike's way where the trunk ends
+BOLE = ((0.0, 0.36), (0.2, 0.46), (0.42, 0.6), (0.6, 0.57), (0.78, 0.38), (1.0, 0.27))
+
+
+def feather(f, path, top, broad, thick, count=9):
+    """One frond: the rib, and narrow leaves on both sides that sweep to its tip."""
+    d = np.gradient(path, axis=0)
+    w = np.linspace(0, 1, 5)[:, None]
+    for s in (-1, 1):
+        for j in range(count):
+            x = 0.16 + 0.82 * (j + 0.25 * (s > 0)) / count
+            c, q, up = along(path, x), unit(along(d, x)), unit(along(top, x))
+            far = np.interp(x, np.linspace(0, 1, len(broad)), broad)
+            go = unit(np.cross(q, up) * s + q * (0.55 + 0.7 * x))
+            way = c + go * far * w + up * far * (0.16 * w - 0.5 * w * w)
+            f.ribbon(("blade", "blade2")[(j + (s > 0)) % 2], on_floor(f, way, 0.05), [thick * 0.7, thick, thick * 0.8, thick * 0.1], 0.022, side=q)
+    f.tube("rib", on_floor(f, path, 0.05), [0.085, 0.055, 0.035, 0.012], 8)
+
+
+def crown_of(f, p):
+    """The frame is that of the top of the trunk. `whip` gathers all of them along it, like a broom; `breeze` runs around them once."""
+    t = np.linspace(0, 1, 14)
+    for k in range(FRONDS):
+        a = (k + 0.5) / FRONDS * TAU
+        long = 1.6 + 0.18 * math.sin(k * 2.3)
+        wide = 6 + 26 * (k % 2) + 124 * t**1.35
+        shut = 7 + 10 * t
+        lean = shut + (wide - shut) * p["open"] + (75 * p["droop"] + 40 * p["limp"]) * t**1.1
+        lean = lean + 5 * t * math.sin(p.get("breeze", 0.0) * TAU - a)
+        lean = np.radians(np.minimum(lean * (1 - 0.82 * p.get("whip", 0.0)), 170))
+        r, z = (np.concatenate([[0], np.cumsum(g(lean[1:]))]) * long / 13 for g in (np.sin, np.cos))
+        out, up = v(math.cos(a), math.sin(a), 0), v(0, 0, 1)
+        # Lit as if no other frond hung over it, or the crown would be a dark lump
+        with f.passing(np.eye(4), lit=np.linalg.inv(f.at) @ move(0, 0, 60 + 6 * k) @ f.at):
+            feather(f, np.outer(r + 0.1, out) + np.outer(z, up), np.outer(-np.cos(lean), out) + np.outer(np.sin(lean), up),
+                    [0.3, 0.56, 0.66, 0.6, 0.42, 0.2], 0.15)
+
+
+def skirt(f, p):
+    """Last year's leaves hang dry about its neck, and lift with the crown."""
+    for k in range(13):
+        a = (k + 0.5) / 13 * TAU
+        out = v(-math.cos(a), -math.sin(a), 0)
+        lean = np.radians(np.linspace(62, 128 + 14 * (k % 2), 8) - 34 * (p["open"] - 1) + 20 * p["limp"])
+        r, z = (np.concatenate([[0], np.cumsum(g(lean[1:]))]) * (0.92 + 0.12 * (k % 3)) / 7 for g in (np.sin, np.cos))
+        way = np.outer(r + 0.34, out) + np.outer(z + 0.12, v(0, 0, 1))
+        f.ribbon(("straw", "straw2")[k % 2], on_floor(f, way, 0.05), [0.2, 0.27, 0.22, 0.02], 0.03, side=np.cross(out, (0, 0, 1)))
+
+
+def palm(f, p, throat):
+    with f.frame(throat):
+        full = spike_way(p, throat)
+        fr = frames(full, (-1, 0, 0))
+        # Every leaf that fell has left a step on the trunk
+        way = curve(full[: TOP + 1], 81)
+        t = np.linspace(0, 1, 81)
+        f.tube("bole", way, np.interp(t, *np.array(BOLE).T) * (1.03 - 0.1 * ((t * 13) % 1.0)), 28)
+        with f.frame(fr[TOP], turn("z", p["roll"])):
+            f.lathe("shaft", [(0.27, -0.16), (0.29, 0.02), (0.22, 0.24), (0.08, 0.4)], 20)
+            for k in range(6):
+                q = (k + 0.3) / 6 * TAU
+                at = on_floor(f, [(0.36 * math.cos(q), 0.36 * math.sin(q), -0.12 - 0.12 * (k % 2))], 0.2)[0]
+                f.ball("coco", at, (0.2, 0.2, 0.22), 16)
+            crown_of(f, p)
+        with f.frame(fr[int(round(FACE / SPIKE * (len(full) - 1)))] @ turn("z", 180 + p["twist"])):
+            eyes(f, p)
+            mouth(f, p)
+        with f.frame(turn("y", -0.5 * p["nod"][0]), turn("x", 0.5 * p["nod"][1])):
+            skirt(f, p)
+
+
+def tub(f):
+    """The square tub of an orangery: white boards in a green frame, with a ball on every corner."""
+    h = 0.7
+    f.block("board", (1.36, 1.36, 0.74), (0, 0, 0.5))
+    f.block("soil", (1.3, 1.3, 0.1), (0, 0, SOIL + 0.02))
+    for x in (-1, 1):
+        for y in (-1, 1):
+            f.block("frame", (0.17, 0.17, 1.02), (x * h, y * h, 0.51), bevel=0.02)
+            with f.frame(move(x * h, y * h, 1.02)):
+                f.lathe("frame", [(0.05, 0), (0.05, 0.05), (0.1, 0.09), (0.115, 0.16), (0.09, 0.23), (0.01, 0.27)], 14)
+    for q in range(4):
+        with f.frame(turn("z", 90 * q)):
+            for z in (0.17, 0.84):
+                f.block("frame", (0.1, 1.24, 0.13), (-h - 0.01, 0, z), bevel=0.015)
+            for y in (-0.36, -0.12, 0.12, 0.36):
+                f.block("gap", (0.02, 0.02, 0.52), (-0.685, y, 0.5))
+            f.block("iron", (0.03, 1.4, 0.06), (-h - 0.07, 0, 0.84))
+
+
+def frond_hand(f, k, way):
+    path = curve(way[0] + (way - way[0]) * 0.92, 14)
+    feather(f, path, np.tile(NEAR * 0.92 + UP * 0.4, (14, 1)), [0.16, 0.36, 0.42, 0.34, 0.14], 0.13, 8)
+
+
+def palm_clip(clip):
+    """The crown sways while it waits; and it is swept together behind the blow, so that the whole broom comes down at once."""
+    def moved(i):
+        q = {"breeze": i / 24} if clip is idle else {}
+        if clip is hit:
+            # Shut all the way it would stand out over the top of the sheet; and a trunk is stiffer than a spike
+            p = clip(i)
+            q["open"] = max(p["open"], 0.66)
+            q["bow"] = (p["bow"][0], START["bow"][1] + 0.3 * (p["bow"][1] - START["bow"][1]))
+            q["lean"] = (START["lean"][0] + 0.3 * (p["lean"][0] - START["lean"][0]), 0.0)
+            q["tip"] = (0.5 * p["tip"][0], 0.0)
+            q["pot"] = (START["pot"][0], *p["pot"][1:])
+        if clip is strike:
+            q["whip"] = float(np.interp(i, (0, 3, 5, 6, 7, 8, 10, 12), (0, 0.1, 0.0, 0.46, 0.56, 0.4, 0.1, 0)))
+        return {**clip(i), **q}
+    return moved
+
+
+FOES["arum_palm"] = dict(
+    make=functools.partial(arum, palm, tub, frond_hand), clips={c.__name__: palm_clip(c) for c in (idle, hit, strike, fall)}, room=(146, 16, 14), **VIEW,
+    stuffs={
+        "blade": stuff((78, 160, 96), (10, 48, 40), 1.0, 0.25), "blade2": stuff((136, 196, 96), (24, 66, 32), 1.0, 0.25),
+        "rib": stuff((236, 220, 132), (84, 74, 22), 1.0, 0.0, 0.8),
+        "bole": stuff((222, 182, 140), (80, 46, 36), 1.0, 0.45), "shaft": stuff((158, 196, 108), (36, 64, 28), 1.0, 0.3),
+        "stalk": stuff((196, 152, 114), (72, 40, 32), 1.0, 0.5), "coco": stuff((150, 92, 60), (52, 24, 16), 1.0, 0.4),
+        "straw": stuff((236, 196, 116), (100, 62, 24), 1.0, 0.35), "straw2": stuff((214, 164, 90), (92, 54, 20), 1.0, 0.35),
+        "board": stuff((250, 244, 226), (78, 70, 90), 0.8, 0.25), "frame": stuff((82, 156, 140), (12, 50, 54), 1.0, 0.3),
+        "gap": stuff((120, 116, 130), (60, 54, 74), 1.0, 0.0, 0.0), "soil": stuff((96, 66, 62), (30, 16, 20), 1.0, 0.6),
+        "root": stuff((196, 144, 104), (66, 34, 24), 1.0, 0.55), "root2": stuff((228, 184, 136), (66, 34, 24), 1.0, 0.4),
+        "lid": stuff((232, 124, 84), (96, 30, 18), 1.0, 0.3), "white": stuff((255, 250, 232), (70, 50, 50), 0.6, 0.1),
+        "iris": stuff((64, 168, 172), (6, 52, 64), 1.0, 0.0, 0.7, True), "glint": stuff((255, 252, 240), (40, 30, 30), 0.4, 0.0, 0.0, True),
+        "brow": stuff((112, 66, 44), (44, 20, 14), 1.0, 0.4), "lips": stuff((204, 84, 70), (76, 16, 16), 1.0, 0.15),
+        "pollen": stuff((224, 160, 90), (90, 50, 20), 1.0, 0.0, 0.7, True),
+        "vapour": stuff((250, 232, 190), (130, 100, 60), 0.95, 0.0, 0.0), "vapour2": stuff((224, 196, 146), (120, 86, 50), 1.0, 0.0, 0.0),
+    },
+)

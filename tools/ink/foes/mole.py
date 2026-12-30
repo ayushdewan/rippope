@@ -3,7 +3,8 @@ thick spectacles and by the candle on his hat, and his spare candles hang from a
 
 The heap is a fixed number of lumps, each a solid of its own. `pile` pours them around him one after the other, so that they rest on each other,
 and `tumble` lets them fall and roll wherever he moves through them. What lies in the heap is a part to be exchanged, and so are his hands:
-`mole(LUMP, HAND, **pose)`. The color of the heap is that of heap0 to heap4 alone, which every entry of FOES brings along.
+`mole(LUMP, HAND, **pose)`. The color of the heap is that of heap0 to heap4 alone, which every entry of FOES brings along. A heap that lies in a TUB
+of the radius `tub` stays inside it, what TRIM draws is stuck to his hat, and HAT is another one.
 """
 
 from __future__ import annotations
@@ -108,9 +109,9 @@ HOLE = (0.12, 0.0, 1.0)  # where he stands in the heap, and how much room he tak
 
 
 @functools.lru_cache(maxsize=None)
-def pile(seed=5):
+def pile(tub=0.0, seed=5):
     """Where the lumps lie at rest: middle, radius and how each is turned. They are poured down along him, and every one rolls downhill
-    until it is held."""
+    until it is held. The wall of a tub pushes the outer ones in a little."""
     rng = np.random.default_rng(seed)
     sizes = np.concatenate([rng.uniform(0.34, 0.43, 34), rng.uniform(0.22, 0.32, 70), rng.uniform(0.12, 0.18, 60)])
     c, r = np.zeros((0, 3)), np.zeros(0)
@@ -158,7 +159,16 @@ def pile(seed=5):
     for x, y, q in LOOSE:
         p, z = roll(v(x, y), q)
         c, r = np.vstack([c, [*p, z]]), np.append(r, q)
+    if tub:
+        c[:, :2] = walled(c, r, tub)
     return c, r, [turn(rng.normal(size=3), rng.uniform(0, 360)) for _ in r]
+
+
+def walled(p, r, tub):
+    """The places `p` of lumps as large as `r`, moved in where they would stick out of the tub."""
+    w = p[:, :2] - HOLE[:2]
+    far = np.linalg.norm(w, axis=1)
+    return HOLE[:2] + w * np.minimum(1, (tub - 0.2 - r * 1.1) / np.maximum(far, 1e-9))[:, None]
 
 
 LOOSE = [(-1.0, -0.62, 0.25), (-0.8, -0.9, 0.22), (-1.2, -0.36, 0.19)]  # the lumps that keep rolling down: where they lie and how large
@@ -170,10 +180,10 @@ STEPS, FALLS, FAST = 8, 17.0, 9.0  # steps to a frame, gravity and the greatest 
 
 
 @functools.lru_cache(maxsize=None)
-def tumble(clip):
+def tumble(clip, tub=0.0):
     """What the lumps do in a clip, frame by frame: (middles, turns). A lump sleeps where it lies until he touches it, another one runs into it or
     one that it rests on is gone. From `HOME[clip]` on they are led back to where they lay."""
-    c0, r, turned = pile()
+    c0, r, turned = pile(tub)
     n, k = len(r), len(CORE)
     x = np.vstack([c0, CORE])
     q = np.append(r, np.full(k, 0.46))
@@ -241,6 +251,8 @@ def tumble(clip):
             push = np.clip(side, EDGE[0] + q, EDGE[1] - q) - side
             p[:, 0] += push * c * awake
             p[:, 1] -= push * s * awake
+            if tub:
+                p[awake, :2] = walled(p, q, tub)[awake]
             step = (p - x) * awake[:, None]
             speed = step / dt * np.where(hit, 0.9 if i < count - 4 else 0.7, 0.995)[:, None]
             fast = np.linalg.norm(speed, axis=1)
@@ -277,15 +289,17 @@ def mix(a, b, t):
 
 
 def heap(f, shape, p):
-    c, r, turned = pile()
+    c, r, turned = pile(p["tub"])
     ways = np.array([m[:3, :3] for m in turned])
     clip, i = p["clip"] or ("idle", 0)
     if clip != "idle":
-        c, ways = tumble(clip)[i]
+        c, ways = tumble(clip, p["tub"])[i]
+    floor = 1.3 if p["tub"] else 0.0  # nothing looks out under a tub
+    c = np.column_stack([c[:, :2], np.maximum(c[:, 2], r * floor)])
     # What is seen between the lumps is more of the same, in the dark
     rng = np.random.default_rng(9)
     for k, q in enumerate(CORE):
-        with f.frame(move(*q), turn(rng.normal(size=3), rng.uniform(0, 360)), scale(0.52)):
+        with f.frame(move(*q[:2], max(q[2], 0.52 * floor)), turn(rng.normal(size=3), rng.uniform(0, 360)), scale(0.52)):
             shape(f, "heapdark", 200 + k)
     n = len(r) - len(LOOSE)
     for k in range(len(r)):
@@ -573,10 +587,12 @@ def bulk(p):
     return [*bars, (crown, crown + SHEET[:3, 2] * 1.5, 0.52)]  # nor before his hat
 
 
-def mole(shape, hand, **pose):
-    p = {**REST, **pose}
+def mole(shape, hand, TUB=None, TRIM=None, HAT=None, tub=0.0, **pose):
+    p = {**REST, **pose, "tub": tub}
     f = Foe()
     heap(f, shape, p)
+    if TUB:
+        TUB(f, p)
     small, trunk, skull = bones(p)
     with f.frame(small), f.frame(trunk):
         f.lathe("shirt", BODY, 34)
@@ -602,7 +618,9 @@ def mole(shape, hand, **pose):
             head(f, p)
     on = brim(p, small, skull)
     with f.frame(on):
-        hat(f)
+        (HAT or hat)(f)
+        if TRIM:
+            TRIM(f)
     flame(f, at(on, *WICK), p)
     shovelful(f, shape, p)
     for k, (age, big) in enumerate(p["smoke"]):
@@ -762,3 +780,405 @@ FOES = {
     "mole": entry("coal"),
     "mole_sulphur": entry("sulphur"),
 }
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The Hop Back: he lives among the spent hops, in the strainer that the wort runs out of
+# ---------------------------------------------------------------------------------------------------------------------
+TUB = 2.52
+
+
+@functools.lru_cache(maxsize=None)
+def scales(seed):
+    """A cone of hops: leaves in rings that lie over each other like tiles, from the stalk down to the tip. Points and triangles."""
+    rng = np.random.default_rng(seed % 7 + 60)
+    long, wide = rng.uniform(1.16, 1.3), rng.uniform(0.72, 0.8)
+    r = lambda z: wide * math.sqrt(max(1 - abs((z - 0.12) / 1.02) ** 2.2, 0.0)) * (1.0 if z > 0 else 1 - 0.12 * z * z)
+    pts, tris = [], []
+
+    def tri(*q):
+        a, b, c = (np.array(pts[i]) for i in q)
+        tris.append(q if np.cross(b - a, c - a).dot((a + b + c) / 3 * v(1, 1, 0.25)) > 0 else (q[0], q[2], q[1]))
+
+    # What is under the leaves
+    z = np.linspace(-0.9, 0.95, 6)
+    for i, h in enumerate(z):
+        pts += [v(0.82 * r(h) * math.cos(a), 0.82 * r(h) * math.sin(a), h * long) for a in np.arange(8) / 8 * TAU]
+    for i in range(5):
+        for j in range(8):
+            a, b = i * 8 + j, i * 8 + (j + 1) % 8
+            tri(a, b, a + 8)
+            tri(b, b + 8, a + 8)
+    for i in range(5):
+        h, n = 0.82 - 0.37 * i, 5 if i < 4 else 3
+        for j in range(n):
+            a, w = (j + 0.5 * (i % 2)) / n * TAU + rng.uniform(-0.08, 0.08), 0.62 * TAU / n
+            on = lambda da, dz, out: v(math.cos(a + da) * (r(h + dz) + out), math.sin(a + da) * (r(h + dz) + out), (h + dz) * long)
+            k = len(pts)
+            pts.extend([on(0, 0.12, -0.12), on(-w, -0.14, -0.02), on(w, -0.14, -0.02), on(0, -0.2, 0.14), on(-w * 0.55, -0.42, 0.07),
+                        on(w * 0.55, -0.42, 0.07),
+                        on(0, -0.64, 0.12)])
+            for q in ((0, 1, 3), (0, 3, 2), (1, 4, 3), (3, 5, 2), (4, 6, 3), (3, 6, 5)):
+                tri(*(k + x for x in q))
+    return np.array(pts), tris
+
+
+def cone(f, mat, seed):
+    f.add(mat, *scales(seed))
+
+
+def hopback(f, p):
+    """The tub: golden copper full of holes, a rolled rim, and a spout at its foot where the amber wort runs out."""
+    r = TUB
+    with f.frame(move(*HOLE[:2], 0)):
+        f.lathe("tub", [(r - 0.16, 0.0), (r - 0.04, 0.03), (r + 0.03, 0.2), (r + 0.05, 0.62)], 72, crease=60)
+        f.lathe("rim", [(r + 0.04, 0.6), (r + 0.12, 0.62), (r + 0.15, 0.69), (r + 0.11, 0.76), (r + 0.0, 0.77), (r - 0.05, 0.71), (r - 0.07, 0.1)],
+                72, crease=60)
+        f.lathe("rim", [(r - 0.02, 0.05), (r + 0.075, 0.06), (r + 0.085, 0.13), (r + 0.03, 0.15)], 72, crease=50)
+        view = math.atan2(SHEET[1, 2], SHEET[0, 2])
+        for row in range(3):
+            for i in range(30):
+                a = view + (i + 0.5 * (row % 2) - 14.75) / 30 * 1.06 * math.pi
+                if abs(a - SPOUT) < 0.13:
+                    a = SPOUT + 0.13 * (1 if a > SPOUT else -1)
+                with f.frame(aim(((r + 0.035) * math.cos(a), (r + 0.035) * math.sin(a), 0.25 + 0.13 * row), (math.cos(a), math.sin(a), 0))):
+                    f.lathe("hole", [(0.042, 0.0), (0.038, 0.018), (0.008, 0.018)], 10)
+        # The spout
+        with f.frame(turn("z", math.degrees(SPOUT))):
+            f.tube("rim", curve([(r - 0.02, 0, 0.36), (r + 0.2, 0, 0.36), (r + 0.33, 0, 0.3), (r + 0.36, 0, 0.2)], 12), [0.1, 0.1, 0.1, 0.115], 14)
+            f.rod("rim", (r + 0.14, 0, 0.4), (r + 0.14, 0, 0.56), 0.03, segs=8)
+            f.rod("rim", (r + 0.14, -0.13, 0.56), (r + 0.14, 0.13, 0.56), 0.036, segs=8)
+            w = p["wort"]
+            f.tube("wort", [(r + 0.36, 0, 0.23), (r + 0.365 + 0.008 * math.sin(w * TAU), 0, 0.13), (r + 0.37, 0, 0.01)], [0.075, 0.06, 0.09], 12)
+            a = np.arange(28) / 28 * TAU
+            q = 1 + 0.1 * np.sin(3 * a + 1) + 0.05 * np.sin(5 * a)
+            f.plate("wort", np.stack([r + 0.4 + 0.3 * q * np.cos(a), 0.52 * q * np.sin(a)], 1).tolist(), 0.02, 0.01)
+            for k in range(2):
+                t = (w + k / 2) % 1
+                with f.passing(move(r + 0.38, 0, 0.022), scale(0.1 + 0.22 * t, 0.1 + 0.34 * t, 1)):
+                    f.lathe("foam", [(1.0, 0.0), (1.0 - 0.2 * (1 - t) - 0.04, 0.008)], 24)
+
+
+SPOUT = math.atan2(-0.62, -0.78)
+
+
+def sprig(f):
+    """A bine round his hat, with a leaf and three cones that hang over the brim."""
+    for side, spots in ((-1, ((0.2, 0.0), (0.52, 14.0), (-0.12, -12.0))),):
+        for x, lean in spots:
+            with f.frame(move(x, side * 0.74, 0.12), turn("y", lean), turn("x", side * -16), scale(0.17, 0.17, 0.2)):
+                cone(f, "heap2" if lean else "heap0", 3 + int(lean) % 5)
+    f.tube("vine", [(0.69 * math.cos(a), 0.69 * math.sin(a), 0.14 + 0.03 * math.sin(4 * a)) for a in np.linspace(0, TAU, 41)], 0.035, 8, caps=False)
+    for x, turned_by in ((-0.3, 200), (0.74, -20)):
+        with f.frame(move(x, -0.72, 0.24), turn("x", 72), turn("z", turned_by), scale(0.36)):
+            out = []
+            for a, q in ((-150, 0.3), (-110, 0.62), (-80, 0.4), (-45, 0.8), (-18, 0.55), (0, 1.0), (18, 0.55), (45, 0.8), (80, 0.4), (110, 0.62),
+                         (150, 0.3)):
+                out.append((q * math.cos(math.radians(a)) + 0.3, q * math.sin(math.radians(a))))
+            f.plate("leaf", out, 0.06)
+
+
+HEAPS["hops"] = ([(172, 246, 108), (146, 232, 98), (206, 252, 136), (126, 216, 92), (164, 238, 120)], (36, 92, 30), (74, 118, 50), 0.0)
+
+
+def wet(clip, last):
+    """The wort runs. And where he leans out of the tub his legs stay upright in it, or his boots would look out under it."""
+    def pose(i):
+        p = {**START, **clip(i)}
+        kick = -max(p["lean"] - REST["lean"], 0.0)
+        return {**p, "wort": (i / last * (3 if last == 24 else 2)) % 1, "legs": (kick, kick) if clip is strike and i > 6 else p["legs"]}
+    return pose
+
+
+FOES["mole_hops"] = {
+    **entry("hops", cone), "make": functools.partial(mole, cone, spade, TUB=hopback, TRIM=sprig, tub=TUB, wort=0.0),
+    "clips": dict(idle=wet(idle, 24), hit=wet(hit, 7), strike=wet(strike, 13), fall=wet(fall, 15)),
+    "stuffs": {
+        **stuffs("hops"),
+        **{f"heap{i}": stuff(c, HEAPS["hops"][1], 1.1, 0.0, 0.35) for i, c in enumerate(HEAPS["hops"][0])},
+        # so many leaves: a thin pen, or it turns dark
+        "tub": stuff((240, 176, 78), (92, 46, 10), 1.0, 0.45),
+        "rim": stuff((255, 208, 92), (104, 58, 8), 1.0, 0.25),
+        "hole": stuff((86, 42, 30), (34, 14, 14), 1.0, 0.0, 0.0),
+        "wort": stuff((224, 104, 30), (96, 30, 6), 1.0, 0.0, 0.7),
+        "foam": stuff((255, 208, 130), (120, 50, 14), 0.8, 0.0, 0.5),
+        "vine": stuff((104, 152, 64), (26, 58, 20), 1.0, 0.1, 0.8),
+        "leaf": stuff((92, 156, 70), (22, 56, 22), 1.0, 0.15, 0.8),
+        "steel": stuff((244, 156, 100), (92, 34, 14), 1.0, 0.42),
+        "tweed": stuff((92, 128, 192), (18, 30, 66), 1.0, 0.5),
+        "tweed2": stuff((66, 94, 152), (14, 24, 54), 1.0, 0.45),
+    }}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sand, and the earth of the potting bench
+# ---------------------------------------------------------------------------------------------------------------------
+@functools.lru_cache(maxsize=None)
+def clod(seed, rough, n=14, m=9):
+    """A lump without edges: a ball of radius 1 with dents and bulges, `rough` of them deep. Points and triangles."""
+    rng = np.random.default_rng(seed + 900)
+    b, a = np.meshgrid(np.linspace(-math.pi / 2, math.pi / 2, m), np.arange(n) / n * TAU, indexing="ij")
+    d = np.stack([np.cos(a) * np.cos(b), np.sin(a) * np.cos(b), np.sin(b)], -1).reshape(-1, 3)
+    out = sum(np.sin(d @ (rng.normal(size=3) * k) + rng.uniform(0, TAU)) / k ** 0.6 for k in (2.0, 2.4, 3.4, 4.2))
+    tris = [t for i in range(m - 1) for j in range(n) for p, q in ((i * n + j, i * n + (j + 1) % n),) for t in ((p, q, p + n), (q, q + n, p + n))]
+    return d * (1.06 + rough * out)[:, None], tris
+
+
+def grains(f, mat, seed, count, r, rough):
+    """Flat specks that lie on a clod."""
+    rng = np.random.default_rng(seed + 77)
+    pts, _ = clod(seed, rough)
+    ring = np.arange(5) / 5 * TAU
+    out, tris = [], []
+    for k in range(count):
+        q = pts[int(rng.integers(len(pts)))] * 1.015
+        m = aim(q, q)
+        size = r * rng.uniform(0.7, 1.3)
+        out += [(m @ v(size * math.cos(a), size * math.sin(a), 0.0, 1))[:3] for a in ring]
+        tris += [(5 * k, 5 * k + i, 5 * k + i + 1) for i in (1, 2, 3)]
+    f.add(mat, out, tris)
+
+
+def sand(f, mat, seed):
+    """A clump of moist sand. Those that make up the heap are under its surface and only a few look out; see `dune`."""
+    lies = seed < len(pile()[1]) - len(LOOSE) or 200 <= seed < 300
+    size = 0.5 if lies and seed % 9 else 1.0
+    with f.frame(scale(size)):
+        f.add(mat if seed < 200 or seed >= 300 else "heap2", *clod(seed, 0.07), True)
+        grains(f, "grain", seed, 5, 0.09, 0.07)
+
+
+SLOPE = 1.02  # sand does not lie any steeper
+
+
+def poured_on(q, c, r):
+    """How high the sand lies at the places `q` over the lumps `c`: every one is a small cone, and where they meet it is rounded."""
+    d = np.linalg.norm(q[:, None] - c[None, :, :2], axis=2)
+    h = c[:, 2] + 0.7 * r - SLOPE * np.maximum(d - 0.3 * r, 0.0)
+    top = h.max(1)
+    return top + np.log(np.exp(10.0 * (h - top[:, None])).sum(1)) / 10.0 - 0.13
+
+
+@functools.lru_cache(maxsize=None)
+def surface(clip, i):
+    """The heap as one slope: its points ring by ring, the specks on it, and how large every lump is that is in the air just now."""
+    c, r, _ = pile()
+    if clip != "idle":
+        c = tumble(clip)[i][0]
+    n = len(r) - len(LOOSE)
+    c, r = c[:n], r[:n]
+    d = np.linalg.norm(c[:, None, :2] - c[None, :, :2], axis=2)
+    below = np.where(c[None, :, 2] < c[:, None, 2] - 1e-6, c[None, :, 2] + 0.85 * r[None] - 0.65 * np.maximum(d - 0.3 * r[None], 0), 0.0).max(1)
+    air = (c[:, 2] - r > np.maximum(below, 0.0) + 0.14) & (clip != "idle")
+    lumps, wide = np.vstack([c[~air], CORE]), np.append(r[~air], np.full(len(CORE), 0.52))
+    rings, around = 26, 72
+    a = np.arange(around) / around * TAU
+    out = np.stack([np.cos(a), np.sin(a)], 1)
+    far = np.linspace(0.6, 3.9, 90)
+    high = poured_on((HOLE[:2] + out[:, None] * far[None, :, None]).reshape(-1, 2), lumps, wide).reshape(around, -1)
+    edge = np.array([far[np.flatnonzero(row > 0.03)[-1]] if (row > 0.03).any() else far[0] for row in high])
+    edge = (np.roll(edge, 1) + 2 * edge + np.roll(edge, -1)) / 4
+    near = np.where(edge > 2.4, 2.4 + 0.4 * np.tanh((edge - 2.4) / 0.4), edge)  # the foot is drawn in, or he would look small on it
+
+    def on(a_, u):
+        e, e1 = (np.interp(a_ % TAU, np.append(a, TAU), np.append(q, q[0])) for q in (edge, near))
+        way = np.stack([np.cos(a_), np.sin(a_)], 1)
+        high = poured_on(HOLE[:2] + way * (e1 * u + (e - e1) * u ** 4)[:, None], lumps, wide)
+        return np.column_stack([HOLE[:2] + way * (e1 * u)[:, None], np.maximum(high, 0.0) * np.clip((1 - u) / 0.05, 0, 1) ** 0.5])
+
+    u = np.linspace(1, 0.02, rings) ** 0.9
+    pts = on(np.tile(a, rings), np.repeat(u, around))
+    rng = np.random.default_rng(4)
+    b, w = rng.uniform(0, TAU, 150), np.sqrt(rng.uniform(0.12, 0.93, 150))
+    return pts, (on(b, w), on(b + 0.02, w), on(b, w * 0.98)), np.where(air, r, 0.0), c
+
+
+def dune(f, p):
+    """Sand: over the lumps there is one surface, which slumps with them. Lumps that are thrown up are seen by themselves."""
+    pts, (mid, side, up), air, c = surface(*(p["clip"] or ("idle", 0)))
+    n = 72
+    tris = [t for i in range(len(pts) // n - 1) for j in range(n) for q, k in ((i * n + j, i * n + (j + 1) % n),) for t in ((q, k, q + n),
+                                                                                                                            (k, k + n, q + n))]
+    with f.turning("z", 0):
+        f.add("dune", pts, tris, True)
+        out = np.cross(side - mid, up - mid)
+        out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
+        out *= np.sign(out[:, 2:] + 1e-9)
+        ring, rng = np.arange(5) / 5 * TAU, np.random.default_rng(6)
+        spots = []
+        for q, d in zip(mid, out):
+            m, size = aim(q + d * 0.012, d), rng.uniform(0.022, 0.045)
+            spots += [(m @ v(size * math.cos(t), size * math.sin(t), 0, 1))[:3] for t in ring]
+        f.add("grain", spots, [(5 * k, 5 * k + i, 5 * k + i + 1) for k in range(len(mid)) for i in (1, 2, 3)])
+    for k, big in enumerate(air):
+        with f.frame(move(*c[k]), scale(big or NONE)):
+            f.add(f"heap{k % TONES}", *clod(k, 0.07), True)
+    # The finer part of a shovelful
+    t = p["shot"]
+    rng = np.random.default_rng(12)
+    for k in range(34):
+        ahead, high, q = rng.uniform(-1.5, 0.7), rng.uniform(-0.5, 0.8), rng.uniform(0.035, 0.075)
+        x = LAND[0] + (ahead + 0.35) * (0.6 + 0.6 * t) - 1.15 * (t - 1)
+        z = LAND[2] + high * (0.6 + 0.6 * t) + 0.12 * (t - 1) - 0.16 * (t - 1) ** 2
+        with f.passing(move(max(x, LAND[1] + 0.1), -0.6, max(z, q)), scale(q if 0 < t < 4 and x > LAND[1] + 0.1 else NONE)):
+            f.ball("heap1", (0, 0, 0), 1.0, 8)
+
+
+def pennant(f):
+    """The little flag that belongs on a heap of sand, stuck in the crown of his hat."""
+    f.rod("mast", (0.18, 0.0, 0.5), (0.3, 0.0, 1.5), 0.03, segs=8)
+    f.ball("gilt", (0.303, 0, 1.52), 0.06, 10)
+    n = 9
+    u = np.linspace(0, 1, n)
+    edge = lambda k: [(0.29 + 0.72 * q, 0.06 * math.sin(q * 5), 1.24 + k * (1 - q) * 0.21 + 0.03 * math.sin(q * 4)) for q in u]
+    top, low = edge(1), edge(-1)
+    pts = [*top, *low]
+    tris = [t for i in range(n - 1) for t in ((i, i + n, i + 1), (i + 1, i + n, i + n + 1))]
+    f.add("flag", [*pts, *pts], tris + [(a + 2 * n, c + 2 * n, b + 2 * n) for a, b, c in tris], True)
+
+
+HEAPS["sand"] = ([(255, 236, 178), (250, 226, 164), (255, 242, 196), (246, 218, 154), (252, 231, 172)], (150, 104, 58), (228, 190, 126), 0.0)
+FOES["mole_sand"] = {
+    **entry("sand", sand), "make": functools.partial(mole, sand, spade, TUB=dune, TRIM=pennant),
+    "stuffs": {
+        **stuffs("sand"),
+        **{f"heap{i}": stuff(c, HEAPS["sand"][1], 0.95, 0.0, 0.7) for i, c in enumerate(HEAPS["sand"][0])},
+        "dune": stuff((255, 232, 172), (138, 92, 50), 0.95, 0.22, 0.9),
+        "grain": stuff((196, 142, 84), (120, 76, 40), 1.0, 0.0, 0.0),
+        "mast": stuff((226, 176, 112), (78, 46, 20), 1.0, 0.0, 0.8),
+        "flag": stuff((236, 62, 52), (92, 10, 14), 1.0, 0.0, 0.8),
+        "fur": stuff((116, 126, 168), (26, 28, 56), 1.0, 0.55),
+        "fur2": stuff((160, 170, 206), (36, 40, 72), 1.0, 0.4),
+        "tweed": stuff((206, 74, 60), (72, 14, 16), 1.0, 0.45),
+        "tweed2": stuff((160, 48, 46), (60, 10, 14), 1.0, 0.4),
+        "lake": stuff((58, 128, 200), (10, 32, 76), 1.0, 0.4),
+        "felt": stuff((255, 248, 226), (92, 74, 62), 0.75, 0.35),
+        "band": stuff((58, 128, 200), (10, 32, 76), 1.0, 0.3),
+        "trousers": stuff((96, 110, 160), (22, 26, 54), 1.0, 0.5),
+    }}
+
+
+@functools.lru_cache(maxsize=None)
+def rooted(seed):
+    """Whether a lump of earth is a root for the kitchen instead, and which."""
+    return {3: "carrot", 7: "beet", 11: "carrot", 14: "turnip"}.get(seed % 16) if seed < 200 or seed >= 300 else None
+
+
+def leaves(f, z, long, n=3):
+    """The green at the upper end of a root."""
+    for k in range(n):
+        a = k / n * TAU + 0.4
+        way = curve([(0, 0, z), (0.12 * math.cos(a), 0.12 * math.sin(a), z + long * 0.5), (0.42 * math.cos(a), 0.42 * math.sin(a), z + long)], 9)
+        f.tube("green", way, [0.07, 0.13, 0.2, 0.03], 8, flat=0.5)
+
+
+def earth(f, mat, seed):
+    """Potting soil: crumbs that stick together, with hairs of roots in them, and here and there what grew in it."""
+    kind = rooted(seed)
+    if kind == "carrot":
+        with f.frame(move(0, 0, -0.1), scale(0.84)):
+            z = np.linspace(-1.35, 0.75, 14)
+            r = np.interp(z, (-1.35, -0.9, 0.2, 0.62, 0.75), (0.03, 0.2, 0.46, 0.5, 0.3)) - 0.025 * (np.arange(14) % 3 == 1)
+            f.lathe("carrot", [*zip(r, z), (0.05, 0.76)], 14, crease=70)
+            leaves(f, 0.74, 0.8)
+    elif kind:
+        mat = "beet" if kind == "beet" else "turnip"
+        z = np.linspace(-1.2, 0.72, 13)
+        r = np.interp(z, (-1.2, -0.85, -0.6, -0.2, 0.2, 0.55, 0.72), (0.02, 0.08, 0.42, 0.78, 0.8, 0.5, 0.16))
+        f.lathe(mat, [*zip(r, z), (0.04, 0.73)], 16, crease=70)
+        if kind == "turnip":
+            f.lathe("beet", [(a + 0.012, b) for a, b in zip(r[9:], z[9:])], 16, crease=70)
+        leaves(f, 0.7, 0.5)
+    else:
+        f.add(mat, *clod(seed, 0.13), True)
+        grains(f, "crumb", seed, 5, 0.1, 0.13)
+        if seed % 3 == 0:  # a hair of a root
+            rng = np.random.default_rng(seed)
+            a, b = rng.uniform(0, TAU), rng.uniform(-0.3, 0.9)
+            on = lambda da, db, out: v(math.cos(a + da) * math.cos(b + db), math.sin(a + da) * math.cos(b + db), math.sin(b + db)) * out
+            f.tube("root", curve([on(-0.5, -0.1, 0.95), on(-0.2, 0.12, 1.2), on(0.15, -0.05, 1.18), on(0.5, 0.2, 1.3), on(0.62, 0.5, 1.42)], 14),
+                   [0.09, 0.075, 0.05, 0.02], 7)
+
+
+def trowel(f):
+    """A gardener's trowel on the wrist: x runs to the point, z is the side it carries on. The blade is a hollow leaf, on a swan neck."""
+    n, m, long, thick = 18, 12, 1.42, 0.032
+    u = np.linspace(0, 1, n)
+    wide = 0.46 * np.interp(u, (0, 0.05, 0.16, 0.34, 0.6, 0.82, 0.95, 1), (0.28, 0.66, 0.94, 1.0, 0.84, 0.5, 0.18, 0.01))
+    w = np.linspace(-1, 1, m)
+    x, y = np.repeat(0.1 + u * long, m), (wide[:, None] * w).ravel()
+    z = 0.85 * y**2 + 0.06 * x**2 - 0.08
+    top, low = np.column_stack([x, y, z + thick]), np.column_stack([x, y, z - thick])
+    k = n * m
+    tris, smooth = [], []
+    for i in range(n - 1):
+        for j in range(m - 1):
+            a = i * m + j
+            tris += [(a, a + m, a + 1), (a + 1, a + m, a + m + 1), (a + k, a + k + 1, a + k + m), (a + k + 1, a + k + m + 1, a + k + m)]
+            smooth += [1] * 4
+    edge = [*range(m), *(i * m + m - 1 for i in range(1, n)), *((n - 1) * m + j for j in range(m - 2, -1, -1)), *(i * m for i in range(n - 2, 0, -1))]
+    b, q = 2 * k, len(edge)
+    for i in range(q):
+        j = (i + 1) % q
+        tris += [(b + i, b + j, b + q + i), (b + j, b + q + j, b + q + i)]
+        smooth += [0, 0]
+    f.add("steel", np.vstack([top, low, top[edge], low[edge]]), tris, np.array(smooth))
+    # The rib of the blade, which goes up into the neck
+    f.tube("steel", curve([(0.62, 0, -0.06), (0.25, 0, -0.04), (0.06, 0, 0.06), (-0.04, 0, 0.17), (-0.16, 0, 0.16)], 16),
+           [0.02, 0.06, 0.085, 0.09, 0.09], 12)
+    with f.frame(aim((-0.44, 0, 0.13), (1, 0, 0.05))):
+        f.lathe("handle", [(0.1, -0.06), (0.17, 0.0), (0.19, 0.08), (0.14, 0.2), (0.12, 0.24)], 18, crease=60)
+        f.lathe("gilt", [(0.12, 0.22), (0.145, 0.23), (0.125, 0.34), (0.08, 0.35)], 16, crease=60)
+
+
+def pot(f):
+    """A flowerpot, turned over, for a hat: its rim is the brim, and out of the hole a bean has come up. The candle stands on the rim."""
+    f.lathe("clay", [(0.64, -0.08), (0.9, -0.08), (0.925, -0.04), (0.9, 0.2), (0.86, 0.22), (0.72, 0.21)], 36, crease=50)
+    f.lathe("clay", [(0.74, 0.2), (0.56, 0.86), (0.52, 0.9), (0.12, 0.9), (0.1, 0.84)], 34, crease=50)
+    f.lathe("band", [(0.735, 0.25), (0.712, 0.33)], 34, crease=80)
+    f.ball("tallow", (-0.7, 0, 0.22), (0.17, 0.17, 0.05), 14)
+    with f.frame(move(-0.7, 0, 0.2)):
+        candle(f, 0.44, 0.09)
+        f.tube("tallow", [(-0.085, -0.03, 0.42), (-0.095, -0.035, 0.28), (-0.095, -0.03, 0.18)], [0.025, 0.03, 0.035], 8)
+    f.tube("green", curve([(0.02, 0, 0.8), (0.0, 0, 1.0), (0.07, 0, 1.2), (0.02, -0.02, 1.36)], 14), [0.055, 0.045, 0.04], 10)
+    for s, tilt in ((-1, 24), (1, 34)):
+        with f.frame(move(0.02, -0.02, 1.34), turn("z", 8 if s > 0 else 172), turn("y", -tilt)):
+            u = np.linspace(0, 1, 9)
+            wide = 0.2 * np.sin(math.pi * u ** 0.8) ** 0.8
+            f.add("leaf", *blade_of(u * 0.62, wide), True)
+
+
+def blade_of(x, wide):
+    """A leaf that is folded a little along its middle, seen from both sides."""
+    n = len(x)
+    rows = [[(a, s * w, 0.35 * w + 0.12 * a * a) if s else (a, 0, 0.12 * a * a) for a, w in zip(x, wide)] for s in (-1, 0, 1)]
+    pts = np.array([q for row in rows for q in row])
+    tris = [t for r in (0, 1) for i in range(n - 1) for t in ((r * n + i, r * n + i + 1, r * n + n + i),
+                                                              (r * n + i + 1, r * n + n + i + 1, r * n + n + i))]
+    return np.vstack([pts, pts - (0, 0, 0.02)]), tris + [(a + 3 * n, c + 3 * n, b + 3 * n) for a, b, c in tris]
+
+
+HEAPS["earth"] = ([(142, 92, 66), (126, 80, 58), (160, 108, 78), (116, 72, 54), (136, 86, 62)], (44, 22, 18), (92, 56, 44), 0.2)
+FOES["mole_earth"] = {
+    **entry("earth", earth, trowel), "make": functools.partial(mole, earth, trowel, HAT=pot),
+    "room": (112, 20, 12),
+    "stuffs": {
+        **stuffs("earth"),
+        "crumb": stuff((206, 158, 116), (60, 32, 22), 1.0, 0.0, 0.0),
+        "root": stuff((246, 222, 178), (96, 66, 40), 1.0, 0.0, 0.7),
+        "carrot": stuff((255, 146, 52), (120, 44, 6), 1.0, 0.2, 0.9),
+        "beet": stuff((196, 62, 122), (70, 8, 40), 1.0, 0.25, 0.9),
+        "turnip": stuff((255, 246, 230), (110, 80, 80), 0.7, 0.15, 0.9),
+        "green": stuff((124, 200, 84), (24, 66, 24), 1.0, 0.0, 0.8),
+        "leaf": stuff((140, 216, 96), (24, 66, 24), 1.0, 0.0, 0.9),
+        "handle": stuff((214, 58, 50), (76, 10, 14), 1.0, 0.3),
+        "steel": stuff((206, 222, 240), (38, 46, 70), 1.0, 0.4),
+        "clay": stuff((232, 126, 78), (92, 36, 16), 1.0, 0.4),
+        "band": stuff((255, 246, 226), (110, 80, 60), 0.7, 0.0, 0.6),
+        "fur": stuff((222, 180, 132), (82, 50, 28), 1.0, 0.5),
+        "fur2": stuff((248, 214, 170), (100, 66, 42), 1.0, 0.35),
+        "tweed": stuff((92, 146, 190), (14, 38, 66), 1.0, 0.5),
+        "tweed2": stuff((66, 112, 154), (12, 30, 54), 1.0, 0.45),
+        "lake": stuff((118, 176, 84), (24, 60, 20), 1.0, 0.4),
+        "trousers": stuff((92, 146, 190), (14, 38, 66), 1.0, 0.5),
+    }}

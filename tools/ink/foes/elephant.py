@@ -7,13 +7,16 @@ the other end of the beam hang the links, the crosshead and the piston rod. Only
 
 from __future__ import annotations
 
+import functools
 import math
+import types
 
 import numpy as np
 
 from bestiary import UPRIGHT
 from clock import at, bent, turned
-from kit import TAU, Foe, aim, curve, frames, move, scale, stuff, turn, unit, v
+from drain import mix
+from kit import TAU, Foe, aim, apply, curve, frames, keys, move, scale, stuff, turn, unit, v
 from steam import drift, facing, wisp
 from still import play
 
@@ -32,6 +35,9 @@ LINK = 0.44
 CYLINDER = TRUNNION[0] + HIND * 0.99
 HIPS = ((-0.66, -0.76), (-0.66, 0.76), (1.38, -0.74), (1.38, 0.74))  # near fore, far fore, near hind, far hind
 HIP, UPPER, LOWER = 1.56, 0.74, 0.665  # height of the hips, and the two drums of a column
+PIVOT = (1.6, 0, 1.3)  # what it rears about
+SINK, SKULL, HANG = 0.0, 1.12, (-0.18, 0, -0.74)  # all of the body higher, how large the head is, and where it hangs on the end of the beam
+TRUNK, FAT = 1.0, 1.0  # how long and how thick the trunk is
 
 PUFFS = 5
 
@@ -56,6 +62,7 @@ REST = dict(
     lip=0.0,
     tail=(4.0, 0.0),
     tear=0.2,  # 0..1 on its way from the eye to the floor
+    gulp=(0.0, 0.0),  # a bulge in the trunk: where, and how large
     puffs=(),
 )
 
@@ -80,10 +87,10 @@ def slope(p):
 def bones(p):
     """The frames of the body, of the beam and of the head."""
     x, y, z = p["body"]
-    pivot = (1.6, 0, 1.3)
-    body = move(x, y, z) @ move(*pivot) @ turn("z", p["twist"]) @ turn("y", p["pitch"]) @ move(*(-q for q in pivot))
+    pivot = PIVOT
+    body = move(x, y, z + SINK) @ move(*pivot) @ turn("z", p["twist"]) @ turn("y", p["pitch"]) @ move(*(-q for q in pivot))
     beam = body @ move(*TRUNNION) @ turn("y", slope(p))
-    head = beam @ move(-FORE, 0, 0) @ turn("y", p["nod"]) @ turn("z", p["look"]) @ move(-0.18, 0, -0.74) @ scale(1.12)
+    head = beam @ move(-FORE, 0, 0) @ turn("y", p["nod"]) @ turn("z", p["look"]) @ move(*HANG) @ scale(SKULL)
     return body, beam, head
 
 
@@ -110,7 +117,7 @@ def nuts(f, mat, r, z, n, size=0.05, start=0.0):
             f.lathe(mat, [(size, 0), (size, size * 0.8), (size * 0.4, size * 1.3), (0.01, size * 1.3)], 8, crease=30)
 
 
-def column(f, hip, foot, tip, body, heading):
+def column(f, hip, foot, tip, body, heading, cuff=None):
     """A leg: a capital, two fluted drums with a ring where they meet, and a flanged foot whose nuts are its toenails."""
     # A knee that has no room above the floor gives to the side
     for t in np.linspace(0, 3, 61):
@@ -130,6 +137,8 @@ def column(f, hip, foot, tip, body, heading):
             a = math.radians(180 + (i - 2) * 37 + 14)
             with f.frame(aim((math.cos(a) * 0.45, math.sin(a) * 0.45, 0.07), (math.cos(a), math.sin(a), 0.25))):
                 f.ball("ivory", (0, 0, 0), (0.1, 0.1, 0.075), 14)
+        if cuff:
+            cuff(f)
 
 
 def boiler(f):
@@ -268,7 +277,7 @@ def eye(f, p, s, lid):
            [0.04, 0.08, 0.075, 0.03], 12)
 
 
-def head(f, p):
+def head(f, p, tusks=None):
     """Two domes, two cheeks, and a gland between the eyes that the trunk hangs from."""
     f.ball("hide", (0, 0, 0), (0.6, 0.56, 0.62), 36)
     for s in (-1, 1):
@@ -284,7 +293,9 @@ def head(f, p):
     for s, lid in zip((-1, 1), p["lids"]):
         eye(f, p, s, lid)
     # Tusks, sawn off and capped, as they do it to those that work
-    for s in (-1, 1):
+    if tusks:
+        tusks(f, p)
+    for s in () if tusks else (-1, 1):
         way = curve([(-0.34, s * 0.32, -0.44), (-0.66, s * 0.42, -0.72), (-1.0, s * 0.47, -0.76), (-1.24, s * 0.45, -0.6)], 18)
         f.tube("ivory", way, [0.13, 0.125, 0.1, 0.085], 18)
         d = unit(way[-1] - way[-3])
@@ -299,12 +310,16 @@ RINGS = 17
 
 
 def thick(u):
-    return 0.33 - 0.2 * u**0.8
+    return (0.33 - 0.2 * u**0.8) * FAT
+
+
+def gulped(p, u):
+    return 1 + p["gulp"][1] * math.exp(-(((u - p["gulp"][0]) / 0.13) ** 2))
 
 
 def trunk_way(p, root, n=68):
     """Where the trunk goes from `root` on: by the angles of the pose, but not through the floor."""
-    way, step = [np.array(root)], p["long"] / n
+    way, step = [np.array(root)], p["long"] * TRUNK / n
     a = np.interp(np.linspace(0, 1, 7 * 12), np.linspace(0, 1, 7), p["trunk"])
     a = np.radians(np.convolve(np.pad(a, 8, mode="edge"), np.ones(17) / 17, "valid"))  # no corners
     for i in range(n):
@@ -330,8 +345,9 @@ def rings(f, p, root):
     for i in range(RINGS):
         a, b = i / RINGS, (i + 1.28) / RINGS
         k = min(int((a + b) / 2 * n), n)
-        h, r, r1 = (b - a) * REST["long"], thick(a), thick(min(b, 1))
-        with f.frame(m[k], scale(1, 1, p["long"] / REST["long"]), move(0, 0, -h / 2)):
+        h, r, r1 = (b - a) * REST["long"] * TRUNK, thick(a), thick(min(b, 1))
+        g = gulped(p, a)
+        with f.frame(m[k], scale(g, g, p["long"] / REST["long"]), move(0, 0, -h / 2)):
             f.lathe("hide", [(r * 0.8, 0), (r * 1.0, 0.03), (r * 1.04, h * 0.3), (r1 * 1.0, h * 0.86), (r1 * 0.8, h * 0.92)], 26, crease=50)
     with f.frame(m[-1], move(0, 0, -0.05)):
         r = thick(1.0)
@@ -369,14 +385,22 @@ def tear(f, p, there):
         f.lathe("oil", [(0.05, -1.0), (0.6, -0.8), (0.95, -0.3), (0.95, 0.1), (0.6, 0.7), (0.25, 1.3), (0.02, 1.9)], 16, crease=80)
 
 
-def elephant(**change):
+def flywheels(f, p, deg):
+    """The ears, in the frame of their shaft."""
+    for k in (1, -1):
+        ear(f, deg, k)
+
+
+def elephant(tusks=None, coat=None, cuff=None, nose=rings, ears=flywheels, rods=(-1, 1), **change):
+    """`tusks` are other ones, in the frame of the head, `nose` builds the trunk, `cuff` goes around every foot, and `coat` is what hangs on
+    the body, the beam and the head. `ears` builds the flywheels, and `rods` are the sides that have a connecting rod."""
     p = {**REST, **change}
     f = Foe()
     body, beam, skull = bones(p)
     heading = turn("z", p["twist"])[:3, :3]
     s = slope(p)
     for (x, y), (fx, fy, fz, tip) in zip(HIPS, p["feet"]):
-        column(f, at(body, x, y, HIP), v(x + fx, y + fy, fz), tip, body, heading)
+        column(f, at(body, x, y, HIP), v(x + fx, y + fy, fz), tip, body, heading, cuff)
     with f.frame(body):
         boiler(f)
         engine(f, p, s)
@@ -385,23 +409,22 @@ def elephant(**change):
             f.rod("brass", SHAFT + v(0, y - 0.12, 0), SHAFT + v(0, y + 0.12, 0), 0.2, segs=22)
         deg = p["crank"] if p["spin"] is None else p["spin"]
         with f.frame(move(*SHAFT), UPRIGHT):
-            for k in (1, -1):
-                ear(f, deg, k)
+            ears(f, p, deg)
     with f.frame(beam):
         rocker(f)
     a = math.radians(p["crank"])
-    for k, sway in zip((-1, 1), p["sway"]):
+    for k, sway in zip(rods, p["sway"]):
         top = at(beam, -WRIST, k * (OUT + 0.26), 0)
         low = at(body, *(SHAFT + v(math.cos(a) * CRANK, k * (OUT + 0.26), math.sin(a) * CRANK)))
         if p["broken"] > 0:
             low = top + turn("y", sway)[:3, :3] @ v(0, 0, -ROD)
         pitman(f, top, low)
     with f.frame(skull):
-        head(f, p)
+        head(f, p, tusks)
         with f.frame(aim(ROOT - OUTWARD * 0.02, OUTWARD, up=(0, 1, 0))):
             f.lathe("brass", [(0.28, -0.05), (0.385, -0.04), (0.385, 0.04), (0.34, 0.07), (0.28, 0.07)], 30)
             nuts(f, "steel", 0.345, 0.045, 10, 0.034)
-    way = rings(f, p, at(skull, *ROOT))
+    way = nose(f, p, at(skull, *ROOT))
     tail(f, p, at(body, MID + LONG * 0.99, -0.42, 2.5), heading)
     tear(f, p, skull)
     # Steam comes from the gland of the piston, from the trunk, or from where the trunk lands
@@ -411,6 +434,8 @@ def elephant(**change):
         q, age, size, right, up, lean = now[i] if i < len(now) and now[i][2] > 0 else (places["gland"], 0.0, 0.0, 0, 0, 0)
         far = 1 - (1 - age) ** 1.7
         wisp(f, SHEET, drift(SHEET, q, right * far, up * far) + SHEET[:3, 2] * 0.3, size, age, seed=i, lean=lean)
+    if coat:
+        coat(f, p, body, beam, skull)
     return f
 
 
@@ -535,6 +560,514 @@ def fall(i):
                        puff(i, 9, 15, "trunk", 0.4, 0.5, 0.7, 45)))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The ice machine: a mammoth
+# ---------------------------------------------------------------------------------------------------------------------
+def lock(f, mat, a, b, r, out=(0, 0, 0), segs=8):
+    """A lock of fur that is stiff with frost, or an icicle, from `a` to its point `b`, bowed `out` on the way."""
+    a, b = v(*a), v(*b)
+    way = curve([a, a + (b - a) * 0.45 + v(*out), b], 9)
+    f.tube(mat, way, [r * 0.7, r, r * 0.86, r * 0.5, 0.012], segs)
+
+
+def ice_tusks(f, p):
+    """Two great icicles that curl. When it falls they melt: `whole` is what is left of them."""
+    n = 26
+    for s in (-1, 1):
+        way = curve([(-0.32, s * 0.32, -0.42), (-0.62, s * 0.5, -0.86), (-1.12, s * 0.7, -1.02), (-1.62, s * 0.72, -0.78), (-1.86, s * 0.56, -0.3), (-1.8, s * 0.36, 0.08)], 60)
+        u = np.linspace(0, p["whole"], n)
+        way = np.stack([np.interp(u, np.linspace(0, 1, 60), way[:, k]) for k in range(3)], 1)
+        r = 0.17 * (1 - u) ** 0.55 * (1 + 0.09 * np.sin(u * 42)) + 0.012
+        # They lie on the floor when the head sinks, instead of going through it
+        on = apply(f.at, way)
+        on[:, 2] = np.maximum(on[:, 2], r + 0.08)
+        way = apply(np.linalg.inv(f.at), on)
+        f.tube("ice", way, list(r), 16)
+        turned(f, "brass", way[1], way[1] + unit(way[2] - way[0]) * 0.2, [(0.15, 0), (0.2, 0.2), (0.2, 0.8), (0.15, 1)], 20)
+
+
+def coil(f, p, root):
+    """The trunk: the standing coil of the machine, copper pipe that is thick and white with frost wherever it faces the air."""
+    way = trunk_way(p, root)
+    n, turns = len(way) - 1, 15
+    m = frames(way)
+    f.tube("hide2", way[::2], [thick(u) * 0.62 for u in np.linspace(0, 1, 18)], 16)
+    for i in range(turns):
+        u = (i + 0.5) / turns
+        k = min(int(u * n), n)
+        r = thick(u) * 1.02
+        fat = min(p["long"] / turns * 0.6, r * 0.5)
+        a = np.linspace(0, TAU, 25)
+        lump = fat * (1 + 0.16 * np.sin(a * 3 + i * 2.1))
+        with f.frame(m[k], turn("z", 137 * i), turn("y", 7)):
+            f.tube("frost", np.column_stack([np.cos(a) * (r - fat * 0.7), np.sin(a) * (r - fat * 0.7), a * 0]), list(lump), 10, up=(0, 0, 1), caps=False)
+    with f.frame(m[-1], move(0, 0, -0.05)):
+        r = thick(1.0)
+        f.lathe("brass", [(r * 0.9, 0), (r * 1.3, 0.02), (r * 1.3, 0.1), (r * 1.05, 0.13), (r * 1.05, 0.2), (r * 1.35, 0.3), (r * 0.95, 0.3),
+                          (r * 0.8, 0.22)], 24)
+        f.lathe("hole", [(r * 0.85, 0.24), (0.03, 0.24)], 20)
+    return way
+
+
+def snow_cuff(f):
+    """Fur around a foot, in the frame of its sole."""
+    for i in range(13):
+        a = i / 13 * TAU + 0.1
+        c, d = math.cos(a), math.sin(a)
+        lock(f, ("fur", "frost")[i % 2], (0.33 * c, 0.33 * d, 0.5), (0.53 * c, 0.53 * d, 0.1 + 0.05 * (i % 3)), 0.11, (0.07 * c, 0.07 * d, 0.03))
+
+
+def belly_at(z):
+    """How far out the boiler is at a height."""
+    return float(np.interp(z, (1.36, 1.66, 2.0, 2.36, 2.72, 2.98, 3.14), (0.95, 1.2, 1.17, 1.14, 1.02, 0.78, 0.44)))
+
+
+def on_boiler(a, z, out=0.0):
+    r = belly_at(z) + out
+    a = math.radians(a)
+    return v(MID + math.cos(a) * r * LONG / WIDE, math.sin(a) * r, z)
+
+
+def coils(f):
+    """The pipe the cold runs through, to and fro over the flank, white with frost but for its bends."""
+    runs, way = (2.6, 2.34, 2.08, 1.82), []
+    for k, z in enumerate(runs):
+        a = np.linspace(-104, -30, 10)[::1 if k % 2 else -1]
+        way += [on_boiler(q, z, 0.13) for q in a]
+        if k < 3:
+            way.append(on_boiler(a[-1] + (5 if k % 2 == 0 else -5) * (-1 if k % 2 == 0 else -1), z - 0.13, 0.13))
+    f.tube("copper", curve(way, 170), 0.066, 12)
+    for k, z in enumerate(runs):
+        a = np.linspace(-97, -37, 15)
+        u = np.arange(15)
+        r = 0.105 + 0.022 * np.sin(u * 2.3 + k * 1.7)
+        r[0] = r[-1] = 0.07
+        f.tube("frost", [on_boiler(q, z, 0.13) for q in a], list(r), 12)
+    for i, q in enumerate(np.linspace(-94, -40, 8)):
+        top = on_boiler(q, 1.78, 0.14)
+        lock(f, "ice", top, top - v(0, 0, (0.3, 0.2, 0.36, 0.24)[i % 4]), 0.05)
+    f.tube("copper", curve([on_boiler(-30, 2.6, 0.13), (1.86, -0.62, 2.86), (1.62, -0.52, 3.1), (1.5, -0.46, 3.3)], 20), 0.066, 12)
+
+
+def hangs(m, top, low, floor=0.05):
+    """Where a lock ends that hangs from `top` in the frame `m`: on the floor it is pushed up and out."""
+    z0, z1 = (m @ v(*top, 1))[2], (m @ v(*low, 1))[2]
+    if z1 >= floor:
+        return low
+    k = max(z0 - floor, 0.03) / max(z0 - z1, 1e-6)
+    out = unit(v(top[0] - MID, top[1], 0)) * (1 - k) * 0.4
+    return top + (low - top) * k + out
+
+
+def rime(f, p, body, beam, skull):
+    """Snow on its back, frosted coils on its flank, long fur under the belly, a mop on its head and icicles along the beam."""
+    with f.frame(body):
+        # Snow lies on the shoulders and comes down in points
+        way = curve([(belly_at(z) + 0.07, 0, z) for z in (2.72, 2.86, 2.98, 3.08, 3.16)] + [(0.2, 0, 3.26)], 14)
+        with f.frame(move(MID, 0, 0), scale(LONG / WIDE, 1, 1)):
+            f.lathe("frost", [(r, z) for r, _, z in way], 48, crease=170)
+        for i in range(34):
+            a = i / 34 * 360
+            top = on_boiler(a, 2.8, 0.03)
+            low = on_boiler(a, 2.8 - (0.3, 0.52, 0.36, 0.62, 0.42)[i % 5] * 0.9, 0.09)
+            lock(f, "frost", top, low, 0.13, (0.05 * math.cos(math.radians(a)), 0.05 * math.sin(math.radians(a)), 0))
+        coils(f)
+        # The skirt of fur
+        for row, (n, z, long, out) in enumerate(((34, 1.56, 0.74, 0.02), (30, 1.62, 0.5, 0.09))):
+            for i in range(n):
+                a = (i + 0.5 * row) / n * 360
+                c, d = math.cos(math.radians(a)), math.sin(math.radians(a))
+                top = on_boiler(a, z, out)
+                low = top + v(0.05 * c + 0.06, 0.05 * d, -long * (1.0, 0.8, 1.1, 0.88)[(i * 3 + row) % 4])
+                lock(f, ("fur2", "fur", "frost")[(i + row) % 3 if row else (i % 2)], top, hangs(body, top, low), 0.13, (0.06 * c, 0.06 * d, 0))
+    with f.frame(beam):
+        for i, x in enumerate((-1.62, -1.08, -0.9, -0.42, -0.2, 0.3, 0.8, 0.96)):
+            d = 0.13 + 0.2 * (1 - (x / (FORE if x < 0 else HIND)) ** 2)
+            lock(f, "ice", (x, -0.12, -d), (x, -0.12, -d - (0.3, 0.2, 0.34, 0.24)[i % 4]), 0.05)
+        # Snow on the beam
+        x = np.linspace(-1.7, 0.95, 16)
+        q = np.where(x < 0, x / FORE, x / HIND)
+        f.ribbon("frost", np.column_stack([x, x * 0, 0.13 + 0.2 * (1 - q**2) + 0.07]), 0.3 + 0.07 * np.sin(np.arange(16) * 2.2), 0.09)
+    with f.frame(skull):
+        # The mop: locks from the crown over the brow and down the sides
+        for i, (a, long, high) in enumerate(((180, 0.5, 0.3), (150, 0.56, 0.26), (210, 0.56, 0.26), (120, 0.62, 0.16), (240, 0.62, 0.16), (90, 0.6, 0.1), (270, 0.6, 0.1),
+                                             (165, 0.34, 0.42), (195, 0.34, 0.42), (60, 0.5, 0.12), (300, 0.5, 0.12), (20, 0.5, 0.2), (-20, 0.5, 0.2), (135, 0.4, 0.4), (225, 0.4, 0.4))):
+            c, d = math.cos(math.radians(a)), math.sin(math.radians(a))
+            root = v(-0.08 + 0.1 * c, 0.12 * d, 0.84)
+            lock(f, ("frost", "fur", "frost", "fur2")[i % 4], root, root + v(long * c, long * d * 0.95, -0.1 - 0.42 * abs(d) * long), 0.13, (0.1 * c, 0.1 * d, high))
+        for s in (-1, 1):  # and a beard on the cheeks
+            for i in range(4):
+                a = v(-0.02 + 0.13 * i, s * (0.5 - 0.02 * i), -0.36 + 0.03 * i)
+                lock(f, ("fur", "frost")[i % 2], a, a + v(0.05, s * 0.06, -0.5 + 0.07 * i), 0.1, (0, s * 0.06, 0))
+    # Ice shoots up out of the floor where the trunk has landed, and on toward the hero
+    for i, (x, y, tall, lean) in enumerate(((-4.25, 1.3, 1.2, -16), (-4.02, 0.95, 0.92, -12), (-3.85, 0.66, 0.66, -8), (-3.55, 0.8, 0.5, 4), (-3.3, 0.5, 0.36, 12))):
+        k = p["shards"]
+        with f.frame(move(x, y, -0.02) if k > 0 else move(-0.6, 0, 1), turn("y", lean), scale(max(min(k * 1.4, 1.0), NONE), max(min(k * 1.4, 1.0), NONE), max(k, NONE))):
+            f.lathe("ice", [(0.17, 0), (0.19, tall * 0.2), (0.12, tall * 0.62), (0.012, tall)], 6, smooth=False)
+    # What melts in the end
+    with f.frame(move(-1.5, 0.5, -0.03 if p["melt"] else 1), scale(1.95, 1.1, 1), scale(max(p["melt"], NONE), max(p["melt"], NONE), 1 if p["melt"] else NONE)):
+        f.lathe("melt", [(1.0, 0.0), (0.98, 0.04), (0.5, 0.045), (0.02, 0.045)], 36)
+
+
+COLD = dict(whole=1.0, shards=0.0, melt=0.0)
+
+
+def cold(clip, **more):
+    """A clip of the elephant with what only the mammoth has."""
+    return lambda i: {**COLD, **clip(i), **keys(i, more)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The feed pump: a calf with one cylinder and one wheel. The functions from here to `grown` are only good at its sizes
+# ---------------------------------------------------------------------------------------------------------------------
+def one_ear(f, p, deg):
+    """Its only flywheel. When it falls that comes off and rolls away: `off` says how far it is on its way, where it is, and how it leans."""
+    go, x, y, z, way, lean = p["off"]
+    there = move(x, y, z) @ turn("z", way) @ turn("x", 90 - lean)
+    with f.frame(np.linalg.inv(f.at), mix(f.at @ move(0, 0, OUT), there, go), move(0, 0, -OUT)):
+        ear(f, deg, 1)
+
+
+def bare(f, p):
+    """No tusks yet."""
+
+
+def fuzz(f, p, body, beam, skull):
+    """A tuft of lubricator wicks on its crown, a plate with its number, and the water it squirts."""
+    with f.frame(skull):
+        for i, (x, y, dx, dy, z) in enumerate(
+            ((0.02, -0.05, -0.34, -0.16, 0.34), (0.1, 0.06, -0.1, 0.2, 0.44), (0.18, -0.02, 0.22, -0.1, 0.4), (0.0, 0.08, -0.42, 0.14, 0.2))
+        ):
+            f.tube(
+                "wick",
+                curve(
+                    [
+                        (x, y, 0.72),
+                        (x + dx * 0.2, y + dy * 0.2, 0.86 + z * 0.4),
+                        (x + dx, y + dy, 0.8 + z),
+                        (x + dx * 1.5, y + dy * 1.4, 0.7 + z * 0.9),
+                    ],
+                    12,
+                ),
+                [0.05, 0.055, 0.045, 0.014],
+                8,
+            )
+        with f.frame(move(0.08, 0.02, 0.7)):
+            f.lathe("brass", [(0.05, 0), (0.17, 0.0), (0.17, 0.09), (0.12, 0.13), (0.12, 0.2), (0.05, 0.2)], 20)
+    far, back, much = p["jet"]
+    on = much > 0
+    way = trunk_way(p, at(skull, *ROOT)) if on else np.zeros((2, 3))
+    side, up = -SHEET[:3, 0], SHEET[:3, 1]
+    d = way[-1] - way[-4] if on else side
+    rise = float(np.clip((d @ up) / max(d @ side, 1e-6), -0.6, 0.8)) if on else 0.0
+    start = way[-1] + SHEET[:3, 2] * 0.1 if on else v(0, 0, 1)
+    go = lambda q: start + side * JET * q + up * (rise * JET * q - 0.5 * q * q - p["spent"] * q)
+    with f.frame(np.eye(4) if on else move(0, 0, 1) @ scale(NONE)):
+        q = np.linspace(back, max(far, back + 0.02), 25)
+        path = np.array([go(w) for w in q])
+        u = np.linspace(0, 1, 25)
+        r = (
+            (0.1 + 0.2 * q)
+            * (1 + 0.13 * np.sin(q * 23))
+            * np.minimum(1, (u + 0.02) * (12 if back <= 0 else 3))
+            * np.sqrt(np.clip((1.04 - u) * 6, 0, 1))
+            * max(much, 0.1)
+        )
+        f.tube("water", path, list(np.maximum(r, 0.004)), 18)
+        for k, (a, q0, q1) in enumerate(((0.5, 0.05, 0.8), (-0.3, 0.2, 0.95), (0.1, 0.4, 0.9))):
+            t = np.linspace(q0, q1, 12)
+            pts = [
+                path[0] * 0 + np.array([np.interp(w, u, path[:, j]) for j in range(3)]) + (up * a + SHEET[:3, 2] * 0.85) * np.interp(w, u, r) * 1.02
+                for w in t
+            ]
+            f.tube("foam", pts, list(0.045 * np.sin(np.linspace(0.1, 3.0, 12)) * max(much, 0.1)), 8)
+        # Where it bursts
+        rng = np.random.default_rng(5)
+        for k in range(16):
+            a, b = rng.uniform(-2.2, 2.2), rng.uniform(0.15, 0.75)
+            size = rng.uniform(0.15, 0.32) * much * min(max(far - 0.5, 0) * 2 + 0.15, 1)
+            here = path[-1] + (up * math.sin(a) - side * (math.cos(a) * 0.7 - 0.25)) * b * min(max(far - 0.4, 0) * 1.6, 1) - side * 0.1
+            f.ball("foam" if k % 3 else "water", here, max(size, NONE), 12)
+
+
+JET = 1.06  # how far it squirts
+
+
+def calf_idle(i):
+    """The same stroke as its mother's, but it looks about with wide eyes, and it does not weep."""
+    p = idle(i)
+    w = i / 24 * TAU
+    return {
+        **p,
+        "gaze": keys(i, {"g": [(0, (0.25, 0.1)), (7, (0.25, 0.1)), (9, (-0.55, 0.25)), (15, (-0.55, 0.25)), (17, (0.25, 0.1)), (24, (0.25, 0.1))]})[
+            "g"
+        ],
+        "look": REST["look"] + 2.5 * math.sin(w - 0.9) + 2.5 * math.sin(0.9),
+        "tear": 0.0,
+    }
+
+
+def calf_hit(i):
+    return {**hit(i), "tear": 0.0}
+
+
+def calf_strike(i):
+    """It draws the water in: a bulge goes up the trunk, it swings back on its hind legs, and then lets fly."""
+    c = START["crank"]
+    still = (0.0, 0.0, 0.0, 0.0)
+    suck = dict(
+        body=(0.1, 0.0, -0.1),
+        pitch=-3.0,
+        crank=c + 45,
+        nod=-4.0,
+        lids=(0.36, 0.32),
+        gaze=(0.3, -0.2),
+        aside=16.0,
+        tail=(-8.0, -8.0),
+        trunk=(24.0, 0.0, -20.0, -20.0, 10.0, 70.0, 110.0),
+        long=2.8,
+    )
+    rear = dict(
+        body=(0.0, 0.0, -0.05),
+        pitch=14.0,
+        crank=c - 95,
+        nod=10.0,
+        lids=(-0.05, -0.05),
+        gaze=(0.4, 0.2),
+        lip=20.0,
+        aside=22.0,
+        tail=(-10.0, -14.0),
+        trunk=(84.0, 122.0, 170.0, 204.0, 196.0, 150.0, 110.0),
+        long=2.5,
+        feet=((-0.12, 0.0, 0.4, 24.0), (-0.04, 0.04, 0.28, 18.0), still, still),
+    )
+    aim_ = dict(
+        body=(-0.12, 0.03, -0.03),
+        pitch=6.0,
+        twist=-3.0,
+        crank=c - 20,
+        nod=2.0,
+        lids=(0.1, 0.1),
+        gaze=(0.4, 0.1),
+        lip=16.0,
+        aside=30.0,
+        trunk=(92.0, 124.0, 140.0, 132.0, 118.0, 100.0, 92.0),
+        long=2.6,
+        feet=((-0.34, 0.06, 0.2, 10.0), (-0.28, 0.08, 0.12, 6.0), still, still),
+    )
+    spray = dict(
+        body=(-0.08, 0.05, -0.06),
+        pitch=-1.0,
+        twist=-5.0,
+        crank=c + 60,
+        nod=3.0,
+        lids=(0.14, 0.12),
+        gaze=(0.4, 0.0),
+        lip=20.0,
+        aside=36.0,
+        tail=(-20.0, -16.0),
+        trunk=(84.0, 114.0, 134.0, 128.0, 112.0, 100.0, 96.0),
+        long=2.0,
+        feet=((-0.36, 0.08, 0.0, 0.0), (-0.32, 0.1, 0.0, 0.0), still, still),
+    )
+    hold = {
+        **spray,
+        "body": (0.02, 0.04, -0.05),
+        "pitch": 1.0,
+        "crank": c + 84,
+        "trunk": (86.0, 120.0, 142.0, 134.0, 116.0, 100.0, 94.0),
+        "long": 1.95,
+        "lids": (0.3, 0.26),
+    }
+    done = dict(
+        body=(-0.12, 0.03, -0.03),
+        pitch=0.0,
+        twist=-2.0,
+        crank=c + 40,
+        nod=4.0,
+        lids=(0.0, 0.0),
+        aside=20.0,
+        long=2.9,
+        tail=(8.0, 6.0),
+        trunk=(56.0, 50.0, 40.0, 30.0, 40.0, 70.0, 100.0),
+        feet=((-0.18, 0.05, 0.08, 6.0), (-0.16, 0.05, 0.0, 0.0), still, still),
+    )
+    p = play(
+        i,
+        START,
+        [(0, {}), (3, suck), (5, rear), (6, aim_), (7, spray), (9, hold), (11, done), (13, {})],
+        puffs=(START["puffs"][0], puff(i, 3, 9, "gland", 0.36, 0.0, 0.5, 60)),
+    )
+    p["gulp"] = {1: (0.95, 0.3), 2: (0.7, 0.42), 3: (0.42, 0.5), 4: (0.16, 0.6), 5: (0.1, 0.7), 6: (0.55, 0.6), 7: (0.98, 0.3), 8: (0.98, 0.16)}.get(
+        i, (0.0, 0.0)
+    )
+    p["jet"] = {6: (0.22, 0.0, 0.8), 7: (1.0, 0.0, 1.0), 8: (1.0, 0.0, 0.95), 9: (1.0, 0.34, 0.8), 10: (0.86, 0.6, 0.45)}.get(i, (0.0, 0.0, 0.0))
+    p["spent"] = {9: 0.3, 10: 0.55}.get(i, 0.0)
+    return {**p, "tear": 0.0}
+
+
+def calf_fall(i):
+    """Its wheel comes off and rolls away. It sits down with a bump, looks after it, and lies down on its belly."""
+    c = START["crank"]
+    still = (0.0, 0.0, 0.0, 0.0)
+    jolt = dict(
+        body=(0.06, 0.0, -0.02),
+        pitch=4.0,
+        nod=14.0,
+        crank=c + 30,
+        lids=(-0.1, -0.1),
+        gaze=(0.0, 0.3),
+        lip=16.0,
+        trunk=(66.0, 50.0, 20.0, 0.0, 14.0, 80.0, 120.0),
+    )
+    slack = dict(
+        body=(0.02, 0.0, -0.06),
+        pitch=2.0,
+        nod=-4.0,
+        crank=c + 60,
+        broken=1.0,
+        beam=-10.0,
+        sway=(12.0, 12.0),
+        lids=(0.0, 0.0),
+        look=24.0,
+        gaze=(0.6, -0.2),
+        trunk=(30.0, 10.0, -6.0, 0.0, 30.0, 90.0, 110.0),
+    )
+    out = ((-0.24, -0.06, 0.0, 0.0), (-0.2, 0.08, 0.0, 0.0), (-0.34, -0.3, 0.0, 0.0), (-0.3, 0.3, 0.0, 0.0))
+    sit = dict(
+        body=(-0.3, 0.0, -0.42),
+        pitch=21.0,
+        twist=4.0,
+        nod=-2.0,
+        crank=c + 60,
+        broken=1.0,
+        beam=-16.0,
+        sway=(-14.0, -12.0),
+        lids=(-0.05, -0.05),
+        look=26.0,
+        gaze=(0.7, -0.4),
+        lip=12.0,
+        aside=26.0,
+        trunk=(40.0, 20.0, 4.0, 6.0, 40.0, 88.0, 104.0),
+        feet=out,
+        tail=(-6.0, -10.0),
+    )
+    watch = {**sit, "body": (-0.3, 0.0, -0.38), "beam": -13.0, "sway": (6.0, 5.0), "lids": (0.1, 0.1), "gaze": (0.8, -0.6)}
+    flat = ((-0.52, -0.16, 0.0, 0.0), (-0.5, 0.2, 0.0, 0.0), (0.12, -0.36, 0.0, 0.0), (0.1, 0.4, 0.0, 0.0))
+    lie = dict(
+        body=(-0.12, 0.0, -0.28),
+        pitch=-6.0,
+        twist=8.0,
+        nod=23.0,
+        crank=c + 60,
+        broken=1.0,
+        beam=-19.0,
+        sway=(0.0, 0.0),
+        lids=(0.5, 0.44),
+        look=16.0,
+        gaze=(0.4, -0.7),
+        lip=8.0,
+        aside=40.0,
+        bend=46.0,
+        long=2.9,
+        trunk=(56.0, 66.0, 84.0, 90.0, 90.0, 92.0, 98.0),
+        feet=flat,
+        tail=(0.0, 0.0),
+    )
+    asleep = {**lie, "body": (-0.12, 0.0, -0.28), "beam": -20.0, "nod": 24.0, "lids": (0.86, 0.86), "lip": 4.0}
+    p = play(
+        i,
+        START,
+        [(0, {}), (1, jolt), (3, slack), (5, sit), (6, watch), (9, watch), (12, lie), (14, asleep), (15, asleep)],
+        puffs=(START["puffs"][0], puff(i, 0.5, 8, "gland", 0.5, 0.0, 0.6, 60), puff(i, 11, 15, "trunk", 0.3, -0.4, 0.4, 135)),
+    )
+    # The wheel drops, rolls on a little and back, and goes down ringing like a coin
+    t = keys(
+        i,
+        {
+            "x": [(2, -0.2), (4, 0.4), (6, 0.66), (8, 0.5), (10, 0.36), (15, 0.34)],
+            "lean": [(2, 0.0), (5, 6.0), (8, 26.0), (10, 74.0), (11, 60.0), (12, 88.0), (13, 80.0), (14, 90.0), (15, 90.0)],
+            "go": [(1, 0.0), (3, 1.0), (15, 1.0)],
+        },
+    )
+    lean = math.radians(t["lean"])
+    q = SHEET[:3, 0] * t["x"]
+    hop = {3: 0.5, 4: 0.0, 5: 0.22, 6: 0.0}.get(i, 0.0)
+    p["off"] = (t["go"], q[0] - 1.25, q[1] - 1.68, EAR * math.cos(lean) + 0.27 * math.sin(lean) + 0.09 + hop, -36.0, t["lean"])
+    p["spin"] = c + 15 * min(i, 2) - math.degrees((t["x"] + 0.2) / EAR) * (1 if i > 2 else 0)
+    return {**p, "tear": 0.0}
+
+
+def grown(**sizes):
+    """Every function of this file once more, for a creature of other sizes: they find these instead of the constants above."""
+    there = {**globals(), **sizes}
+    for name, fn in list(there.items()):
+        if isinstance(fn, types.FunctionType) and fn.__module__ == __name__:
+            there[name] = types.FunctionType(fn.__code__, there, name, fn.__defaults__, fn.__closure__)
+    there["LIES"] = there["tip"](there["REST"])[0]
+    there["START"] = {**there["REST"], **there["idle"](0)}
+    return there
+
+
+CALF = grown(
+    MID=0.2,
+    LONG=1.25,
+    TRUNNION=v(0.2, 0, 4.16),
+    SHAFT=v(-1.0, 0, 2.72),
+    EAR=1.2,
+    FORE=1.75,
+    WRIST=1.2,
+    HIND=0.95,
+    CYLINDER=0.2 + 0.95 * 0.99,
+    HIPS=((-0.5, -0.74), (-0.5, 0.74), (0.85, -0.72), (0.85, 0.72)),
+    UPPER=0.42,
+    LOWER=0.365,
+    PIVOT=(1.0, 0, 1.0),
+    SINK=-0.62,
+    SKULL=1.5,
+    HANG=(-0.2, 0, -0.98),
+    TRUNK=0.7,
+    FAT=1.28,
+    REST={**REST, "lids": (0.08, 0.03), "gaze": (0.25, 0.1), "tear": 0.0, "off": (0.0,) * 6, "jet": (0.0, 0.0, 0.0), "spent": 0.0},
+)
+CALF["START"] = {**CALF["START"], **CALF["calf_idle"](0)}
+
+
+def calf(**change):
+    return CALF["elephant"](tusks=CALF["bare"], coat=CALF["fuzz"], nose=CALF["rings"], ears=CALF["one_ear"], rods=(-1,), **change)
+
+
+FEED = {
+    "hide": stuff((240, 156, 112), (92, 36, 22), 1.0, 0.4),
+    "hide2": stuff((186, 88, 64), (74, 24, 16), 1.0, 0.48),
+    "lid": stuff((250, 178, 134), (92, 36, 22), 1.0, 0.28),
+    "web": stuff((250, 196, 150), (92, 36, 22), 1.0, 0.2),
+    "flute": stuff((160, 76, 56), (74, 24, 16), 1.0, 0.0, 0.5),
+    "rim": stuff((96, 190, 146), (14, 52, 44), 1.0, 0.36),
+    "ear": stuff((188, 232, 190), (24, 70, 54), 1.0, 0.28),
+    "iris": stuff((70, 132, 110), (16, 50, 40), 1.0, 0.0, 0.8, True),
+    "mahogany": stuff((82, 166, 126), (14, 48, 42), 1.0, 0.4),
+    "lath": stuff((24, 70, 58), (12, 44, 38), 1.0, 0.0, 0.5),
+    "wick": stuff((255, 226, 160), (96, 60, 20), 1.0, 0.2, 0.8),
+    "water": stuff((132, 196, 220), (18, 60, 88), 1.0, 0.25, 0.8),
+    "foam": stuff((236, 248, 252), (54, 92, 112), 0.7, 0.0, 0.7),
+}
+ICE = {
+    "hide": stuff((122, 196, 214), (16, 56, 80), 1.0, 0.4),
+    "hide2": stuff((66, 132, 164), (12, 38, 62), 1.0, 0.5),
+    "lid": stuff((158, 216, 228), (16, 56, 80), 1.0, 0.3),
+    "web": stuff((176, 220, 230), (16, 56, 80), 1.0, 0.2),
+    "flute": stuff((62, 124, 154), (16, 56, 80), 1.0, 0.0, 0.5),
+    "rim": stuff((104, 112, 152), (18, 20, 40), 1.0, 0.42),
+    "ear": stuff((154, 164, 200), (22, 26, 50), 1.0, 0.34),
+    "iris": stuff((132, 66, 36), (50, 22, 12), 1.0, 0.0, 0.8, True),
+    "oil": stuff((196, 236, 255), (30, 86, 130), 1.0, 0.0, 0.9, True),
+    "ice": stuff((186, 230, 255), (24, 82, 132), 1.0, 0.16, 0.9),
+    "frost": stuff((226, 241, 255), (60, 92, 140), 1.0, 0.12, 0.8),
+    "fur": stuff((186, 214, 242), (48, 78, 126), 1.0, 0.2, 0.8),
+    "fur2": stuff((146, 182, 224), (34, 56, 98), 1.0, 0.3, 0.8),
+    "melt": stuff((150, 206, 240), (24, 72, 116), 1.0, 0.1, 0.8),
+}
 STUFFS = {
     "hide": stuff((170, 178, 200), (36, 36, 60), 1.0, 0.42),
     "hide2": stuff((110, 116, 146), (24, 24, 44), 1.0, 0.5),
@@ -551,5 +1084,24 @@ STUFFS = {
     "oil": stuff((255, 196, 70), (112, 62, 6), 1.0, 0.0, 0.9, True),
 }
 FOES = {
+    "elephant_feed": dict(
+        make=calf,
+        clips=dict(idle=CALF["calf_idle"], hit=CALF["calf_hit"], strike=CALF["calf_strike"], fall=CALF["calf_fall"]),
+        room=(162, 96, 32),
+        stuffs={**STUFFS, **FEED},
+        **VIEW,
+    ),
     "elephant": dict(make=elephant, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(104, 51, 12), stuffs=STUFFS, **VIEW),
+    "elephant_ice": dict(
+        make=functools.partial(elephant, tusks=ice_tusks, coat=rime, cuff=snow_cuff, nose=coil),
+        room=(104, 51, 12),
+        stuffs={**STUFFS, **ICE},
+        clips=dict(
+            idle=cold(idle),
+            hit=cold(hit),
+            strike=cold(strike, shards=[(0, 0), (6, 0), (7, 0.8), (8, 1), (10, 0.9), (12, 0), (13, 0)]),
+            fall=cold(fall, whole=[(0, 1), (1, 1), (4, 0.56), (6, 0.36), (12, 0.24), (15, 0.24)], melt=[(0, 0), (3, 0), (15, 1)]),
+        ),
+        **VIEW,
+    ),
 }

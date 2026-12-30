@@ -209,17 +209,18 @@ def dripping(f, face, t):
         f.lathe("oil", [(0.01, -0.09), (0.055, -0.07), (0.08, -0.02), (0.06, 0.05), (0.025, 0.12), (0.005, 0.17)], 16, crease=80)
 
 
-def wheel(arm, eye, **pose):
+def wheel(arm, eye, way=limb, extra=None, **pose):
+    """`way` finds the joints of a leg for `arm`; `extra(f, p, face)` adds what belongs to none of them."""
     p = {**REST, **pose}
     if p["sink"] > 0:
         # Lowered until its lowest point is on the floor
         x, y, z = p["hub"]
-        low = built(arm, eye, {**p, "hub": (x, y, 0.0)}).mesh()[0][:, 2].min()
+        low = built(arm, eye, way, None, {**p, "hub": (x, y, 0.0)}).mesh()[0][:, 2].min()
         p["hub"] = (x, y, z + (-low - z) * p["sink"])
-    return built(arm, eye, p)
+    return built(arm, eye, way, extra, p)
 
 
-def built(arm, eye, p):
+def built(arm, eye, way, extra, p):
     f = Foe()
     right, high = p["nose"]
     face = move(*p["hub"]) @ turn("z", right) @ turn("x", -high) @ UPRIGHT
@@ -228,7 +229,9 @@ def built(arm, eye, p):
         bolts(f, p)
         eye(f, p)
         for k in range(6):
-            arm(f, *limb(p, k, face))
+            arm(f, *way(p, k, face))
+    if extra:
+        extra(f, p, face)
     ghost(f, p, face)
     dripping(f, face, p["drop"])
     for i in range(3):
@@ -323,6 +326,203 @@ def fall(i):
                dust=((-3.3, (i - 9) / 5, 0.48), (2.1, (i - 9) / 5, 0.48), (0.0, (i - 9) / 5, 0.4)) if i > 9 else ())
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The bottling wheel: bottles for legs, and it stands on their corks
+# ---------------------------------------------------------------------------------------------------------------------
+BAR, BOTTLE, CORK = 0.62, 1.86, 0.15  # hip to clip; clip to the middle of the cork's round end; and how round that is
+IN = (0.0, 0.0, 0.0)  # a cork: how far it is out of the neck, 0..1 it hangs down on its twine, how much froth comes after it
+
+
+def peg(p, k, face):
+    """As `limb`, for a leg that ends in a stiff bottle: hip, clip, cork and the side it bends to."""
+    b = p["spin"] + 60.0 * k - p["lag"]
+    hip = way_of(p["spin"] + 60.0 * k) * HIP
+    near = max(0.0, math.cos(math.radians(b - 180))) ** 6
+    r, e = p["reach"] + 0.8 + p["kick"] * near, math.radians(p["up"] * (0.55 + 0.45 * math.sin(math.radians(b))))
+    tip = way_of(b) * r * math.cos(e) + v(0, 0, 1) * r * math.sin(e)
+    fore, floor = way_of(b - 90) + v(0, 0, 0.12), np.linalg.inv(face)
+    q = at(face, *tip)
+    if q[2] < CORK and abs(p["nose"][1]) < 12:
+        tip = at(floor, q[0], q[1], CORK)
+    on, x, lift, _ = p["feet"][k]
+    tip = tip + (at(floor, x, 0, CORK + lift) - tip) * on
+    knee, tip = bent(hip, tip, BAR, BOTTLE, fore)
+    return hip, knee, tip, way_of(b - 90)
+
+
+def bottle_arm(f, hip, knee, tip, side):
+    n = np.linalg.norm(knee - hip)
+    with member(f, aim(hip, knee - hip, up=side)):
+        f.lathe("hubiron", [(0.02, -0.2), (0.3, -0.2), (0.3, 0.02), (0.02, 0.02)], 22)
+        f.lathe("red", [(0.05, 0.02), (0.24, 0.02), (0.2, 0.12), (0.13, 0.2), (0.12, n - 0.1), (0.05, n - 0.1)], 22, crease=50)
+        f.ball("brass", (0, 0, n), 0.2, 20)
+    with member(f, aim(knee, tip - knee, up=side)):
+        # The clip that holds it by the foot
+        f.lathe("brass", [(0.1, 0.06), (0.3, 0.08), (0.45, 0.14), (0.46, 0.3), (0.42, 0.3), (0.4, 0.24)], 30, crease=34)
+        glass = [(0.42, 0.9), (0.405, 1.0), (0.33, 1.14), (0.22, 1.27), (0.165, 1.38), (0.145, 1.5), (0.14, 1.62)]
+        f.lathe("bottle", [(0.1, 0.18), (0.4, 0.2), (0.42, 0.28), *glass, (0.1, 1.62)], 30, crease=60)
+        f.lathe("label", [(0.424, 0.43), (0.432, 0.43), (0.432, 0.86), (0.424, 0.86)], 30)
+        for z in (0.45, 0.79):
+            f.lathe("red", [(0.434, z), (0.438, z), (0.438, z + 0.045), (0.434, z + 0.045)], 30)
+        with f.frame(move(0, -0.43, 0.645), UPRIGHT):
+            f.plate("red", [(-0.15, 0), (0, -0.13), (0.15, 0), (0, 0.13)], 0.05)
+        f.lathe("bottle", [(0.1, 1.55), (0.19, 1.55), (0.205, 1.6), (0.19, 1.67), (0.1, 1.67)], 22, crease=50)
+        f.lathe("hole", [(0.13, 1.675), (0.01, 1.675)], 16)
+        # Where the light lies on the glass
+        w = v(0.5, -0.88, 0)
+        f.tube("gleam", curve([w * (r + 0.004) + v(0, 0, z) for r, z in glass[:4]], 10), [0.012, 0.04, 0.045, 0.03, 0.01], 8)
+
+
+def star_eye(f, p):
+    """The star wheel that holds the bottles apart, the eye, and the tap that is its nose."""
+    a = np.radians(np.arange(0, 360, 5.0))
+    r = 0.86 + 0.2 * -np.cos(a * 6)
+    with f.turning("z", p["spin"]), f.frame(move(0, 0, 0.32)):
+        f.plate("brass", np.stack([r * np.cos(a), r * np.sin(a)], 1), 0.1)
+    for k in range(6):
+        with f.passing(turn("z", p["spin"] + 60.0 * k + 30), move(0.86, 0, 0.37)):
+            f.lathe("steel", [(0.02, 0.0), (0.08, 0.0), (0.08, 0.06), (0.05, 0.08), (0.02, 0.08)], 6, False)
+    oil_cup(f, p)
+    x, y = p["look"]
+    with f.frame(move(0, 0, 0.36), turn("y", x), turn("x", -y)):
+        f.lathe("iris", [(0.285, 0.36), (0.28, 0.4), (0.15, 0.468), (0.13, 0.462)], 28, crease=80)
+    with f.frame(move(0, -0.52, 0.5)):
+        f.rod("brass", (0, 0, 0), (0, 0, 0.34), 0.1)
+        f.tube("brass", curve([(0, 0.02, 0.3), (0, -0.02, 0.42), (0, -0.12, 0.47), (0, -0.26, 0.47)], 12), [0.1, 0.105, 0.1, 0.12], 16)
+        f.rod("brass", (0, 0, 0.34), (0, 0.16, 0.34), 0.05)
+        f.rod("red", (-0.2, 0.18, 0.34), (0.2, 0.18, 0.34), 0.055)
+
+
+def corks(f, p, face):
+    """The corks are tied down with twine, so whatever pops comes back. They are apart from the bottles, since they fly on their own."""
+    for k in range(6):
+        far, hang, froth = p.get("pop", {}).get(k, IN)
+        _, knee, tip, side = peg(p, k, face)
+        knee, tip, side = at(face, *knee), at(face, *tip), face[:3, :3] @ side
+        u = unit(tip - knee)
+        mouth = tip - u * 0.19
+        out = unit(v(u[0], u[1], 0.0) + v(0, -0.02, 0)) * 0.45
+        end = tip + u * far * (1 - hang) + (out * min(1.0, hang * 2) + v(0, 0, -1.25) * hang) * (hang > 0)
+        if hang:
+            end[1:] = max(end[1], -0.5), max(end[2], CORK)
+        lies = unit(u * (1 - hang) + v(0, 0, -1) * hang + v(0.02, 0, 0))
+        with member(f, aim(end, lies, up=side)):
+            f.lathe("cork", [(0.02, -0.34), (0.125, -0.34), (0.13, -0.2), (0.12, -0.17), (0.165, -0.13), (0.17, 0.0), (0.14, 0.09), (0.08, 0.145),
+                (0.01, 0.15)],
+                    20, crease=60)
+            f.lathe("twine", [(0.1, -0.165), (0.135, -0.165), (0.14, -0.14), (0.1, -0.14)], 16)
+        shown = far + hang > 0.02
+        a, b = mouth - u * 0.1, end - lies * 0.3
+        d = np.linalg.norm(b - a)
+        sag = curve([a, a + u * 0.3 * d ** 0.5, b] if hang else [a, (a + b) / 2 + v(0, 0, -0.06 * d), b], 12)
+        f.tube("twine", sag if shown else a + (sag - a) * 1e-3, 0.03 if shown else 1e-4, 8)
+        gush(f, mouth, u, froth, k)
+
+
+def gush(f, a, u, long, seed):
+    """Froth that shoots out of a neck and falls over."""
+    rng = np.random.default_rng(seed + 5)
+    shown = long > 0.03
+    s = np.linspace(0, 1, 18)
+    path = a + np.outer(s * long, u) + np.outer((s * long) ** 2, v(0, 0, -0.16))
+    r = (0.1 + 0.2 * np.sin(np.pi * np.minimum(s * 0.62, 1)) + 0.045 * np.sin(s * 17 + seed)) * min(1.0, 0.45 + long / 3)
+    f.tube("foam", path if shown else np.outer(s, u) * 1e-3 + a, r if shown else 1e-4, 16)
+    for i in range(7):
+        x = (0.35, 0.6, 0.8, 0.95, 1.05, 1.0, 1.22)[i]
+        q = a + u * x * long + v(0, 0, -0.16) * (x * long) ** 2 + unit(rng.normal(size=3)) * (0.13 + 0.2 * x) * min(1, long)
+        f.ball("foam", q if shown else a, (0.17, 0.2, 0.24, 0.26, 0.2, 0.16, 0.1)[i] * min(1.0, 0.45 + long / 3) if shown else 1e-4, 14)
+
+
+def bottle_hit(i):
+    q = (0, 0.2, 0.5, 0.5, 0.25, 0.08, 0, 0)[i]
+    return {**hit(i), "pop": {k: (q, 0, 1.3 * q) for k in (0, 2)}}
+
+
+def bottle_strike(i):
+    """The leg that comes past the hero shoots, and then the next one."""
+    # Its last frame looks like the first one of the idle, but for the order of the legs
+    p = strike(i) if i < 13 else START
+    x, y, z = p["hub"]
+    far = (0.1, 0.88, 0.65, 0.35, 0.05)  # from the frame before the shot on
+    pop = {k: (far[i - n] * q, 0, 0.75 * far[i - n] * q * (i > n)) for k, n, q in ((1, 6, 1.0), (0, 8, 0.8)) if 0 <= i - n < 5}
+    # Bottles are longer than boots
+    return {**p, "hub": (x + (0, 0, 0, 0, 0, 0.1, 0.4, 0.75, 0.75, 0.75, 0.4, 0.1, 0, 0)[i], y, z), "pop": pop}
+
+
+def bottle_fall(i):
+    """Flat on its back it has been shaken enough: all six go off and froth over, and the corks hang from their necks."""
+    out = {}
+    for k in range(6):
+        t = i - 10 - k % 2 * 0.5
+        out[k] = tuple(float(np.interp(t, *q)) for q in (((0, 1, 2, 3), (0, 0.4, 1.3, 1.2)), ((2, 4.2), (0, 1)), ((0, 1, 2, 3, 5), (0, 0.35, 1.0,
+            0.7, 0.32))))
+    p = fall(i)
+    x, y, z = p["hub"]
+    # Farther back than with boots, and to the left, or the necks would hang over the edges
+    right, back = float(np.interp(i, (1, 2, 6, 9), (0, -0.17, -0.2, -0.42))), float(np.interp(i, (1, 3), (0, 1.6)))
+    return {**p, "hub": (x + right, y + back, z), "pop": out}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The wheel of the pattern maker: all of it wood, with its cogs still on, and it runs in clogs
+# ---------------------------------------------------------------------------------------------------------------------
+def clog(f):
+    """A clog that stands where the boot would stand."""
+    f.tube("clog", curve([(0.47, 0, 0.3), (0.3, 0, 0.285), (0.05, 0, 0.3), (-0.3, 0, 0.27), (-0.62, 0, 0.235), (-0.86, 0, 0.29), (-1.02, 0, 0.47)],
+                         26),
+           [0.13, 0.28, 0.3, 0.265, 0.215, 0.13, 0.03], 22, flat=1.0, up=(0, 0, 1))
+    f.block("sole", (0.34, 0.44, 0.1), (0.27, 0, 0.05), 0.02)
+    f.block("sole", (0.42, 0.46, 0.09), (-0.36, 0, 0.045), 0.02)
+    with f.frame(move(0.14, 0, 0.5), turn("y", 8)):
+        f.lathe("sole", [(0.21, 0.02), (0.27, 0.0), (0.295, 0.05), (0.27, 0.1), (0.2, 0.1)], 24, crease=50)
+    # A band of paint over the instep
+    f.tube("red", curve([(-0.24, 0, 0.275), (-0.34, 0, 0.268)], 4), [0.284, 0.276], 22, up=(0, 0, 1), caps=False)
+    f.tube("wool", [(0.15, 0, 0.42), (0.15, 0, 0.6), (0.15, 0, 0.74)], [0.18, 0.18, 0.165], 20)
+
+
+def turned_arm(f, hip, knee, ankle, m, side, big=1.0):
+    """A spoke from the lathe, pegged at the knee, a green sock and a clog."""
+    n = np.linalg.norm(knee - hip)
+    with member(f, aim(hip, knee - hip, up=side)):
+        f.lathe("hubiron", [(0.02, -0.2), (0.3, -0.2), (0.3, 0.02), (0.02, 0.02)], 22)
+        f.lathe("spoke", [(0.05, 0.02), (0.25, 0.02), (0.25, 0.08), (0.16, 0.12), (0.15, 0.17), (0.21, 0.21), (0.23, 0.33), (0.19, 0.5),
+                          (0.13, 0.64), (0.18, 0.68),
+                          (0.18, 0.73), (0.12, 0.77), (0.12, n - 0.05), (0.05, n - 0.05)], 24, crease=40)
+    n = np.linalg.norm(ankle - knee)
+    with member(f, aim(knee, ankle - knee, up=side)):
+        with f.frame(turn("x", 90)):
+            f.lathe("hubiron", [(0.03, -0.2), (0.16, -0.2), (0.2, -0.13), (0.2, 0.13), (0.16, 0.2), (0.03, 0.2)], 22)
+            f.lathe("peg", [(0.02, -0.25), (0.08, -0.25), (0.08, 0.25), (0.02, 0.25)], 14)
+        z = np.linspace(0.13, n, 8)
+        r = np.interp(z, [0.13, 0.4, 0.75, n], [0.155, 0.215, 0.17, 0.15])
+        for i in range(7):
+            f.lathe(("wool", "wool2")[i % 2], [(r[i], z[i]), ((r[i] + r[i + 1]) / 2 + 0.014, (z[i] + z[i + 1]) / 2), (r[i + 1], z[i + 1])], 22,
+                    crease=80)
+        f.lathe("wool2", [(0.1, 0.1), (0.2, 0.11), (0.215, 0.15), (0.2, 0.19), (0.1, 0.2)], 22, crease=60)
+    with member(f, m @ move(*ANKLE) @ scale(big) @ move(*-ANKLE) @ scale(BOOT)):
+        clog(f)
+
+
+def cog_eye(f, p):
+    """The ring of the mortise wheel behind the legs, six felloes with three cogs in each, and the eye."""
+    r, back = 1.2, -0.27
+    for k in range(6):
+        with f.passing(turn("z", p["spin"] + 60.0 * k + 30)):
+            t = np.radians(np.linspace(-29.3, 29.3, 13))
+            ring = lambda q, a: [(q * math.cos(x), q * math.sin(x)) for x in a]
+            f.plate("felloe", ring(r, t) + ring(r - 0.27, t[::-1]), 0.3, back)
+            for a in (-20.0, 0.0, 20.0):
+                with f.frame(turn("z", a), move(r, 0, back)):
+                    f.plate("cog", [(-0.02, -0.135), (0.13, -0.13), (0.24, -0.1), (0.31, -0.045), (0.31, 0.045), (0.24, 0.1), (0.13, 0.13),
+                                    (-0.02, 0.135)], 0.24)
+                with f.frame(turn("z", a), move(r - 0.12, 0, back + 0.15)):
+                    f.lathe("peg", [(0.05, 0.0), (0.045, 0.03), (0.005, 0.035)], 10)
+    oil_cup(f, p)
+    x, y = p["look"]
+    with f.frame(move(0, 0, 0.36), turn("y", x), turn("x", -y)):
+        f.lathe("iris", [(0.285, 0.36), (0.28, 0.4), (0.15, 0.468), (0.13, 0.462)], 28, crease=80)
+
+
 STUFFS = dict(
     hubiron=stuff((116, 134, 172), (22, 26, 46), 1.0, 0.5),
     red=stuff((222, 74, 56), (78, 12, 14), 1.0, 0.42),
@@ -338,8 +538,47 @@ STUFFS = dict(
     glint=stuff((255, 252, 240), (255, 252, 240), 0.3, 0.0, 0.0, True),
     lid=stuff((214, 128, 58), (80, 34, 8), 1.0, 0.45),
 )
+BOTTLED = STUFFS | dict(
+    hubiron=stuff((74, 122, 104), (12, 36, 34), 1.0, 0.5),
+    bottle=stuff((92, 176, 92), (10, 50, 26), 1.0, 0.42),
+    gleam=stuff((214, 250, 190), (120, 190, 110), 0.8, 0.0, 0.0),
+    label=stuff((255, 240, 206), (104, 66, 34), 0.8, 0.12, 0.8),
+    cork=stuff((232, 178, 112), (92, 50, 20), 1.0, 0.35),
+    foam=stuff((255, 248, 226), (128, 96, 66), 0.6, 0.12, 0.8),
+    oil=stuff((255, 246, 224), (110, 78, 48), 0.8, 0.12, 0.9),
+    iris=stuff((248, 168, 44), (120, 56, 4), 1.0, 0.1, 0.8),
+    lid=stuff((226, 150, 58), (84, 40, 8), 1.0, 0.45),
+)
+
+def clog_strike(i):
+    """A clog is thicker than a boot, and at the kick its sole would lie on the edge of the sheet."""
+    p = strike(i)
+    x, y, z = p["hub"]
+    return {**p, "hub": (x + 0.12 * (i == 7), y, z)}
+
+
+TIMBER = STUFFS | dict(
+    hubiron=stuff((216, 146, 84), (76, 36, 14), 1.0, 0.55),
+    brass=stuff((240, 190, 104), (96, 54, 14), 1.0, 0.46),
+    steel=stuff((150, 90, 58), (54, 26, 14), 1.0, 0.5),
+    spoke=stuff((255, 216, 136), (100, 60, 20), 1.0, 0.42),
+    felloe=stuff((226, 166, 100), (82, 44, 18), 1.0, 0.55),
+    cog=stuff((255, 150, 92), (108, 34, 12), 1.0, 0.4),
+    peg=stuff((112, 64, 44), (40, 18, 12), 1.0, 0.4),
+    wool=stuff((255, 240, 206), (84, 74, 40), 0.8, 0.2, 0.8),
+    wool2=stuff((92, 168, 88), (16, 56, 26), 1.0, 0.35, 0.8),
+    clog=stuff((255, 222, 138), (104, 64, 18), 1.0, 0.4),
+    sole=stuff((196, 132, 78), (70, 36, 14), 1.0, 0.45),
+    oil=stuff((255, 246, 224), (110, 78, 48), 0.8, 0.12, 0.9),
+    iris=stuff((112, 186, 80), (20, 66, 20), 1.0, 0.1, 0.8),
+    lid=stuff((206, 128, 70), (74, 34, 12), 1.0, 0.5),
+)
 
 FOES = {
     "wheel": dict(make=functools.partial(wheel, cast_arm, oil_cup), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(96, 8, 44),
                   stuffs=STUFFS, **VIEW),
+    "wheel_bottle": dict(make=functools.partial(wheel, bottle_arm, star_eye, peg, corks),
+                         clips=dict(idle=idle, hit=bottle_hit, strike=bottle_strike, fall=bottle_fall), room=(96, 8, 44), stuffs=BOTTLED, **VIEW),
+    "wheel_wood": dict(make=functools.partial(wheel, turned_arm, cog_eye), clips=dict(idle=idle, hit=hit, strike=clog_strike, fall=fall),
+                       room=(96, 8, 44), stuffs=TIMBER, **VIEW),
 }

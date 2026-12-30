@@ -351,7 +351,7 @@ def lying(x, y, way):
     return m
 
 
-def head(f, p, skull, drum):
+def head(f, p, skull, drum, lie):
     with f.frame(skull):
         # The frame that carries the journals
         f.ball("casting", (0.3, 0, 0.05), (0.34, 0.5, 0.42), 20)
@@ -365,7 +365,7 @@ def head(f, p, skull, drum):
             f.tube("steel", curve([(-0.42, s * 0.08, 0.02), (-0.66, s * 0.13, 0.12), (-0.8, s * 0.2, 0.06), (-0.98, s * 0.27, -0.2)], 12),
                    [0.05, 0.045, 0.02], 8)
     for s, (go, x, y, way, _) in zip((-1, 1), p["eyes"]):
-        with f.frame(mix(drum_at(s, skull), move(0, 0, p["hop"]) @ lying(x, y, way), go)):
+        with f.frame(mix(drum_at(s, skull), move(0, 0, p["hop"]) @ lie(x, y, way), go)):
             drum(f, s, p, TOWARD + s * 6.0)
 
 
@@ -539,7 +539,8 @@ def wing_at(body, s, turned):
 # ---------------------------------------------------------------------------------------------------------------------
 # All of it
 # ---------------------------------------------------------------------------------------------------------------------
-def fly(drum, **change):
+def fly(drum, lie=lying, **change):
+    """`drum` builds an eye, `lie` says how one lies on the floor."""
     p = {**REST, **change}
     f = Foe()
     body = move(*p["at"]) @ turn("z", p["yaw"]) @ turn("y", p["pitch"]) @ turn("x", p["roll"])
@@ -550,7 +551,7 @@ def fly(drum, **change):
     fluff(f, p, body)
     for s, q, (go, x, y, z, a, b, c) in zip((-1, 1), p["wings"], p["blown"]):
         wing(f, s, mix(wing_at(body, s, q), move(x, y, z) @ turn("z", a) @ turn("y", b) @ turn("x", c), go))
-    head(f, p, skull, drum)
+    head(f, p, skull, drum, lie)
     sliver(f, p, skull)
     a, b = (foreleg(f, body, i, p) for i in (0, 1))
     at = ((a @ v(0.62, 0, 0.2, 1))[:3] + (b @ v(0.62, 0, 0.2, 1))[:3]) / 2
@@ -764,6 +765,136 @@ def fall(i):
     return pose
 
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The scutcher and the winnowing fan: the eyes are two fans in round housings
+# ---------------------------------------------------------------------------------------------------------------------
+CASE, BLADES = 0.87, 8  # how large a housing is; every BLADES-th of a turn the wheel looks the same
+SPLAY = {-1: -24, 1: 38}  # how far the stacks lean out
+
+
+# A blade of the wheel, swept back
+SICKLE = [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for r, a in
+          ((0.4, 0), (0.55, 7), (0.68, 18), (0.78, 33), (0.785, 45), (0.79, 57), (0.66, 40), (0.54, 30), (0.4, 24))]
+
+
+def disc(f, mat, at, r, z, dome=0.0):
+    """A round piece facing along z, `dome` higher in the middle than at its edge."""
+    t, steps = np.arange(32) / 32 * TAU, (0.0, 0.4, 0.75, 1.0)
+    pts = [(at[0] + r * k * math.cos(q), at[1] + r * k * math.sin(q), z + dome * (1 - k * k)) for k in steps for q in t]
+    f.add(mat, pts, [x for k in range(len(steps) - 1) for i in range(32) for j in ((i + 1) % 32,)
+                     for x in ((k * 32 + i, (k + 1) * 32 + i, k * 32 + j), (k * 32 + j, (k + 1) * 32 + i, (k + 1) * 32 + j))], True)
+
+
+def shutter(f, s, p):
+    """The lid of a fan: a tin plate that comes down in front of it, its lower edge beaded."""
+    n, rows, r = 33, 8, CASE + 0.03
+    u = np.linspace(-0.995, 0.995, n)
+    top = r * np.sqrt(1 - u * u)
+    low = r - 0.14 - (2 * r - 0.12) * np.clip(p["lids"] * (1 - p["brow"] * s * u), 0.0, 1.0)
+    low = np.clip(low, -top, top - 0.004)
+    grid = []
+    for q in np.linspace(0, 1, rows):
+        x, y = top + (low - top) * q, r * u
+        grid.append(np.stack([x, y, 0.36 + 0.17 * (1 - (x * x + y * y) / r**2)], 1))
+    f.add("shutter", np.vstack(grid), [t for i in range(rows - 1) for j in range(n - 1) for k in (i * n + j,)
+                                       for t in ((k, k + 1, k + n), (k + 1, k + n + 1, k + n))], True)
+    f.tube("brass", grid[-1] + v(0, 0, 0.02), 0.05, 10, up=(0, 0, 1))
+
+
+def housed(f, s, p, front):
+    """A fan in its housing. The wheel turns around what looks out of it: a pale disc on the hub, and the dark spot on that. The dust goes up
+    through a stack at the outer side. Here x is up, y to the left as seen, z toward the viewer."""
+    rolled = p["eyes"][(s + 1) // 2][4]
+    r = CASE
+    with f.frame(turn("z", front), move(0, -s * 0.05, 0), aim((0, 0, 0), (1, 0, 0))):
+        stack = f.at @ turn("z", SPLAY[s]) @ move(0, s * (r - 0.27), -0.14)
+        with f.frame(turn("z", rolled)):
+            f.lathe("housing", [(0.2, -0.5), (r - 0.16, -0.5), (r, -0.36), (r, 0.24)], 48)
+            f.lathe("maw", [(r - 0.07, 0.3), (r - 0.07, 0.02), (0.1, 0.0)], 48)
+            f.lathe("brass", [(r - 0.08, 0.2), (r + 0.05, 0.2), (r + 0.05, 0.34), (r - 0.08, 0.34), (r - 0.08, 0.2)], 48)
+            f.rivets("iron", [((r - 0.015) * math.cos(a), (r - 0.015) * math.sin(a), 0.34) for a in np.arange(12) / 12 * TAU + 0.13], 0.045)
+            with f.turning("z", -s * p["spin"]):
+                for k in range(BLADES):
+                    with f.frame(turn("z", k * 360 / BLADES)):
+                        f.plate("blade", SICKLE, 0.03, 0.16)
+            f.lathe("brass", [(0.3, 0.04), (0.6, 0.2), (0.6, 0.27), (0.5, 0.29)], 40)
+            disc(f, "lens", (0, 0), 0.56, 0.28, 0.05)
+            x, y = p["look"]
+            at = v(y * 0.7, -x * 0.014)
+            disc(f, "pupil", at, 0.34 * p["wide"], 0.34, 0.03)
+            back = turn("z", -rolled)[:2, :2]
+            disc(f, "glint", at + back @ v(0.15, 0.12) * p["wide"], 0.115, 0.38, 0.01)
+            shutter(f, s, p)
+    go, x, y, z, way, lean = p["stacks"][(s + 1) // 2]
+    with f.frame(np.linalg.inv(f.at), mix(stack, move(x, y, z) @ turn("z", way) @ turn("y", -lean), go)):
+        f.block("housing", (1.3, 0.5, 0.56), (0.62, 0, 0), bevel=0.03)
+        f.block("brass", (0.13, 0.64, 0.7), (1.28, 0, 0), bevel=0.03)
+        f.block("maw", (0.02, 0.44, 0.5), (1.355, 0, 0))
+
+
+def leaning(x, y, way):
+    """A fan on the floor stands on its rim, leaning back against the cotton, and faces `way`."""
+    return move(x, y, CASE + 0.05) @ turn("z", way) @ turn("y", -14)
+
+
+def fanned(**change):
+    return fly(housed, leaning, **{"stacks": ((0.0,) * 6,) * 2, **change})
+
+
+# Where the stacks end while it stands still
+MOUTHS = tuple((drum_at(s, head_at(START, move(*START["at"]) @ turn("z", START["yaw"]) @ turn("y", START["pitch"]))) @ turn("z", TOWARD + s * 6)
+                @ aim((0, 0, 0), (1, 0, 0)) @ turn("z", SPLAY[s]) @ v(1.45, s * (CASE - 0.3), -0.14, 1))[:3] for s in (-1, 1))
+
+
+def dust(i):
+    """Husks and dust that the fans throw out, in turn from the one stack and the other."""
+    out = []
+    for k in range(MOTES):
+        q = ((i - k * 4 + 2) % 24) / 15
+        at = MOUTHS[k % 2] + UP * (0.95 * q**0.7) + RIGHT * (0.45 * q * q + 0.06 * math.sin(k * 2.2))
+        out.append((*at.tolist(), 0.17 * min(q * 4 + 0.3, 1) * (1 - q) ** 0.7) if q < 1 else (0.0,) * 4)
+    return tuple(out)
+
+
+def airing(i):
+    return {**idle(i), "spin": i / 24 * 180, "motes": dust(i)}
+
+
+def fan_hit(i):
+    return {**hit(i), "spin": through([(0, 0.0), (7, 180.0)], i) % 180, "motes": dust(0)}
+
+
+def fan_strike(i):
+    pose = strike(i)
+    return {**pose, "spin": through([(0, 0.0), (4, 60.0), (9, 520.0), (13, 720.0)], i) % 360, "motes": dust(0) if i in (0, 13) else pose["motes"]}
+
+
+def fan_fall(i):
+    """The two fans drop off, roll apart on their rims and run down; then the lids sink."""
+    pose = fall(i)
+    off = through([(2, 0.0), (5, 1.0), (15, 1.0)], i)
+    t = through([(4, 0.0), (6, 0.32), (8, 0.62), (11, 0.95), (13, 1.04), (15, 1.0)], i)
+    eyes = []
+    for x0, x1, near, way, rest in ((0.55, 1.62, 0.9, 222.0, -9.0), (-1.3, -2.72, 0.5, 222.0, 12.0)):
+        at = RIGHT * (x0 + (x1 - x0) * t) + NEAR * v(1, 1, 0) * near
+        eyes.append((off, at[0], at[1], way, off * (rest - math.degrees((x1 - x0) * (t - 1) / (CASE + 0.05)))))
+    tired = through([(9, 0.0), (13, 0.5), (15, 0.46)], i)
+    down = through([(2, 0.0), (5, 1.0), (15, 1.0)], i)
+    jump = {3: 0.5, 4: 0.6, 5: 0.35, 6: 0.18}.get(i, 0.0)
+    stacks = []
+    # One of the stacks comes to stand on its end and gives a last puff, the other lies
+    for x, near, z, way, lean in ((-0.05, 0.75, 0.03, 40.0, 90.0), (-0.62, 1.35, 0.3, 158.0, 0.0)):
+        at = RIGHT * x + NEAR * v(1, 1, 0) * near
+        stacks.append((down, at[0], at[1], z + jump, way, lean + 50 * jump))
+    x, y, *_ = stacks[0][1:]
+    q = (i - 8.5) / 6
+    last = (x, y, 1.5 + 0.8 * q, 0.24 * min(q * 4, 1) * (1 - q) ** 0.6) if 0 < q < 1 else (0.0,) * 4
+    return {**pose, "eyes": tuple(eyes), "stacks": tuple(stacks), "lids": pose["lids"] if i < 9 else tired, "brow": 0.75 if i < 6 else -0.45,
+            "spin": through([(0, 0.0), (3, 90.0), (8, 230.0), (13, 300.0), (15, 304.0)], i),
+            "motes": dust(0) if i == 0 else (last, *pose["motes"][1:])}
+
+
 FOES = {
     "fly": dict(
         make=functools.partial(fly, clothed), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(122, 34, 26), **VIEW,
@@ -788,3 +919,21 @@ FOES = {
         },
     ),
 }
+FOES["fly_fan"] = dict(
+    FOES["fly"], make=fanned, room=(122, 34, 29), clips=dict(idle=airing, hit=fan_hit, strike=fan_strike, fall=fan_fall),
+    stuffs={
+        **FOES["fly"]["stuffs"],
+        # Cotton as it comes out of the bale, before anything has cleaned it; for the winnowing fan it is chaff
+        "cotton0": stuff((250, 226, 170), (84, 56, 30), 0.95, 0.0, 0.0),
+        "cotton1": stuff((226, 188, 128), (84, 56, 30), 1.0, 0.0, 0.0),
+        "cotton2": stuff((190, 146, 98), (84, 56, 30), 1.0, 0.0, 0.0),
+        "cotton3": stuff((150, 108, 82), (84, 56, 30), 1.0, 0.0, 0.0),
+        "housing": stuff((66, 148, 112), (12, 44, 40), 1.0, 0.5),
+        "blade": stuff((206, 218, 232), (30, 36, 58), 1.0, 0.0, 0.8, True),
+        "shutter": stuff((216, 92, 52), (80, 22, 10), 1.0, 0.4),
+        "silk": stuff((232, 214, 160), (90, 66, 30), 0.85, 0.1),
+        "mesh": stuff((170, 142, 88), (90, 66, 30), 1.0, 0.0, 0.0),
+        "hoop": stuff((92, 108, 120), (22, 26, 40), 1.0, 0.5),
+        "yarn": stuff((176, 84, 60), (66, 22, 14), 1.0, 0.4),
+    },
+)

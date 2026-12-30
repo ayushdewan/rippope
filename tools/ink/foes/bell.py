@@ -16,6 +16,7 @@ import numpy as np
 
 from clock import at
 from kit import LETTERS, TAU, Foe, about, curve, move, scale, stuff, turn, unit, v
+from steam import drift, facing, wisp
 from still import play
 
 VIEW = dict(yaw=30, raised=10)
@@ -208,16 +209,7 @@ def crack(f, p):
         for i in range(len(climb) - 1):
             plate([(left[i][0] - more, left[i][1]), (right[i][0] + more, right[i][1]), (right[i + 1][0] + more, right[i + 1][1] + more * 0.6),
                           (left[i + 1][0] - more, left[i + 1][1] + more * 0.6)], 0.03, out)
-    # The grin
-    n = 15
-    t = np.linspace(0, 1, n)
-    xs = 0.8 - 1.5 * t  # from the crack to the corner that is drawn up
-    mid = 0.94 - 0.2 * np.sin(np.pi * t * 0.86) + (0.3 + 0.16 * c) * t**2.2
-    half = (0.115 + 0.12 * g) * np.sin(np.pi * np.clip(0.1 + 0.9 * t, 0, 1)) ** 0.75 + 0.008
-    jag = np.where(np.arange(n) % 2, 1.0, -1.0) * 0.05 * np.sin(np.pi * t) ** 0.5
-    top, low = mid + half + jag * 0.8, mid - half + jag
-    strip(f, "edge", xs, low - 0.05, top + 0.05, 0.02)
-    black(f, functools.partial(strip, f), xs, low, top, 0.035)
+    grin(f, p)
     # And from its corner a hair of a crack runs on toward the crown
     s = p["split"]
     way = [(0.74, 0.95), (0.92, 1.12), (0.86, 1.36), (1.04, 1.6), (0.94, 1.88), (1.08, 2.24)]
@@ -227,6 +219,20 @@ def crack(f, p):
         b = a + (v(*way[i + 1]) - a) * max(k, 1e-3)
         w = max(0.055 * min(s * 2, 1.0) * (1 - 0.14 * i) * min(k * 4, 1.0), 1e-4)
         ink([(a[0] - w, a[1]), (a[0] + w, a[1]), (b[0] + w * 0.8, b[1]), (b[0] - w * 0.8, b[1])], 0.03, 0.035)
+
+
+def grin(f, p):
+    """The mouth, with teeth of torn bronze."""
+    g, c = p["grin"], p["curl"]
+    n = 15
+    t = np.linspace(0, 1, n)
+    xs = 0.8 - 1.5 * t  # from the crack to the corner that is drawn up
+    mid = 0.94 - 0.2 * np.sin(np.pi * t * 0.86) + (0.3 + 0.16 * c) * t**2.2
+    half = (0.115 + 0.12 * g) * np.sin(np.pi * np.clip(0.1 + 0.9 * t, 0, 1)) ** 0.75 + 0.008
+    jag = np.where(np.arange(n) % 2, 1.0, -1.0) * 0.05 * np.sin(np.pi * t) ** 0.5
+    top, low = mid + half + jag * 0.8, mid - half + jag
+    strip(f, "edge", xs, low - 0.05, top + 0.05, 0.02)
+    black(f, functools.partial(strip, f), xs, low, top, 0.035)
 
 
 def eyes(f, p):
@@ -281,20 +287,28 @@ def foot(f, rod=LONG):
 
 
 def bell(crown, skin, /, **pose):
-    p = {**REST, **pose}
     f = Foe()
+    hang(f, crown, skin, {**REST, **pose})
+    return f
+
+
+def face(f, p):
+    crack(f, p)
+    eyes(f, p)
+
+
+def hang(f, crown, skin, p, look=face):
+    """A bell with all that belongs to it."""
     b = bones(p)
     with f.frame(b["clapper"]), f.turning("z", 0, lit=move(-6, -6, 0)):  # or it would always stand in the shade of the hem
         foot(f, b["rod"])
     with f.frame(b["lip"]), f.shaped(ringing(p)):
         skin(f, p)
         with f.shaped(wrap), f.turning("z", 0):  # throws no shade, or the shade would stay on the bronze when the face moves
-            crack(f, p)
-            eyes(f, p)
+            look(f, p)
     with f.frame(b["crown"]):
         crown(f)
     sound(f, p, b["lip"])
-    return f
 
 
 def sound(f, p, lip):
@@ -453,7 +467,221 @@ STUFFS = dict(
     ruby=stuff((220, 44, 60), (80, 6, 20), 1.0, 0.2, 0.8),
 )
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The quarter bells: four small ones who never strike together
+# ---------------------------------------------------------------------------------------------------------------------
+RIGHT, NEAR = v(math.cos(math.radians(30)), -0.5, 0), v(-0.5, -math.cos(math.radians(30)),
+                                                        0)  # on the floor: to the right on the sheet, to the viewer
+
+
+def loop(f):
+    """What a small bell is hung by."""
+    f.lathe("gilt", [(0.05, 0), (0.5, 0), (0.54, 0.06), (0.5, 0.14), (0.36, 0.2), (0.2, 0.34), (0.05, 0.36)], 28, crease=30)
+    with f.frame(move(0, 0, 0.66), turn("z", 60), turn("x", 90)):
+        f.ring("gilt", 0.36, 0.105, segs=28, thin=12)
+    f.ball("gilt", (0, 0, 1.13), 0.12, 14)
+
+
+def quarter(metal, band, trim, mark, f, p):
+    """The skin of a small bell: smooth, a colored band round the shoulder, and its number in large figures."""
+    f.lathe(metal, SIDE, 44, crease=50)
+    f.lathe("maw", [(1.6, 0.0), (1.45, 0.02), (1.36, 0.3), (1.2, 0.62), (1.05, 1.0), (0.95, 1.6), (0.85, 2.2), (0.6, 2.6), (0.05, 2.74)], 36)
+    f.lathe(band, [(float(radius(z)) + out, z) for z, out in ((2.08, 0.0), (2.09, 0.03), (2.3, 0.03), (2.5, 0.03), (2.51, 0.0))], 44)
+    for z, wide, out in ((0.22, 0.17, 0.075), (2.05, 0.1, 0.06), (2.55, 0.1, 0.06)):
+        hoop(f, trim, z, wide, out)
+    with f.shaped(wrap):
+        inscribe(f, trim, mark, 0.62, 1.62, 0.56, 0.035, 0.2, 0.34)
+
+
+def cheeky(f, p):
+    """The face of a small one: larger eyes, and a mouth that is not cracked."""
+    with f.frame(move(0.05, 0.9, 0), scale(1.12, 1.12, 1), move(0, -0.98, 0)):
+        grin(f, p)
+    with f.frame(move(0, 1.56, 0), scale(1.3, 1.3, 1), move(0, -1.5, 0)):
+        eyes(f, p)
+
+
+# To the right on the sheet, toward the viewer, how large, how far it is turned; crown and skin; and what its face adds to that of the big one
+GANG = (
+    ((-1.85, 0.5, 0.55, 0.0), loop, functools.partial(quarter, "brass2", "ruby", "bronze", "I"),
+     dict(brow=(12.0, 24.0), lids=(0.0, -0.1), grin=0.35, curl=0.5)),
+    ((-0.62, -0.9, 0.7, 0.0), canons, functools.partial(quarter, "verdigris", "plum", "gilt", "II"),
+     dict(brow=(-26.0, 22.0), lids=(-0.3, 0.12), grin=0.0, curl=1.0)),
+    ((0.5, 1.1, 0.45, 6.0), loop, functools.partial(quarter, "rose", "cream2", "gilt", "III"),
+     dict(brow=(-30.0, -10.0), lids=(-0.45, -0.32), grin=0.6, curl=-0.4)),
+    ((1.5, -0.6, 0.84, 8.0), canons, functools.partial(quarter, "bronze", "verdigris", "gilt", "IV"),
+     dict(brow=(18.0, 26.0), lids=(0.1, 0.16), grin=-0.1, curl=-0.6)),
+)
+# Which frame of the clip of the big bell each of them is in. They ring one after the other, and what starts late catches up
+PEAL = {
+    "hit": ((0, 1, 2, 3, 4, 5, 6, 7), (0, 0, 1, 2, 3, 4, 6, 7), (0, 0, 0, 1, 2, 4, 6, 7), (0, 0, 1, 2, 3, 5, 6, 7)),
+    "strike": ((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), (0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13),
+               (0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13),
+               (0, 0, 1, 1, 2, 2, 3, 4, 6, 7, 8, 10, 12, 13)),
+    "fall": ((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15), (0, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
+             (0, 0, 0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15), (0, 0, 0, 1, 1, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15)),
+}
+LEAP = {3: 0.1, 4: 0.25, 5: 0.4, 6: 0.55, 7: 0.6, 8: 0.6, 9: 0.5, 10: 0.3, 11: 0.12}  # how far they jump at the hero
+
+
+def quarters(four=({},) * 4):
+    f = Foe()
+    for ((x, y, size, turned, *_), crown, skin, own), change in zip(GANG, four):
+        p = {**REST, **change}
+        for k, more in own.items():
+            p[k] = tuple(a + b for a, b in zip(p[k], more)) if isinstance(more, tuple) else p[k] + more
+        with f.frame(move(*(RIGHT * x + NEAR * y)), turn("z", turned), scale(size), move(-p.pop("leap", 0.0), 0, 0)):
+            hang(f, crown, skin, p, cheeky)
+    return f
+
+
+def in_turn(clip, i):
+    """A clip of the big bell, played by four. In the idle one the small ones swing twice as fast, every other one against the rest, and none as far
+    as the big bell, or four of them would be a crowd."""
+    if clip == "idle":
+        four = []
+        for q, far in ((2 * i, 0.5), (-i, 0.7), (-2 * i, 0.5), (i, 0.7)):
+            p = idle(q % 24)
+            four.append({**p, **{k: START[k] + (p[k] - START[k]) * far for k in ("lean", "roll")}})
+        return dict(four=tuple(four))
+    move_ = dict(hit=hit, strike=strike, fall=fall)[clip]
+    four = [{**move_(row[i]), "leap": LEAP.get(row[i], 0.0) * (k > 0) if clip == "strike" else 0.0} for k, row in enumerate(PEAL[clip])]
+    if clip == "hit":  # the big one stands at the edge of the sheet, there is no room for a full swing
+        four[3]["lean"] = START["lean"] + (four[3]["lean"] - START["lean"]) * 0.6
+    return dict(four=tuple(four))
+
+
+GANG_STUFFS = dict(
+    brass2=stuff((250, 198, 84), (100, 56, 8), 1.0, 0.4),
+    rose=stuff((232, 132, 108), (92, 28, 24), 1.0, 0.42),
+    plum=stuff((132, 74, 128), (40, 14, 42), 1.0, 0.4),
+    cream2=stuff((255, 238, 200), (92, 60, 34), 0.8, 0.2, 0.7),
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The raw bell: as it comes out of the pit
+# ---------------------------------------------------------------------------------------------------------------------
+SHEET = facing(**VIEW)
+# Where the sand of the mould still sticks: along the girth, height, half its width and height, and when it comes off in the end
+CLODS = ((1.5, 1.72, 0.32, 0.26, 0.05), (2.25, 1.05, 0.42, 0.36, 0.2), (1.25, 0.42, 0.42, 0.2, 0.4), (-1.12, 1.28, 0.24, 0.4, 0.12),
+         (-0.35, 0.28, 0.5, 0.17, 0.5),
+         (-1.45, 0.42, 0.36, 0.24, 0.3), (2.75, 1.75, 0.36, 0.26, 0.25), (0.62, 2.0, 0.34, 0.15, 0.1), (-0.72, 1.98, 0.28, 0.13, 0.35))
+
+
+def rough(f, p):
+    """Bronze as the pit gives it up: black with scale, a seam where the halves of the mould met, burnt sand on it, and the founder's chalk."""
+    f.lathe("bronze", SIDE, 56, crease=50)
+    f.lathe("maw", [(1.6, 0.0), (1.45, 0.02), (1.36, 0.3), (1.2, 0.62), (1.05, 1.0), (0.95, 1.6), (0.85, 2.2), (0.6, 2.6), (0.05, 2.74)], 48)
+    for z, wide, out in ((0.2, 0.12, 0.05), (2.03, 0.07, 0.04), (2.6, 0.09, 0.055)):
+        hoop(f, "gilt", z, wide, out)
+    with f.shaped(wrap):
+        z = np.linspace(0.12, 2.5, 11)  # the seam, torn off by hand
+        for x in (1.12, -1.35):
+            r = radius(z) / 1.24
+            f.add("gilt", np.vstack([np.column_stack([x * r + dx, z, np.where(np.arange(11) % 2, 0.075, 0.045) * (dx == 0)]) for dx in (-0.045, 0,
+                                                            0.045)]),
+                  [t for a in (0, 11) for i in range(10) for t in ((a + i, a + i + 11, a + i + 1), (a + i + 11, a + i + 12, a + i + 1))])
+        inscribe(f, "chalk", "13T", 0.44, 1.78, 0.98, 0.03, 0.2, 0.3)
+        # The cap of loam round the shoulders is too hard for any brush
+        n = 33
+        for lo in (0, 32):
+            t = np.linspace(-math.pi, math.pi, 65)[lo:lo + n]
+            low = 2.14 - 0.12 * np.abs(np.sin(3.5 * t + 0.6)) - 0.1 * np.abs(np.sin(6 * t + 1.1)) - 0.05 * np.sin(11 * t)
+            rows = [np.column_stack([t * radius(q), np.full(n, q), np.full(n, h)]) for q, h in ((2.76, 0.03), (2.62, 0.1), (2.46, 0.09), (2.3, 0.11))]
+            rows += [np.column_stack([t * radius(low + up), low + up, np.full(n, h)]) for up, h in ((0.05, 0.1), (0.0, 0.0))]
+            f.add("sand", np.vstack(rows), [q for r in range(5) for i in range(n - 1) for q in (((r + 1) * n + i, (r + 1) * n + i + 1, r * n + i),
+                                                                                              ((r + 1) * n + i + 1, r * n + i + 1, r * n + i))], True)
+        for k in range(16):
+            t = k * 2.4
+            f.ball("sand2" if k % 3 else "sand", (((t + math.pi) % TAU - math.pi) * 0.98, 2.28 + 0.12 * (k % 3), 0.08), (0.1, 0.07, 0.06), 10)
+        for k, (x, y, wide, high, when) in enumerate(CLODS):
+            f.ball("fresh", (x, y, 0.0), (wide * 0.82, high * 0.8, 0.02), 14)  # it shines where that has been
+            with f.frame(scale(1.0 if p["shed"] <= when else 1e-4)):
+                for dx, dy, size, mat in ((0, 0, 1.0, "sand"), (0.55, -0.45, 0.6, "sand2"), (-0.5, 0.4, 0.66, "sand"), (0.1, 0.75, 0.4, "sand2")):
+                    f.ball(mat, (x + dx * wide, y + dy * high, 0.01), (wide * size, high * size, 0.1), 12)
+
+
+def sprues(f):
+    """The canons, still with the metal on them that filled the channels of the mould: a runner, two risers, and wires of the core."""
+    canons(f)
+    for x, y, r, high, lean_ in ((0.0, 0.0, 0.22, 1.3, -7), (0.36, -0.36, 0.15, 1.02, 14), (-0.4, 0.3, 0.14, 0.92, -18)):
+        with f.frame(move(x, y, 0.2), turn("y", lean_)):
+            z = np.linspace(0, high, 9)
+            f.lathe("bronze", [(r * (1 + 0.14 * math.sin(q * 11)), q) for q in z], 16, crease=170)
+            f.lathe("fresh", [(r * 1.02, high - 0.02), (r * 0.9, high + 0.05), (0.02, high + 0.04)], 16)  # where it was sawn off
+            f.ball("sand", (r * 0.7, -r * 0.5, high * 0.5), (r * 0.6, r * 0.7, r), 10)
+    for k in range(4):
+        a = 1.1 + k * 1.7
+        c, s = math.cos(a), math.sin(a)
+        f.tube("gilt", curve([(0.5 * c, 0.5 * s, 0.2), (0.7 * c, 0.7 * s, 0.7), (0.95 * c, 0.95 * s, 1.0 + 0.12 * (k % 2))], 9), 0.03, 6)
+
+
+def raw(**pose):
+    p = {**REST, "shed": 0.0, "crumbs": 0.0, "smoke": 0.0, **pose}
+    f = Foe()
+    hang(f, sprues, rough, p)
+    b = bones(p)
+    # Sand that trickles from the hem, and the clods when they come off
+    for k, x in enumerate((-0.75, 0.35, 1.3, 2.0)):
+        t = (p["crumbs"] + 0.27 * k + 0.1) % 1.0
+        q = wrap(np.array([[x, 0.05, 0.0]]))[0]
+        x, y, z = at(b["lip"], *q)
+        with f.passing(move(x, y, max(z - 0.75 * t * t, 0.05)), scale(1.0 if 0.02 < t < 0.98 and p["shed"] == 0 else 1e-4)):
+            f.ball("sand", (0, 0, 0), 0.06 - 0.025 * t, 8)
+    for k, (x, y, wide, high, when) in enumerate(CLODS):
+        t = min(max((p["shed"] - when) / 0.3, 0.0), 1.0)
+        start = at(b["lip"], *wrap(np.array([[x, y, 0.1]]))[0])
+        # In front of the hem, on the last strip of floor: three heaps of different height, not a row
+        heap, layer = k % 3, k // 3
+        end = RIGHT * ((-1.35, 0.35, 1.7)[heap] + (0.0, 0.34, -0.2)[layer]) + NEAR * (0.3 - 0.1 * layer) + v(0, 0, 0.15 + (0.0, 0.05, 0.27)[layer])
+        for j, (dx, dz, size) in enumerate(((0, 0, 1.0), (0.3, -0.03, 0.55), (-0.27, -0.02, 0.7))):
+            to = start + (end + RIGHT * dx + v(0, 0, dz) - start) * v(t, t, t * t)
+            to = to + v(0, 0, 0.62 * wide * math.sin(math.pi * t))  # it rolls, and must not cut into the floor
+            with f.passing(move(*to), turn("y", 180 * t + 50 * j * (1 - t)), scale(1.0 if t > 0 else 1e-4)):
+                f.ball("sand2" if j == 1 else "sand", (0, 0, 0), (wide * 0.62 * size, wide * 0.5 * size, 0.17 * size), 10)
+    # The smoke drifts to the side: straight up it would need the room that the bell can have
+    top = at(b["crown"], -0.1, 0, 1.25)
+    for k in range(2):
+        t = (p["smoke"] + 0.5 * k + 0.12) % 1.0
+        wisp(f, SHEET, drift(SHEET, top, 0.2 + 0.5 * t, 0.1 * t), 0.25 if p["shed"] < 0.6 else 0.0, t, seed=5 + k, lean=60)
+    return f
+
+
+def hot(clip, i):
+    """The clips of the old bell, with sand and smoke."""
+    n = {"idle": 24, "hit": 7, "strike": 13, "fall": 15}[clip]
+    p = dict(idle=idle, hit=hit, strike=strike, fall=fall)[clip](i)
+    p["crumbs"] = p["smoke"] = i / n % 1.0
+    if clip == "strike":  # smaller on the sheet than the old bell, so its clapper has to come farther out
+        p["reach"] += {6: 0.1, 7: 0.34, 8: 0.28, 9: 0.12}.get(i, 0.0)
+    if clip == "fall":
+        p["shed"] = float(np.interp(i, [0, 1, 7, 12], [0, 0.06, 0.45, 0.85]))
+    return p
+
+
+RAW = dict(
+    bronze=stuff((118, 88, 92), (28, 16, 24), 1.0, 0.5),
+    gilt=stuff((156, 112, 92), (44, 22, 22), 1.0, 0.44),
+    verdigris=stuff((198, 146, 92), (80, 44, 20), 1.0, 0.3),
+    ruby=stuff((118, 88, 92), (28, 16, 24), 1.0, 0.5),
+    fresh=stuff((255, 176, 92), (110, 48, 10), 1.0, 0.16, 0.7),
+    sand=stuff((240, 206, 142), (110, 72, 34), 1.0, 0.22, 0.8),
+    sand2=stuff((204, 156, 100), (90, 52, 24), 1.0, 0.3, 0.8),
+    chalk=stuff((255, 250, 238), (150, 130, 120), 0.6, 0.0, 0.4, True),
+    edge=stuff((255, 136, 48), (130, 30, 4), 1.0, 0.0, 0.8, True),  # it is still hot inside
+    lid=stuff((204, 156, 100), (90, 52, 24), 1.0, 0.26),
+    glare=stuff((255, 206, 96), (150, 62, 4), 1.0, 0.0, 0.7, True),
+    dark=stuff((74, 22, 28), (20, 4, 10), 1.0, 0.75, 0.85),
+)
+
+
 FOES = {
     "bell": dict(make=functools.partial(bell, canons, cast), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(130, 40, 40),
                  stuffs=STUFFS, **VIEW),
+    "bell_quarters": dict(make=quarters, clips={c: functools.partial(in_turn, c) for c in ("idle", "hit", "strike", "fall")}, room=(84, 30, 40),
+                          stuffs={**STUFFS, **GANG_STUFFS}, **VIEW),
+    "bell_raw": dict(make=raw, clips={c: functools.partial(hot, c) for c in ("idle", "hit", "strike", "fall")}, room=(116, 56, 40),
+                     stuffs={**STUFFS, **RAW}, **VIEW),
 }

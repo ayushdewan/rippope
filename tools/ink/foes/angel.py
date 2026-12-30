@@ -14,8 +14,8 @@ import math
 import numpy as np
 
 from bestiary import UPRIGHT
-from clock import at, bent
-from kit import TAU, Foe, aim, curve, frames, move, scale, stuff, turn, unit, v
+from clock import at, bent, disc
+from kit import TAU, Foe, aim, curve, frames, keys, move, scale, stuff, turn, unit, v
 from still import play
 from steam import band, facing
 from wraith import grid, strand
@@ -57,6 +57,7 @@ REST = dict(
     eyes=0.0,  # 0..1: cut, and open
     halo=0.0,  # degrees that it hangs to the side
     drop=((0.0, 0.0, 0.0, 0.0, 0.0),) * 2,  # chisel and mallet let go: 0..1, then where they are, x, y, z, and degrees that they are turned over
+    lie=(146.0, -30.0),  # degrees about the upright that the mallet and the chisel lie
 )
 
 
@@ -83,9 +84,9 @@ FIGURE = [
 class Robe:
     """The figure as a surface: `at(z, a, out)` is a point of it at a height and an angle (180 is ahead, 270 the near side), in the creature."""
 
-    def __init__(self, low, high):
+    def __init__(self, low, high, shape=FIGURE):
         self.low, self.high = low, high
-        q = np.array(FIGURE)
+        q = np.array(shape)
         self.z = np.linspace(q[0, 0], q[-1, 0], 200)
         # Rounded between the places, or every one of them would be an edge
         c = curve(np.column_stack([q[:, 0], q[:, 1:]]), 400)
@@ -342,7 +343,7 @@ def feather(f, mat, root, deg, long, wide, t, bow=0.05):
                 drawn(f, "vein", np.stack([x * long, -bow * x**2 * long], 1), 0.024)
 
 
-def gilded(f, p):
+def gilded(f, p, gilt="gilt", gilt2="gilt2"):
     """The finished wing on its bones: from the root up to the wrist and out to the tip. What lies above is thicker, so it looks the same from both
     sides, and she can show either."""
     o, fan = p["open"], p["ruffle"]
@@ -356,15 +357,15 @@ def gilded(f, p):
     far = lambda q: np.interp(q, (0, 0.5, 1, 1.5, 2), (0.85, 1.45, 2.05, 2.5, 2.62))
     for k in range(13):
         q = 0.12 + 1.86 * k / 12
-        feather(f, "gilt", on(q), way(q), far(q), 0.31, 0.045 + 0.012 * (k % 2))
+        feather(f, gilt, on(q), way(q), far(q), 0.31, 0.045 + 0.012 * (k % 2))
     for k in range(12):
         q = 0.1 + 1.86 * k / 11
-        feather(f, "gilt2", on(q), way(q) + 3, far(q) * 0.5, 0.29, 0.1 + 0.012 * (k % 2))
+        feather(f, gilt2, on(q), way(q) + 3, far(q) * 0.5, 0.29, 0.1 + 0.012 * (k % 2))
     for k in range(13):
         q = 0.06 + 1.92 * k / 12
-        feather(f, "gilt", on(q), way(q) + 6, 0.2 + far(q) * 0.16, 0.26, 0.155 + 0.012 * (k % 2))
+        feather(f, gilt, on(q), way(q) + 6, 0.2 + far(q) * 0.16, 0.26, 0.155 + 0.012 * (k % 2))
     bones = curve([(*s, 0), (*(s + (w - s) * 0.5 + (-0.05, 0.03)), 0), (*w, 0), (*((w + t) / 2 + (0, 0.03)), 0), (*t, 0)], 24)
-    f.tube("gilt", bones, [0.14, 0.13, 0.125, 0.13, 0.1, 0.05], 14, flat=0.95, up=(0, 0, 1))
+    f.tube(gilt, bones, [0.14, 0.13, 0.125, 0.13, 0.1, 0.05], 14, flat=0.95, up=(0, 0, 1))
 
 
 def drawn(f, mat, path, wide):
@@ -557,7 +558,9 @@ def way(up, off):
     return v(-math.cos(a) * math.cos(b), -math.cos(a) * math.sin(b), math.sin(a))
 
 
-def angel(base, wing, other, face, **pose):
+def angel(base, wing, other, face, tools=(mallet, gouge), figure=robe, shape=FIGURE, arm=sleeve, crown=head, chip_at=0.6, clear=False, **pose):
+    """`tools` are in the far and the near hand, chips come from `chip_at` on the near one. `figure` lies on the `shape` of the body, `arm` is a sleeve and
+    `crown` the whole head. What is held throws no shade if `clear`: shade is fixed at rest, and what moves away would leave its own behind."""
     p = {**REST, **pose, "face": face}
     f = Foe()
     x, y, z = p["place"]
@@ -584,21 +587,21 @@ def angel(base, wing, other, face, **pose):
         f.named("wing"),
     ):
         wing(f, p)
-    body = Robe(low, chest)
+    body = Robe(low, chest, shape)
     with f.named("figure"):
-        robe(f, body)
+        figure(f, body)
         neck = chest @ move(-0.01, 0, 3.7)
         f.tube("lime", [at(neck, 0.02, 0, -0.1), at(neck, -0.02, 0, 0.12), at(neck, -0.05, 0, 0.32)], [0.15, 0.115, 0.125], 18)
     with f.named("head"):
-        head(
+        crown(
             f, p, neck @ move(-0.03, 0, 0.14) @ turn("z", p["look"]) @ turn("y", -p["nod"]) @ turn("x", p["tilt"]) @ move(-0.05, 0, 0.4) @ scale(1.06)
         )
     # The far arm with the mallet, then the near one with the chisel
-    for k, (side, hand, tool) in enumerate(((1, "far", mallet), (-1, "near", gouge))):
+    for k, (side, hand, tool) in enumerate(((1, "far", tools[0]), (-1, "near", tools[1]))):
         a, b = at(chest, 0.0, side * 0.44, 3.46), at(chest, *p[hand])
         elbow, b = bent(a, b, UPPER, FORE, chest[:3, :3] @ v(0.35, side * 0.9 * (1 - 0.9 * p["tuck"] * k), -0.75))
         with f.named(("armf", "armn")[k]):
-            sleeve(f, a, elbow, b, *((0.52, 0.21, 0.02), (0.8, 0.3, 0.17))[k])
+            arm(f, a, elbow, b, *((0.52, 0.21, 0.02), (0.8, 0.3, 0.17))[k])
         if k:
             d = chest[:3, :3] @ way(*p["chisel"])
             grip = aim(b, d, up=chest[:3, :3] @ v(0, 0, 1))
@@ -610,11 +613,11 @@ def angel(base, wing, other, face, **pose):
             fist(f, grip, wrist)
         off, x, y, z, deg = p["drop"][1 - k]
         if off > 0:
-            grip = move(*(b * (1 - off) + v(x, y, z) * off)) @ turn("z", 146 - 176 * k) @ turn("y", deg)
-        with f.frame(grip), f.named(("mallet", "chisel")[k]):
+            grip = move(*(b * (1 - off) + v(x, y, z) * off)) @ turn("z", p["lie"][k]) @ turn("y", deg)
+        with f.passing(grip) if clear else f.frame(grip), f.named(("mallet", "chisel")[k]):
             tool(f)
             if k:
-                edge = at(f.at, 0, 0, 0.6)
+                edge = at(f.at, 0, 0, chip_at)
     chips(f, p, edge, at(low, 0, 0, 0.8))
     return f
 
@@ -811,6 +814,272 @@ def fall(i):
     )
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The variant `angel_marble`: white, with both hands on a staff that has a star on it
+# ---------------------------------------------------------------------------------------------------------------------
+APART = 0.62  # from the lower hand to the upper one
+
+
+def star(f, r, thick=0.07):
+    """Eight points in the sheet of the frame, the long ones up, down and to the sides."""
+    a = np.radians(np.arange(16) * 22.5 + 90)
+    q = np.where(np.arange(16) % 2, 0.34, np.where(np.arange(16) % 4, 0.68, 1.0)) * r
+    f.plate("gilt", np.stack([np.cos(a) * q, np.sin(a) * q], 1), thick)
+    for z in (-1, 1):
+        f.ball("azure", (0, 0, z * thick / 2), (r * 0.2, r * 0.2, r * 0.1), 12)
+
+
+def starred(f):
+    """The staff as the upper hand has it: its foot on the floor, the star over her head."""
+    f.lathe("gilt", [(0.02, -2.62), (0.035, -2.62), (0.075, -2.5), (0.06, -2.36), (0.03, -2.36)], 14)
+    f.lathe("staff", [(0.02, -2.4), (0.045, -2.4), (0.045, 1.22), (0.02, 1.22)], 14)
+    for z in (-1.5, 0.62):
+        f.lathe("gilt", [(0.04, z - 0.05), (0.075, z), (0.04, z + 0.05)], 14, crease=80)
+    f.lathe("gilt", [(0.03, 1.16), (0.07, 1.18), (0.1, 1.26), (0.05, 1.32), (0.03, 1.36)], 14)
+    with f.frame(move(0, 0, 1.66), turn("z", 132), UPRIGHT):  # it faces the viewer
+        star(f, 0.36)
+
+
+def nothing(f):
+    """The lower hand is on the same staff."""
+
+
+def held(p, staff, apart=APART):
+    """Both hands on one line: `staff` is where the lower one is, x, y, z, and where the staff points, as `way` has it."""
+    x, y, z, up, off = staff
+    return {**p, "near": (x, y, z), "far": tuple((v(x, y, z) + way(up, off) * apart).tolist()), "mallet": (up, off), "chisel": (up, off)}
+
+
+STAFF = (-0.98, 0.08, 2.74, 90.0, 0.0)
+REACH = {
+    # She lifts it and sets it down, and the floor rings
+    "idle": [(0, STAFF), (7, (-0.98, 0.08, 2.96, 87.0, 0.0)), (9, (-0.98, 0.08, 2.97, 87.0, 0.0)), (12, (-0.98, 0.08, 2.73, 91.0, 0.0)), (13, (-0.98, 0.08, 2.78, 90.0, 0.0)), (16, STAFF)],
+    "hit": [(0, STAFF), (1, (-0.92, 0.12, 2.95, 82.0, 0.0)), (3, (-0.96, 0.1, 2.86, 86.0, 0.0)), (5, STAFF)],
+    "strike": [(0, STAFF), (3, (-0.86, 0.1, 2.84, 84.0, 0.0)), (5, (-0.62, 0.55, 2.96, 76.0, 0.0)), (6, (-0.6, 0.3, 2.94, 86.0, 0.0)), (7, (-0.42, 0.42, 2.9, 70.0, 200.0)),
+               (9, (-0.42, 0.42, 2.86, 66.0, 200.0)), (11, (-0.84, 0.18, 2.84, 86.0, 0.0)), (13, STAFF)],
+    "fall": [(0, STAFF), (1, (-0.9, 0.12, 2.95, 84.0, 0.0)), (2, (-0.9, 0.12, 2.92, 86.0, 0.0)), (5, (-0.7, 0.1, 2.75, 96.0, 0.0)), (8, (-0.62, -0.02, 2.78, 100.0, 0.0))],
+}  # fmt: skip
+
+
+def carried(clip, i, poses, fell, apart=APART):
+    """A clip of the body, with both hands on the staff. In the fall it slips from them and lies before the block; `fell` is where, as `drop` has it."""
+    p = held({**START, **clip(i)}, keys(i, dict(s=poses))["s"], apart)
+    if fell:
+        t = float(np.clip((i - 3) / 3.5, 0, 1))
+        x, y, z, deg, lie = fell
+        jump = 0.12 if i == 8 else 0.0  # once, where it has struck the floor
+        p["drop"] = (REST["drop"][0], (min(1.0, t * 2.0), x, y, z + (3.3 - z) * (1 - t * t) + jump, deg * t * t * (3 - 2 * t)))
+        p["lie"] = (lie, 0.0)
+    return p
+
+
+MARBLE_LIES = (-0.94, -0.92, FLOOR + 0.17, 87.3, 132.0)  # along the lower edge of the sheet
+STAVED = dict(
+    idle=lambda i: carried(idle, i, REACH["idle"], None),
+    hit=lambda i: carried(hit, i, REACH["hit"], None),
+    strike=lambda i: carried(strike, i, REACH["strike"], None),
+    fall=lambda i: carried(fall, i, REACH["fall"], MARBLE_LIES),
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The variant `angel_effigy`: a knight off his tomb, in plate, with a shield for the wing that strikes
+# ---------------------------------------------------------------------------------------------------------------------
+PLATED = [
+    (2.02, 0.52, 0.62, 0.00, 0.0, 0.0),
+    (2.2, 0.48, 0.58, 0.00, 0.0, 0.15),
+    (2.36, 0.42, 0.51, 0.00, 0.0, 0.4),
+    (2.52, 0.33, 0.42, 0.00, 0.0, 0.65),
+    (WAIST, 0.285, 0.37, 0.00, 0.0, 0.75),
+    (2.76, 0.32, 0.41, -0.03, 0.0, 0.9),
+    (3.02, 0.41, 0.49, -0.07, 0.0, 1.0),
+    (3.24, 0.41, 0.54, -0.06, 0.0, 1.0),
+    (3.42, 0.35, 0.55, -0.03, 0.0, 1.0),
+    (3.56, 0.27, 0.46, 0.00, 0.0, 1.0),
+    (3.66, 0.21, 0.30, 0.00, 0.0, 1.0),
+    (3.73, 0.17, 0.19, -0.01, 0.0, 1.0),
+]
+
+
+def tomb(f, p):
+    """The chest he lies on for the rest of the year: a plinth, a moulded slab, and on its sides small shields in four-leaved frames."""
+    d, w = 2 * DEEP, 2 * WIDE
+    f.block("raw", (d - 0.06, w - 0.06, TOP - FLOOR - 0.1), (0, 0, (TOP + FLOOR) / 2), 0.02)
+    f.block("raw2", (d + 0.16, w + 0.16, 0.16), (0, 0, FLOOR + 0.08), 0.03)
+    f.block("raw2", (d + 0.02, w + 0.02, 0.07), (0, 0, FLOOR + 0.2), 0.02)
+    f.block("raw2", (d + 0.04, w + 0.04, 0.08), (0, 0, TOP - 0.2), 0.02)
+    f.block("raw2", (d + 0.2, w + 0.2, 0.15), (0, 0, TOP - 0.08), 0.035)
+    f.block("lake", (1.24, 1.42, 0.12), (0, 0, TOP + 0.03), 0.05)
+    crest = np.array([(-0.13, 0.14), (0.13, 0.14), (0.13, -0.02), (0.08, -0.11), (0, -0.18), (-0.08, -0.11), (-0.13, -0.02)])
+    for k, side in enumerate((move(-DEEP + 0.03, 0, 0) @ turn("z", -90), move(0, -WIDE + 0.03, 0))):
+        for x in (-0.4, 0.4):
+            with f.frame(side, move(x, 0, (TOP + FLOOR) / 2 + 0.01), UPRIGHT):
+                f.plate("mark", disc(0.33, 24), 0.02)
+                for a in (0, 90, 180, 270):
+                    with f.frame(move(0.17 * math.cos(math.radians(a)), 0.17 * math.sin(math.radians(a)), 0.02)):
+                        f.ring("raw2", 0.17, 0.03, segs=24, thin=8)
+                f.plate("gilt", crest * 1.15, 0.05, 0.03)
+                f.plate(("azure", "field")[(x > 0) ^ k], crest * 0.85, 0.08, 0.03)
+
+
+def lame(f, body, mat, rows, a=(0, 360)):
+    """A strip of plate around the body; `rows` are height and how far out."""
+    aa = np.linspace(*a, 73)
+    rows = np.array(rows, float)
+    grid(f, mat, np.array([body.at(q, aa, o) for q, o in rows]), np.radians(aa) * 0.45, rows[:, :1], 0.45, seam=a == (0, 360))
+
+
+def plated(f, body):
+    """Mail, the breastplate with its ridge, and four lames below the belt that slide over each other when he bends."""
+    lame(f, body, "mail", [(z, 0.0) for z in np.linspace(2.02, 3.73, 22)])
+    for z in (2.1, 2.22, 2.34, 2.46):
+        lame(f, body, "plate", [(z + 0.15, 0.005), (z + 0.12, 0.03), (z, 0.075), (z - 0.012, 0.075), (z - 0.012, 0.0)])
+    z = np.linspace(2.68, 3.54, 14)
+    a = np.linspace(0, 360, 97)
+    zz, aa = np.meshgrid(z, a, indexing="ij")
+    ridge = 0.05 * np.exp(-(((aa - 180) / 26) ** 2)) * np.sin(np.pi * np.clip((zz - 2.6) / 1.05, 0, 1))
+    grid(f, "plate", body.at(zz, aa, 0.05 + ridge), np.radians(a) * 0.45, z[:, None], 0.45)
+    for z0, z1, out, mat in ((WAIST - 0.05, WAIST + 0.06, 0.05, "leather"), (2.68, 2.74, 0.07, "gilt"), (3.5, 3.57, 0.07, "gilt"), (3.58, 3.7, 0.05, "plate"), (3.7, 3.78, 0.06, "gilt")):
+        lame(f, body, mat, [(z0, 0.0), (z0, out), ((z0 + z1) / 2, out * 1.25), (z1, out), (z1, 0.0)])
+    # The order on his breast, a little to the far side of the ridge
+    q, n = body.at(3.2, 158, 0.075), unit(body.at(3.2, 158, 0.2) - body.at(3.2, 158, 0.0))
+    with f.frame(aim(q, n, up=(0, 0, 1)), turn("z", -90)):
+        star(f, 0.17, 0.05)
+
+
+def harness(f, a, elbow, b, ends, mouth, falls):
+    """An arm in plate: the cap of the shoulder, the couter at the elbow with its fan, and the cuff of the gauntlet."""
+    f.tube("mail", [a, a + (elbow - a) * 0.5, elbow, elbow + (b - elbow) * 0.5, b], [0.13, 0.12, 0.11, 0.1, 0.08], 14)
+    up, low = np.linalg.norm(elbow - a), np.linalg.norm(b - elbow)
+    with f.frame(aim(a, elbow - a)):
+        f.ball("plate", (0, 0, 0.0), (0.25, 0.25, 0.23), 22)
+        for z, r in ((0.12, 0.25), (0.21, 0.225), (0.29, 0.2)):
+            f.lathe("plate", [(0.1, z - 0.06), (r - 0.02, z - 0.06), (r, z + 0.04), (0.1, z + 0.04)], 22)
+            f.lathe("gilt", [(0.1, z + 0.035), (r + 0.008, z + 0.035), (r + 0.008, z + 0.06), (0.1, z + 0.06)], 22)
+        f.lathe("plate", [(0.1, 0.36), (0.155, 0.36), (0.16, up * 0.6), (0.14, up - 0.12), (0.1, up - 0.12)], 20)
+    with f.frame(aim(elbow, b - elbow)):
+        f.ball("plate", (0, 0, 0), 0.165, 18)
+        f.lathe("plate", [(0.08, 0.12), (0.145, 0.12), (0.15, 0.3), (0.11, low - 0.3), (0.08, low - 0.3)], 20)
+        f.lathe("plate", [(0.085, low - 0.1), (0.1, low - 0.1), (0.19, low - 0.38), (0.175, low - 0.38), (0.085, low - 0.15)], 20)
+        f.lathe("gilt", [(0.16, low - 0.4), (0.2, low - 0.4), (0.2, low - 0.36), (0.16, low - 0.36)], 20)
+    out = unit(np.cross(elbow - a, b - elbow)) if np.linalg.norm(np.cross(elbow - a, b - elbow)) > 1e-3 else v(0, 1, 0)
+    for s in (-1, 1):
+        with f.frame(aim(elbow + out * s * 0.13, out * s)):
+            f.lathe("gilt", [(0.02, 0), (0.15, 0.0), (0.12, 0.05), (0.05, 0.08), (0.02, 0.08)], 16)
+
+
+def helm(f, p, m):
+    """A bascinet with a pointed visor. Between it and the brow he looks out."""
+    lids = min(max(p.get("lids", LIDS), 0.02), 0.98)
+    with f.frame(m, turn("y", 7), move(0, 0, 0.05), scale(1.12)), f.turning("z", 0):
+        with f.frame(scale(1.06, 1, 1)):
+            f.lathe("plate", [(0.2, -0.5), (0.35, -0.48), (0.345, -0.3), (0.345, 0.1), (0.325, 0.24), (0.25, 0.4), (0.12, 0.54), (0.02, 0.6)], 32)
+            f.lathe("gilt", [(0.3, -0.52), (0.37, -0.52), (0.37, -0.45), (0.3, -0.45)], 32)
+        # What is dark behind the visor, and the two eyes in it
+        a = np.radians(np.linspace(108, 252, 25))
+        ring = lambda z, r: np.stack([np.cos(a) * r * 1.06, np.sin(a) * r, np.full(25, z)], 1)
+        grid(f, "hole", np.array([ring(-0.12, 0.352), ring(0.06, 0.358), ring(0.27, 0.34)]), a * 0.35, np.array([[0.0], [0.18], [0.39]]), 0.35, seam=False)
+        for s in (-1, 1):
+            b = math.radians(180 - s * 26)
+            n = v(math.cos(b), math.sin(b), 0)
+            with f.frame(aim(n * (0.362, 0.355, 0) + v(0, 0, 0.07), n, up=(0, 0, 1)), turn("z", -90)):  # x to the side, y up, z out
+                e = 0.128
+                f.plate("eye", disc(e, 22) * (1.12, 1), 0.02, 0.012)
+                f.plate("ink", disc(e * 0.44, 16) + (s * 0.012, -0.012), 0.02, 0.028)
+                shut = 1 - 2 * lids
+                t = math.degrees(math.asin(shut))
+                f.plate("blade", disc(e * 1.08, 17, t, 180 - t) * (1.12, 1), 0.03, 0.04)
+        # The visor: a snout with holes to breathe through, hung from two bosses
+        with f.frame(move(-0.1, 0, -0.27), aim((0, 0, 0), (-1, 0, -0.16), up=(0, 0, 1)), scale(0.64, 1, 1)):  # x is up
+            f.lathe("plate", [(0.34, -0.06), (0.375, 0.02), (0.36, 0.18), (0.25, 0.36), (0.1, 0.54), (0.02, 0.58)], 32)
+            for s in (-1, 1):
+                for k in range(6):
+                    t, z = s * (52 + 26 * (k % 3) - 90) + (90 if s > 0 else 270), (0.2, 0.32)[k // 3]
+                    r = float(np.interp(z, (0.18, 0.36), (0.36, 0.25)))
+                    c, q = math.cos(math.radians(t)), math.sin(math.radians(t))
+                    with f.frame(aim((c * r, q * r, z), (c, q, 0.6))):
+                        f.lathe("hole", [(0.036, -0.02), (0.036, 0.008), (0.005, 0.008)], 10)
+        edge = np.array([(math.cos(t) * 0.392, math.sin(t) * 0.372, -0.085 + 0.02 * math.cos(2 * t)) for t in a])
+        f.tube("gilt", edge, 0.026, 8)
+        # The brow comes down in the middle
+        brow = np.array([(math.cos(t) * 0.4, math.sin(t) * 0.375, 0.235 - 0.085 * max(0.0, 1 - abs(t - math.pi) / 0.75)) for t in a])
+        f.tube("plate", brow, [0.03, 0.05, 0.03], 10)
+        for s in (-1, 1):
+            with f.frame(move(0.04, s * 0.34, 0.0), turn("x", -90 * s)):
+                f.lathe("gilt", [(0.02, 0), (0.1, 0), (0.1, 0.03), (0.05, 0.07), (0.02, 0.07)], 16)
+        # The plume, which the halo of the angel moves
+        with f.frame(move(0.0, 0, 0.56), turn("x", p["halo"] * 1.5), turn("y", 0.8 * p["halo"])):
+            f.lathe("gilt", [(0.03, -0.06), (0.09, -0.06), (0.06, 0.04), (0.08, 0.1), (0.03, 0.1)], 14)
+            for y, high, back in ((0.09, 0.42, 0.8), (-0.09, 0.44, 0.84), (0.0, 0.6, 1.0)):
+                way = curve([(0, 0, 0.04), (0.02, y * 0.6, high * 0.62), (0.26, y * 1.2, high), (0.6 * back, y * 1.6, high * 0.72), (back, y * 2, high * 0.02)], 26)
+                q = np.linspace(0, 1, 26)
+                strand(f, "crest", way, np.interp(q, (0, 0.25, 0.6, 0.9, 1), (0.05, 0.13, 0.17, 0.1, 0.02)), 0.75, 4, 0.2, q * 0.5, 24)
+
+
+LIDS = 0.34
+SHIELD = np.array([(0.0, 0.9), (0.42, 0.98), (0.85, 0.94), (1.28, 0.98), (1.7, 0.9), (1.71, 0.2), (1.6, -0.38), (1.32, -0.92), (0.85, -1.42), (0.38, -0.92), (0.1, -0.38), (-0.01, 0.2)])
+
+
+def shield(f, p):
+    """It hangs from his shoulder as a door does, on two bars that run out when it swings. Both sides are painted, he can show either."""
+    out = 0.06 + 2.34 * max(0.0, p["open"] - 0.12)
+    for y in (0.5, -0.42):
+        f.beam("iron", (-0.05, y, 0), (out + 0.5, y, 0), 0.1, 0.1, up=(0, 0, 1), bevel=0.02)
+    with f.frame(turn("x", -90)):
+        f.lathe("iron", [(0.02, -0.64), (0.1, -0.64), (0.1, 0.56), (0.02, 0.56)], 16)
+    with f.frame(move(out, 0, 0), scale(1.14)):
+        mid = np.array([0.85, 0.0])
+        f.plate("gilt", SHIELD, 0.13)
+        f.plate("field", mid + (SHIELD - mid) * (0.9, 0.91), 0.17)
+        f.plate("silver", [(0.71, -1.2), (0.85, -1.29), (0.99, -1.2), (0.99, 0.85), (0.71, 0.85)], 0.2)
+        f.plate("silver", [(0.09, -0.03), (1.61, -0.03), (1.62, 0.25), (0.08, 0.25)], 0.205)
+        for x, y, d in ((0.4, 0.56, 0.15), (1.3, 0.56, 0.15), (0.46, -0.36, 0.14), (1.24, -0.36, 0.14)):
+            for a, b in ((0, 0), (-1, 1), (1, 1), (-1, -1), (1, -1)):
+                with f.frame(move(x + a * d, y + b * d, 0)):
+                    f.plate("silver", disc(0.062, 12), 0.2)
+        for z in (-1, 1):
+            f.ball("gilt", (0.85, 0.11, z * 0.1), (0.13, 0.13, 0.09), 16)
+
+
+def sword(f):
+    """A sword for two hands with its point down, as the upper hand has it."""
+    f.ball("gilt", (0, 0, 0.25), (0.1, 0.1, 0.09), 16)
+    f.ball("lake", (-0.06, -0.05, 0.25), 0.06, 10)
+    f.lathe("leather", [(0.02, -0.5), (0.045, -0.5), (0.05, -0.15), (0.04, 0.18), (0.02, 0.18)], 14)
+    with f.frame(turn("z", 132), UPRIGHT):
+        f.plate("gilt", [(-0.42, -0.5), (-0.36, -0.45), (0.36, -0.45), (0.42, -0.5), (0.42, -0.6), (0.34, -0.55), (-0.34, -0.55), (-0.42, -0.6)], 0.11)
+        f.plate("plate", [(-0.115, -0.54), (0.115, -0.54), (0.095, -2.15), (0.0, -2.44), (-0.095, -2.15)], 0.045)
+        f.plate("blade", [(-0.03, -0.56), (0.03, -0.56), (0.015, -1.75), (-0.015, -1.75)], 0.06)
+
+
+GRIP = 0.3
+BLADE = (-1.0, 0.06, 2.87, 90.0, 0.0)
+GUARD = {
+    "idle": [(0, BLADE), (7, (-1.0, 0.06, 3.09, 87.0, 0.0)), (9, (-1.0, 0.06, 3.1, 87.0, 0.0)), (12, (-1.0, 0.06, 2.86, 91.0, 0.0)), (13, (-1.0, 0.06, 2.91, 90.0, 0.0)), (16, BLADE)],
+    "hit": [(0, BLADE), (1, (-0.94, 0.1, 3.05, 82.0, 0.0)), (3, (-0.98, 0.1, 2.97, 86.0, 0.0)), (5, BLADE)],
+    "strike": [(0, BLADE), (3, (-0.88, 0.1, 2.95, 86.0, 0.0)), (5, (-0.72, 0.4, 3.05, 80.0, 0.0)), (6, (-0.66, 0.3, 3.0, 88.0, 0.0)), (7, (-0.6, 0.36, 2.95, 80.0, 200.0)),
+               (9, (-0.6, 0.36, 2.92, 78.0, 200.0)), (11, (-0.88, 0.16, 2.94, 88.0, 0.0)), (13, BLADE)],
+    "fall": [(0, BLADE), (1, (-0.94, 0.12, 3.05, 84.0, 0.0)), (2, (-0.94, 0.12, 3.02, 86.0, 0.0)), (5, (-0.72, 0.1, 2.85, 96.0, 0.0)), (8, (-0.62, -0.02, 2.82, 100.0, 0.0))],
+}  # fmt: skip
+SWORD_LIES = (-1.24, -0.58, FLOOR + 0.24, 85.5, 132.0)
+
+
+def watch(clip, i, name, lids):
+    p = {**carried(clip, i, GUARD[name], SWORD_LIES if name == "fall" else None, GRIP), "lids": keys(i, dict(lids=lids))["lids"]}
+    if name == "fall":  # the wing is longer than the slab and comes to stand on its feathers
+        t = float(np.clip((i - 2) / 5, 0, 1))
+        p["raw"] = (0.25 * t, -0.62 * t * t + (0.1 if i == 8 else 0.0), -20.0 * t**1.5, 0.0)
+    return p
+
+
+WATCH = dict(
+    idle=lambda i: watch(idle, i, "idle", [(0, LIDS), (12, LIDS), (13, 0.5), (15, LIDS), (18, LIDS), (19, 0.98), (20, 0.98), (21, LIDS)]),
+    hit=lambda i: watch(hit, i, "hit", [(0, LIDS), (1, 0.02), (4, 0.02), (6, 0.5), (7, LIDS)]),
+    strike=lambda i: watch(strike, i, "strike", [(0, LIDS), (4, 0.6), (6, 0.12), (10, 0.12), (13, LIDS)]),
+    fall=lambda i: watch(fall, i, "fall", [(0, LIDS), (1, 0.02), (3, 0.02), (6, 0.4), (9, 0.7), (12, 0.98)]),
+)
+
+
 STUFFS = dict(
     lime=stuff((255, 230, 178), (98, 60, 28), 0.95, 0.4),
     skin=stuff((255, 226, 184), (98, 56, 34), 0.95, 0.25),
@@ -828,12 +1097,78 @@ STUFFS = dict(
     azure=stuff((58, 104, 176), (12, 24, 60), 1.0, 0.2),
 )
 
+# White stone and what a gilder adds to it. The wing is of the same marble
+MARBLE = STUFFS | dict(
+    lime=stuff((234, 242, 255), (62, 66, 92), 1.0, 0.34),
+    skin=stuff((250, 238, 232), (84, 70, 84), 0.8, 0.22),
+    raw=stuff((196, 207, 234), (52, 58, 84), 1.0, 0.55),
+    raw2=stuff((214, 224, 246), (52, 58, 84), 1.0, 0.4),
+    cut=stuff((250, 250, 252), (80, 84, 104), 0.8, 0.1, 0.7),
+    bark=stuff((146, 150, 170), (42, 46, 66), 1.0, 0.6),
+    hair=stuff((160, 174, 212), (44, 50, 80), 1.0, 0.4),
+    plume=stuff((236, 244, 255), (62, 66, 92), 1.0, 0.24),
+    plume2=stuff((190, 206, 240), (52, 58, 88), 1.0, 0.3),
+    vein=stuff((124, 132, 164), (90, 96, 128), 1.0, 0.0, 0.0),
+    lake=stuff((52, 86, 160), (12, 22, 56), 1.0, 0.36),
+    staff=stuff((44, 62, 118), (12, 18, 46), 1.0, 0.3),
+    chalk=stuff((132, 140, 166), (90, 96, 128), 1.0, 0.0, 0.0),
+    mark=stuff((140, 146, 168), (90, 96, 128), 1.0, 0.0, 0.0),
+    pencil=stuff((40, 50, 92), (30, 36, 66), 1.0, 0.0, 0.0),
+)
+
+# Plate, his colors, which are red with a silver cross and silver roundels, and the alabaster of the tomb
+KNIGHT = STUFFS | dict(
+    lime=stuff((126, 138, 168), (30, 34, 56), 1.0, 0.6),
+    mail=stuff((126, 138, 168), (30, 34, 56), 1.0, 0.6),
+    plate=stuff((204, 220, 244), (34, 42, 68), 1.0, 0.4),
+    blade=stuff((156, 176, 210), (30, 38, 64), 1.0, 0.45),
+    skin=stuff((170, 186, 214), (30, 38, 64), 1.0, 0.4),
+    eye=stuff((255, 250, 236), (40, 34, 50), 1.0, 0.0, 0.8, True),
+    crest=stuff((220, 48, 50), (78, 8, 16), 1.0, 0.4),
+    field=stuff((212, 44, 48), (74, 8, 16), 1.0, 0.36),
+    silver=stuff((240, 246, 255), (52, 56, 80), 0.9, 0.2),
+    raw=stuff((206, 190, 170), (70, 54, 52), 1.0, 0.5),
+    raw2=stuff((240, 226, 202), (78, 60, 54), 1.0, 0.36),
+    cut=stuff((244, 232, 212), (86, 68, 60), 0.9, 0.1, 0.7),
+    mark=stuff((150, 130, 124), (70, 54, 52), 1.0, 0.4),
+    vein=stuff((96, 112, 150), (60, 72, 108), 1.0, 0.0, 0.0),
+)
+
 FOES = {
     "angel": dict(
         make=functools.partial(angel, block, gilded, slab, chalked),
         clips=dict(idle=idle, hit=hit, strike=strike, fall=fall),
         room=(136, 14, 14),
         stuffs=STUFFS,
+        **VIEW,
+    ),
+    "angel_marble": dict(
+        make=functools.partial(
+            angel, block, functools.partial(gilded, gilt="plume", gilt2="plume2"), slab, chalked, tools=(starred, nothing), chip_at=-2.0, clear=True
+        ),
+        clips=STAVED,
+        room=(136, 14, 14),
+        stuffs=MARBLE,
+        **VIEW,
+    ),
+    "angel_effigy": dict(
+        make=functools.partial(
+            angel,
+            tomb,
+            shield,
+            lambda f, p: gilded(f, dict(open=0.2, ruffle=0.0), "plate", "blade"),
+            None,
+            tools=(sword, nothing),
+            figure=plated,
+            shape=PLATED,
+            arm=harness,
+            crown=helm,
+            chip_at=-2.1,
+            clear=True,
+        ),
+        clips=WATCH,
+        room=(114, 14, 24),
+        stuffs=KNIGHT,
         **VIEW,
     ),
 }

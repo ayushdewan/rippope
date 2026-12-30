@@ -54,6 +54,7 @@ REST = dict(
     crack=0.0,  # 0..1: the egg is broken, and runs down the anvil
     ring=0.0,  # degrees that the glass leans
     puffs=(),
+    spark=0.0,  # 0..1: what flies from under the die, where he forges
 )
 
 
@@ -287,7 +288,8 @@ def nothing(f, p):
     """At the near shoulder; the flywheel of the lever press would go here."""
 
 
-def tup(horn, trunk, side, **change):
+def tup(horn, trunk, side, /, prize=trick, **change):
+    """`prize` is what stands on the anvil."""
     p = {**REST, **change}
     f = Foe()
     twist = turn("z", p["twist"])
@@ -295,7 +297,7 @@ def tup(horn, trunk, side, **change):
     crown = top @ move(0, 0, -p["out"])
     skull = crown @ turn("y", -p["tilt"] * p["level"]) @ turn("x", -p["roll"] * p["level"]) @ turn("z", p["look"]) @ turn("y", p["nod"]) @ scale(BIG)
     anvil(f)
-    trick(f, p)
+    prize(f, p)
     for s, (x, y, z, tip), knee in zip((-1, 1), p["feet"], p["knees"]):
         leg(f, at(top, HIP[0], s * HIP[1], HIP[2]), v(FOOT[0] + x, s * FOOT[1] + y, FOOT[2] + z), tip, knee, s, twist[:3, :3])
     with f.frame(top):
@@ -316,7 +318,8 @@ def tup(horn, trunk, side, **change):
     with f.frame(skull):
         head(f, p, horn)
     places = {"near": at(skull, *(pipe_way(-1)[-1] + v(-0.16, -0.05, 0.1))), "far": at(skull, *(pipe_way(1)[-1] + v(-0.16, 0.05, 0.1))),
-              "top": at(top, 0.6, 0, 1.3), "die": at(skull, -0.4, 0, -HEAD), "gland": at(top, -0.3, -0.2, -0.3)}
+              "top": at(top, 0.6, 0, 1.3), "die": at(skull, -0.4, 0, -HEAD), "gland": at(top, -0.3, -0.2, -0.3),
+              "nose": at(skull, -0.8, -0.2, -0.84), "nose2": at(skull, -0.8, 0.2, -0.84)}
     for i in range(PUFFS):
         q, age, size, right, up, lean = p["puffs"][i] if i < len(p["puffs"]) and p["puffs"][i][2] > 0 else ("top", 0.0, 0.0, 0, 0, 0)
         far = 1 - (1 - age) ** 1.7
@@ -432,7 +435,144 @@ STUFFS = {
     "shell": stuff((255, 236, 206), (96, 64, 44), 0.7, 0.14, 1.0, True),
     "yolk": stuff((255, 176, 44), (124, 56, 4), 1.0, 0.0, 0.9, True),
 }
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The smith: the anvil on its block for a body, and the horn of an anvil on his own brow
+# ---------------------------------------------------------------------------------------------------------------------
+BLOOM = 0.92  # how high the hot iron stands on the anvil; the die comes down on it as it does on the egg
+
+
+def beak(f, long, r, up, mat="horn"):
+    """The horn of an anvil, from the origin toward -x: a cone that turns up at the tip, flat on top."""
+    u = np.linspace(0, 1, 15)
+    f.tube(mat, np.stack([-long * u, 0 * u, up * u**2 + r * 0.3 * u], 1), r * (1 - u) ** 0.62 + 0.03, 18, flat=1.0, up=(0, 1, 0))
+
+
+def brow(f, s):
+    """In place of the pipes: on the far side the slab of the anvil that lies on his head, on the near one the horn in front of it."""
+    if s < 0:
+        # Bright, although the block above it takes its light and it shows its lower side: it is lit as if it were tipped back
+        with f.frame(move(-0.4, 0, -0.02), turn("y", 10)), f.turning("z", 0, lit=move(-5, -5, 1) @ turn((0.56, -0.83, 0), -58)):
+            beak(f, 1.5, 0.29, 0.42)
+            with f.frame(turn("y", -90)):
+                f.lathe("brass", [(0.27, 0.06), (0.345, 0.06), (0.335, 0.17), (0.26, 0.17)], 26)
+        return
+    with f.turning("z", 0, lit=move(-5, -5, 1)):
+        f.block("horn", (1.5, 1.12, 0.17), (0.24, 0, 0.035), 0.04)
+        f.block("steel", (1.54, 1.16, 0.06), (0.24, 0, 0.13), 0.02)
+    f.block("die", (0.5, 0.9, 0.2), (0.62, 0, -0.14), 0.04, taper=(1.5, 1.1))
+    for y in (-0.42, 0.42):
+        f.rivets("brass", [(-0.2, y, 0.16), (0.72, y, 0.16)], 0.06)
+
+
+def stump(f, p):
+    """The smith's block, a piece of an oak with iron hoops, and on it his anvil."""
+    f.lathe("log", [(0.5, 0.1), (0.86, 0.1), (0.8, 0.24), (0.75, 0.5), (0.76, 0.74), (0.8, 0.86), (0.6, 0.87)], 13, smooth=False)
+    f.lathe("wood", [(0.72, 0.86), (0.7, 0.9), (0.02, 0.905)], 26)
+    for r in (0.6, 0.45):
+        with f.frame(move(0, 0, 0.905)):
+            f.ring("log", r, 0.012, segs=30, thin=6)
+    for z, r in ((0.27, 0.795), (0.7, 0.765)):
+        f.lathe("hoop", [(r - 0.03, z - 0.07), (r + 0.045, z - 0.07), (r + 0.045, z + 0.07), (r - 0.03, z + 0.07)], 32)
+        for a in (200, 236, 272):
+            with f.frame(turn("z", a), move(r + 0.04, 0, z), turn("y", 90)):
+                f.lathe("brass", [(0.045, 0), (0.035, 0.03), (0.01, 0.04)], 10)
+    # A horseshoe on it for luck, and a hammer behind the hoops
+    with f.frame(turn("z", 222), move(0.84, 0, 0.5), turn("y", 90), turn("z", 90)):
+        a = np.linspace(-1.05, math.pi + 1.05, 21)
+        r = 0.2 + 0.03 * np.sin(a)
+        f.tube("steel", np.stack([np.cos(a) * r, np.sin(a) * r * 1.12, 0 * a], 1), 0.055, 8, flat=1.0, up=(0, 0, 1))
+        for q in a[2:-2:4]:
+            f.ball("hole", (0.215 * math.cos(q), 0.225 * math.sin(q), 0.05), 0.02, 8)
+    with f.frame(turn("z", 286), move(0.86, 0, 0.62), turn("x", 14)):
+        f.beam("wood", (0, 0, -0.62), (0, 0, 0.42), 0.09, 0.08, bevel=0.02)
+        f.block("steel", (0.2, 0.5, 0.2), (0.0, 0, 0.46), 0.04)
+    # The anvil, across the picture, so that one sees at once what it is
+    with f.frame(move(0.02, 0, 0.9), turn("z", -40)):
+        f.block("horn", (0.98, 0.72, 0.13), (0, 0, 0.065), 0.03)
+        f.block("horn", (0.72, 0.5, 0.18), (0, 0, 0.2), 0.03, taper=(0.62, 0.72))
+        f.block("horn", (0.46, 0.36, 0.16), (0, 0, 0.36), 0.02, taper=(1.5, 1.2))
+        f.block("horn", (0.98, 0.46, 0.25), (0.14, 0, 0.55), 0.03)
+        f.block("steel", (1.02, 0.5, 0.07), (0.14, 0, 0.7), 0.02)
+        f.block("horn", (0.34, 0.4, 0.15), (0.74, 0, 0.6), 0.03)
+        f.block("steel", (0.36, 0.44, 0.06), (0.76, 0, 0.705), 0.02)
+        f.block("hole", (0.09, 0.09, 0.02), (0.5, 0, 0.735))
+        with f.frame(move(-0.34, 0, 0.53)):
+            beak(f, 0.92, 0.2, 0.14)
+
+
+def sparks(f, p):
+    """From under the die, wherever that is."""
+    t = p["spark"]
+    here = at(f.at, 0, 0, -p["out"] - HEAD)
+    rng = np.random.default_rng(5)
+    with f.named("sparks"), f.frame(np.linalg.inv(f.at), move(*here), SHEET):
+        for i in range(18):
+            a, fast, wait = math.radians(8 + 164 * ((i * 7) % 18) / 17), rng.uniform(0.9, 1.9), rng.uniform(0.0, 0.18)
+            q = min(max((t - wait) / (1 - wait), 0.0), 1.0)
+            go = lambda u: v(math.cos(a) * 1.15, math.sin(a) * 0.8) * fast * (1 - (1 - u) ** 2) - v(0, 1.25 * u * u)
+            (x, y), (dx, dy) = go(q), go(q + 0.04) - go(q)
+            with f.passing(move(x, y, 0.7) @ turn("z", math.degrees(math.atan2(dy, dx))), scale(1.0 if 0 < q < 1 else NONE)):
+                long, wide = 0.34 * (1 - q) + 0.09, 0.075 * (1 - 0.55 * q)
+                f.plate(("glow", "fire", "ember")[i % 3], [(long * 0.7, 0), (0, wide), (-long, 0), (0, -wide)], 0.02)
+
+
+def bloom(f, p):
+    """What he forges: a piece of iron, white hot. In the end he comes down on it for good."""
+    k = p["crack"]
+    high = BLOOM if k <= 0 else 0.3 - 0.2 * min(k * 2.5, 1.0)
+    wide = min(0.31 * math.sqrt(BLOOM / high), 0.78)
+    with f.frame(move(HOME[0], 0, ANVIL + 0.45 * p["egg"][0]), turn("y", 0.35 * p["egg"][1])):
+        for j, (z0, z1, hot) in enumerate(((0.0, 0.1, "coal"), (0.1, 0.24, "ember"), (0.24, 1.0, "fire"))):
+            for n, mat in enumerate((hot, "coal", "slag")):
+                with f.frame(scale(1.0 if n == (0 if k < 0.35 else 1 if k < 0.75 else 2) else NONE)):
+                    z = np.linspace(z0, z1, 5)
+                    r = wide * (1 + 0.16 * np.sin(z * math.pi) + 0.05 * np.sin(z * 9 + 1))
+                    f.lathe(mat, [(q, h * high) for q, h in zip(r, z)], 26, crease=175)
+                    if j == 2:
+                        f.lathe("glow" if n == 0 else mat, [(r[-1], high), (0.02, high)], 26)
+        # Scale that comes off
+        with f.frame(scale(1.0 if k <= 0 else NONE)):
+            for a, z, size in ((160, 0.34, 0.075), (205, 0.2, 0.09), (250, 0.5, 0.06), (262, 0.2, 0.08), (182, 0.78, 0.05)):
+                with f.frame(turn("z", a), move(wide * 1.1, 0, z * high)):
+                    f.ball("coal", (0, 0, 0), (0.03, size, size * 0.6), 10)
+        # What runs over the edge when it is crushed
+        for i, (x, y) in enumerate(((-0.62, -0.3), (-0.55, 0.36), (0.1, -0.66))):
+            q = min(k * 2, 1.0)
+            for n, mat in enumerate(("fire", "coal", "slag")):
+                with f.frame(scale(1.0 if k > 0 and n == (0 if k < 0.35 else 1 if k < 0.75 else 2) else NONE)):
+                    f.ball(mat, (x, y, 0.02 - 0.2 * q), (0.17, 0.2, 0.09 + 0.2 * q), 14)
+
+
+SNORT = dict(near=("nose", -0.5, 0.05, 172), far=("nose2", -0.62, 0.3, 150))  # his steam comes out of his nose
+
+
+def forging(clip, i):
+    """The clips of the steam hammer. Where that one stops above the egg this one touches, and sparks fly."""
+    p = dict(idle=idle, hit=hit, strike=strike, fall=fall)[clip](i)
+    p["puffs"] = tuple((SNORT[q[0]][0], q[1], q[2], *SNORT[q[0]][1:]) if q[0] in SNORT else q for q in p["puffs"])
+    first, last = dict(idle=(9.3, 17), hit=(0.4, 6), strike=(6.6, 12.5), fall=(7.6, 14))[clip]
+    t = (i - first) / (last - first)
+    p["spark"] = t if 0 < t < 1 else 0.0
+    return p
+
+
+SMITH = {
+    "frame": stuff((186, 78, 60), (62, 14, 16), 1.0, 0.5),
+    "flange": stuff((240, 156, 112), (84, 28, 18), 1.0, 0.3),
+    "horn": stuff((178, 192, 220), (30, 36, 58), 1.0, 0.42),
+    "log": stuff((178, 116, 74), (62, 30, 16), 1.0, 0.55),
+    "wood": stuff((240, 196, 130), (96, 56, 24), 1.0, 0.35),
+    "hoop": stuff((92, 98, 128), (20, 20, 36), 1.0, 0.5),
+    "hose": stuff((92, 74, 84), (26, 16, 26), 1.0, 0.45),
+    "slag": stuff((96, 64, 74), (24, 12, 20), 1.0, 0.4, 0.9),
+}
+
+
 FOES = {
     "tup": dict(make=functools.partial(tup, pipe, cylinder, nothing), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(120, 40, 10),
                 stuffs=STUFFS, **VIEW),
+    "tup_anvil": dict(make=functools.partial(tup, brow, stump, sparks, prize=bloom), room=(130, 54, 10), stuffs={**STUFFS, **SMITH},
+                      clips={c: functools.partial(forging, c) for c in ("idle", "hit", "strike", "fall")}, hand=["--glow", 1.2], **VIEW),
 }

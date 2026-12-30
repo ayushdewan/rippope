@@ -154,6 +154,87 @@ def pile(f, p, pan):
             weight(f, r, h, "brass")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Gold in place of the feather and the small weights
+# ---------------------------------------------------------------------------------------------------------------------
+PURSES = ((-0.36, -0.06, 0.35, 14), (0.32, -0.14, 0.38, -30), (0.06, 0.42, 0.3, 60))  # x, y, half as wide, and how each is turned
+
+
+def purse(f, r, mat):
+    """A little bag of coin, tied at the neck; it stands on the origin."""
+    n = 36
+    a = np.arange(n) / n * TAU
+    c, s = np.cos(a), np.sin(a)
+    pleat = np.sin(8 * a)
+    rows = [
+        (0.05, 0.0, 0.0),
+        (0.7, 0.0, 0.0),
+        (0.97, 0.16, 0.0),
+        (1.0, 0.42, 0.01),
+        (0.86, 0.78, 0.03),
+        (0.5, 1.12, 0.06),
+        (0.25, 1.32, 0.08),
+        (0.36, 1.5, 0.12),
+        (0.52, 1.66, 0.14),
+        (0.4, 1.6, 0.1),
+        (0.08, 1.45, 0.0),
+    ]
+    pts = np.vstack([np.column_stack([c * k * r * (1 + w * pleat), s * k * r * (1 + w * pleat), np.full(n, z * r)]) for k, z, w in rows])
+    tri = [
+        t for i in range(len(rows) - 1) for j in range(n) for q, w in ((i * n + j, i * n + (j + 1) % n),) for t in ((q, w, q + n), (w, w + n, q + n))
+    ]
+    f.add(mat, pts, tri + [(len(pts) - n, len(pts) - n + j, len(pts) - n + j + 1) for j in range(1, n - 1)], True)
+    with f.frame(move(0, 0, 1.31 * r)):
+        f.ring("ruby", 0.27 * r, 0.085 * r, segs=18, thin=8)
+
+
+def coin(f, r=0.4):
+    """A sovereign, on the sheet of the frame, with a crown on both sides."""
+    f.lathe(
+        "sovereign",
+        [(0.03, -0.04), (r * 0.8, -0.04), (r * 0.84, -0.062), (r, -0.062), (r, 0.062), (r * 0.84, 0.062), (r * 0.8, 0.04), (0.03, 0.04)],
+        36,
+        crease=30,
+    )
+    crown = [(-0.5, -0.32), (0.5, -0.32), (0.58, 0.28), (0.26, 0.02), (0.0, 0.42), (-0.26, 0.02), (-0.58, 0.28)]
+    for z in (-0.045, 0.045):
+        f.plate("mark", [(x * r, y * r) for x, y in crown], 0.02, z)
+        f.plate("mark", [(x * r, y * r - 0.12 * r) for x, y in ((-0.5, -0.3), (0.5, -0.3), (0.5, -0.4), (-0.5, -0.4))], 0.02, z)
+
+
+def purses(f, p, pan):
+    """Three bags of coin, and one sovereign of them that does what the feather does: it flies when the pan stops, and it comes down last."""
+    with f.frame(pan):
+        for k, (x, y, r, deg) in enumerate(PURSES):
+            with f.frame(move(x, y, -0.32 + 0.2 * math.hypot(x, y)), turn("z", deg)):
+                purse(f, r, "purse" if k != 1 else "purse2")
+        # What has run out of them
+        for k, (x, y, deg) in enumerate(((-0.1, -0.42, 0), (0.0, -0.56, 40), (-0.5, -0.24, 80), (0.62, 0.1, 20), (-0.28, -0.52, 60))):
+            with f.frame(move(x, y, -0.33 + 0.24 * math.hypot(x, y)), turn("z", deg), turn("x", 16)):
+                f.lathe("sovereign", [(0.02, -0.025), (0.13, -0.025), (0.13, 0.025), (0.02, 0.025)], 16)
+    place = pan @ REPOSE if p["plume"] is None else p["plume"]
+    # Turned toward the light, which nothing takes from it
+    m = place @ move(0.06, 0, 0.72) @ turn("z", -40) @ UPRIGHT
+    with f.passing(m, lit=move(0, 0, 60) @ m):
+        coin(f)
+
+
+def ingots(f, p, pan):
+    """Three bars of gold, each with its stamp. Upset, they slide out and stay as flat as they lay."""
+    for k, (x, y, z, deg) in enumerate(((0.04, 0.24, -0.29, 6), (-0.02, -0.24, -0.29, -5), (0.02, -0.02, -0.02, 17))):
+        if p["spill"] is None:
+            here = pan @ move(x, y, z) @ turn("z", deg)
+        else:
+            m = p["spill"][k]
+            # The frames are those of weights, which end on their sides
+            tipped = math.degrees(math.acos(max(-1.0, min(1.0, m[2, 2]))))
+            here = m @ turn("y", -tipped) @ move(0, 0, -0.14 * tipped / 90) @ turn("z", deg)
+        with f.frame(here):
+            f.block("sovereign", (1.0, 0.42, 0.27), (0, 0, 0.135), bevel=0.03, taper=(0.84, 0.68))
+            f.block("mark", (0.44, 0.17, 0.012), (0, 0, 0.272))
+            f.block("sovereign", (0.36, 0.1, 0.012), (0, 0, 0.282))
+
+
 def bowl(f, p):
     """A pan, its rim at z = 0: beaten copper, gilt inside, with a turned drop below."""
     r = BOWL
@@ -668,7 +749,24 @@ STUFFS = dict(
     chain=stuff((255, 214, 104), (92, 52, 10), 1.0, 0.0, 0.7),
 )
 
+# The Bullion Office: a coat of bottle green, a face as a sovereign has it, pans of silver and a hat of the same
+GOLD = dict(
+    STUFFS,
+    cobalt=stuff((58, 150, 112), (6, 40, 36), 1.0, 0.5),
+    ivory=stuff((255, 212, 108), (104, 58, 10), 1.0, 0.24, 0.9),
+    lid=stuff((226, 160, 66), (96, 52, 10), 1.0, 0.1, 0.9),
+    iris=stuff((52, 132, 92), (8, 48, 34), 1.0, 0.0, 0.7),
+    copper=stuff((196, 206, 224), (34, 38, 62), 0.95, 0.42),
+    brass=stuff((222, 228, 240), (42, 44, 68), 0.9, 0.36),
+    purse=stuff((255, 240, 212), (92, 64, 48), 0.75, 0.32),
+    purse2=stuff((236, 190, 128), (92, 54, 24), 1.0, 0.38),
+    sovereign=stuff((255, 206, 70), (112, 62, 4), 1.0, 0.24),
+    mark=stuff((226, 150, 38), (110, 58, 6), 1.0, 0.0, 0.6),
+)
+
 FOES = {
     "balance": dict(make=functools.partial(balance, plume, pile, bowl), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(94, 58, 38),
                     stuffs=STUFFS, **VIEW),
+    "balance_gold": dict(make=functools.partial(balance, purses, ingots, bowl), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(94, 58, 38),
+                         stuffs=GOLD, **VIEW),
 }

@@ -2,10 +2,11 @@
 
 The city has 376 machines on 47 floors. They have 354 different names and hold 1,608 problems, 408 of them in Red Hook. Six designs came first. This plan adds 30, of which the Grandfather is made in his `flatbed` variant, so 36 bodies cover everything. Of the 354 names, 299 fit well, 47 fairly and 8 loosely.
 
-**All 30 are drawn.** Every one of the 376 machines has a creature in ink, so the nine old ones only step in where a picture is missing. Of the
-variants, *white* and *indigo* of the Dye Wraith and *flatbed* of the Grandfather are made, and of the bosses the Pattern Queen and the Hydra of
-Columns. Where a variant is not drawn yet, `foes.tsv` names the plain body or the color that comes closest, so 44 of the 47 floors show some picture
-more than once. Next are the variants that section 3 says to make first, then the other bosses of section 4.
+**All 30 are drawn**, with the 62 variants that section 3 says to make first, the 17 bosses of section 4 and the 23 pictures of the Hope Brewery. Every
+one of the 376 machines has a creature in ink, so the nine old ones only step in where a picture is missing. 129 of the 287 names that
+want a variant have it. For the others `foes.tsv` names the plain body or the variant that comes closest, and 16 of the 47 floors still show one picture in
+two rooms, 15 of them because this plan gives both rooms the same one. `foes_plan.tsv` says for every machine which picture it should have in the end.
+Next are the other variants of section 3, and *web* of the Mangle Toad, who should hold the last room of Fleet Street 2.
 
 What shaped the plan:
 
@@ -345,7 +346,7 @@ The flower that smells of old meat. The pleated leaf is a ruff, the long spike a
 
 The plan uses 176 variants: 56 change only color or pattern (c), 120 exchange a part (p). The same variant often serves several machines. All keep the clips of their body. Until a variant exists, the row of its machine in `foes.tsv` should name the plain body, otherwise the app falls back to one of the nine old enemies.
 
-**Make these 62 first.** Without them a floor would show the same picture on two machines:
+**These 62 came first, and all are drawn.** Without them a floor would show the same picture on two machines:
 
 - G: Jacquard Loom *carpet*, Jacquard Loom *iron*, Jacquard Loom *dobby*
 - B1: Dye Wraith *white*, Dye Wraith *indigo*, Mangle Toad *winch*
@@ -449,7 +450,7 @@ A machine with eight problems, as in B10, still shows one enemy eight times. If 
 
 ## 4. Bosses
 
-17 designs deserve a form of their own, and two of those are made. The rule: the last room shows the boss of the grandest machine on that floor, the one the picture is built around. It goes into `boss_file` and `boss_title` of the eighth machine's row, which the app already reads. No machine is last on two floors, so no two bosses compete for a row.
+17 designs have a form of their own, and all of them are made. The rule: the last room shows the boss of the grandest machine on that floor, the one the picture is built around. It goes into `boss_file` and `boss_title` of the eighth machine's row, which the app already reads. No machine is last on two floors, so no two bosses compete for a row.
 
 | Boss of | Title | What is different | Floors |
 |---|---|---|---|
@@ -887,3 +888,81 @@ In the order of the floors. Names that stand on several floors are listed once, 
 | Carved Capital | Citadel 3 | 4 | Unfinished Angel | column | good | Corinthian Angel | acanthus up to the waist |
 | Knight's Effigy | Citadel 3 | 4 | Unfinished Angel | effigy | good | Stone Knight | gets up from the slab, folds the hands again after |
 | Plate Chest | Citadel 3 | 4 | Vault Tortoise | chest | good | Plate Tortoise |  |
+
+## 6. Hope Brewery
+
+The thirteenth district, on three floors of eight. The eight machines of a floor have eight different pictures: eleven bodies are new, twelve are variants, and the Grain Hoist takes the
+Stevedore with his sacks. The very last problem of a floor
+is its boss: the floor's grandest creature comes back, larger. Sparge Arms gets the Mash Hippo, the Excise Desk Old Copper, the Cask Washer the Night Porter.
+
+| Floor | Machine | Creature | File |
+|---|---|---|---|
+| 1 | Grain Hoist | Grain Stevedore | stevedore_sacks |
+| 1 | Barley Steep | Barley Wraith | wraith_barley |
+| 1 | Malt Kiln | Malt Hermit | crab_kiln |
+| 1 | Malt Mill | Malt Toad | mangle_malt |
+| 1 | Hop Pockets | **Hop Goblin** | hop |
+| 1 | Grist Hopper | **Grist Stork** | grist |
+| 1 | Mash Tun | **Mash Hippo** | mash |
+| 1 | Sparge Arms | Sparge Dancer | dancer_sparge |
+| 2 | Brewing Copper | **Old Copper** | copper |
+| 2 | Hop Back | Hop Mole | mole_hops |
+| 2 | Wort Cooler | **Wort Hog** | wort |
+| 2 | Fermenting Vat | **Barmy King** | vat |
+| 2 | Yeast Press | Yeast Press | press_yeast |
+| 2 | Skimming Trough | **Foam Skater** | skimmer |
+| 2 | Ice Machine | Frost Mammoth | elephant_ice |
+| 2 | Excise Desk | Excise Quill-Pig | quill_excise |
+| 3 | Porter Tun | **Night Porter** | tun |
+| 3 | Lager Vault | Lager Hermit | crab_lager |
+| 3 | Brewery Engine | **Iron Dray** | dray |
+| 3 | Cooper's Block | Cooper's Bloom | arum_stave |
+| 3 | Racking Cocks | **Racking Cockerel** | cocks |
+| 3 | Bottling Wheel | Bottling Wheel | wheel_bottle |
+| 3 | Corking Machine | **Corking Woodpecker** | corker |
+| 3 | Cask Washer | Cask Tortoise | tortoise_cask |
+
+### The new bodies
+
+- **Hop Goblin** (`hop`). A tall linen pocket stuffed with hops, slit open for a grin, hop bines for arms and legs, a stencil of the brewery on the belly.
+  Outline: a tall lumpy sack on thin twining legs, tendrils curling. Idle: he treads himself full, sinking and rising. Strike: a bine whips out and slaps.
+  Fall: the seam goes, green hops pour out, the empty sack folds over the heap.
+- **Grist Stork** (`grist`). The hopper is the body, its iron frame the two long legs, the chute the bill, the slide gate the bill's tip. Outline: a funnel
+  high on stilts with a long bill, the leggiest of all. Idle: shifts to one leg, grist trickles, the gate clicks. Strike: the bill pecks down in a gush of
+  grist. Fall: the legs give way one joint after the other, and the hopper empties over its own feet.
+- **Mash Hippo** (`mash`). The round tun is the body, the copper dome the upper jaw, the rakes the teeth, going round. Outline: very wide and low, with a mouth
+  that opens to half his height; small brass ears, eyes on top of the dome. Idle: the rakes turn, steam at the lip, an ear flicks. Strike: a huge yawn, then
+  the dome comes down. Fall: he boils over, the lid settles, the rakes stop, one bubble.
+- **Old Copper** (`copper`). A brewing copper is a kettle, and a copper is a policeman: the dome is his helmet, the man-hole lid the badge on it, the flue a
+  whistle at the back, the furnace door his glowing moustached mouth, a mash paddle his truncheon. Outline: a stout bobby with a tall domed helmet. Idle: bends his
+  knees, evening all; the fire glows. Strike: whistle, then the truncheon. Fall: the fire goes out, the helmet slides over his eyes, he sits.
+- **Wort Hog** (`wort`). A warthog of tin pipes: the corrugated cooler makes his ribs, amber wort runs down them from pipe to pipe into the tray that is his
+  belly, brass taps for tusks, a row of drip funnels for the mane. Outline: low, heavy head, high shoulders, thin tail straight up. Idle: the wort runs, he
+  paws. Strike: a charge, tusks first. Fall: springs a leak, slides on his own wort, legs out.
+- **Barmy King** (`vat`). Barm is the foam on beer, and it makes one barmy. A tall oak vat with a towering crown and beard of cream foam that never stops
+  growing, a long thermometer for a scepter, a mad and merry face between the hoops. Outline: a tall cylinder under a cloud. Idle: the foam swells and drips, he
+  blows it off his eyes. Strike: he slings his beard. Fall: the foam collapses, he is thin and bald without it, the hoops drop.
+- **Foam Skater** (`skimmer`). A pond skater of slate and rail: he stands on the trough on four long thin legs, a paddle on each arm, and skims. Outline: wide
+  and very flat, all legs and reflections. Idle: glides a little left and right, the paddles skim in turn. Strike: shoots along the rail and claps the paddles.
+  Fall: the surface gives, the legs go four ways, foam closes over him.
+- **Night Porter** (`tun`). A tun of porter, and a porter of the night: the giant upright cask in a porter's cap and brass buttons, the tap his red nose, the
+  ladder a watch chain down his front, a bunch of keys and a lantern. Outline: the biggest of all, a cask on short legs. Idle: dozes on his feet, the nose drips, he
+  jerks awake. Strike: the belly bumps, the lantern swings. Fall: the bung flies, he runs empty, the staves fall open like a flower.
+- **Iron Dray** (`dray`). The beam engine as a brewer's shire horse: the beam is neck and head and nods with every stroke, the flywheel his haunch, connecting
+  rods for legs, brushes for the feathered hooves, brasses on the harness, brewery green. Outline: a tall horse, no other creature is one. Idle: the
+  beam nods, a hoof scrapes. Strike: rears and stamps. Fall: the piston sighs, he kneels, then lies like a tired horse, the wheel turns out.
+- **Racking Cockerel** (`cocks`). Brass taps are cocks. A cockerel whose neck and beak are a big brass tap, the lever his comb, the body a small cask on the
+  stillage, a fan of smaller taps for a tail. Outline: proud chest, comb, a tail fan high at the back. Idle: struts on the spot, a drip from the beak. Strike:
+  crows, then pecks with a jet of ale. Fall: runs dry, coughs one drop, topples off the stillage, feet up.
+- **Corking Woodpecker** (`corker`). The corking machine is a post with a lever: the post is his tree, the long lever head his hammering beak, corks for a
+  red-topped crest, the basket of corks his nest. Outline: a post with a bird clinging to it, leaning far back. Idle: takes aim, tap, tap, looks round. Strike: leans right
+  back and drives a cork out at the hero. Fall: drums himself loose, slides down the post into the basket, corks bounce.
+
+### The variants
+
+- `wraith_barley` (c): out of a square lead cistern rises wet, gold barley instead of cloth. `crab_kiln` (p): the shell is the brick malt kiln with its cowl turning. `mangle_malt` (p): green
+  iron frame, fluted rollers for lips, a wooden hopper for a hat, crushed malt for a tongue. `dancer_sparge` (p): her skirt is the perforated copper arms, and they rain.
+- `mole_hops` (c): the heap is spent green hops in a copper strainer. `press_yeast` (p): a screw press, a stack of cloths, cream squeezing out. `elephant_ice` (p): pale blue and
+  shaggy with frost, icicles for tusks, frosted coils along the flank. `quill_excise` (p): mahogany, with saccharometers and glass tubes for quills, a till that locks.
+- `crab_lager` (p): the shell is a stone arch full of casks and blue ice. `arum_stave` (p): splayed pale staves for a collar, the cresset's fire for a spike, an adze for a leaf. `wheel_bottle` (p):
+  green bottles for legs, and the strike pops the corks. `tortoise_cask` (p): a cask on its side for a shell, chains and hot steam, the cask's head for a face.

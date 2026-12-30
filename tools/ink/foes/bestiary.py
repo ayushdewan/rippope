@@ -57,6 +57,18 @@ MODULES = {"loom": "loom", "weaver": "weaver", "engine": "engine", "hydra": "eng
            "dancer": "dancer", "wheel": "wheel", "snail": "snail", "tortoise": "tortoise", "hand": "hand", "cabinet": "cabinet", "quill": "quill", "devil": "devil",
            "elephant": "elephant", "tup": "tup", "drain": "drain", "diver": "diver", "fly": "fly", "arum": "arum", "lamp": "lamp", "shears": "shears",
            "balance": "balance", "bell": "bell", "organ": "organ", "angel": "angel", "ticker": "ticker", "kraken": "kraken"}
+# The Hope Brewery.
+MODULES |= {name: name for name in "hop grist mash copper wort vat skimmer tun dray cocks corker".split()}
+# Variants stand in the module of their body, under its name and their own. A boss has a module of its own.
+VARIANTS = {"loom": "carpet iron dobby", "engine": "tide", "still": "glass", "wraith": "worm barley", "diver": "lime bluestone", "moth": "cloth sheet sewn",
+            "mangle": "winch steel malt", "mole": "sand earth hops", "dancer": "rove ring sparge", "clock": "enamel dial", "turner": "plate wheel", "wheel": "wood bottle",
+            "drain": "gate rings", "fly": "fan", "elephant": "feed ice", "hand": "counter grille bench crowd", "organ": "bellows gilt",
+            "angel": "marble effigy", "stevedore": "crane crates sacks", "balance": "gold", "lens": "camera tube globe", "crab": "cone bench kiln lager",
+            "tup": "anvil", "bell": "quarters raw", "tortoise": "chest safe gold cask", "kraken": "cable", "ticker": "slug keys",
+            "devil": "forme graver", "quill": "double compass excise", "arum": "banana palm stave", "loco": "coach", "press": "yeast"}
+MODULES |= {f"{body}_{variant}": body for body, variants in VARIANTS.items() for variant in variants.split()}
+MODULES |= {f"{body}_boss": f"{body}_boss" for body in ("wraith", "dancer", "clock", "drain", "elephant", "cabinet", "organ", "angel", "balance", "lens",
+                                                       "crab", "tortoise", "kraken", "loco", "press")}
 
 
 def creature(name):

@@ -7,6 +7,7 @@ every bend; when it falls each ring has a place of its own.
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -487,7 +488,8 @@ PUFFS = ((-3.2, -2.0, 0.25, -0.35, 0.3, 165), (-0.9, -2.4, 0.2, 0.7, 0.35, 15), 
 BED = front(dict(mouth=(-2.35, -1.45, 1.2), look=(52.0, 24.0, 9.0)))  # where the face comes to lie
 
 
-def drain(**pose):
+def drain(sluice=gate, lay=ring, **pose):
+    """`sluice` builds the gate in the frame of the mouth, `lay` a ring of the body between two frames."""
     p = {**REST, **pose}
     f = Wash()
     f.live = p["live"] > 0
@@ -501,7 +503,7 @@ def drain(**pose):
         rng = np.random.default_rng(90 + k)
         m = turn("z", 2.2 * p["shift"] * (1 if k % 2 else -1)) @ move(*(rng.uniform(-0.02, 0.02, 2)), 0)
         e0, e1 = settle(k, line.at(k / RINGS) @ m, line.at((k + 1) / RINGS) @ m, p["down"])
-        ring(f, k, e0, e1, big, hop)
+        lay(f, k, e0, e1, big, hop)
         ends.append((e0, e1))
         bigs.append(big)
     moss(f, ends, bigs)
@@ -511,7 +513,7 @@ def drain(**pose):
         -face[0, 2]))
     with f.frame(face):
         collar(f)
-        gate(f, p)
+        sluice(f, p)
         lantern(f, p)
     trickle(f, p, face)
     gush(f, p, face)
@@ -638,5 +640,178 @@ STUFFS = {
     "foam": stuff((240, 250, 238), (60, 96, 96), 0.6, 0.0, 0.6),
 }
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The penstock: an iron gate on a screw, half down before the mouth like a heavy lid
+# ---------------------------------------------------------------------------------------------------------------------
+HALF = 0.2  # where the lower edge of its gate is at rest
+TALL = 2.12  # how high its gate is
+STEM = 3.05  # how far the end of the screw is above the lower edge
+HEAD, WHEEL = 2.0, 2.42  # how high the head of the frame and the hand wheel are
+
+
+def penstock(f, p):
+    """Two posts before the stones, the gate between them, and the screw that lifts it: it rises through the hand wheel, whose hub is the nut."""
+    y = p["gate"]
+    with f.frame(move(0, y, 0.52), turn("z", p["jam"])):
+        low = [(1.16 * q, 0.05 * q * q) for q in np.linspace(-1, 1, 11)]
+        f.plate("leaf", [*low, (1.16, TALL), (-1.16, TALL)], 0.08)
+        f.plate("lip", [*low, *((x, z + 0.17) for x, z in low[::-1])], 0.12, 0.05)
+        for z in (0.62, 1.12, 1.62):
+            f.block("leaf2", (2.16, 0.1, 0.12), (0, z, 0.09), 0.02)
+        for x in (-0.56, 0.56):
+            f.block("leaf2", (0.1, TALL - 0.4, 0.1), (x, TALL / 2 + 0.1, 0.08), 0.02)
+        f.rivets("lip", [(x, z, 0.04) for x in (-0.98, -0.3, 0.3, 0.98) for z in (0.4, 0.87, 1.37, 1.87)], 0.055)
+        # The foot that the screw is held in, and the screw
+        f.block("brass", (0.46, 0.42, 0.24), (0, 1.42, 0.16), 0.05)
+        with f.frame(move(0, 1.5, 0.24), turn("x", -90)):
+            n = 15
+            f.lathe("steel", [q for i in range(n) for q in ((0.075, i * (STEM - 1.5) / n), (0.125, (i + 0.5) * (STEM - 1.5) / n))]
+                    + [(0.075, STEM - 1.5),
+                (0.02, STEM - 1.48)], 16, crease=20)
+            f.ball("brass", (0, 0, STEM - 1.42), 0.13, 14)
+    for s in (-1, 1):
+        f.block("frame", (0.24, HEAD + 1.12, 0.3), (s * 1.24, (HEAD - 1.12) / 2, 0.52), 0.03)
+        f.block("frame", (0.4, 0.24, 0.42), (s * 1.24, -1.12, 0.5), 0.04)
+        f.block("frame", (0.36, 0.2, 0.38), (s * 1.24, 0.1, 0.5), 0.04)
+        f.rivets("brass", [(s * 1.24, q, 0.67) for q in (-0.7, 0.75, 1.4)], 0.07)
+    f.block("frame", (2.9, 0.3, 0.5), (0, HEAD, 0.62), 0.05)
+    f.block("brass", (3.0, 0.07, 0.56), (0, HEAD + 0.17, 0.62), 0.015)
+    with f.frame(move(0, HEAD + 0.16, 0.76), turn("x", -90)):
+        f.lathe("frame", [(0.42, 0.0), (0.36, 0.08), (0.24, 0.14), (0.2, 0.26)], 24)
+        with f.spinning("z", (y - HALF) * 200):
+            with f.frame(move(0, 0, WHEEL - HEAD - 0.16)):
+                f.ring("lake", 0.86, 0.095, segs=40)
+                f.lathe("brass", [(0.14, -0.14), (0.27, -0.12), (0.27, 0.12), (0.2, 0.2), (0.14, 0.2)], 20)
+                for i in range(6):
+                    c, q = math.cos(i / 6 * TAU + 0.35), math.sin(i / 6 * TAU + 0.35)
+                    f.tube("lake", [(0.2 * c, 0.2 * q, 0), (0.86 * c, 0.86 * q, 0)], 0.06, 10)
+                    f.tube("boxwood", [(0.86 * c, 0.86 * q, 0.04), (0.86 * c, 0.86 * q, 0.3)], [0.055, 0.075], 10)
+
+
+def nodding(i):
+    """It fights with sleep: the lid sinks lower and lower, and then flies up."""
+    return {**idle(i), "gate": through([(0, HALF), (5, 0.14), (13, -0.3), (16, -0.66), (17, -0.7), (19, 0.42), (21, 0.3), (24, HALF)], i)}
+
+
+def gate_hit(i):
+    return {**hit(i), "gate": through([(0, HALF), (1, -1.0), (3, 0.84), (5, -0.12), (7, HALF)], i)}
+
+
+def gate_strike(i):
+    pose = strike(i)
+    return {**pose, "gate": {0: HALF, 12: -0.2, 13: HALF}.get(i, pose["gate"])}
+
+
+def gate_fall(i):
+    pose = fall(i)
+    return {**pose, "gate": HALF if i == 0 else pose["gate"]}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The iron tunnel: rings of cast segments, bolted together flange to flange
+# ---------------------------------------------------------------------------------------------------------------------
+SEGMENTS, CURVE = 6, 7  # how many make a ring, and by how many points each is round
+
+
+def segment(f, mat, e0, e1, r0, r1, a0, a1, deep):
+    """A curved plate between two angles, from one end of the ring to the other."""
+    a = np.linspace(a0, a1, CURVE)
+    pts = np.vstack([rim(e, r - k, a) for k in (0.0, deep) for e, r in ((e0, r0), (e1, r1))])
+    o0, o1, i0, i1 = (CURVE * k for k in range(4))
+    quads = [
+        q
+        for j in range(CURVE - 1)
+        for q in ((o0 + j, o0 + j + 1, o1 + j + 1, o1 + j), (o1 + j, o1 + j + 1, i1 + j + 1, i1 + j), (i0 + j, i0 + j + 1, o0 + j + 1, o0 + j))
+    ]
+    quads += [(i0, o0, o1, i1), (o0 + CURVE - 1, i0 + CURVE - 1, i1 + CURVE - 1, o1 + CURVE - 1)]
+    f.add(mat, pts, [t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+
+
+def cast(f, k, e0, e1, big, hop):
+    """Ring number `k` in iron. The joints of the segments are staggered, as they are laid."""
+    rng = np.random.default_rng(60 + k)
+    r0, r1 = (girth((k + q) / RINGS) * big for q in (0, 1))
+    m0, m1 = e0 @ move(0, 0, -0.03), e1 @ move(0, 0, 0.03)
+    part = loft(f, "mortar", m0, m1, r0 - 0.06, r1 - 0.06)
+    loft(f, "mortar", m0, m0, r0 - 0.06, r0 - WALL, part=part)
+    loft(f, "mortar", m1, m1, r1 - WALL, r1 - 0.06, part=part)
+    loft(f, "hole", m0, m1, r0 - WALL, r1 - WALL, True)
+    deep = RINGS - 1 - k
+    if deep < 5:
+        # Inside, the flanges stand out like ribs in the light of the lantern
+        for e, r in ((e0, r0), (e1, r1)):
+            loft(f, ("lit", "lit", "lit2", "lit2", "lit3")[deep], e @ move(0, 0, -0.03), e @ move(0, 0, 0.03), r - WALL - 0.07, r - WALL - 0.07, True)
+        loft(f, ("lit", "lit", "lit2", "lit2", "lit3")[deep], e0, e1, r0 - WALL - 0.01, r1 - WALL - 0.01, True)
+    long = float(np.linalg.norm(e1[:3, 3] - e0[:3, 3]))
+    for i in range(SEGMENTS):
+        a0, a1 = ((i + q + 0.5 * (k % 2)) / SEGMENTS * TAU for q in (0, 1))
+        out = hop * (0.16 + 0.2 * rng.random()) * (1 if i % 2 else 0.3)
+        q = rng.random()
+        mat = "lead" if q < 0.17 else "plate2" if q < 0.42 else "plate"
+        segment(f, mat, e0 @ move(0, 0, 0.04), e1 @ move(0, 0, -0.04), r0 + out, r1 + out, a0 + 0.02, a1 - 0.02, 0.13)
+        # The flange along the joint, with a bolt at each end
+        with f.frame(e0, turn("z", math.degrees(a0)), move(r0 + 0.02 + out * 0.5, 0, long / 2)):
+            f.block("flange", (0.13, 0.09, max(long - 0.12, 0.05)), bevel=0.01)
+        spots = [(a0 + (a1 - a0) * w) for w in (0.2, 0.5, 0.8)]
+        for a in spots:
+            d = v(math.cos(a), math.sin(a), 0)
+            with f.frame(e0):
+                f.rivets("bolt", [d * (r0 + out - 0.005) + v(0, 0, long * 0.5)], 0.062, d)
+    for e, r, z in ((e0, r0, 0.0), (e1, r1, -0.05)):
+        with f.frame(e, move(0, 0, z)):
+            f.lathe("flange", [(r - 0.05, 0.0), (r + 0.085, 0.0), (r + 0.085, 0.05), (r - 0.05, 0.05)], 36)
+
+
+def bolted(f, p):
+    """The gate, and the bolts of the mouth."""
+    gate(f, p)
+    for i in range(STONES):
+        a = (i + 0.5) / STONES * TAU + math.pi / 2
+        for r in (OPEN + 0.12, RIM - 0.1):
+            f.rivets("bolt", [(r * math.cos(a + 0.12 * s), r * math.sin(a + 0.12 * s), 0.38) for s in (-1, 1)], 0.05)
+
+
 FOES = {"drain": dict(make=drain, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(104, 12, 19), stuffs=STUFFS, hand=["--glow", 1.3],
                       **VIEW)}
+FOES["drain_gate"] = dict(
+    FOES["drain"], make=functools.partial(drain, penstock), clips=dict(idle=nodding, hit=gate_hit, strike=gate_strike, fall=gate_fall),
+    stuffs={
+        **STUFFS,
+        # Red brick with bands of white
+        "stock": stuff((206, 92, 66), (76, 20, 18), 1.0, 0.4, 0.75),
+        "stock2": stuff((172, 68, 58), (66, 16, 18), 1.0, 0.45, 0.75),
+        "stock3": stuff((228, 124, 86), (84, 30, 20), 1.0, 0.34, 0.75),
+        "blue": stuff((246, 226, 184), (86, 58, 44), 0.95, 0.34, 0.75),
+        "blue2": stuff((222, 196, 158), (78, 52, 42), 1.0, 0.38, 0.75),
+        "mortar": stuff((128, 92, 86), (52, 32, 32), 1.0, 0.2, 0.6),
+        "leaf": stuff((74, 122, 186), (14, 30, 64), 1.0, 0.42),
+        "leaf2": stuff((120, 166, 214), (18, 40, 72), 1.0, 0.4),
+        "lip": stuff((226, 232, 238), (34, 42, 64), 0.9, 0.3),
+        "frame": stuff((150, 158, 186), (26, 28, 50), 1.0, 0.5),
+        "water": stuff((108, 170, 206), (16, 50, 78), 1.0, 0.3, 0.8),
+        "water2": stuff((176, 216, 236), (28, 70, 96), 0.9, 0.2, 0.7),
+        "foam": stuff((236, 246, 252), (58, 84, 108), 0.6, 0.0, 0.6),
+    },
+)
+FOES["drain_rings"] = dict(
+    FOES["drain"], make=functools.partial(drain, bolted, cast),
+    stuffs={
+        **STUFFS,
+        "plate": stuff((150, 168, 200), (24, 30, 56), 1.0, 0.42, 0.85),
+        "plate2": stuff((122, 140, 178), (20, 26, 50), 1.0, 0.46, 0.85),
+        "lead": stuff((222, 104, 66), (84, 26, 14), 1.0, 0.4, 0.85),  # red lead, where a segment is new
+        "flange": stuff((206, 218, 236), (36, 42, 68), 1.0, 0.3, 0.8),
+        "bolt": stuff((250, 196, 96), (96, 54, 10), 1.0, 0.2, 0.7),
+        "mortar": stuff((70, 76, 104), (20, 22, 40), 1.0, 0.3, 0.6),
+        "stone": stuff((186, 198, 222), (32, 38, 64), 1.0, 0.36, 0.95),
+        "stone2": stuff((160, 174, 204), (28, 34, 60), 1.0, 0.4, 0.95),
+        "moss": stuff((190, 94, 44), (70, 26, 10), 1.0, 0.4, 0.8),  # rust
+        "moss2": stuff((226, 142, 72), (88, 40, 14), 1.0, 0.3, 0.7),
+        "leaf": stuff((236, 176, 72), (92, 50, 10), 1.0, 0.4),
+        "leaf2": stuff((74, 70, 92), (18, 14, 26), 1.0, 0.4),
+        "stock": stuff((150, 168, 200), (24, 30, 56), 1.0, 0.42),
+        "stock3": stuff((190, 94, 44), (70, 26, 10), 1.0, 0.4),
+        "blue2": stuff((206, 218, 236), (36, 42, 68), 1.0, 0.3),
+    },
+)

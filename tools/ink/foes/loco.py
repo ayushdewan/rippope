@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from kit import TAU, Foe, aim, curve, frames, move, scale, turn, unit, v
+from kit import TAU, Foe, aim, curve, frames, move, scale, stuff, turn, unit, v
 from steam import drift, facing, wisp
 
 UPRIGHT = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], float)  # a sheet's x and y become x and z
@@ -166,12 +166,8 @@ def steam(f, sheet, edge, places, usual, puffs, many):
         wisp(f, sheet, at, size, age, seed=0 if where == usual else i % 5, lean=lean)
 
 
-def loco(**pose):
-    p = {**REST, **pose}
-    f = Foe()
-    body, spine, head = bones(p)
-    hip = (body @ [*HIP, 1])[:3]
-    # Feet: a bogie on each side, and the leaf spring the weight rests on
+def bogies(f, p):
+    """Feet: a bogie on each side, and the leaf spring the weight rests on."""
     for s in (-1, 1):
         y = s * 1.2
         x = 1.62 - p["roll"]
@@ -182,6 +178,40 @@ def loco(**pose):
                 f.lathe("steel", [(0.3, -0.1), (0.35, -0.1), (0.35, 0.08), (0.3, 0.1)], 28)
                 f.lathe("iron", [(0, -0.07), (0.3, -0.07), (0.3, 0.06), (0.14, 0.09), (0, 0.09)], 24)
                 f.lathe("brass", [(0, 0.09), (0.1, 0.09), (0.08, 0.17), (0, 0.17)], 12)
+
+
+def links(f, p):
+    """A tail of coupling links, and the hook."""
+    path = curve([(2.75, 0, 1.75), (3.25, -0.1, 1.55), (3.6, -0.2 + 0.2 * p["tail"], 0.95), (3.45, -0.3 + 0.35 * p["tail"], 0.35)], 7)
+    path = [body_down(q, p) for q in path]
+    for i, (a, b) in enumerate(zip(path, path[1:])):
+        with f.frame(aim((a + b) / 2, b - a, (0, 1, 0) if i % 2 else (1, 0, 0)), turn("x", 90), scale(1, 1.75, 1)):
+            f.ring("steel", 0.115, 0.05, segs=20, thin=8)
+
+
+def limb(f, p, body, s):
+    """An arm that hangs from the buffer beam."""
+    up, fore, out = grounded(body, p["near"] if s < 0 else p["far"], s * 1.7)
+    with f.frame(move(-0.98, s * 1.5, 2.55)):
+        with f.frame(turn("x", 90)):
+            f.lathe("brass", [(0, -0.2), (0.26, -0.2), (0.3, -0.12), (0.3, 0.12), (0.26, 0.2), (0, 0.2)], 20)
+        # An angle of 0 points at the hero, 90 at the floor
+        with f.frame(turn("y", -up), aim((0, 0, 0), (-1, 0, 0))):
+            cylinder(f)
+            f.rod("steel", (0, 0, 0.98), (0, 0, 1.25 + out), 0.15)
+            with f.frame(move(0, 0, 1.25 + out)):
+                with f.frame(turn("x", 90)):
+                    f.lathe("brass", [(0, -0.24), (0.24, -0.24), (0.28, -0.15), (0.28, 0.15), (0.24, 0.24), (0, 0.24)], 18)
+                with f.frame(turn("y", fore)):
+                    buffer(f)
+
+
+def loco(**pose):
+    p = {**REST, **pose}
+    f = Foe()
+    body, spine, head = bones(p)
+    hip = (body @ [*HIP, 1])[:3]
+    bogies(f, p)
     with f.frame(body):
         # Frames: the black plates everything is bolted to
         for s in (-1, 1):
@@ -237,12 +267,7 @@ def loco(**pose):
                 f.block("coal", (0.17, 0.06, 0.62), (1.35 + i * 0.3, s * 0.93, 1.45))
                 with f.frame(move(1.35 + i * 0.3, s * 0.93, 1.45), shown(p["fire"] < 0.45)):
                     f.block("hole", (0.19, 0.08, 0.64))
-        # A tail of coupling links, and the hook
-        path = curve([(2.75, 0, 1.75), (3.25, -0.1, 1.55), (3.6, -0.2 + 0.2 * p["tail"], 0.95), (3.45, -0.3 + 0.35 * p["tail"], 0.35)], 7)
-        path = [body_down(q, p) for q in path]
-        for i, (a, b) in enumerate(zip(path, path[1:])):
-            with f.frame(aim((a + b) / 2, b - a, (0, 1, 0) if i % 2 else (1, 0, 0)), turn("x", 90), scale(1, 1.75, 1)):
-                f.ring("steel", 0.115, 0.05, segs=20, thin=8)
+        links(f, p)
         # The buffer beam is its collar bone
         f.block("lake", (0.22, 2.9, 0.42), (-0.95, 0, 2.55), bevel=0.04)
         f.block("gilt", (0.04, 2.7, 0.05), (-1.07, 0, 2.7))
@@ -255,19 +280,7 @@ def loco(**pose):
             a = math.radians(turned)
             pin = v(math.cos(a), 0, math.sin(a)) * 0.36
             rod_between(f, "steel", HIP + pin + v(0, s * 1.42, 0), SHOULDER + pin + v(0, s * 1.42, 0))
-            up, fore, out = grounded(body, p["near"] if s < 0 else p["far"], s * 1.7)
-            with f.frame(move(-0.98, s * 1.5, 2.55)):
-                with f.frame(turn("x", 90)):
-                    f.lathe("brass", [(0, -0.2), (0.26, -0.2), (0.3, -0.12), (0.3, 0.12), (0.26, 0.2), (0, 0.2)], 20)
-                # An angle of 0 points at the hero, 90 at the floor
-                with f.frame(turn("y", -up), aim((0, 0, 0), (-1, 0, 0))):
-                    cylinder(f)
-                    f.rod("steel", (0, 0, 0.98), (0, 0, 1.25 + out), 0.15)
-                    with f.frame(move(0, 0, 1.25 + out)):
-                        with f.frame(turn("x", 90)):
-                            f.lathe("brass", [(0, -0.24), (0.24, -0.24), (0.28, -0.15), (0.28, 0.15), (0.24, 0.24), (0, 0.24)], 18)
-                        with f.frame(turn("y", fore)):
-                            buffer(f)
+            limb(f, p, body, s)
         with f.frame(head):
             face(f, p)
     # Steam, and what flies up where the fists come down
@@ -435,4 +448,263 @@ def face(f, p):
                 f.lathe("copper", [(q, -0.04), (q + 0.04, -0.04), (q + 0.04, 0.04), (q, 0.04)], 18)
 
 
-FOES = {"loco": dict(make=loco, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), **VIEW)}
+# ---------------------------------------------------------------------------------------------------------------------
+# The third class carriage: no boiler and no fire, but doors
+# ---------------------------------------------------------------------------------------------------------------------
+COACH = dict(
+    doors=(4.0, 14.0, 4.0, 4.0, 4.0, 4.0),  # how far they stand open: three on the near side from the head on, three on the far side
+    blinds=0.24,  # its lids; 1 is shut
+    gaze=(0.0, 0.0),  # of the pupils: up, and to the left as seen
+    bags=((0.0, 0.0, 0.0, 0.0),) * 3,  # luggage: x, y, z, how far turned; it is unseen at z = 0
+)
+LONG = 1.66  # half the length of the body
+
+
+def door(f, at, s, deg, lit):
+    """A door of a compartment, hung on its forward edge, and the lamplight behind it. The frame is that of the floor of the carriage."""
+    x, y = at - 0.41, s * 0.97
+    f.block("cabin", (0.78, 0.05, 1.42), (at, y, 0.97))
+    with f.frame(move(at, y, 0.97), shown(not lit)):
+        f.block("maw", (0.79, 0.06, 1.43))
+    f.block("boxwood", (0.7, 0.07, 0.09), (at, y + s * 0.01, 0.62))
+    f.block("boxwood", (0.7, 0.07, 0.09), (at, y + s * 0.01, 0.8))
+    with f.frame(move(x, y + s * 0.05, 0.25), turn("z", s * deg)):
+        f.block("choc", (0.8, 0.08, 0.7), (0.41, 0, 0.36), bevel=0.02)
+        f.block("custard", (0.8, 0.08, 0.76), (0.41, 0, 1.09), bevel=0.02)
+        f.block("gilt", (0.82, 0.11, 0.05), (0.41, 0, 0.71))
+        f.block("gilt", (0.6, 0.1, 0.56), (0.41, s * 0.006, 1.08), bevel=0.02)
+        f.block("cabin", (0.5, 0.115, 0.46), (0.41, s * 0.006, 1.08))
+        with f.frame(move(0.41, s * 0.006, 1.08), shown(not lit)):
+            f.block("hole", (0.51, 0.12, 0.47))
+        f.rod("brass", (0.72, s * 0.04, 0.6), (0.72, s * 0.14, 0.6), 0.035, segs=10)
+        f.rod("brass", (0.72, s * 0.13, 0.6), (0.6, s * 0.13, 0.56), 0.035, segs=10)
+        if s < 0:
+            with f.frame(move(0.27, -0.045, 0.14), UPRIGHT):
+                f.write_line("gilt", "3", 0.46, 0.2, 0.03)
+
+
+def carriage(f, p):
+    """The body: chocolate below and cream above, under a white roof with its ventilators."""
+    f.block("black", (2 * LONG + 0.1, 1.8, 0.2), (0, 0, 0.08), bevel=0.03)
+    f.block("choc", (2 * LONG, 1.88, 0.8), (0, 0, 0.58), bevel=0.04)
+    f.block("custard", (2 * LONG, 1.88, 0.82), (0, 0, 1.36), bevel=0.04)
+    f.block("gilt", (2 * LONG + 0.03, 1.92, 0.05), (0, 0, 0.97))
+    for s in (-1, 1):
+        f.block("oak", (2 * LONG - 0.1, 0.3, 0.07), (0, s * 1.08, 0.06), bevel=0.02)
+        for k in range(3):
+            door(f, -1.06 + 1.06 * k, s, p["doors"][k if s < 0 else k + 3], p["lamp"] >= 0.5)
+    f.ribbon("canvas", curve([(0, -1.14, 1.72), (0, -0.98, 1.88), (0, -0.5, 2.04), (0, 0, 2.09), (0, 0.5, 2.04), (0, 0.98, 1.88), (0, 1.14, 1.72)],
+        30), 2 * LONG + 0.2, 0.09, side=(1, 0, 0))
+    for k in range(3):
+        with f.frame(move(-1.0 + 1.0 * k, -0.32, 2.06)):
+            f.rod("iron", (0, 0, 0), (0, 0, 0.24), 0.09, segs=14)
+            with f.frame(move(0, 0, 0.3), turn("y", 90)):
+                f.lathe("steel", [(0.02, -0.4), (0.12, -0.3), (0.12, -0.16), (0.17, -0.13), (0.17, 0.13), (0.12, 0.16), (0.12, 0.3), (0.02, 0.4)], 18)
+
+
+def coach_wheel(f, r):
+    """A wheel about z as carriages had them: the disc is of teak wedges, so that it runs quietly."""
+    f.lathe("steel", [(r * 0.84, -0.12), (r, -0.12), (r, 0.1), (r * 0.84, 0.12), (r * 0.84, -0.12)], 40, crease=30)
+    for i in range(12):
+        a, b = (i + 0.04) / 12 * TAU, (i + 0.96) / 12 * TAU
+        f.plate("oak" if i % 2 else "mahogany", [(q * math.cos(c), q * math.sin(c)) for q,
+            c in ((r * 0.28, a), (r * 0.84, a), (r * 0.86, (a + b) / 2), (r * 0.84, b), (r * 0.28, b))], 0.14)
+    f.lathe("iron", [(0, -0.1), (r * 0.32, -0.1), (r * 0.32, 0.1), (r * 0.2, 0.16), (0, 0.16)], 20)
+    f.lathe("brass", [(0, 0.16), (r * 0.13, 0.16), (r * 0.1, 0.24), (0, 0.24)], 14)
+
+
+def coach_face(f, p):
+    """The end of the carriage, looking along z with x up: two windows with blinds, and the lower wall falls open."""
+    lit, shut = p["lamp"] >= 0.5, p["blinds"]
+    top = lambda x, y, n=13: [(x + (1.12 - x) * math.sin(q), y * math.cos(q)) for q in np.linspace(0, math.pi, n)]
+    lip = -0.18
+    f.block("custard", (0.9 - lip, 1.9, 0.78), ((0.9 + lip) / 2, 0, -0.42), bevel=0.03)
+    f.block("choc", (lip + 1.05, 1.9, 0.62), ((lip - 1.05) / 2, 0, -0.5), bevel=0.03)
+    f.plate("maw", [(-0.98, -0.84), (-0.98, 0.84), (lip, 0.84), (lip, -0.84)], 0.05, -0.17)
+    for i in range(2):
+        f.block("boxwood", (0.09, 1.5, 0.05), (-0.62 + 0.2 * i, 0, -0.12))
+    f.plate("custard", [(lip, 0.98), (lip, -0.98), *top(0.84, 0.98)[::-1]], 0.1, 0.02)
+    f.plate("gilt", [(lip - 0.05, 1.0), (lip - 0.05, -1.0), (lip + 0.05, -1.0), (lip + 0.05, 1.0)], 0.08, 0.06)
+    for i in range(6):
+        y, long = (i - 2.5) * 0.29, 0.3 if i in (0, 5) else 0.19
+        f.plate("tooth", [(lip, -0.1 + y), (lip, 0.1 + y), (lip - long, 0.06 + y), (lip - long, -0.06 + y)], 0.09, 0.03)
+    # The wall that falls open, with a ticket for a tongue
+    with f.frame(move(-1.02, 0, 0.0), turn("y", p["jaw"] * 0.86), move(1.02, 0, 0)):
+        f.plate("choc", [(-1.05, -0.98), (-1.05, 0.98), (lip - 0.1, 0.98), (lip - 0.1, -0.98)], 0.12, 0.02)
+        f.plate("gilt", [(-0.98, -0.9), (-0.98, 0.9), (-0.9, 0.9), (-0.9, -0.9)], 0.04, 0.09)
+        for i in range(5):
+            y, long = (i - 2) * 0.33, 0.27 if i in (0, 4) else 0.17
+            f.plate("tooth", [(lip - 0.12, 0.1 + y), (lip - 0.12, -0.1 + y), (lip - 0.12 + long, -0.06 + y), (lip - 0.12 + long, 0.06 + y)], 0.09,
+                0.0)
+        f.plate("lake", [(-0.9, -0.3), (-0.9, 0.3), (-0.2, 0.32), (-0.02, 0.2), (-0.02, -0.2), (-0.2, -0.32)], 0.05, -0.08)
+    # Windows for eyes; the blind is the lid
+    for s in (-1, 1):
+        with f.frame(move(0.36, s * 0.47, 0.06)):
+            f.plate("gilt", [(-0.34, -0.38), (-0.34, 0.38), (0.34, 0.38), (0.34, -0.38)], 0.08, 0.02)
+            f.plate("hole", [(-0.27, -0.31), (-0.27, 0.31), (0.27, 0.31), (0.27, -0.31)], 0.05, 0.045)
+            with f.frame(shown(lit)):
+                f.plate("pane", [(-0.26, -0.3), (-0.26, 0.3), (0.26, 0.3), (0.26, -0.3)], 0.03, 0.065)
+                with f.frame(move(p["gaze"][0] * 0.12 - 0.04, p["gaze"][1] * 0.14, 0.085)):
+                    f.plate("hole", [(0.14 * math.cos(q), 0.14 * math.sin(q)) for q in np.arange(18) / 18 * TAU], 0.02)
+                    f.plate("glint", [(0.05 + 0.04 * math.cos(q), -0.045 + 0.04 * math.sin(q)) for q in np.arange(10) / 10 * TAU], 0.02, 0.015)
+            with f.frame(move(0.28, 0, 0.12), scale(max(shut, 0.03) * 0.54, 1, 1)):
+                f.plate("blind", [(-1, -0.31), (-1, 0.31), (0, 0.31), (0, -0.31)], 0.03)
+            f.ball("gilt", (0.28 - 0.54 * max(shut, 0.03) - 0.03, 0, 0.13), 0.045, 10)
+        f.beam("choc", (0.6, s * 0.03, 0.17), (0.94, s * 0.86, 0.15), 0.2, 0.2, up=(0, 0, 1), bevel=0.03)
+    # The handle is its nose, and the class is on its brow
+    with f.frame(move(0.1, 0, 0)):
+        f.lathe("brass", [(0, 0.04), (0.15, 0.08), (0.15, 0.2), (0.08, 0.27), (0, 0.28)], 18)
+        f.beam("brass", (0.09, -0.2, 0.24), (-0.09, 0.2, 0.24), 0.08, 0.08, bevel=0.02)
+    # Roof, and the lamps at both corners of it
+    f.ribbon("canvas", curve([(0.72, -1.16, -0.38), (0.88, -1.0, -0.38), (1.1, -0.5, -0.38), (1.17, 0, -0.38), (1.1, 0.5, -0.38), (0.88, 1.0, -0.38),
+        (0.72, 1.16, -0.38)], 30), 1.06, 0.09, side=(0, 0, 1))
+    for s in (-1, 1):
+        f.tube("brass", curve([(0.5, s * 0.95, -0.3), (0.55, s * 1.3, -0.26), (0.85, s * 1.45, -0.2)], 14), 0.07, 12)
+        with f.frame(move(0.82, s * 1.45, -0.2)):
+            f.block("black", (0.5, 0.4, 0.4), (0.25, 0, 0), bevel=0.04)
+
+            with f.frame(move(0.25, 0, 0)):
+                f.lathe("brass", [(0.14, 0.19), (0.19, 0.2), (0.19, 0.27), (0.14, 0.28)], 20)
+                f.lathe("ruby", [(0.15, 0.22), (0.1, 0.26), (0.02, 0.27)], 18, crease=80)
+            with f.frame(turn("y", 90)):
+                f.lathe("brass", [(0.24, 0.48), (0.24, 0.53), (0.1, 0.68), (0.1, 0.76), (0.02, 0.78)], 16)
+
+
+def luggage(f, p):
+    """A suitcase, a hat box and a bundle: the passengers got out before."""
+    for k, (x, y, z, deg) in enumerate(p["bags"]):
+        there = z > 0
+        with f.frame(move(x, y, z) if there else move(1, 0, 2.5), turn("z", 30 + 40 * k), turn("y", deg), shown(there)):
+            if k == 0:
+                f.block("boxwood", (0.95, 0.34, 0.62), bevel=0.05)
+                for q in (-0.27, 0.27):
+                    f.block("mahogany", (0.1, 0.37, 0.65), (q, 0, 0), bevel=0.02)
+                f.tube("mahogany", curve([(-0.14, 0, 0.3), (-0.1, 0, 0.42), (0.1, 0, 0.42), (0.14, 0, 0.3)], 10), 0.035, 8)
+            elif k == 1:
+                f.lathe("custard", [(0, -0.22), (0.34, -0.22), (0.34, 0.16), (0, 0.16)], 26)
+                f.lathe("lake", [(0, 0.1), (0.37, 0.1), (0.37, 0.24), (0, 0.24)], 26)
+            else:
+                f.ball("night", (0, 0, 0), (0.42, 0.34, 0.3), 20)
+                f.ball("night", (0.02, 0, 0.3), (0.13, 0.13, 0.1), 12)
+
+
+def coach(**pose):
+    p = {**REST, **COACH, **pose}
+    f = Foe()
+    body, _, head = bones(p)
+    bogies(f, p)
+    # The hind wheels are smaller than those of the engine: irons and a spring carry them on their bogies
+    for s in (-1, 1):
+        x, z = 1.68 - p["roll"], 1.75 - p["sink"]
+        with f.frame(move(x, s * 1.14, 0), UPRIGHT):
+            f.plate("black", [(-0.62, 0.42), (0.62, 0.42), (0.34, z), (-0.34, z)], 0.14)
+        for k in range(4):
+            w = 0.66 - 0.13 * k
+            f.tube("steel", curve([(x - w, s * 1.26, 0.72 - 0.075 * k), (x, s * 1.26, 0.6 - 0.075 * k), (x + w, s * 1.26, 0.72 - 0.075 * k)], 12),
+                0.05, 8)
+    car = move(1.16, 0, 2.42) @ turn("y", 24)
+    with f.frame(body):
+        for s in (-1, 1):
+            with f.frame(move(0, s * 0.86, 0), UPRIGHT):
+                f.plate("black", [(2.7, 1.5), (2.7, 2.0), (1.5, 2.6), (0.2, 3.1), (-0.75, 3.0), (-0.95, 2.3), (-0.3, 1.95), (0.6, 1.75), (1.3, 1.3)],
+                    0.12)
+        with f.frame(car):
+            carriage(f, p)
+        # The bellows between the body and its first compartment
+        a, b, c = (car @ v(-1.2, 0, 1.0, 1))[:3], (car @ v(-LONG - 0.05, 0, 1.0, 1))[:3], (head @ v(0, 0, -0.75, 1))[:3]
+        f.tube("leather", curve([a, b, c, (head @ v(0, 0, -0.4, 1))[:3]], 26), [0.92 if i % 2 else 0.78 for i in range(26)], 26)
+        links(f, p)
+        f.block("lake", (0.22, 2.9, 0.42), (-0.95, 0, 2.55), bevel=0.04)
+        f.block("gilt", (0.04, 2.7, 0.05), (-1.07, 0, 2.7))
+        for s in (-1, 1):
+            for c, r in ((HIP, 0.98), (SHOULDER, 0.74)):
+                with f.frame(move(c[0], s * 1.2, c[2]), turn("x", 90 if s < 0 else -90)), f.turning("z", -s * p["wheel"]):
+                    coach_wheel(f, r)
+            limb(f, p, body, s)
+        with f.frame(head):
+            coach_face(f, p)
+    luggage(f, p)
+    r = p["roll"]
+    dust = dict(floor_near=(v(-2.3 - r, -1.6, 0.6), -0.5, 0.25, 170), floor_far=(v(-2.2 - r, 1.5, 0.45), -0.25, 0.3, 165),
+        floor_back=(v(-1.4 - r, -1.9, 0.6), 0.9, 0.15, 8))
+    steam(f, SHEET, EDGE, dust, "floor_back", p["puffs"], 5)
+    return f
+
+
+def unfired(p):
+    """A pose of the engine without what only an engine has: of the steam the dust on the floor is left."""
+    return {**p, "puffs": tuple(q for q in p["puffs"] if q[0].startswith("floor") and q[2] > 0)}
+
+
+def coach_idle(i):
+    """One of its doors was not shut properly and swings; now and then a blind comes down."""
+    w = i / 24 * TAU
+    # Nothing drives it: it rolls to and fro on the spot
+    return {**unfired(idle(i)), "wheel": REST["wheel"] + 9 * math.sin(w), "doors": (4.0, 17 - 13 * math.cos(w - 0.5), 4.0, 4.0, 4.0, 4.0),
+            "blinds": {14: 0.6, 15: 1.0, 16: 0.6}.get(i, COACH["blinds"]), "gaze": (0.0, 0.25 * math.sin(w))}
+
+
+CLOSED = coach_idle(0)["doors"]
+
+
+def coach_hit(i):
+    """Everything rattles: the blinds fly down and the doors open, and fall shut again."""
+    p = unfired(hit(i))
+    q = ways(i, doors={0: CLOSED, 1.6: (62, 84, 96, 60, 70, 80), 3: (74, 96, 104, 70, 80, 90), 5: (22, 40, 60, 20, 30, 40), 6.2: CLOSED, 7: CLOSED},
+        blinds={0: 0.24, 1: 0.95, 2.5: 0.95, 4: 0.05, 7: 0.24})
+    return {**p, **q, "gaze": (0.0, 0.0)}
+
+
+def coach_strike(i):
+    """As it rears its doors fly open one after another, and they all slam when it comes down on the hero."""
+    p = unfired(strike(i))
+    q = ways(i, doors={0: CLOSED, 2: (70, 14, 4, 60, 4, 4), 3.5: (112, 80, 14, 100, 70, 4), 5: (118, 116, 100, 110, 110, 90),
+        6: (120, 120, 116, 110, 110, 110), 7: (92, 104, 116, 90, 100, 110), 8.4: (4, 6, 10, 4, 4, 4), 9.4: (22, 24, 26, 20, 20, 20), 11: CLOSED,
+        13: CLOSED},
+             blinds={0: 0.24, 4: 0.1, 5: 0.02, 8: 0.05, 11: 0.24, 13: 0.24})
+    return {**p, **q, "gaze": (-0.25 if 6 <= i <= 9 else 0.0, 0.3 if 5 <= i <= 10 else 0.0)}
+
+
+def dropped(i, start, a, b, z, long, spin):
+    """Something that falls out of a door at `a` and lies at `b`, `z` over the floor there, after one more hop."""
+    t = (i - start) / long
+    if t <= 0:
+        return (0.0, 0.0, 0.0, 0.0)
+    low = floor(*b) + z
+    go, hop = min(t, 1.0), min(max(t - 1.0, 0.0) / 0.5, 1.0)
+    x, y = (p + (q - p) * (0.86 * go + 0.14 * hop) for p, q in zip(a, b))
+    high = a[2] + (low - a[2]) * go * go + 0.5 * go * (1 - go) + 0.7 * hop * (1 - hop)
+    return (x, y, high, spin * (1 - 0.94 * go - 0.06 * hop))
+
+
+def coach_fall(i):
+    """The doors open one after another, the luggage falls out, the blinds come down: all change."""
+    p = unfired(fall(i))
+    q = ways(i, doors={0: CLOSED, 2: (88, 22, 4, 60, 10, 4), 4: (112, 104, 24, 90, 60, 10), 6: (104, 112, 112, 80, 90, 60),
+        9: (70, 122, 96, 40, 80, 70), 11: (92, 108, 106, 50, 80, 70), 13: (84, 112, 100, 46, 80, 70), 15: (86, 111, 102, 46, 80, 70)},
+             blinds={0: 0.24, 2: 0.02, 5: 0.1, 8: 0.5, 11: 1.0, 15: 1.0})
+    # Its head sinks less than that of the engine, so that the drawn blinds can be seen
+    return {**p, **q, "nod": p["nod"] - float(np.interp(i, (5, 9), (0, 11))), "gaze": (0.3 if 0 < i < 6 else -0.3 if i else 0.0, 0.0),
+        "wheel": 20 + (p["wheel"] - 20) * 0.3,
+            "bags": (dropped(i, 3, (0.3, -1.3, 3.0), (-0.1, -2.4), 0.36, 4.0, -180), dropped(i, 5, (1.2, -1.3, 2.6), (1.05, -2.35), 0.27, 3.5, 160),
+                dropped(i, 6, (2.0, -1.3, 2.1), (2.25, -2.0), 0.28, 3.0, 220))}
+
+
+FOES = {
+    "loco": dict(make=loco, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), **VIEW),
+    "loco_coach": dict(
+        make=coach, clips=dict(idle=coach_idle, hit=coach_hit, strike=coach_strike, fall=coach_fall), **{**VIEW, "room": (26, 40, 16)},
+        stuffs=dict(
+            choc=stuff((150, 78, 48), (54, 22, 14), 1.0, 0.5),
+            custard=stuff((255, 226, 164), (98, 62, 30), 0.95, 0.3),
+            canvas=stuff((226, 226, 218), (62, 58, 70), 0.8, 0.36),
+            pane=stuff((255, 246, 200), (110, 70, 10), 0.8, 0.0, 0.8, True),
+            cabin=stuff((248, 168, 68), (112, 52, 8), 1.0, 0.0, 0.8, True),
+            blind=stuff((70, 146, 112), (12, 50, 40), 1.0, 0.36),
+            tooth=stuff((255, 248, 226), (84, 62, 50), 0.6, 0.12),
+            ruby=stuff((255, 70, 54), (110, 8, 10), 1.0, 0.0, 0.8, True),
+            night=stuff((86, 108, 190), (16, 20, 56), 1.0, 0.45),
+            glint=stuff((255, 252, 240), (40, 30, 30), 0.4, 0.0, 0.0, True),
+        ),
+    ),
+}

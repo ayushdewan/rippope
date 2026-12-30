@@ -3,7 +3,8 @@ between them, and its body is what a binder has on the sewing frame: sections wi
 with two quills, looks through spectacles, and the ribbon that marks the place is a tongue it keeps rolled up.
 
 What the wings are made of is exchanged by functions: `moth(BOARD, **pose)`. `bound(TOOLING, LINING, ...)` is a board in leather, and what is on its
-outer and its inner face are again functions; a wing that is no board at all takes the place of `bound`.
+outer and its inner face are again functions; a wing that is no board at all takes the place of `bound`. The other parts can be exchanged in the same
+way, as the moths at the end of the file do.
 """
 
 from __future__ import annotations
@@ -212,8 +213,8 @@ def printed(f, way, wide, seed=0, face=(1, -1), plate=False):
             f.ribbon("lens", way, wide, 0.01, side=(1, 0, 0), u=(-0.38, -0.2), span=(a, b), lift=s * 0.02)
 
 
-def leaves(f, p):
-    """The book itself, open between the covers."""
+def leaves(f, p, page=printed, first="leaf"):
+    """The book itself, open between the covers. The leaf next to the near one is made of `first`."""
     wide = 1.96
     for i, q in enumerate(p["fan"]):
         room = p["near"] + p["far"]
@@ -224,10 +225,10 @@ def leaves(f, p):
         sweep = (p["sweep"][0] - REST["sweep"][0]) * (1 - q) + min(p["sweep"][1] - REST["sweep"][1], 0.0) * q
         a = math.radians(lean)
         with f.frame(about((-0.95, 0, 0), (0, math.cos(a), -math.sin(a)), sweep)):
-            f.ribbon("leaf2" if i % 2 else "leaf", way, wide, 0.025, side=(1, 0, 0))
+            f.ribbon("leaf2" if i % 2 else "leaf" if i else first, way, wide, 0.025, side=(1, 0, 0))
             # Only two of them are ever seen from the front
             if i in (1, 2):
-                printed(f, way, wide, seed=i, face=(1,) if i == 1 else (-1,), plate=i == 2)
+                page(f, way, wide, seed=i, face=(1,) if i == 1 else (-1,), plate=i == 2)
     # Those that turn by themselves in the end are not there before. Each starts before the last one is down, and its free edge comes after
     for i in range(TURNERS):
         q = min(max((p["turned"] - 0.72 * i) / 2.7, 0.0), 1.0)
@@ -236,10 +237,19 @@ def leaves(f, p):
         way = leaf_way(a + (b - a) * q, 70 * math.sin(math.pi * q) * (1 - 0.7 * q)) + v(0.08, 0, 0.02 + 0.012 * i)
         with f.frame(scale(1.0 if p["turning"] > 0.5 else NONE)):
             f.ribbon("leaf2" if i % 2 else "leaf", way, wide, 0.025, side=(1, 0, 0))
-            printed(f, way, wide, seed=20 + i, plate=i in (2, 6))
+            page(f, way, wide, seed=20 + i, plate=i in (2, 6))
 
 
-def loose(f, p):
+def lines(f, way, i):
+    """What stands on both faces of a loose leaf."""
+    rng = np.random.default_rng(i)
+    for s in (1, -1):
+        for k in range(5):
+            u = 0.36 - 0.18 * k
+            f.ribbon("ink", way, 0.95, 0.008, side=(0, 1, 0), u=(u - 0.022, u + 0.022), span=(0.12, rng.uniform(0.6, 0.88)), lift=s * 0.018)
+
+
+def loose(f, p, scrap=lines):
     """Leaves that have come out."""
     for i, (x, y, z, a, b, c, size) in enumerate(p["pages"]):
         with f.passing(move(x, y, z), turn("z", c), turn("x", b), turn("y", a), scale(max(size, NONE))):
@@ -247,11 +257,7 @@ def loose(f, p):
             t = np.linspace(-1, 1, 14)
             way = np.stack([t * 0.62, t * 0, 0.02 * w * t * t - 0.05 * np.sin(t * 2.2)], 1)
             f.ribbon("leaf2" if i % 3 == 1 else "leaf", way, 0.95, 0.02, side=(0, 1, 0))
-            rng = np.random.default_rng(i)
-            for s in (1, -1):
-                for k in range(5):
-                    u = 0.36 - 0.18 * k
-                    f.ribbon("ink", way, 0.95, 0.008, side=(0, 1, 0), u=(u - 0.022, u + 0.022), span=(0.12, rng.uniform(0.6, 0.88)), lift=s * 0.018)
+            scrap(f, way, i)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -389,7 +395,7 @@ def head_at(p, body):
     return body @ move(*p["neck"]) @ turn("z", yaw) @ turn("y", pitch) @ turn("x", roll) @ scale(1.22)
 
 
-def head(f, p):
+def head(f, p, feeler=quill, hat=None):
     """The knob of a binder's awl, turned in boxwood."""
     with f.frame(aim((0.5, 0, 0), (-1, 0, 0))):
         f.lathe("boxwood", [(0.2, -0.04), (0.34, 0.02), (0.36, 0.1), (0.44, 0.2), (0.54, 0.36), (0.57, 0.55), (0.52, 0.78), (0.38, 0.96),
@@ -402,7 +408,9 @@ def head(f, p):
     for s, mat, deg, way, long in ((1, "plume2", b, (-0.8, 0.5, 1.0), 2.35), (-1, "plume", a, (-1.3, -0.1, 0.85), 2.6)):
         at = (-0.06, s * 0.24, 0.5)
         with f.frame(about(at, (0, 1, 0), deg)):
-            quill(f, at, way, long, 0.3 * (1 if s < 0 else 0.8), mat)
+            feeler(f, at, way, long, 0.3 * (1 if s < 0 else 0.8), mat)
+    if hat:
+        hat(f, p)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -445,7 +453,10 @@ def rays(f, at, age):
 # ---------------------------------------------------------------------------------------------------------------------
 # All of it
 # ---------------------------------------------------------------------------------------------------------------------
-def moth(board, **change):
+def moth(board, BACK=thorax, TAIL=abdomen, NECK=ruff, FEELER=quill, HAT=None, page=printed, scrap=lines, TAPE=None, EXTRA=None, first="leaf",
+    **change):
+    """`board` makes the four wings. BACK, TAIL, NECK, FEELER and HAT are parts of the body, `page` and `scrap` what stands on leaves and on loose
+    ones, TAPE what is on the tongue, and EXTRA whatever else it carries on its back."""
     p = {**REST, **change}
     f = Foe()
     body = move(*p["at"]) @ turn("z", p["yaw"]) @ turn("y", p["pitch"]) @ turn("x", p["roll"])
@@ -453,9 +464,9 @@ def moth(board, **change):
     for i in range(6):
         leg(f, body, i, p)
     with f.frame(body):
-        thorax(f)
-        abdomen(f, p)
-        ruff(f)
+        BACK(f)
+        TAIL(f, p)
+        NECK(f)
         for s, open_, sweep in ((-1, p["near"], p["sweep"][0]), (1, p["far"], p["sweep"][1])):
             with f.frame(hinged((-1.0, s * 0.26, 0.42), s, open_, p["splay"], sweep)):
                 board(f, s, WIDE, HIGH, True)
@@ -463,9 +474,11 @@ def moth(board, **change):
             with f.frame(hinged((0.95, s * 0.24, 0.3), s, open_, p["splay"], sweep)):
                 board(f, s, *HIND, False, "calf", "cover")
         with f.frame(move(0, 0, 0.42)):
-            leaves(f, p)
+            leaves(f, p, page, first)
+        if EXTRA:
+            EXTRA(f, p)
     with f.frame(skull):
-        head(f, p)
+        head(f, p, FEELER, HAT)
     # The tongue is built where the creature stands, since it can be laid in the book
     way = tongue_way(p) @ skull[:3, :3].T + skull[:3, 3]
     way[:, 2] = np.maximum(way[:, 2], 0.06)
@@ -475,8 +488,11 @@ def moth(board, **change):
     along = np.gradient(lies, axis=0)
     side = np.array([unit(skull[:3, 1] * (1 - k) + unit(np.cross(q, up)) * k) for q in along])
     bow = v(0, 0, 1.6) * math.sin(math.pi * min(k, 1.0))
-    f.ribbon("silk", way * (1 - k) + lies * k + np.sin(np.linspace(0, math.pi, len(way)))[:, None] * bow, 0.25, 0.035, side=side)
-    loose(f, p)
+    way = way * (1 - k) + lies * k + np.sin(np.linspace(0, math.pi, len(way)))[:, None] * bow
+    f.ribbon("silk", way, 0.25, 0.035, side=side)
+    if TAPE:
+        TAPE(f, way, side)
+    loose(f, p, scrap)
     rays(f, (body @ v(0.15, 0, 3.3, 1))[:3], p["rays"])
     for i, (x, y, z, size, age) in enumerate(p["dust"]):
         wisp(f, SHEET, (x, y, z), size, age, seed=i)
@@ -631,3 +647,563 @@ FOES = {
         },
     ),
 }
+
+
+MOVES = dict(idle=idle, hit=hit, strike=strike, fall=fall)
+
+
+def frill(f, base, way, long, bow, mat, teeth=16, wide=0.36):
+    """The feeler of a real moth, which is a comb with teeth to both sides."""
+    base, way = v(*base), unit(v(*way))
+    seen = unit(v(-0.75, -0.65, 0.1))
+    side = unit(np.cross(way, seen))
+    path = curve([base, base + way * long * 0.4 + side * bow * 0.9, base + way * long * 0.75 + side * bow * 0.5,
+        base + way * long * 0.97 - side * bow * 0.9], 44)
+    d = np.gradient(path, axis=0)
+    f.tube(mat, path, [0.075, 0.06, 0.05, 0.035, 0.015], 10)
+    for k in range(teeth):
+        i = 8 + int(33 * k / teeth)
+        reach = wide * math.sin(math.pi * (0.16 + 0.76 * k / teeth)) ** 0.8
+        for q in (-1, 1):
+            out = unit(unit(np.cross(d[i], seen)) * q + unit(d[i]) * 0.55)
+            f.tube(mat, [path[i], path[i] + out * reach * 0.6, path[i] + out * reach + unit(d[i]) * 0.05], [0.05, 0.048, 0.022], 6)
+    with f.frame(aim(base, way)):
+        f.lathe("brass", [(0.05, -0.16), (0.16, -0.14), (0.18, 0.0), (0.12, 0.09), (0.05, 0.09)], 16)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The clothes moth of the mill: nothing on it is book. The wings are two pieces of check with holes that one can look through, the body is wool
+# as it comes from the spindle, and the tongue is a tape measure
+# ---------------------------------------------------------------------------------------------------------------------
+YARNS = {"cover": ("cloth", "stripe", "cross", "thin"), "calf": ("cloth2", "stripe2", "cross2", "thin2")}
+# Holes: where in the wing (along the spine, from the hinge to the edge) and how large. The first is the eye that a moth has there
+EATEN = {True: ((0.53, 0.54, 0.44), (0.2, 0.27, 0.2), (0.85, 0.3, 0.17), (0.24, 0.83, 0.2), (0.78, 0.86, 0.17), (1.02, 0.66, 0.24), (0.5, 1.03, 0.2)),
+         False: ((0.5, 0.56, 0.27), (0.22, 0.3, 0.13), (0.82, 0.8, 0.15), (0.0, 0.72, 0.17), (0.6, 1.02, 0.15))}
+
+
+def woven(f, s, w, h, big, main="cover", back="calf"):
+    """A piece of cloth held along the hinge, thread by thread: whatever lies in a hole is left out, so its edge has the steps that broken threads
+    leave."""
+    plain, stripe, cross, thin = YARNS[main]
+    nx, ny = (46, 56) if big else (30, 36)
+    u, t = np.meshgrid(np.linspace(0, 1, nx + 1), np.linspace(0, 1, ny + 1), indexing="ij")
+
+    def place_(u, t, lift=0.0):
+        broad = (1 + 0.2 * np.sin(np.pi * np.clip(t, 0, 1) * 0.8)) * (1 - 0.5 * np.clip((t - 0.6) / 0.4, 0, 1.2) ** 2.6)
+        x = (0.5 + (u - 0.5) * broad) * w
+        y = h * t * (1 - 0.09 * (2 * u - 1) ** 2 * t)
+        z = (0.075 * np.sin(6.5 * u + 1.1 + 1.5 * t) + 0.05 * np.sin(11 * u)) * t * (1 if big else 0.7)
+        return np.stack([x * -s, y, z + lift], -1)
+
+    cu, ct = np.meshgrid((np.arange(nx) + 0.5) / nx, (np.arange(ny) + 0.5) / ny, indexing="ij")
+    mid = place_(cu, ct)
+    keep, spot = np.ones((nx, ny), bool), None
+    for k, (a, b, r) in enumerate(EATEN[big]):
+        d = mid[..., :2] - place_(np.array(a), np.array(b))[:2]
+        round_ = np.arctan2(d[..., 1], d[..., 0])
+        far = np.hypot(d[..., 0], d[..., 1]) / (1 + 0.14 * np.sin(3 * round_ + k * 2.1) + 0.09 * np.sin(5 * round_ + k))
+        keep &= far > r
+        spot = far - r if k == 0 else spot
+    i, j = np.meshgrid(np.arange(nx), np.arange(ny), indexing="ij")
+    every = 12 if big else 10
+    lengthwise, across = (i + 5) % every < 3, (j + 3) % every < 3
+    line = ((i + 5) % every == every // 2 + 1) | ((j + 3) % every == every // 2 + 1)
+    pattern = np.where(lengthwise & across, 2, np.where(lengthwise | across, 1, np.where(line, 3, 0)))
+    if big:
+        pattern = np.where(spot < 0.1, 4, np.where(spot < 0.21, 5, pattern))
+    names = (plain, stripe, cross, thin, "scorch", "halo")
+    q = (i * (ny + 1) + j)[keep]
+    corners = np.stack([q, q + ny + 1, q + 1, q + 1, q + ny + 1, q + ny + 2], 1).reshape(-1, 3)
+    for lift in (0.022, -0.022):
+        f.add(plain, place_(u, t, lift).reshape(-1, 3), corners, True, None, (u.ravel() * w, t.ravel() * h, 1e3))
+        got = pattern[keep].repeat(2)
+        for n, name in enumerate(names):
+            if n:
+                f.rows[-1][got == n, 1] = f.mats.setdefault(name, len(f.mats))
+    # What is left of the threads: around the holes, and as a fringe along the edge
+    rng = np.random.default_rng(3 if big else 4)
+    for k, (a, b, r) in enumerate(EATEN[big]):
+        c = place_(np.array(a), np.array(b))
+        for n in range(7 if k == 0 else 4):
+            q = n / (7 if k == 0 else 4) * TAU + rng.uniform(-0.3, 0.3)
+            rim, turn_ = c + v(math.cos(q), math.sin(q), 0) * r * 1.03, rng.uniform(-0.9, 0.9)
+            if min(np.hypot(mid[..., 0] - rim[0], mid[..., 1] - rim[1])[keep]) > 0.09:
+                continue  # beyond the edge there is no thread to hang loose
+            inward = -v(math.cos(q + turn_), math.sin(q + turn_), 0) * r * rng.uniform(0.35, 0.6)
+            f.tube("yarn", curve([rim, rim + inward * 0.6 + v(0, 0, 0.05), rim + inward + v(0.03, -0.05, 0.1 * -1)], 8), 0.02, 6)
+    n = 15 if big else 10
+    for k in range(n):
+        a = (k + 0.5) / n
+        end = place_(np.array(a), np.array(0.985))
+        if any(abs(a - b) * w < r and c > 0.95 for b, c, r in EATEN[big]):
+            end = place_(np.array(a), np.array(0.92))
+        way = v((a - 0.5) * 0.5 * -s + rng.uniform(-0.12, 0.12), 0.3 + rng.uniform(-0.06, 0.08), rng.uniform(-0.06, 0.06)) * (1 if big else 0.75)
+        f.tube("yarn", curve([end, end + way * 0.55 + v(0.03, 0, 0.02), end + way], 7), [0.024, 0.03, 0.02], 6)
+    # A strip of selvage at the hinge, and a safety pin where somebody has tried to mend it
+    f.block("selvage", (w * 0.98, 0.2, 0.1), (-s * w / 2, 0.08, 0), bevel=0.02)
+    with f.frame(move(*place_(np.array(0.78), np.array(0.66)), ), turn("z", 24 * -s), scale(1.0 if big else 0.62)):
+        for x0, x1, y in ((-0.34, 0.3, 0.075), (-0.34, 0.3, -0.075)):
+            f.rod("pin", (x0, y, 0.07), (x1, y, 0.07), 0.026, segs=8)
+        f.tube("pin", [(-0.34 - 0.09 * math.sin(a), 0.075 * math.cos(a), 0.07) for a in np.linspace(0, math.pi, 9)], 0.028, 8)
+        f.block("pin", (0.14, 0.23, 0.08), (0.33, 0, 0.07), bevel=0.03)
+
+
+def wool_back(f):
+    """Fleece where the cloth is held."""
+    for x, y, z, r in ((-0.78, 0, 0.02, 0.5), (-0.3, 0, 0.04, 0.54), (0.2, 0, 0.03, 0.54), (0.7, 0, 0.0, 0.5), (1.08, 0, -0.02, 0.42),
+                       (-0.55, -0.27, 0.2, 0.33), (0.0, -0.3, 0.2, 0.34), (0.52, -0.27, 0.2, 0.32), (-0.52, 0.28, 0.22, 0.33),
+                       (0.45, 0.28, 0.22, 0.33)):
+        f.ball("wool", (x, y, z), r, 22)
+    for s in (-1, 1):
+        f.tube("selvage", [(-0.98, s * 0.24, 0.42), (0.1, s * 0.26, 0.44), (1.14, s * 0.24, 0.4)], 0.1, 10)
+
+
+def cop(f, p):
+    """Yarn wound on a spindle, and the end of it hangs loose."""
+    at, a, side = v(1.2, 0, 0.0), 0.0, 0.0
+    f.rod("boxwood", (1.1, 0, 0), (1.3, 0, 0), 0.2, segs=14)
+    for i, r in enumerate((0.5, 0.56, 0.56, 0.52, 0.46, 0.39, 0.31, 0.22)):
+        way = v(math.cos(math.radians(a)) * math.cos(math.radians(side)), math.sin(math.radians(side)), -math.sin(math.radians(a)))
+        step = 0.31 - 0.012 * i
+        with f.frame(aim(at, way, up=(0, 0, 1))):
+            f.lathe("wool" if i % 2 else "wool2", [(r * 0.5, -0.03), (r * 0.86, 0.01), (r, step * 0.3), (r, step * 0.7), (r * 0.86, step - 0.01),
+                (r * 0.5, step + 0.03)],
+                    24, crease=170)
+            for q in (0.32, 0.68):
+                with f.frame(move(0, 0, step * q), turn("x", 9 if i % 2 else -9)):
+                    f.ring("strandline", r * 1.0, 0.02, segs=24, thin=6)
+        at = at + way * step
+        a += p["tail"]
+        side += p["wag"]
+    with f.frame(aim(at, way)):
+        f.lathe("boxwood", [(0.16, -0.05), (0.14, 0.05), (0.05, 0.3), (0.075, 0.36), (0.05, 0.42), (0.02, 0.43)], 14)
+    f.tube("yarn", curve([at + v(-0.12, -0.2, 0.05), at + v(0.1, -0.3, -0.12), at + v(0.3, -0.3, -0.26), at + v(0.44, -0.32, -0.12),
+        at + v(0.6, -0.3, -0.3)], 26), 0.03, 8)
+
+
+def fleece(f):
+    """Wool in place of down."""
+    for row, (x, r, size, n) in enumerate(((-1.02, 0.5, 0.21, 13), (-1.26, 0.4, 0.17, 12))):
+        for i in range(n):
+            a = (i + 0.5 * row) / n * TAU
+            f.ball("wool", (x + 0.04 * math.sin(i * 2.4), math.cos(a) * r, math.sin(a) * r + 0.04), size * (1 + 0.12 * math.sin(i * 3.7 + row)), 14)
+
+
+def thimble(f, p):
+    """Worn a little to one side."""
+    with f.frame(move(0.05, 0.0, 0.48), turn("y", 12), turn("x", 10)):
+        f.lathe("steel", [(0.2, -0.02), (0.33, -0.02), (0.35, 0.02), (0.33, 0.06), (0.3, 0.09), (0.275, 0.36), (0.23, 0.46), (0.12, 0.51),
+            (0.02, 0.52)], 26, crease=50)
+        for row, z in enumerate((0.17, 0.25, 0.33)):
+            for i in range(14):
+                a = (i + 0.5 * (row % 2)) / 14 * TAU
+                r = 0.292 - 0.08 * (z - 0.1)
+                with f.frame(aim((r * math.cos(a), r * math.sin(a), z), (math.cos(a), math.sin(a), 0.1))):
+                    f.lathe("stroke", [(0.022, 0.0), (0.02, 0.008), (0.004, 0.009)], 7)
+
+
+def measure(f, way, side):
+    """Inches on the tongue."""
+    n = len(way)
+    for face in (-1, 1):
+        for k in range(1, 24):
+            t = k / 24
+            f.ribbon("ink", way, 0.25, 0.008, side=side, u=(0.5, 0.18 if k % 3 else -0.1), span=(t, t + 0.35 / n), lift=face * 0.024)
+
+
+def checked(f, way, wide, seed=0, face=(1, -1), plate=False):
+    """A layer of folded cloth: a border, two stripes, and where they have been at it."""
+    rng = np.random.default_rng(seed)
+    for s in face:
+        for a, b in ((0.86, 0.9), (0.8, 0.82), (0.16, 0.2)):
+            f.ribbon("stripe", way, wide, 0.008, side=(1, 0, 0), u=(-0.5, 0.5), span=(a, b), lift=s * 0.02)
+        for a, b in ((-0.4, -0.35), (0.35, 0.4)):
+            f.ribbon("stripe", way, wide, 0.008, side=(1, 0, 0), u=(a, b), span=(0.0, 1.0), lift=s * 0.022)
+        for k in range(3):
+            u, t, big = rng.uniform(-0.25, 0.25), 0.3 + 0.2 * k + rng.uniform(-0.05, 0.05), rng.uniform(0.7, 1.2) * (1.5 if plate and k == 1 else 1)
+            for a, b in ((0.05, 0.022), (0.035, 0.034), (0.018, 0.043)):
+                f.ribbon("hole", way, wide, 0.008, side=(1, 0, 0), u=(u - a * big, u + a * big), span=(t - b * big, t + b * big), lift=s * 0.026)
+
+
+def snippet(f, way, i):
+    for s in (1, -1):
+        for a, b in ((-0.36, -0.28), (0.28, 0.36)):
+            f.ribbon("stripe", way, 0.95, 0.008, side=(0, 1, 0), u=(a, b), lift=s * 0.018)
+        for a, b in ((0.1, 0.04), (0.06, 0.08)):
+            f.ribbon("hole", way, 0.95, 0.008, side=(0, 1, 0), u=(0.04 - a, 0.04 + a), span=(0.5 - b, 0.5 + b), lift=s * 0.022)
+
+
+BOOK = FOES["moth"]["stuffs"]
+FOES["moth_cloth"] = dict(
+    make=functools.partial(moth, woven, BACK=wool_back, TAIL=cop, NECK=fleece, FEELER=frill, HAT=thimble, first="gloom", page=checked, scrap=snippet,
+    TAPE=measure),
+    clips=MOVES, room=(110, 20, 12), **VIEW,
+    stuffs={
+        **BOOK,
+        "cloth": stuff((132, 176, 226), (22, 40, 84), 1.0, 0.3, 0.35),
+        "stripe": stuff((250, 232, 190), (90, 62, 36), 1.0, 0.2, 0.2),
+        "cross": stuff((255, 250, 232), (90, 62, 36), 0.8, 0.1, 0.2),
+        "thin": stuff((206, 62, 58), (80, 10, 18), 1.0, 0.1, 0.2),
+        "cloth2": stuff((226, 166, 70), (92, 50, 10), 1.0, 0.35, 0.35),
+        "stripe2": stuff((128, 66, 48), (54, 20, 16), 1.0, 0.3, 0.2),
+        "cross2": stuff((92, 40, 40), (40, 12, 16), 1.0, 0.3, 0.2),
+        "thin2": stuff((250, 226, 160), (92, 56, 16), 1.0, 0.1, 0.2),
+        "scorch": stuff((106, 40, 48), (44, 10, 18), 1.0, 0.2, 0.3),
+        "halo": stuff((255, 206, 92), (120, 66, 8), 1.0, 0.0, 0.3),
+        "selvage": stuff((196, 56, 54), (74, 8, 16), 1.0, 0.3),
+        "yarn": stuff((255, 238, 200), (92, 60, 34), 0.7, 0.0, 0.8),
+        "wool": stuff((250, 234, 206), (92, 74, 66), 1.0, 0.25, 0.8, True),
+        "wool2": stuff((224, 188, 142), (88, 56, 36), 1.0, 0.25),
+        "strandline": stuff((176, 132, 96), (88, 56, 36), 1.0, 0.0, 0.3),
+        "pin": stuff((244, 246, 250), (34, 42, 64), 0.5, 0.1, 0.8),
+        "leaf": stuff((236, 204, 132), (96, 62, 24), 1.0, 0.25, 0.8, True),
+        "leaf2": stuff((206, 104, 84), (84, 24, 20), 1.0, 0.25, 0.8, True),
+        "gloom": stuff((66, 42, 62), (24, 12, 24), 1.0, 0.3, 0.8),
+        "silk": stuff((255, 220, 96), (110, 70, 8), 1.0, 0.0, 0.8, True),
+        "plume": stuff((250, 232, 196), (92, 66, 40), 1.0, 0.0, 0.8, True),
+        "plume2": stuff((206, 170, 130), (84, 54, 32), 1.0, 0.0, 0.8, True),
+        "boxwood": stuff((238, 178, 116), (92, 52, 22), 1.0, 0.4),
+    },
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The moth of the folding table: there are no covers yet, only sheets as they come from the press, pages head to head, folded and up in the air. It
+# wears the hat that pressmen fold for themselves, and its feelers are the two bone blades that creases are rubbed down with
+# ---------------------------------------------------------------------------------------------------------------------
+def folded(f, s, w, h, big, main="cover", back="calf"):
+    """A printed sheet that has been folded twice and opened again, so it stands in shallow roofs, with one corner turned down."""
+    front, shade = ("sheet", "sheetb") if main == "cover" else ("bill", "billb")
+    deep = 0.17 if big else 0.12
+
+    def on(u, t, lift=0.0):
+        """Where a place on the sheet is: `u` along the spine, `t` from the hinge out."""
+        u, t = np.asarray(u, float), np.asarray(t, float)
+        broad = 0.86 + 0.32 * t
+        x = (0.5 + (u - 0.5) * broad) * w + 0.1 * t
+        z = deep * (1 - np.abs(2 * u - 1)) + deep * 0.9 * (np.abs(2 * t - 1) - 1)
+        return np.stack([x * -s, h * t * (1.0 + 0.07 * (u - 0.4)), z + lift], -1)
+
+    ear_ = 0.3  # the corner that is turned down
+    for a in (0, 1):
+        for b in (0, 1):
+            u0, u1, t0, t1 = a / 2, a / 2 + 0.5, b / 2, b / 2 + 0.5
+            n = 10
+            u, t = np.meshgrid(np.linspace(u0, u1, n + 1), np.linspace(t0, t1, n + 1), indexing="ij")
+            tri = []
+            for i in range(n):
+                for j in range(n):
+                    c, over = i * (n + 1) + j, (i + j + 1) / 20 - (1 - ear_) if a and b else -1
+                    tri += [(c, c + n + 1, c + 1)] * (over < 0.01) + [(c + 1, c + n + 1, c + n + 2)] * (over < -0.01)
+            for lift in (0.012, -0.012):
+                f.add(shade if (a + b) % 2 else front, on(u, t, lift).reshape(-1, 3), tri, False)
+            for face in (1, -1):
+                sheet_page(f, on, (u0, u1, t0, t1), b == 1, (a + 2 * b + (0 if big else 1)) % 4, face * 0.03, ear_ if a and b else 0.0)
+    corner = np.array([(1.0, 1 - ear_), (1 - ear_, 1.0), (1 - ear_ * 0.96, 1 - ear_ * 0.98)])
+    for lift in (0.05, -0.05):
+        f.add("turned", on(corner[:, 0], corner[:, 1], lift), [(0, 1, 2)], False)
+    # The printer's crosses and patches of color in the margin
+    with f.named("print"):
+        for face in (0.03, -0.03):
+            for k, mat in enumerate(("lake", "sky", "weld", "ink")):
+                patch(f, mat, on, 0.03 + 0.05 * k, 0.07 + 0.05 * k, 0.955, 0.985, face)
+            for u, t in ((0.5, 0.03), (0.96, 0.5)):
+                patch(f, "ink", on, u - 0.03, u + 0.03, t - 0.003, t + 0.003, face)
+                patch(f, "ink", on, u - 0.004, u + 0.004, t - 0.022, t + 0.022, face)
+
+
+def patch(f, mat, on, u0, u1, t0, t1, lift):
+    """A printed spot; a fold through it bends it."""
+    part = lambda a, b: np.unique([*np.linspace(a, b, int((b - a) / 0.07) + 2), *([0.5] if a < 0.5 < b else [])])
+    us, ts = part(u0, u1), part(t0, t1)
+    u, t = np.meshgrid(us, ts, indexing="ij")
+    k = len(ts)
+    f.add(mat, on(u, t, lift).reshape(-1, 3), [q for i in range(len(us) - 1) for j in range(k - 1) for c in [i * k + j]
+        for q in ((c, c + k, c + 1), (c + 1, c + k, c + k + 1))])
+
+
+def sheet_page(f, on, box, flipped, kind, lift, ear_):
+    """One page of the sheet. Those of the outer row stand on their heads, for so they come to lie the right way up when it is folded."""
+    u0, u1, t0, t1 = box
+    rng = np.random.default_rng(kind)
+
+    def mark(mat, a, b, c, d):
+        """In parts of the page, from its left upper corner."""
+        if flipped:
+            a, b, c, d = 1 - b, 1 - a, 1 - d, 1 - c
+        q = (u0 + (u1 - u0) * a, u0 + (u1 - u0) * b, t1 - (t1 - t0) * d, t1 - (t1 - t0) * c)
+        if ear_ and q[1] + q[3] > 2 - ear_ - 0.03:  # under the corner that is turned down
+            q = (q[0], q[0] + max(2 - ear_ - 0.03 - q[3] - q[0], 0.012), q[2], q[3])
+        patch(f, mat, on, *q, lift)
+
+    with f.named("print"):
+        if kind == 0:  # a title
+            mark("ink", 0.2, 0.8, 0.14, 0.2)
+            mark("lake", 0.3, 0.7, 0.25, 0.33)
+            mark("ink", 0.24, 0.76, 0.38, 0.41)
+            mark("ink", 0.44, 0.56, 0.52, 0.6)
+            mark("ink", 0.3, 0.7, 0.76, 0.79)
+            mark("ink", 0.36, 0.64, 0.83, 0.86)
+            return
+        rows = 9
+        for i in range(rows):
+            c = 0.13 + 0.08 * i
+            if kind == 1 and i < 3:
+                a = 0.36
+            elif kind == 2 and i < 5:
+                continue
+            else:
+                a = 0.14
+            b = rng.uniform(0.45, 0.7) if i == rows - 1 else 0.86
+            if kind == 3:
+                mark("ink", 0.12, 0.46, c, c + 0.032)
+                mark("ink", 0.54, 0.54 + (b - 0.54 if i < rows - 1 else 0.14), c, c + 0.032)
+            else:
+                cut = rng.uniform(a + 0.15, max(b - 0.12, a + 0.2))
+                mark("ink", a, cut - 0.015, c, c + 0.032)
+                mark("ink", cut + 0.015, max(b, cut + 0.05), c, c + 0.032)
+        if kind == 1:
+            mark("lake", 0.14, 0.31, 0.13, 0.33)
+        if kind == 2:  # a woodcut: a sun over a hill
+            mark("sky", 0.14, 0.86, 0.12, 0.48)
+            mark("weld", 0.58, 0.74, 0.18, 0.29)
+            mark("ink", 0.14, 0.86, 0.41, 0.48)
+            mark("ink", 0.24, 0.5, 0.33, 0.42)
+
+
+def creased(f):
+    """A body of folded paper has edges where another one is round."""
+    with f.frame(aim((-1.02, 0, 0), (1, 0, 0)), turn("z", 30)):
+        f.lathe("section", [(0.1, -0.02), (0.42, 0.0), (0.56, 0.55), (0.42, 0.98)], 6, False)
+        f.lathe("section2", [(0.42, 0.98), (0.56, 1.5), (0.44, 2.16), (0.1, 2.2)], 6, False)
+    for s in (-1, 1):
+        f.tube("section2", [(-0.98, s * 0.24, 0.42), (0.1, s * 0.26, 0.44), (1.14, s * 0.24, 0.4)], 0.1, 6, False)
+
+
+def leaflet(f, p):
+    """Folded to and fro like a leaflet: it can stretch like bellows."""
+    at, a, side = v(1.2, 0, 0.0), 0.0, 0.0
+    for i, r in enumerate((0.5, 0.56, 0.55, 0.5, 0.44, 0.37, 0.29, 0.2)):
+        way = v(math.cos(math.radians(a)) * math.cos(math.radians(side)), math.sin(math.radians(side)), -math.sin(math.radians(a)))
+        step = 0.31 - 0.012 * i
+        with f.frame(aim(at, way, up=(0, 0, 1)), turn("z", 30)):
+            f.lathe("section", [(r * 0.55, -0.01), (r, step * 0.5)], 6, False)
+            f.lathe("section2" if i % 2 else "bill", [(r, step * 0.5), (r * 0.55, step + 0.01)], 6, False)
+        at = at + way * step
+        a += p["tail"]
+        side += p["wag"]
+    with f.frame(aim(at, way, up=(0, 0, 1))):
+        f.plate("lake", [(-0.02, -0.16), (0.1, -0.2), (0.02, 0.0), (0.1, 0.2), (-0.02, 0.16), (-0.1, 0.0)], 0.3, 0.1)
+
+
+def bone(f, base, way, long, bow, mat):
+    """A blade of bone, polished by use."""
+    base, way = v(*base), unit(v(*way))
+    seen = unit(v(-0.75, -0.65, 0.1))
+    side = unit(np.cross(way, seen))
+    long = long * 0.92
+    path = curve([base - way * 0.1, base + way * long * 0.4 + side * bow * 0.5, base + way * long * 0.75 + side * bow * 0.35,
+        base + way * long * 0.97 - side * bow * 0.5], 24)
+    d = np.gradient(path, axis=0)
+    across = np.array([unit(np.cross(q, seen)) for q in d])
+    broad = np.interp(np.linspace(0, 1, 24), (0, 0.06, 0.3, 0.7, 0.88, 0.96, 1), (0.1, 0.19, 0.25, 0.31, 0.29, 0.2, 0.05))
+    f.ribbon(mat, path, broad, 0.06, side=across)
+    f.ribbon("boneline", path + seen * 0.036, broad, 0.01, side=across, u=(-0.2, -0.1), span=(0.2, 0.86))
+
+
+def paper_hat(f, p):
+    """A box folded from a spoilt sheet."""
+    with f.frame(move(0.02, 0.0, 0.42), turn("y", 10), turn("x", 12), scale(1.1)):
+        f.block("sheet", (0.66, 0.74, 0.2), (0, 0, 0.1), taper=(0.98, 0.98))
+        f.block("sheetb", (0.58, 0.66, 0.24), (0, 0, 0.28), taper=(0.92, 0.92))
+        with f.named("print"):
+            for i in range(3):
+                z = 0.045 + 0.05 * i
+                f.block("ink", (0.012, 0.6 - 0.12 * (i == 2), 0.022), (-0.331, 0, z))
+                f.block("ink", (0.52, 0.012, 0.022), (0, -0.371, z))
+            f.block("lake", (0.2, 0.012, 0.13), (-0.02, -0.33, 0.28))
+
+
+def streamer(f, way, side):
+    """A paper streamer for a tongue, as they are cut from the margins."""
+    for face in (-1, 1):
+        for k in range(12):
+            f.ribbon("sky", way, 0.25, 0.008, side=side, span=(k / 12 + 0.02, k / 12 + 0.05), lift=face * 0.024)
+
+
+FOES["moth_sheet"] = dict(
+    make=functools.partial(moth, folded, BACK=creased, TAIL=leaflet, FEELER=bone, HAT=paper_hat, TAPE=streamer), clips=MOVES, room=(122, 20, 16),
+    **VIEW,
+    stuffs={
+        **BOOK,
+        "sheet": stuff((255, 246, 224), (70, 60, 62), 1.0, 0.2, 0.9, True),
+        "sheetb": stuff((214, 208, 208), (70, 60, 66), 1.0, 0.3, 0.9, True),
+        "bill": stuff((134, 190, 216), (18, 50, 76), 1.0, 0.35),
+        "billb": stuff((210, 232, 238), (30, 60, 82), 0.9, 0.3),
+        "turned": stuff((255, 206, 120), (110, 66, 16), 1.0, 0.2, 0.9, True),
+        "sky": stuff((84, 146, 196), (16, 44, 76), 1.0, 0.1, 0.4),
+        "section": stuff((250, 240, 220), (74, 62, 62), 1.0, 0.25, 0.9, True),
+        "section2": stuff((206, 206, 214), (56, 54, 70), 1.0, 0.35),
+        "leaf": stuff((250, 240, 218), (78, 66, 60), 1.0, 0.2, 0.8, True),
+        "leaf2": stuff((178, 206, 220), (40, 60, 80), 1.0, 0.2, 0.8, True),
+        "plume": stuff((255, 240, 206), (100, 78, 50), 0.8, 0.15, 0.9, True),
+        "plume2": stuff((226, 204, 164), (90, 66, 40), 1.0, 0.15, 0.9, True),
+        "boneline": stuff((196, 160, 112), (100, 78, 50), 1.0, 0.0, 0.2, True),
+        "boxwood": stuff((112, 136, 186), (20, 30, 62), 1.0, 0.45),
+        "lid": stuff((84, 106, 158), (16, 24, 54), 1.0, 0.3, 0.8),
+        "silk": stuff((255, 246, 228), (90, 70, 62), 1.0, 0.0, 0.8, True),
+    },
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The moth of the sewing frame: a book before it has covers. The wings are bare sections, spread like feathers, the spine shows its folds, five cords
+# and red thread, and on its back it still carries the frame that the cords are stretched on
+# ---------------------------------------------------------------------------------------------------------------------
+CORDS = (-0.86, -0.38, 0.1, 0.58, 1.02)  # where they cross the spine
+
+
+def quires(f, s, w, h, big, main="cover", back="calf"):
+    """Sections side by side, folded at the hinge and open outside, each a little out of line. The first page of each is dirty from lying about."""
+    n = 4 if big else 3
+    for k in range(n):
+        q = (k + 0.5) / n
+        long = h * (0.9, 1.02, 1.0, 0.86)[k] if big else h * (0.95, 1.04, 0.9)[k]
+        half = w / n * 0.66
+        # From the head to the tail they lean apart
+        with f.frame(move(-s * w * q, 0.02, (k % 2) * 0.1 - 0.02), turn("z", s * (q - 0.45) * (54 if big else 60))):
+            for j, (mat, less, z) in enumerate((("quire2", 0.0, -0.05), ("quire", 0.045, 0.0), ("quire2" if k % 2 else "quire", 0.0, 0.05))):
+                a, b = half - less * 0.6, long - less
+                f.plate(mat, [(-a, 0.03), (a, 0.03), (a * 1.05, b * 0.5), (a, b), (a * 0.2, b * 1.004), (-a, b * 0.995), (-a * 1.03, b * 0.4)], 0.04,
+                    z)
+            f.tube("quire", [(-half, 0.03, 0), (0, 0.0, 0), (half, 0.03, 0)], 0.085, 10)
+            with f.named("print"):
+                for face in (1, -1):
+                    z = face * 0.078
+                    bar = lambda mat, x0, x1, y0, y1: f.plate(mat, [(x0 * half, y0 * long), (x1 * half, y0 * long), (x1 * half, y1 * long),
+                        (x0 * half, y1 * long)], 0.012, z)
+                    # The letter that tells the binder where a section belongs, in a round stamp
+                    f.plate("lake", disc(0.17 if big else 0.12, 18) * 1.0 + (0, 0.83 * long), 0.012, z)
+                    f.plate("quire", disc(0.075 if big else 0.05, 12) + (0, 0.83 * long), 0.012, z + face * 0.008)
+                    for i in range(9 if big else 6):
+                        y = (0.7 - 0.062 * i) if big else (0.66 - 0.085 * i)
+                        bar("ink", -0.68, (0.7, 0.62, 0.7, 0.3, 0.7, 0.66, 0.7, 0.58, 0.1)[(i + k) % 9], y, y + (0.017 if big else 0.026))
+            # Stitches along the fold
+            for x in (-0.55, 0.0, 0.55):
+                f.tube("redthread", curve([(x * half - 0.06, 0.02, 0.09), (x * half, 0.12, 0.1), (x * half + 0.07, 0.02, 0.09)], 7), 0.024, 6)
+
+
+def folds(f):
+    """The spine of a book without leather: folds, the cords over them, and the chain of the thread."""
+    for k in range(11):
+        a = math.radians(-172 + 164 * k / 10)
+        y, z = math.cos(a) * 0.45, math.sin(a) * 0.42 + 0.12
+        x0, x1 = -1.02 - 0.03 * (k % 3), 1.18 + 0.04 * (k % 2)
+        f.tube("quire" if k % 2 else "quire2", [(x0, y, z), ((x0 + x1) / 2, y * 1.12, z * 1.05 - 0.03), (x1, y * 0.9, z)], 0.105, 10)
+    f.block("quire2", (2.1, 0.8, 0.5), (0.08, 0, 0.16))
+    t = np.radians(np.linspace(-190, 10, 17))
+    for i, x in enumerate(CORDS):
+        ring = np.stack([0 * t + x, np.cos(t) * 0.6, np.sin(t) * 0.55 + 0.12], 1)
+        f.tube("cord", ring, 0.058, 8)
+        # Their ends stand out on both sides, frayed
+        for s in (-1, 1):
+            a = v(x, s * 0.59, 0.21)
+            way = v(0.06 * math.sin(i * 2.3), s * 0.42, -0.1 - 0.12 * (i % 2))
+            f.tube("cord", curve([a, a + way * 0.5 + v(0, 0, 0.09), a + way, a + way * 1.25 + v(0.03, 0, -0.26 - 0.08 * (i % 3))], 12), 0.05, 8)
+            end = a + way * 1.25 + v(0.03, 0, -0.26 - 0.08 * (i % 3))
+            for q in (-1, 0, 1):
+                f.tube("cord", [end, end + v(0.07 * q, 0.02 * q, -0.16)], [0.03, 0.012], 5)
+    for i in range(len(CORDS) - 1):
+        for k in range(3):
+            a = math.radians(-160 + 38 * k)
+            p, q = ((x, math.cos(b) * 0.6, math.sin(b) * 0.57 + 0.1) for x, b in ((CORDS[i] + 0.06, a), (CORDS[i + 1] - 0.06, a + 0.3)))
+            f.tube("redthread", [p, q], 0.026, 6)
+
+
+def frame(f, p):
+    """The sewing frame: two wooden screws, the bar that runs on them, and the cords from the bar to the spine. In the end the bar comes down."""
+    up = p["bar"]
+    x0, x1, high = -1.2, 1.36, 3.86
+    for x in (x0, x1):
+        with f.frame(move(x, 0, 0)):
+            f.lathe("oak", [(0.12, 0.0), (0.2, 0.04), (0.2, 0.2), (0.12, 0.28), (0.115, 0.7), (0.15, 0.76), (0.15, 0.84), (0.09, 0.9)], 18)
+            f.lathe("boxwood", [(0.085, 0.88), (0.085, high), (0.13, high + 0.05), (0.16, high + 0.16), (0.1, high + 0.27), (0.02, high + 0.3)], 16)
+            for k in range(14):
+                with f.frame(move(0, 0, 1.55 + 0.165 * k), turn("x", 8)):
+                    f.ring("boxwood", 0.095, 0.03, segs=16, thin=6)
+    z = 0.95 + (high - 0.32 - 0.95) * up
+    tilt = 9 * (1 - up)
+    with f.frame(move((x0 + x1) / 2, 0, z), turn("y", tilt)):
+        f.block("mahogany", (x1 - x0 + 0.62, 0.24, 0.26), (0, 0, 0), bevel=0.04)
+        for x in (x0, x1):
+            with f.frame(move(x - (x0 + x1) / 2, 0, -0.13)):
+                f.lathe("oak", [(0.1, -0.16), (0.2, -0.16), (0.23, -0.1), (0.2, 0.0), (0.1, 0.0)], 8, False)
+        hung = []
+        for x in CORDS:
+            with f.frame(move(x - (x0 + x1) / 2, 0, 0)):
+                f.tube("cord", [(0, 0.15 * math.cos(a), 0.16 * math.sin(a)) for a in np.linspace(0, TAU, 17)], 0.045, 8, caps=False)
+            hung.append((f.at @ v(x - (x0 + x1) / 2, 0, -0.16, 1))[:3])
+    inv = np.linalg.inv(f.at)
+    for i, (x, top) in enumerate(zip(CORDS, hung)):
+        a, b = v(x, 0, 0.4), (inv @ np.append(top, 1))[:3]
+        slack = 1 - up
+        side = v(0.1 * (i % 2 - 0.5), 0.75 * (1 if i % 2 else -1) * slack, 0.5 * slack)
+        f.tube("cord", curve([a, a * 0.67 + b * 0.33 + side * 0.9, a * 0.33 + b * 0.67 + side, b], 20), 0.042, 8)
+
+
+def threaded(f, base, way, long, bow, mat):
+    """A needle for a feeler, with its thread."""
+    base, way = v(*base), unit(v(*way))
+    seen = unit(v(-0.75, -0.65, 0.1))
+    side = unit(np.cross(way, seen))
+    path = curve([base, base + way * long * 0.4 + side * bow * 0.7, base + way * long * 0.75 + side * bow * 0.6,
+        base + way * long * 0.95 - side * bow * 0.4], 24)
+    f.tube("needle", path, [0.09, 0.085, 0.075, 0.06, 0.05], 10)
+    end, d = path[-1], unit(path[-1] - path[-3])
+    with f.frame(aim(end + d * 0.17, seen, up=d)):
+        a = np.linspace(0, TAU, 19)
+        f.tube("needle", np.stack([np.cos(a) * 0.21, np.sin(a) * 0.1, a * 0], 1), 0.045, 8, up=(0, 0, 1), caps=False)
+    q = end + d * 0.2
+    f.tube("redthread", curve([q + side * 0.12, q, q - side * 0.18 - v(0, 0, 0.1), q - side * 0.26 - v(0, 0, 0.36), q - side * 0.12 - v(0, 0, 0.6),
+        q - side * 0.26 - v(0, 0, 0.8)], 30),
+           0.035, 6)
+    with f.frame(aim(base, way)):
+        f.lathe("brass", [(0.05, -0.16), (0.16, -0.14), (0.18, 0.0), (0.12, 0.09), (0.05, 0.09)], 16)
+
+
+def sewn(clip):
+    """The clips of the book, with room for the frame where it swings toward the hero, and the bar coming down in the fall."""
+
+    def pose(i):
+        q = MOVES[clip](i)
+        if clip == "strike":
+            x, y, z = q["at"]
+            # Its sections are shorter than the leaves of the others, so it has to come nearer to reach the hero
+            near = float(np.interp(i, (4, 6, 7, 8, 9, 10, 12), (0, 0.3, 0.68, 0.72, 0.66, 0.4, 0)))
+            q["at"] = (x - near, y, z + float(np.interp(i, (4, 7, 8, 9, 12), (0, 0.28, 0.38, 0.3, 0))))
+        if clip == "fall":
+            x, y, z = q["at"]
+            q["at"] = (x, y, z + float(np.interp(i, (5, 7), (0, 0.05))))
+            q["bar"] = float(np.interp(i, (0, 5, 7, 8, 9, 11), (1.0, 1.0, 0.45, 0.12, 0.2, 0.06)))
+        return q
+
+    return pose
+
+
+REST["bar"] = 1.0  # how high the bar of the sewing frame is
+FOES["moth_sewn"] = dict(
+    make=functools.partial(moth, quires, BACK=folds, FEELER=threaded, EXTRA=frame), clips={c: sewn(c) for c in MOVES}, room=(110, 20, 20), **VIEW,
+    stuffs={
+        **BOOK,
+        "quire": stuff((250, 232, 196), (92, 66, 44), 1.0, 0.25, 0.9, True),
+        "quire2": stuff((222, 190, 146), (92, 62, 38), 1.0, 0.3, 0.9, True),
+        "cord": stuff((206, 166, 106), (84, 54, 24), 1.0, 0.25, 0.8, True),
+        "redthread": stuff((230, 58, 60), (86, 10, 18), 1.0, 0.0, 0.7, True),
+        "section": stuff((240, 218, 182), (84, 58, 44), 1.0, 0.0, 0.8, True),
+        "leaf": stuff((250, 236, 206), (84, 64, 48), 1.0, 0.2, 0.8, True),
+        "leaf2": stuff((228, 202, 162), (84, 62, 44), 1.0, 0.2, 0.8, True),
+        "boxwood": stuff((206, 128, 74), (80, 38, 16), 1.0, 0.45),
+        "lid": stuff((166, 96, 58), (66, 30, 14), 1.0, 0.3, 0.8),
+        "mahogany": stuff((176, 84, 62), (62, 18, 14), 1.0, 0.45),
+    },
+)

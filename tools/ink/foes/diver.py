@@ -7,6 +7,7 @@ were soldered, however it is dented, and it can buckle and fold up when the gas 
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -279,8 +280,8 @@ def window(f, p):
 DOME = [(0.74, -0.72), (0.9, -0.62), (1.03, -0.3), (1.06, 0.05), (0.98, 0.4), (0.8, 0.7), (0.52, 0.92), (0.24, 1.02), (0.05, 1.04)]
 
 
-def helmet(f, p, m):
-    """A cupola of lead in gores, with the window in a neck of its own. The frame has x forward and z up."""
+def helmet(f, p, m, crest=None):
+    """A cupola of lead in gores, with the window in a neck of its own. The frame has x forward and z up; `crest` draws something more in it."""
     pan, nod, roll = p["face"]
     h = at(m, *p["head"])
     a = math.radians(pan)
@@ -314,6 +315,8 @@ def helmet(f, p, m):
         with f.frame(back):
             f.lathe("lead2", [(0.3, -0.1), (0.34, 0.12), (0.27, 0.2), (0.2, 0.22), (0.2, 0.34)], 22)
             f.lathe("brass", [(0.17, 0.3), (0.25, 0.3), (0.25, 0.48), (0.17, 0.48)], 20)
+        if crest:
+            crest(f)
     b = face @ back
     return at(b, 0, 0, 0.4), b[:3, 2]
 
@@ -340,8 +343,8 @@ def glove(f, m, closed, s):
         f.tube("rubber", curve(q, 10), [0.095, 0.095, 0.075], 10)
 
 
-def arm(f, p, m, skin, s, hand, closed):
-    """From the shoulder into the glove. `hand` is the frame of the glove; the wrist comes out of it."""
+def arm(f, p, m, skin, s, hand, closed, cap=None):
+    """From the shoulder into the glove. `hand` is the frame of the glove; the wrist comes out of it. `cap` draws something more on the shoulder."""
     wrist = at(hand, 0.42, 0, 0.13)
     out = -m[:3, 1] if s < 0 else m[:3, 1]
     root = skin.at(0.74, 90.0 if s < 0 else 270.0) - out * 0.22
@@ -355,6 +358,8 @@ def arm(f, p, m, skin, s, hand, closed):
     for u, r in ((0.16, 0.05), (0.44, 0.045), (0.6, 0.045)):
         seam(f, limb, (u, u), (0, 360), r, 40, lumps=9)
     seam(f, limb, (0.16, 0.95), (100, 100), 0.04, 30)
+    if cap:
+        cap(f, limb, s)
     # The cuff of the glove
     d = unit(end - elbow)
     with f.frame(aim(end - d * 0.22, d)):
@@ -363,7 +368,7 @@ def arm(f, p, m, skin, s, hand, closed):
     glove(f, hand, closed, s)
 
 
-def leg(f, p, m, skin, s, foot, toe):
+def leg(f, p, m, skin, s, foot, toe, crust=None):
     """From the hips into a boot of lead. The boot stands on the floor, whatever the suit does."""
     pan = 180 + p["pan"] - s * 8
     x, y = foot
@@ -392,6 +397,8 @@ def leg(f, p, m, skin, s, foot, toe):
             with f.frame(up.frame(u, -s * 62.0)):
                 f.block("brass", (0.18, 0.17, 0.05), (0, 0, 0.04), 0.02)
         f.ball("brass", (0.66, 0, 0.36), (0.23, 0.3, 0.13), 18)
+        if crust:
+            crust(f, up, s)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -434,21 +441,24 @@ def pointing(p):
     return v(math.cos(a) * math.cos(near), -math.sin(near), math.sin(a) * math.cos(near))
 
 
-def diver(**pose):
+def diver(GROWN=None, CREST=None, CRUST=None, CAP=None, **pose):
+    """GROWN is what sits on the trunk, CREST what sits on the helmet, CRUST on a boot and CAP on a shoulder."""
     p = {**REST, **pose}
     f = Wash()
     f.live = p["live"] > 0
     m, skin = body(p)
     trunk(f, p, m, skin)
+    if GROWN:
+        GROWN(f, p, m, skin)
     wheel = valve(f, p, skin)
-    start, out = helmet(f, p, m)
+    start, out = helmet(f, p, m, CREST)
     # The far hand holds the horn, thumb up; the near one the rim of the wheel, or whatever `near` says
     d, far = pointing(p), v(*p["far"])
     side = unit(np.cross(d, (0, 0, 1)))
     grip = np.eye(4)
     grip[:3, 1], grip[:3, 0] = d, unit(v(0.75, 0.35, 0.45) - d * d.dot(v(0.75, 0.35, 0.45)))
     grip[:3, 2], grip[:3, 3] = np.cross(grip[:3, 0], grip[:3, 1]), far
-    arm(f, p, m, skin, 1, grip, p["grip"][1])
+    arm(f, p, m, skin, 1, grip, p["grip"][1], CAP)
     with f.frame(aim(far - d * HOLD, d, up=side)):
         horn(f)
     a, on = math.radians(p["rim"][0]), p["rim"][1]
@@ -458,9 +468,9 @@ def diver(**pose):
     x = unit(x - z * z.dot(x))
     hold = np.eye(4)
     hold[:3, 0], hold[:3, 1], hold[:3, 2], hold[:3, 3] = x, np.cross(z, x), z, rim * on + v(*p["near"]) * (1 - on)
-    arm(f, p, m, skin, -1, hold, p["grip"][0])
+    arm(f, p, m, skin, -1, hold, p["grip"][0], CAP)
     for s, foot, toe in zip((-1, 1), p["feet"], p["toes"]):
-        leg(f, p, m, skin, s, foot, toe)
+        leg(f, p, m, skin, s, foot, toe, CRUST)
     hose(f, p, start, out, far - d * HOLD, d)
     now = {n: q for n, *q in p["steam"]}
     for n in range(PUFFS):
@@ -609,3 +619,171 @@ STUFFS = {
 
 FOES = {"diver": dict(make=diver, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(100, 12, 18), stuffs=STUFFS, hand=["--glow", 0],
                       **VIEW)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The Lime Diver of the gas purifiers. There the gas has to pass through trays of slaked lime. He is of cast iron in green paint, the gas in him has
+# come out white, and the lime lies on him like snow and has set on his boots
+# ---------------------------------------------------------------------------------------------------------------------
+def runs(a, seed=0.0):
+    """How far a coat of lime has run down at the angle `a`, 0..1: a wavy edge with a few long drops."""
+    return 0.32 + 0.16 * np.sin(2 * a + seed) + 0.1 * np.sin(5 * a + 2.3 * seed) + 0.5 * np.maximum(np.sin(4 * a + 1.7 * seed + 0.6), 0) ** 7
+
+
+def coat(f, skin, lo, hi, seed, out=0.035, rows=9, cols=72, mat="lime"):
+    """Lime on a shell from the place `lo` toward `hi`, as far as it has run."""
+    a = np.linspace(0, 360, cols + 1)
+    u = lo + (hi - lo) * np.linspace(0, 1, rows)[:, None] * runs(np.radians(a), seed)[None, :]
+    lift = out * np.array([1.0] * (rows - 2) + [0.8, -0.2])[:, None]
+    pts = skin.at(u, a[None, :], lift)
+    grid(f, mat, pts, np.linspace(0, 1, rows)[:, None], np.radians(a)[None, :], 1.0)
+
+
+def snowed(f, p, m, skin):
+    """On the shoulders, up to the collar."""
+    coat(f, skin, 0.955, 0.45, 1.0, 0.045)
+
+
+def dusted(f, limb, s):
+    """And on the upper arms."""
+    coat(f, limb, 0.0, 0.62, 2.0 + s, 0.05)
+
+
+def powdered(f):
+    """On top of the helmet, round the valve."""
+    path = curve([(r + 0.05, z + 0.02) for r, z in DOME[1:-1]][::-1], 40)
+    a = np.linspace(0, TAU, 73)
+    s = np.linspace(0.0, 1, 10)[:, None] * (0.95 * runs(a, 3.4))[None, :]
+    r, z = (np.interp(s, np.linspace(0, 1, 40), path[:, k]) for k in (0, 1))
+    r = r - 0.05 * (np.arange(10) == 9)[:, None]
+    grid(f, "lime", np.stack([r * np.cos(a), r * np.sin(a), z], -1), s, a[None, :], 1.0)
+    f.ball("lime", (0.02, 0.0, 1.42), (0.17, 0.16, 0.09), 14)
+
+
+def limed(f, up, s):
+    """Set on the boot like mortar: a coat from the sole up, and lumps."""
+    coat(f, up, -0.02, 1.5, 0.7 + s, 0.05)
+    rng = np.random.default_rng(6 + s)
+    for i in range(11):
+        a = i / 11 * TAU + 0.2
+        x, y = (0.85 if math.cos(a) > 0 else 0.6) * math.cos(a), 0.46 * math.sin(a)
+        f.ball("lime" if i % 3 else "lime2", (x, y, 0.13 + 0.1 * rng.random()), (0.17 + 0.07 * rng.random(), 0.13, 0.11 + 0.05 * rng.random()), 10)
+
+
+MOVES = dict(idle=idle, hit=hit, strike=strike, fall=fall)
+FOES["diver_lime"] = dict(
+    make=functools.partial(diver, GROWN=snowed, CREST=powdered, CRUST=limed, CAP=dusted), clips=MOVES, room=(100, 12, 18), hand=["--glow", 0], **VIEW,
+    stuffs={
+        **STUFFS,
+        "lead": stuff((92, 164, 154), (12, 50, 56), 1.0, 0.42),
+        "lead2": stuff((66, 134, 130), (10, 42, 48), 1.0, 0.42),
+        "lead3": stuff((78, 148, 140), (10, 44, 50), 1.0, 0.5),
+        "solder": stuff((206, 226, 206), (40, 72, 68), 1.0, 0.2, 0.75),
+        "rubber": stuff((226, 160, 84), (86, 44, 14), 1.0, 0.4, 0.85),
+        "dark": stuff((86, 82, 104), (20, 16, 28), 1.0, 0.5),
+        "strap": stuff((96, 70, 72), (34, 20, 26), 1.0, 0.4),
+        "wheel": stuff((250, 226, 140), (110, 70, 16), 1.0, 0.25),
+        "lime": stuff((255, 252, 240), (86, 84, 100), 0.6, 0.25),
+        "lime2": stuff((226, 226, 226), (76, 76, 96), 0.9, 0.3),
+        "deep": stuff((66, 70, 100), (18, 18, 36), 1.0, 0.0, 0.8, True),
+        "fume": stuff((206, 212, 224), (60, 62, 84), 0.9, 0.0, 0.4, True),
+        "fume2": stuff((250, 250, 246), (86, 86, 104), 0.5, 0.0, 0.3, True),
+        "eye": stuff((255, 244, 170), (120, 84, 20), 0.8, 0.0, 0.6, True),
+        "fumedark": stuff((120, 124, 146), (30, 30, 50), 1.0, 0.0, 0.5, True),
+        "vapour": stuff((255, 253, 246), (84, 80, 98), 0.4, 0.0, 0.0),
+        "vapour2": stuff((208, 206, 220), (60, 56, 76), 0.8, 0.0, 0.0),
+        "stroke": stuff((70, 66, 88), (40, 36, 54), 1.0, 0.0, 0.0),
+    },
+)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The Bluestone Diver. In the tanks copper and acid make blue vitriol, and it grows in crystals on whatever hangs in the liquor. He has hung in it too
+# long: his suit is copper, and the crystals stand on his shoulders, on the helmet and on his boots
+# ---------------------------------------------------------------------------------------------------------------------
+def crystal(f, at_, way, long, wide, spin=0.0):
+    """A slanting column with flat sides. Its foot is sunk into what it grows on."""
+    with f.frame(aim(at_, way), turn("z", spin), scale(wide, wide * 0.72, long)):
+        k = np.arange(6)
+        a = k / 6 * TAU
+        c, s = np.cos(a), np.sin(a)
+        # The end is cut off askew, and one narrow face runs round it
+        ring = lambda r, z, lean: np.stack([r * c, r * s, z + lean * r * c], 1)
+        pts = np.vstack([ring(0.86, -0.15, 0.0), ring(1.0, 0.72, 0.1), ring(0.62, 0.93, 0.16), [[0.1, 0.0, 1.0]]])
+        for i in range(6):
+            j = (i + 1) % 6
+            mat = ("blue", "blue2", "blue3")[i % 3]
+            q = pts[[i, j, 6 + i, 6 + j]]
+            f.add(mat, q, [(0, 1, 2), (1, 3, 2)], False)
+            f.add("blueedge" if i % 2 else "blue", pts[[6 + i, 6 + j, 12 + i, 12 + j, 18]], [(0, 1, 2), (1, 3, 2), (2, 3, 4)], False)
+
+
+# On the trunk: where along and around it, how long, how wide, and how far it leans out. The near shoulder is at 90, the back at 180
+CLUSTER = (
+    (0.9, 114, 1.55, 0.33, 0.66), (0.86, 92, 1.1, 0.27, 1.0), (0.93, 138, 1.2, 0.29, 0.5), (0.84, 132, 0.86, 0.2, 1.1), (0.94, 84, 0.8, 0.2, 0.5),
+    (0.88, 160, 0.72, 0.2, 0.9), (0.8, 108, 0.62, 0.17, 1.4),
+    (0.9, 262, 1.45, 0.31, 0.66), (0.87, 288, 0.9, 0.22, 0.95), (0.92, 238, 0.95, 0.23, 0.6), (0.9, 312, 0.6, 0.17, 0.8),
+)
+
+
+def grown(f, p, m, skin):
+    """On both shoulders and round the neck."""
+    up = m[:3, 2]
+    for i, (u, a, long, wide, lean) in enumerate(CLUSTER):
+        q = skin.frame(u, a)
+        crystal(f, q[:3, 3] - q[:3, 2] * 0.1, unit(up + q[:3, 2] * lean + q[:3, 0] * 0.16 * math.sin(i * 2.4)), long, wide, 37 * i)
+    # A crust between them
+    for i in range(16):
+        q = skin.frame(0.8 + 0.09 * ((i * 7) % 5) / 4, (84 + 86 * i / 7) if i < 8 else (230 + 80 * (i - 8) / 7))
+        crystal(f, q[:3, 3] - q[:3, 2] * 0.06, unit(q[:3, 2] + up * 0.5), 0.26, 0.13, 50 * i)
+
+
+def studded(f, limb, s):
+    """A few on the outside of the upper arm, where it hung lowest in the tank."""
+    for i, (u, a, long) in enumerate(((0.2, 60, 0.5), (0.27, 100, 0.66), (0.33, 140, 0.42), (0.38, 84, 0.36), (0.22, 196, 0.5), (0.3, 172, 0.62),
+        (0.4, 188, 0.36))):
+        q = limb.frame(u, a)
+        crystal(f, q[:3, 3] - q[:3, 2] * 0.06, unit(q[:3, 2] + v(0, 0, 0.7)), long, 0.15, 41 * i)
+
+
+def crested(f):
+    """And on the crown of the helmet, behind the valve."""
+    for i, (x, y, z, dx, dy, long, wide) in enumerate(((-0.36, -0.12, 0.88, -0.4, -0.12, 0.72, 0.19), (-0.52, 0.24, 0.8, -0.6, 0.4, 0.56, 0.16),
+        (-0.22, -0.42, 0.85, -0.2, -0.6, 0.6, 0.17),
+                                                       (-0.02, -0.62, 0.74, 0.0, -0.95, 0.4, 0.13), (-0.2, 0.42, 0.85, -0.1, 0.6, 0.52, 0.16))):
+        crystal(f, (x, y, z), (dx, dy, 1.0), long, wide, 29 * i)
+
+
+def rooted(f, up, s):
+    """Small ones round the boots, as in the corners of a tank."""
+    for i in range(9):
+        a = i / 9 * TAU + 0.35
+        c, q = math.cos(a), math.sin(a)
+        crystal(f, ((0.78 if c > 0 else 0.55) * c, 0.4 * q, 0.2), (0.75 * c, 0.75 * q, 0.75), 0.3 + 0.16 * ((i * 5) % 3) / 2, 0.12, 33 * i)
+
+
+FOES["diver_bluestone"] = dict(
+    make=functools.partial(diver, GROWN=grown, CREST=crested, CRUST=rooted, CAP=studded), clips=MOVES, room=(100, 12, 18), hand=["--glow", 0], **VIEW,
+    stuffs={
+        **STUFFS,
+        "lead": stuff((222, 128, 80), (82, 28, 14), 1.0, 0.45),
+        "lead2": stuff((242, 158, 100), (92, 34, 14), 1.0, 0.4),
+        "lead3": stuff((198, 104, 66), (74, 24, 14), 1.0, 0.5),
+        "solder": stuff((122, 200, 176), (20, 72, 66), 1.0, 0.2, 0.75),
+        "dark": stuff((112, 92, 104), (32, 20, 30), 1.0, 0.5),
+        "rubber": stuff((74, 86, 126), (16, 20, 42), 1.0, 0.42, 0.85),
+        "strap": stuff((92, 62, 60), (34, 18, 22), 1.0, 0.4),
+        "blue": stuff((74, 144, 246), (10, 32, 96), 1.0, 0.15),
+        "blue2": stuff((48, 112, 232), (8, 22, 80), 1.0, 0.2, 1.0, True),
+        "blue3": stuff((104, 178, 255), (16, 48, 112), 1.0, 0.1, 1.0, True),
+        "blueedge": stuff((190, 228, 255), (24, 60, 120), 0.9, 0.0, 1.0, True),
+        "deep": stuff((18, 42, 92), (8, 18, 46), 1.0, 0.0, 0.6),
+        "fumedark": stuff((34, 66, 120), (12, 24, 56), 1.0, 0.3, 0.7),
+        "fume": stuff((70, 140, 220), (20, 50, 110), 1.0, 0.0, 0.4, True),
+        "fume2": stuff((136, 206, 248), (30, 80, 130), 1.0, 0.0, 0.3, True),
+        "eye": stuff((232, 250, 255), (40, 90, 130), 0.8, 0.0, 0.5, True),
+        "vapour": stuff((160, 214, 250), (28, 62, 104), 0.9, 0.0, 0.0),
+        "vapour2": stuff((98, 160, 224), (28, 62, 104), 1.0, 0.0, 0.0),
+        "stroke": stuff((28, 50, 92), (16, 32, 66), 1.0, 0.0, 0.0),
+    },
+)

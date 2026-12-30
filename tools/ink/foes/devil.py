@@ -95,6 +95,7 @@ REST = dict(
     toss=0.0,  # where the juggling is, 0..1
     spilt=(),  # sorts that have left their compartments: number and frame
     flash=0.0,  # the stroke of the word: how far it has spread
+    spark=(-2.92, -1.2, 1.9),  # and where: right, deep, up
 )
 
 
@@ -340,6 +341,11 @@ def floor(f, p):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+def rod_in(at, up, toward):
+    """What is held at `at`: x runs along it out of the hand, `up` degrees up on the picture, y up, z away from the viewer."""
+    return move(*at) @ SHEET @ turn("z", 180 - up) @ turn("y", toward) @ scale(1, -1, 1)
+
+
 def frames_of(p):
     """The frames everything hangs on: the ground he stands on, his chest, his head, the wings, the hands and the stick."""
     ground = move(*p["at"]) @ turn("z", p["yaw"])
@@ -349,8 +355,7 @@ def frames_of(p):
     skull = chest @ move(-0.1, 0, 1.0) @ turn("y", p["lean"]) @ turn("z", 12 + yaw) @ turn("y", up) @ turn("x", side) @ move(-0.08, 0,
                                                             0.5) @ scale(BIGHEAD)
     hands = [(ground @ np.array([*p[k], 1]))[:3] for k in ("near", "far")]
-    up, toward = p["stick"]
-    rod = move(*hands[1]) @ SHEET @ turn("z", 180 - up) @ turn("y", toward) @ scale(1, -1, 1)
+    rod = rod_in(hands[1], *p["stick"])
     return dict(ground=ground, seat=seat, chest=chest, skull=skull, hands=hands, stick=rod, wings=[wing_frame(p, chest, n) for n in (True, False)])
 
 
@@ -393,7 +398,8 @@ def limb(f, mat, a, b, r0, r1, bow=0.0, way=(0, 0, 1), segs=12):
     f.tube(mat, curve([a, (a + b) / 2 + np.array(way, float) * bow, b], 9), [r0, (r0 + r1) / 2 * 1.04, r1], segs)
 
 
-def devil(TOOL, PERCH, **change):
+def devil(TOOL, PERCH, HELD=None, HAT=cap, **change):
+    """`HELD(f, p)` is something in the free hand, drawn like `TOOL` in a frame whose x runs along it, `HAT(f)` what sits on his head."""
     p = {**REST, **change}
     f = Foe()
     at = frames_of(p)
@@ -461,7 +467,13 @@ def devil(TOOL, PERCH, **change):
             f.lathe("cuff", [(0.08, -0.08), (0.165, -0.08), (0.175, 0.0), (0.16, 0.08), (0.08, 0.08)], 16)
         limb(f, "imp", elbow, to, 0.1, 0.07)
         turned_by = math.radians(p["palm"][k])
-        if k == 0:
+        if k == 0 and HELD:
+            # A fist about the handle
+            rod = rod_in(to, *p["held"])
+            m = aim(to - np.cross(rod[:3, 0], -rod[:3, 2]) * 0.22 + rod[:3, 2] * 0.1, -rod[:3, 2], np.cross(rod[:3, 0], -rod[:3, 2]))
+            with f.frame(rod @ scale(1, 1, -1)):
+                HELD(f, p)
+        elif k == 0:
             # The palm is up, to catch what comes down
             fwd = unit((to - elbow) * v(1, 1, 0) + 1e-6)
             m = aim(to, v(0, 0, 1) * math.cos(turned_by) + fwd * math.sin(turned_by), fwd)
@@ -477,7 +489,7 @@ def devil(TOOL, PERCH, **change):
         off, deg = head(f, p)
     lid = at["skull"] @ move(0.04, 0.02, 0.36) @ turn("x", -9) @ turn("y", 7)
     with f.frame(move(*off), lid, turn("x", deg)):
-        cap(f)
+        HAT(f)
     # The word
     for k, (m, size) in enumerate(p["letters"] or juggled(p, at)):
         with f.passing(m, scale(max(size, NONE))):
@@ -486,7 +498,7 @@ def devil(TOOL, PERCH, **change):
     far = p["flash"]
     for a in (100, 135, 165, 195, 225, 260):
         w = v(math.cos(math.radians(a)) * 0.6, math.sin(math.radians(a)))
-        with f.frame(move(*seen(-2.92, -1.2, 1.9)), SHEET, scale(1 if far else NONE)):
+        with f.frame(move(*seen(*p["spark"])), SHEET, scale(1 if far else NONE)):
             line(f, "flash", [w * (0.44 + 0.16 * far), w * (0.5 + 0.3 * far)], 0.07)
     return f
 
@@ -514,8 +526,8 @@ def idle(i):
 START = {**REST, **idle(0)}
 
 
-def act(i, poses, **fixed):
-    return {**START, **play(i, START, poses, **fixed)}
+def act(i, poses, start=START, **fixed):
+    return {**start, **play(i, start, poses, **fixed)}
 
 
 def lay(right, deep, up, roll, size):
@@ -645,7 +657,7 @@ def fallen(k, n=COUNT):
         first += count
 
 
-def toppling(i):
+def toppling(i, start=START):
     """The boy without his letters: he wavers, sits down hard, and the cases come down on both sides of him."""
     ow = dict(at=(0.26, 0, 0.1), lean=-8.0, head=(6.0, -16.0, -10.0), lids=(0.0, 0.0), brows=(-16.0, -22.0), gaze=(0.0, 0.3), grin=0.0,
               hat=(0.08, 0.4, -10.0),
@@ -671,19 +683,29 @@ def toppling(i):
     end = {**thud, "lean": 22.0, "slump": (58.0, 46.0), "head": (8.0, 20.0, 20.0), "lids": (1.02, 1.02), "brows": (-6.0, -6.0),
            "wings": ((60.0, -7.0), (-34.0, 0.0)), "point": 200.0, "grin": 0.0,
            "tail": ((0.7, 0.05, 0.14), (1.15, -0.5, 0.12), (1.35, -1.3, 0.7), (1.35, -1.45, 1.2))}
-    return act(i, [(0, {}), (1.4, ow), (3, waver), (5, back), (7, thud), (9, sit), (11.4, sit), (13, end), (15, end)])
+    return act(i, [(0, {}), (1.4, ow), (3, waver), (5, back), (7, thud), (9, sit), (11.4, sit), (13, end), (15, end)], start)
 
 
-def fall(i):
+def lifted(p, lift):
+    """The pose on something as high as `lift`."""
+    if not lift:
+        return p
+    x, y, z = p["at"]
+    return {**p, "at": (x, y, z + lift)}
+
+
+def fall(i, lift=0.0):
     """He is pied, as printers say: he goes down with both his cases, and all that was in order lies in a heap. The last letter hits his head."""
-    p = toppling(i)
+    p = lifted(toppling(i), lift)
     spilt = []
     for k in range(COUNT):
         t0 = 2.2 + 4.8 * ((k * 17) % COUNT) / COUNT
         if i <= t0:
             continue
-        m = sorts_at(frames_of(toppling(t0)))[k][0]
+        m = sorts_at(frames_of(lifted(toppling(t0), lift)))[k][0]
         right, deep, up, roll = fallen(k)
+        # In front of what he sits on, if there is something
+        deep, up = deep - 0.66 * lift, up + 0.36 * lift
         end = lay(right, deep, up, roll, 1.0)[0]
         q = min((i - t0) / 2.6, 1.0)
         w, _ = between((m, 1.0), (end, 1.0), q)
@@ -695,7 +717,7 @@ def fall(i):
         # The cap sails off and comes to lie on the heap
         p["hat"] = through([(0, START["hat"]), (1.4, (0.08, 0.4, -10.0)), (3, (0.04, 0.1, 10.0)), (5, (0.35, 0.8, -30.0)), (7, (0.9, 1.5, -100.0)),
                             (9, (1.3, 0.3, -150.0)),
-                            (11, (1.35, -1.12, -186.0)), (15, (1.35, -1.12, -186.0))], i)
+                            (11, (1.35, -1.12 - lift, -186.0)), (15, (1.35, -1.12 - lift, -186.0))], i)
         skull = frames_of(p)["skull"][:3, 3]
         top = float(skull[2]) + 0.9
         x, y = float(skull @ RIGHT), float(skull @ DEEP)
@@ -712,13 +734,310 @@ def fall(i):
                 3: [(0, o), (1.5, (-1.4, -1.0, 3.7, -120.0, 0.42)), (4, (-0.6, -0.8, 3.9, -300.0, 0.42)), (9.5, (x, y - 0.1, 3.6, -700.0, 0.42)),
                     (12.4, (x, y - 0.1, top, -720.0, 0.42)),
                     (13.4, (x - 0.3, y - 0.5, top + 0.12, -690.0, 0.42)), (15, (-0.45, -1.3, 0.24, -540.0, 0.42))]}
-        p["letters"] = tuple(lay(*through(ways[k], i)) for k in range(5))
+        up = lift * max(1 - i / 4, 0.0)
+        p["letters"] = tuple(lay(r, d - 0.6 * (lift - up), u + up + 0.3 * (lift - up), a, size) for r, d, u, a, size in (through(ways[k], i) for k in range(5)))
     return p
 
 
-def entry(TOOL, PERCH, **stuffs):
-    return dict(make=functools.partial(devil, TOOL, PERCH), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(50, 10, 14), **VIEW,
-                stuffs={**STUFF, **stuffs})
+def entry(TOOL, PERCH, HELD=None, HAT=cap, CLIPS=None, room=(50, 10, 14), **stuffs):
+    return dict(make=functools.partial(devil, TOOL, PERCH, HELD, HAT), clips=CLIPS or dict(idle=idle, hit=hit, strike=strike, fall=fall), room=room,
+                **VIEW, stuffs={**STUFF, **stuffs})
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The imposing stone: he stands on the slab where pages are made up, holds a locked page before him and has the mallet for its wedges
+# ---------------------------------------------------------------------------------------------------------------------
+STONE = 0.6  # how high the slab is
+# What is locked up in the page, from the top down: what it is, its middle and its size, in the frame of the page. The word goes into the gap.
+WORDLINE, WORDSIZE = 0.44, 0.4
+LOCKED = [("wood", 0.0, 0.73, 1.98, 0.13), ("lead", 0.0, 0.205, 1.98, 0.05)]
+LOCKED += [(ch, -0.84 + 0.28 * i, 0.03, 0.28, 0.28) for i, ch in enumerate("PROOFED")] + [(ch, -0.84 + 0.28 * i, -0.26, 0.28, 0.28) for i, ch in
+                                                                                      enumerate("ERRATA&")]
+LOCKED += [("wood2", 0.0, -0.45, 1.98, 0.08)] + [("quoin", x, -0.58, 0.5, 0.17) for x in (-0.66, 0.0, 0.66)] + [("wood", 0.0, -0.74, 1.98, 0.12)]
+
+
+def page_frame(p, at=None):
+    """The frame of the page he holds: x to the right as it is read, y up, z toward the reader."""
+    if p.get("page") is not None:
+        return p["page"]
+    return (at or frames_of(p))["stick"] @ scale(-1, 1, 1) @ move(0, 0, 0.18) @ scale(p.get("grow", 1.0))
+
+
+def locked(p, hops=(0.0,) * 5, tilts=(0.0,) * 5):
+    """The pose with the word in its line; `hops` is how far each letter has jumped out."""
+    page = page_frame(p)
+    big = np.linalg.norm(page[:3, 0])
+    return {**p, "letters": tuple((page @ move(WORDSIZE * (k - 2), WORDLINE + 0.4 * h, 0.03 + h) @ turn("z", t) @ scale(1 / big), WORDSIZE * big)
+                                  for k, (h, t) in enumerate(zip(hops, tilts)))}
+
+
+def piece(f, kind, wide, high):
+    if kind == "quoin":
+        # A pair of wedges that are driven against each other
+        for s in (-1, 1):
+            w, h = wide / 2, high / 2
+            f.plate("gilt", [(s * -w, s * h), (s * w, s * h), (s * w, s * -h * 0.75), (s * -w, s * h * 0.55)][:: s], -0.08, 0.1)
+        f.block("dark", (0.1, 0.03, 0.02), (0, 0, 0.1))
+    elif kind in ("wood", "wood2", "lead"):
+        f.block({"wood": "furniture", "wood2": "furniture", "lead": "lead"}[kind], (wide, high, 0.2), bevel=0.01)
+    else:
+        sort(f, kind, wide, "lead", "ink")
+
+
+def forme(f, p):
+    """An iron chase with a page wedged into it, face to the reader."""
+    gone = dict(p.get("pied", ()))
+    with f.frame(np.linalg.inv(f.at), page_frame(p)):
+        w, h, b = 1.0, 0.8, 0.17
+        with f.frame(scale(1 if p.get("full", True) else NONE)):
+            f.block("tray", (2 * w, 2 * h, 0.06), (0, 0, -0.02))
+        for s in (-1, 1):
+            f.block("chase", (b, 2 * h + 2 * b, 0.26), (s * (w + b / 2), 0, 0), bevel=0.035)
+            f.block("chase", (2 * w, b, 0.24), (0, s * (h + b / 2), 0), bevel=0.03)
+        for x in (-1, 1):
+            for y in (-1, 1):
+                with f.frame(move(x * (w + b / 2), y * (h + b / 2), 0.13)):
+                    f.lathe("gilt", [(0.055, 0.0), (0.05, 0.03), (0.01, 0.035)], 10)
+        for k, (kind, x, y, wide, high) in enumerate(LOCKED):
+            here = move(x, y, 0.02)
+            if k in gone:
+                here = np.linalg.inv(f.at) @ gone[k]
+            with f.frame(here):
+                piece(f, kind, wide, high)
+
+
+def stone(f, p):
+    """The slab on its cabinet. It stays where it is when he jumps."""
+    with f.frame(np.linalg.inv(f.at), move(-0.12, 0.0, 0.0)):
+        f.block("case", (1.36, 1.9, 0.36), (0, 0, 0.26), bevel=0.02)
+        f.block("case", (1.46, 2.0, 0.09), (0, 0, 0.05), bevel=0.02)
+        f.block("marble", (1.6, 2.16, 0.16), (0, 0, STONE - 0.08), bevel=0.03)
+        for y in (-0.47, 0.47):
+            f.block("case2", (0.04, 0.84, 0.25), (-0.69, y, 0.27), bevel=0.015)
+            f.ball("gilt", (-0.74, y, 0.27), 0.06, 10)
+        f.block("case2", (1.16, 0.04, 0.25), (0, -0.96, 0.27), bevel=0.015)
+        f.ball("gilt", (0, -1.01, 0.27), 0.06, 10)
+
+
+def mallet(f, p):
+    """The mallet that drives the wedges home: x runs along the handle."""
+    f.tube("furniture", [(-0.22, 0, 0), (0.1, 0, 0), (0.62, 0, 0)], [0.055, 0.06, 0.05], 12)
+    f.block("maple", (0.42, 0.62, 0.4), (0.74, 0, 0), bevel=0.05)
+    for y in (-0.22, 0.22):
+        f.block("gilt", (0.44, 0.05, 0.42), (0.74, y, 0), bevel=0.02)
+
+
+FORME = {
+    **REST, "at": (0.0, 0.0, STONE), "far": (-1.5, 0.6, 0.37), "stick": (5.0, 24.0), "near": (-1.02, -0.92, 0.5), "held": (118.0, 0.0),
+    "lids": (0.1, 0.2), "gaze": (0.7, 0.1), "head": (0.0, 0.0, 0.0), "spark": (-2.55, -1.9, 2.5),
+    "tail": ((0.75, 0.0, 0.1), (1.5, -0.8, -0.2), (2.2, -1.5, -0.3), (2.2, -1.62, 0.2)),
+}
+
+
+def tapped(i, hits, high):
+    """How far each letter of the word jumps after the blows at `hits`, one after the other from the right."""
+    out = []
+    for k in range(5):
+        h = 0.0
+        for at in hits:
+            t = (i - at - 0.35 * (4 - k)) / 2.6
+            h += high * math.sin(math.pi * t) if 0 < t < 1 else 0.0
+        out.append(h)
+    return tuple(out)
+
+
+def forme_idle(i):
+    """He drives the wedges home, two blows and a look at the hero, and the word hops in its line."""
+    w = i / 24 * TAU
+    swing = through([(0, 118.0), (3, 140.0), (5, 84.0), (7.5, 122.0), (9, 82.0), (12, 112.0), (16, 121.0), (20, 116.0), (24, 118.0)], i)
+    x, y, z = FORME["near"]
+    push = (118.0 - swing) / 36
+    a, b, c = FORME["far"]
+    jolt = {5: 0.5, 6: 0.25, 9: 0.6, 10: 0.3}.get(i, 0.0)
+    shut = {17: 0.6, 18: 1.0, 19: 0.5}.get(i)
+    down = through([(0, 0.0), (3, 0.8), (9, 1.0), (13, 0.0), (24, 0.0)], i)
+    (s0, r0), (s1, r1) = FORME["wings"]
+    late = math.sin(w - 0.8)
+    p = {**FORME, "near": (x - 0.24 * max(push, 0.0), y - 0.03 * push, z + 0.03 * math.sin(w)), "held": (swing, 0.0),
+         "far": (a, b, c), "stick": (FORME["stick"][0] + 1.6 * jolt, FORME["stick"][1]),
+         "head": (1.5 * math.sin(w) + 6 * down, 5 * down + math.sin(w), 3 * down), "gaze": (0.75 - 0.35 * down, 0.1 - 0.75 * down),
+         "wings": ((s0, r0 + 0.8 * late), (s1, r1 + 0.8 * late)), "point": FORME["point"] + 7 * math.sin(w - 1.6)}
+    p["lids"] = FORME["lids"] if shut is None else (shut, shut)
+    return locked(p, tapped(i, (5, 9), 0.16))
+
+
+FORMED = {**FORME, **{k: q for k, q in forme_idle(0).items() if k != "letters"}}
+
+
+def near_to(p, *place):
+    """A place on the picture as one on the ground he stands on."""
+    return tuple(seen(*place) - v(*p["at"]))
+
+
+def forme_hit(i):
+    """The word jumps out of its line. He ducks behind the page, and one look over the edge later all is as it was."""
+    back = {"at": tuple(seen(0.14, 0.2, STONE + 0.05))}
+    ow = dict(back, lean=4.0, head=(6.0, -14.0, -10.0), lids=(0.0, 0.0), brows=(-16.0, -22.0), gaze=(0.3, -0.2), grin=0.0, hat=(0.1, 0.5, -14.0),
+              far=near_to(back, -1.15, -0.72, 1.16), stick=(-14.0, 18.0), near=(-0.7, -1.1, 1.3), held=(128.0, 0.0), wings=((26.0, 46.0), (6.0, 50.0)),
+              point=100.0, tail=CLOSE)
+    low = {"at": tuple(seen(-0.25, 0.5, STONE))}
+    duck = dict(low, hip=(0.12, 0.0, 0.36), lean=30.0, head=(-4.0, 6.0, 0.0), lids=(0.0, 0.0), brows=(-10.0, -16.0), gaze=(0.7, 0.3), grin=0.0,
+                hat=(0.0, 0.08, 4.0), far=near_to(low, -1.2, -0.75, 1.02), stick=(8.0, 20.0), near=near_to(low, 0.15, -1.2, 1.25), held=(128.0, 0.0),
+                wings=((56.0, 6.0), (-22.0, 14.0)), point=196.0)
+    p = act(i, [(0, {}), (1.3, ow), (3.2, duck), (4.8, duck), (7, {})], FORMED)
+    h = through([(0, 0.0), (1.3, 0.5), (3.6, 0.0), (7, 0.0)], i)
+    return locked(p, [h * q for q in (1.0, 0.6, 1.1, 0.5, 0.8)], [h * q for q in (40, -50, 30, -36, 60)])
+
+
+def forme_strike(i):
+    """He crouches behind the page, leaps, and prints its word on whoever stands before it."""
+    low = {"at": tuple(seen(0.2, 0.3, STONE - 0.02))}
+    crouch = dict(low, hip=(0.12, 0.0, 0.46), lean=34.0, head=(-6.0, 2.0, 4.0), lids=(0.4, 0.45), brows=(24.0, 8.0), gaze=(1.0, 0.1), grin=1.1,
+                  far=near_to(low, -0.98, -0.75, 1.0), stick=(12.0, 30.0), near=(-0.55, -1.0, 0.7), held=(150.0, 0.0),
+                  wings=((50.0, 6.0), (-18.0, 12.0)), point=165.0, tail=CLOSE)
+    lift = {"at": tuple(seen(0.2, 0.25, STONE + 0.1))}
+    heave = dict(lift, far=near_to(lift, -1.3, -0.9, 2.3), stick=(26.0, 22.0), near=(-0.5, -1.0, 1.2), held=(130.0, 0.0), head=(-10.0, -8.0, -4.0),
+                 tail=CLOSE)
+    up = {"at": tuple(seen(0.22, 0.25, STONE - 0.02))}
+    wind = dict(up, hip=(0.16, 0.0, 0.48), lean=12.0, twist=10.0, head=(-10.0, -10.0, -6.0), lids=(0.1, 0.1), brows=(24.0, 12.0), gaze=(1.0, -0.1),
+                grin=1.15, far=near_to(up, -0.12, -0.5, 3.86), stick=(-16.0, 8.0), near=(-0.3, -1.0, 1.0), held=(130.0, 0.0),
+                wings=((36.0, 40.0), (-4.0, 44.0)), point=185.0, tail=CLOSE, feet=FORMED["feet"])
+    over = {"at": tuple(seen(0.0, 0.2, STONE + 0.6))}
+    swing = dict(wind, **over, lean=24.0, far=near_to(over, -1.42, -1.1, 2.95), stick=(18.0, 8.0), grow=1.08, near=(-0.1, -1.1, 1.4),
+                 wings=((44.0, 20.0), (-14.0, 26.0)), feet=((0.2, -0.5, 0.16), (0.3, 0.45, 0.25)))
+    out = {"at": tuple(seen(-0.34, 0.1, STONE + 0.56))}
+    bash = dict(out, hip=(0.05, 0.0, 0.74), lean=42.0, twist=-14.0, head=(-8.0, 2.0, 5.0), lids=(0.05, 0.05), brows=(26.0, 16.0), gaze=(1.0, -0.4),
+                grin=1.2, far=near_to(out, -1.46, -1.35, 1.3), stick=(-5.0, 6.0), grow=1.25, near=(0.1, -1.15, 1.35), held=(136.0, 0.0),
+                wings=((44.0, 4.0), (-14.0, 10.0)), point=176.0, tail=CLOSE, feet=((0.45, -0.5, 0.2), (0.6, 0.45, 0.35)), hat=(0.06, 0.2, -6.0))
+    more = {"at": tuple(seen(-0.3, 0.1, STONE + 0.5))}
+    press = dict(bash, **more, far=near_to(more, -1.42, -1.35, 1.36), stick=(-7.0, 4.0), hat=(0.0, 0.0, 0.0), wings=((40.0, 22.0), (-10.0, 28.0)))
+    down = {"at": tuple(seen(0.03, 0.1, STONE - 0.02))}
+    land = dict(down, hip=(0.14, 0.0, 0.52), lean=32.0, head=(0.0, 4.0, 4.0), grin=1.1, far=near_to(down, -1.4, -0.72, 0.98), stick=(9.0, 22.0),
+                near=(-0.95, -0.95, 0.5), held=(124.0, 0.0), wings=((44.0, 38.0), (-12.0, 44.0)), brows=(12.0, -6.0), point=146.0)
+    p = act(i, [(0, {}), (2.5, crouch), (3.8, heave), (5.2, wind), (6, swing), (7, bash), (8.4, press), (10.4, land), (12.4, {}), (13, {})], {**FORMED, "grow": 1.0},
+            flash={7: 0.35, 8: 0.9}.get(i, 0.0))
+    h = {6: 0.05, 7: 0.3, 8: 0.24, 9: 0.12, 10: 0.04}.get(i, 0.0)
+    return locked(p, (h, h * 0.7, h, h * 0.7, h), [q * h * 26 for q in (1, -1, 0.7, -0.8, 1)])
+
+
+FORME_PAGE = ((0, (*(float(q) for q in (v(*FORMED["far"]) @ RIGHT, v(*FORMED["far"]) @ DEEP, FORMED["far"][2] + STONE)), *FORMED["stick"], 0.0)),
+              (1.4, (-1.0, -0.85, 1.9, -12.0, 14.0, 0.0)), (3, (-0.55, -1.0, 3.3, 10.0, 6.0, -8.0)), (5, (-0.3, -0.7, 3.5, -8.0, 0.0, -20.0)),
+              (6, (-0.2, -0.4, 3.2, -4.0, 0.0, -40.0)), (7.4, (-0.2, 0.1, 1.45, 6.0, 0.0, -34.0)), (9, (-0.18, 0.1, 1.5, 8.0, 0.0, -40.0)),
+              (11.4, (-0.18, 0.1, 1.5, 8.0, 0.0, -40.0)), (13, (-0.22, 0.05, 1.36, 13.0, 0.0, -34.0)), (15, (-0.22, 0.05, 1.36, 13.0, 0.0, -34.0)))
+
+
+def freed(i):
+    """The chase in the fall: up over his head, and down round his neck."""
+    right, deep, up, roll, toward, tip = through(list(FORME_PAGE), i)
+    return rod_in(seen(right, deep, up), roll, toward) @ scale(-1, 1, 1) @ move(0, 0, 0.18) @ turn("x", tip)
+
+
+def dropped(m, end, i, t0, long=2.6):
+    """Something that lets go of `m` at `t0` and falls to `end`."""
+    q = min(max((i - t0) / long, 0.0), 1.0)
+    w, _ = between((m, 1.0), (end, 1.0), q)
+    w[:3, 3] = m[:3, 3] * (1 - q) + end[:3, 3] * q
+    w[2, 3] = m[2, 3] + (end[2, 3] - m[2, 3]) * q * q + 0.5 * q * (1 - q)
+    return w
+
+
+def forme_fall(i):
+    """The wedges jump out and the page runs out over his head like sand. He sits down, and the empty frame comes to hang round his neck."""
+    def boy(t):
+        p = toppling(t, {**FORMED, "at": (0.0, 0.0, 0.0)})
+        x, y, z = p["at"]
+        return {**p, "at": tuple(v(x, y, z + STONE) - RIGHT * through([(0, 0.0), (4, 0.08), (9, 0.08), (12, 0.0)], t))}
+    p = boy(i)
+    if not i:
+        return locked(p)
+    p["held"] = through([(0, FORMED["held"]), (1.4, (100.0, 0.0)), (3, (140.0, 0.0)), (5, (110.0, 0.0)), (7, (196.0, 0.0)), (15, (200.0, 0.0))], i)
+    p["page"] = freed(i)
+    spilt, pied, word = [], [], []
+    for k in range(COUNT):
+        t0 = 2.6 + 4.6 * ((k * 17) % COUNT) / COUNT
+        if i > t0:
+            right, deep, up, roll = fallen(k)
+            spilt.append((k, dropped(sorts_at(frames_of(boy(t0)))[k][0], lay(right * 1.04, deep - 0.45, up + 0.1, roll, 1.0)[0], i, t0)))
+    for k, (kind, x, y, wide, high) in enumerate(LOCKED):
+        # The wedges go first, then what they held, from below
+        t0 = {"quoin": 0.6}.get(kind, 1.5 + (y + 0.8) * 1.5 + 0.25 * ((k * 5) % 7) / 7)
+        if i > t0:
+            rng = np.random.default_rng(90 + k)
+            small = len(kind) < 2
+            right = (-2.6, 0.9, 1.9)[k % 3] if kind == "quoin" else -2.2 + 3.9 * ((k * 7) % 19) / 18 if small else -1.7 + 0.8 * (k % 5)
+            end = lay(right, -1.8 + 0.1 * (k % 2), 0.24 + 0.22 * (k % 3), rng.uniform(-150, 150) if small else rng.uniform(-16, 16), 1.0)[0]
+            pied.append((k, dropped(freed(t0) @ move(x, y, 0.02), end, i, t0)))
+    for k in range(5):
+        t0 = 2.0 + 0.3 * ((k * 3) % 5)
+        start = freed(min(i, t0)) @ move(WORDSIZE * (k - 2), WORDLINE, 0.03)
+        end = lay(-2.2 + 0.72 * k, -1.95, 0.29 + 0.1 * (k % 2), (24, -32, 160, 38, -70)[k], 1.0)[0]
+        word.append((dropped(start, end, i, t0, 3.0) if i > t0 else start, WORDSIZE))
+    p.update(spilt=tuple(spilt), pied=tuple(pied), full=i < 2, letters=tuple(word))
+    p["hat"] = through([(0, FORMED["hat"]), (1.4, (0.08, 0.4, -10.0)), (3, (0.04, 0.1, 10.0)), (5, (0.35, 0.8, -30.0)), (7, (0.9, 1.5, -100.0)),
+                        (9, (1.4, 0.4, -150.0)), (11, (1.75, -1.0, -186.0)), (15, (1.75, -1.0, -186.0))], i)
+    return p
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The wood engraver's: he sits on the block, which lies on its bag of sand, and the word is cut in wood
+# ---------------------------------------------------------------------------------------------------------------------
+BLOCK = 0.44  # how high he sits
+
+
+def graver(f, p):
+    """A graver as long as a sword: the handle like half a mushroom, a ferrule, and the blade with its slanting face. The letters stand on it."""
+    with f.frame(turn("y", 90)):
+        f.lathe("maple", [(0.02, -0.46), (0.13, -0.45), (0.2, -0.38), (0.21, -0.29), (0.14, -0.2), (0.085, -0.08), (0.08, 0.06), (0.02, 0.06)], 20)
+        f.lathe("gilt", [(0.02, 0.04), (0.095, 0.04), (0.1, 0.1), (0.085, 0.18), (0.02, 0.18)], 18)
+    n = 6
+    x = np.linspace(0.16, 1.78, n)
+    f.tube("steel", [(q, -0.02 + 0.012 * math.sin(math.pi * k / (n - 1)), 0) for k, q in enumerate(x)], [0.05, 0.075, 0.08, 0.08, 0.075, 0.07], 4, smooth=False)
+    f.plate("bright", [(1.76, 0.07), (1.78, -0.08), (2.0, -0.1)], 0.1)
+
+
+def woodblock(f, p):
+    """The bag of sand, and on it a block of box wood with a picture cut in its side."""
+    with f.frame(np.linalg.inv(f.at), move(-0.15, 0.0, 0.0)):
+        f.ball("hide", (0, 0, 0.13), (0.98, 1.24, 0.15), 28)
+        f.tube("hide2", curve([(1.0 * math.cos(t), 1.26 * math.sin(t), 0.13) for t in np.linspace(0, TAU, 25)[:-1]], 48, closed=True), 0.028, 8)
+        f.block("box", (1.36, 1.96, 0.2), (0, 0, BLOCK - 0.1), bevel=0.02)
+        for side in (move(-0.685, 0, BLOCK - 0.1) @ turn("y", -90) @ turn("z", -90), move(0, -0.985, BLOCK - 0.1) @ turn("x", 90)):
+            with f.frame(side), f.named("print"):
+                wide = 0.86 if side[0, 3] else 0.58
+                for y, cut in ((0.055, 0.02), (0.02, 0.03), (-0.02, 0.026), (-0.058, 0.02)):
+                    line(f, "cut", [(q * wide, y + 0.011 * math.sin(9 * q + 40 * y)) for q in np.linspace(-1, 1, 15)], cut, 0.004)
+
+
+def shade(f):
+    """An eye shade of green card on a band, with the glass he works through pushed up on it."""
+    band = [(0.47 * math.cos(t), 0.5 * math.sin(t), 0.02) for t in np.linspace(0, TAU, 21)[:-1]]
+    f.tube("hide2", curve(band, 40, closed=True), 0.06, 8)
+    a = np.linspace(105, 255, 13)
+    rim = [(0.47 * math.cos(math.radians(t)), 0.5 * math.sin(math.radians(t)), 0.0) for t in a]
+    far = [(1.02 * math.cos(math.radians(t)) + 0.08, 0.78 * math.sin(math.radians(t)), -0.1) for t in a]
+    pts = rim + far + [(x, y, z - 0.035) for x, y, z in rim + far]
+    n = len(a)
+    f.add("card2", pts, [t for i in range(n - 1) for t in ((i, i + n, i + 1), (i + 1, i + n, i + n + 1), (i + 2 * n, i + 1 + 2 * n, i + 3 * n),
+                                                        (i + 1 + 2 * n, i + 1 + 3 * n, i + 3 * n), (i + n, i + 3 * n, i + n + 1),
+                                                        (i + n + 1, i + 3 * n, i + 3 * n + 1))])
+    with f.frame(move(-0.42, -0.24, 0.2), turn("z", 30), turn("y", -68)):
+        f.lathe("dark", [(0.05, -0.02), (0.16, -0.02), (0.2, 0.2), (0.05, 0.2)], 20)
+        f.lathe("gilt", [(0.1, 0.18), (0.21, 0.18), (0.22, 0.25), (0.17, 0.27), (0.1, 0.27)], 20)
+        f.ball("lens", (0, 0, 0.22), (0.165, 0.165, 0.08), 18)
+
+
+def on_block(clip, thrown=()):
+    """A clip of the body, up on the block. In the frames `thrown` the word flies a little farther, as the bag needs room as well."""
+    def moved(i):
+        p, far = clip(i), 0.07 if i in thrown else 0.0
+        if p.get("letters"):
+            p = {**p, "letters": tuple((move(*seen(-far, 0, BLOCK)) @ m, size) for m, size in p["letters"])}
+        return {**lifted({"at": REST["at"], **p}, BLOCK), "spark": (-2.92, -1.2, 1.9 + BLOCK)}
+    return moved
+
+
+def graver_fall(i):
+    return {**fall(i, BLOCK), "spark": (-2.92, -1.2, 1.9 + BLOCK)}
 
 
 STUFF = {
@@ -747,4 +1066,31 @@ STUFF = {
     "redink": stuff((206, 40, 46), (76, 8, 18), 1.0, 0.0, 0.6),
 }
 
-FOES = {"devil": entry(stick, floor)}
+FOES = {
+    "devil": entry(stick, floor),
+    "devil_forme": entry(
+        forme, stone, mallet, CLIPS=dict(idle=forme_idle, hit=forme_hit, strike=forme_strike, fall=forme_fall), room=(36, 10, 14), chase=stuff((150, 168, 186), (24, 32, 52), 1.0, 0.3),
+        lead=stuff((206, 212, 216), (40, 44, 62), 1.0, 0.0, 0.7), furniture=stuff((196, 116, 70), (76, 32, 14), 1.0, 0.25, 0.8),
+        marble=stuff((250, 244, 230), (70, 66, 84), 0.7, 0.1), maple=stuff((255, 214, 140), (104, 64, 22), 1.0, 0.25),
+        imp=stuff((226, 92, 78), (76, 12, 24), 1.0, 0.4), imp2=stuff((244, 130, 104), (76, 12, 24), 1.0, 0.3),
+        nose=stuff((255, 156, 122), (90, 20, 24), 1.0, 0.0, 0.8), blush=stuff((255, 176, 140), (110, 30, 34), 1.0, 0.1, 0.7),
+        hair=stuff((255, 226, 132), (120, 76, 14), 1.0, 0.2, 0.8), shirt=stuff((104, 148, 214), (16, 28, 70), 1.0, 0.3),
+        kerchief=stuff((255, 206, 90), (120, 70, 10), 1.0, 0.2), breeches=stuff((96, 104, 128), (22, 24, 48), 1.0, 0.4),
+        case=stuff((150, 188, 150), (24, 62, 50), 1.0, 0.3), case2=stuff((122, 162, 134), (20, 54, 46), 1.0, 0.0, 0.7),
+        tray=stuff((46, 72, 80), (12, 26, 36), 1.0, 0.3, 0.7)),
+    "devil_graver": entry(
+        graver, woodblock, None, shade, dict(idle=on_block(idle), hit=on_block(hit), strike=on_block(strike, (7, 8, 9)), fall=graver_fall),
+        box=stuff((255, 220, 140), (110, 66, 20), 1.0, 0.2), cut=stuff((96, 50, 30), (60, 24, 14), 1.0, 0.0, 0.5),
+        hide=stuff((176, 104, 72), (66, 26, 16), 1.0, 0.4), hide2=stuff((226, 160, 104), (80, 38, 16), 1.0, 0.1, 0.8),
+        card2=stuff((74, 190, 130), (8, 60, 44), 1.0, 0.15), lens=stuff((196, 244, 255), (30, 76, 100), 1.0, 0.0, 0.7, True),
+        maple=stuff((240, 150, 84), (96, 42, 14), 1.0, 0.25), bright=stuff((248, 250, 252), (60, 66, 90), 0.8, 0.0),
+        imp=stuff((182, 220, 122), (34, 60, 22), 1.0, 0.36), imp2=stuff((206, 236, 150), (34, 60, 22), 1.0, 0.26),
+        nose=stuff((226, 244, 170), (46, 70, 26), 1.0, 0.0, 0.8), blush=stuff((240, 176, 130), (110, 52, 30), 1.0, 0.1, 0.7),
+        hair=stuff((250, 246, 236), (84, 74, 92), 0.8, 0.15, 0.8), shirt=stuff((236, 170, 66), (96, 52, 10), 1.0, 0.3),
+        kerchief=stuff((214, 70, 80), (84, 12, 24), 1.0, 0.25), breeches=stuff((150, 104, 150), (50, 22, 60), 1.0, 0.4),
+        canvas=stuff((168, 112, 80), (66, 32, 18), 1.0, 0.25),
+        case=stuff((250, 214, 136), (104, 64, 22), 1.0, 0.3), case2=stuff((226, 182, 106), (92, 56, 20), 1.0, 0.0, 0.7),
+        tray=stuff((132, 84, 62), (48, 24, 18), 1.0, 0.3, 0.7), type=stuff((66, 58, 84), (22, 16, 34), 1.0, 0.0, 0.7),
+        type2=stuff((206, 58, 52), (76, 8, 16), 1.0, 0.0, 0.8, True), ink=stuff((255, 244, 218), (120, 92, 70), 0.6, 0.0, 0.3, True),
+        redink=stuff((255, 190, 96), (120, 70, 20), 1.0, 0.0, 0.3, True)),
+}

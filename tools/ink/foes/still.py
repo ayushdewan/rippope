@@ -6,12 +6,13 @@ of the worm tub. It stands on the irons of its own grate, with the fire between 
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
 
 from bestiary import UPRIGHT, spike
-from kit import TAU, Foe, aim, curve, frames, move, scale, turn, unit, v
+from kit import TAU, Foe, aim, curve, frames, move, scale, stuff, turn, unit, v
 from steam import drift, facing, wisp
 
 VIEW = dict(yaw=30, raised=8)
@@ -267,13 +268,8 @@ def leg(f, p, hip, foot, tip, s):
         spike(f, "steel", (0.04, 0, 0.0), (0.42, 0, -0.08), 0.085, (0, 0, 0.09), segs=10)
 
 
-def head(f, p):
-    """Looks along -x; the neck comes in from behind at the origin."""
-    g = p["gape"]
-    # Skull and comb
-    f.ball("copper", (-0.22, 0, 0.04), (0.46, 0.33, 0.36), 26)
-    flange(f, aim((0.06, 0, 0.03), (1, 0, 0.05)), 0.3, 0.06)
-    f.rod("brass", (-0.04, 0, 0.25), (0.08, 0, 0.58), 0.09)
+def comb(f, p):
+    """The wheel of the valve."""
     with f.frame(move(0.1, 0, 0.66), turn("z", 14), turn("x", 90)), f.spinning("z", p["valve"]):
         f.ring("lake", 0.4, 0.065, segs=30)
         for i in range(10):
@@ -283,6 +279,16 @@ def head(f, p):
         for i in range(5):
             a = i / 5 * TAU
             f.beam("lake", (0.05 * math.cos(a), 0.05 * math.sin(a), 0), (0.39 * math.cos(a), 0.39 * math.sin(a), 0), 0.085, 0.07)
+
+
+def head(f, p, crest):
+    """Looks along -x; the neck comes in from behind at the origin."""
+    g = p["gape"]
+    # Skull and comb
+    f.ball("copper", (-0.22, 0, 0.04), (0.46, 0.33, 0.36), 26)
+    flange(f, aim((0.06, 0, 0.03), (1, 0, 0.05)), 0.3, 0.06)
+    f.rod("brass", (-0.04, 0, 0.25), (0.08, 0, 0.58), 0.09)
+    crest(f, p)
     # Beak: a spout cut in two, its edges filed into teeth
     with f.frame(move(-0.42, 0, 0.0)):
         with f.frame(turn("y", g * 0.35)):
@@ -312,15 +318,20 @@ def head(f, p):
         f.beam("iron", (-0.62, s * 0.3, 0.16), (-0.1, s * 0.36, 0.42), 0.12, 0.09, bevel=0.02)
 
 
-def still(**change):
+def copper_pot(f, p):
+    pot(f, p)
+    glass(f, p)
+    gauge(f, p, (-0.43, -0.42, 1.98), (-0.7, -0.75, 0.12))
+
+
+def still(vessel=copper_pot, train=tail, crest=comb, collar=None, **change):
+    """The bird. Another still has another vessel for a body, another tail and crest, and may have something around its neck."""
     p = {**REST, **change}
     f = Foe()
     at = move(*p["body"]) @ turn("y", p["lean"])
     with f.frame(at):
-        pot(f, p)
-        glass(f, p)
-        gauge(f, p, (-0.43, -0.42, 1.98), (-0.7, -0.75, 0.12))
-        mouths = tail(f, p)
+        vessel(f, p)
+        mouths = train(f, p)
         for s in (-1, 1):
             wing(f, p, s)
     # Neck
@@ -331,10 +342,12 @@ def still(**change):
     fr = frames(way)
     for k, r in ((14, 0.34), (28, 0.31), (42, 0.28)):
         flange(f, fr[k], r * g + 0.035, 0.055)
+    if collar:
+        collar(f, p, fr, g)
     end = way[-1]
     skull = move(*end) @ turn("y", p["head"]) @ scale(p["big"])
     with f.frame(skull):
-        head(f, p)
+        head(f, p, crest)
     for (i, s) in ((0, -1), (1, 1)):
         leg(f, p, (at @ v(0.0, s * 0.92, 0.1, 1))[:3], p["feet"][i], p["toes"][i], s)
     tip = (skull @ turn("y", p["gape"] * 0.35) @ v(-1.86, 0, -0.27, 1))[:3]
@@ -350,6 +363,113 @@ def still(**change):
         x, y, w, h = to @ SHEET[:3, 0], to @ SHEET[:3, 1], size * (1.1 + 0.85 * age), size * (1.4 - 0.7 * age)
         wisp(f, SHEET, drift(SHEET, to, min(max(x, EDGE[0] + w), EDGE[1] - w) - x, min(y, EDGE[2] - h) - y), size, age, seed=seed, lean=lean)
     return f
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The glass still
+# ---------------------------------------------------------------------------------------------------------------------
+BULB, MIDDLE = 1.25, 1.12
+
+
+def flask(f, p):
+    """Blown in one piece: a round flask in a brass cradle over a spirit lamp. What is in it stays level however it leans."""
+    with f.frame(move(0, 0, MIDDLE), turn("y", -p["lean"])):
+        up = math.radians(-78 + 156 * min(max(p["level"] * 1.16, 0.0), 1.0))
+        part = lambda a, b, r, n: [(max(math.cos(t) * r, 0.03), math.sin(t) * r) for t in np.linspace(a, b, n)]
+        f.lathe("liquor", part(-math.pi / 2 + 0.03, up, BULB, 18), 48, crease=170)
+        # The light is that of where the glass is now: it follows the liquor down, and would take the shadow of the window along
+        with f.turning("z", 0):
+            f.lathe("copper", part(up, math.pi / 2 - 0.03, BULB, 18), 48, crease=170)
+        x, z = math.cos(up) * BULB, math.sin(up) * BULB
+        f.lathe("liquor2", [(x * 0.97, z - 0.04), (x * 1.012, z), (x * 0.97, z + 0.04)], 48, crease=170)
+        # It boils: bubbles go up on the side one sees and burst at the top
+        for a, size, off in ((-150, 0.09, 0.0), (-122, 0.12, 0.34), (-98, 0.08, 0.62), (-70, 0.1, 0.15), (-134, 0.07, 0.8), (-84, 0.12, 0.5)):
+            t = (p["bubble"] + off) % 1.0
+            h = -0.8 * BULB + (z + 0.74 * BULB) * t
+            r = math.sqrt(max(BULB * BULB - h * h, 0.01))
+            big = size * (0.45 + 0.55 * t) * (1.0 if t < 0.95 else 1.3) if p["level"] > 0.25 else NONE
+            n = v(math.cos(math.radians(a)) * r, math.sin(math.radians(a)) * r, h)
+            with f.turning("z", 0), f.frame(aim(n, n)):
+                f.lathe("froth", [(big, 0.0), (big * 0.75, big * 0.35), (big * 0.2, big * 0.5)], 14, crease=170)
+        # The window of the room, mirrored in the glass
+        for a, b, low, high in ((-158, -140, 0.42, 0.98), (-135, -128, 0.5, 0.95)):
+            way = [v(math.cos(math.radians(q)) * math.cos(e), math.sin(math.radians(q)) * math.cos(e), math.sin(e)) * BULB * 1.008 for e in np.linspace(low, high, 9) for q in (a, b)]
+            f.add("shine", way, [c for k in range(8) for c in ((2 * k, 2 * k + 1, 2 * k + 2), (2 * k + 1, 2 * k + 3, 2 * k + 2))])
+        # It does not survive the fall
+        on = lambda a, e: v(math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e))) * BULB * 1.005
+        with f.frame(scale(1 if p["fire"] < 0.45 else NONE)):
+            for line in (((-172, 62), (-150, 44), (-156, 30), (-128, 12), (-134, -4), (-112, -24)), ((-156, 30), (-176, 18), (-172, 4)), ((-128, 12), (-108, 22), (-100, 14), (-78, 28)), ((-150, 44), (-124, 50), (-112, 42))):
+                for (a, e), (b, g) in zip(line, line[1:]):
+                    f.tube("hole", [on(a + (b - a) * t, e + (g - e) * t) for t in np.linspace(0, 1, 5)], 0.022, 6)
+    f.lathe("copper", [(0.5, 2.17), (0.4, 2.27), (0.35, 2.34), (0.34, 2.42)], 30, crease=170)
+    flange(f, move(0, 0, 2.36), 0.42, 0.08)
+    # The cradle
+    with f.frame(move(0, 0, 0.36)):
+        f.lathe("brass", [(1.0, -0.1), (1.1, -0.1), (1.14, 0.0), (1.1, 0.1), (1.0, 0.1)], 40)
+    for i in range(20):
+        a = i / 20 * TAU
+        with f.frame(aim((math.cos(a) * 1.13, math.sin(a) * 1.13, 0.36), (math.cos(a), math.sin(a), 0))):
+            f.lathe("iron", [(0.05, 0), (0.04, 0.035), (0, 0.045)], 8, crease=80)
+    for i in range(8):
+        a = (i + 0.5) / 8 * TAU
+        c, s = math.cos(a), math.sin(a)
+        f.tube("brass", curve([(1.08 * c, 1.08 * s, 0.32), (0.92 * c, 0.92 * s, 0.05), (0.6 * c, 0.6 * s, -0.16)], 8), 0.05, 8)
+    burns = 0 if p["fire"] > 0.66 else 1 if p["fire"] > 0.33 else 2
+    f.lathe("brass", [(0.05, -0.5), (0.34, -0.5), (0.5, -0.38), (0.5, -0.26), (0.62, -0.18), (0.62, -0.12), (0.05, -0.12)], 28)
+    for k, mat in enumerate(("fire", "ember", "hole")):
+        with f.frame(scale(1 if k == burns else NONE)):
+            for i in range(9):
+                a = i / 9 * TAU
+                spike(f, mat, (0.52 * math.cos(a), 0.52 * math.sin(a), -0.14), (0.46 * math.cos(a), 0.46 * math.sin(a), 0.12 + 0.05 * (i % 2)), 0.1, segs=8)
+
+
+def folds(w):
+    """A filter is folded all round, and the folds open toward its edge."""
+    k = np.clip((w[:, 2] - 0.6) / 0.24, 0, 1)
+    r = 1 + 0.11 * k * np.cos(11 * np.arctan2(w[:, 1], w[:, 0]))
+    return w * np.stack([r, r, np.ones(len(w))], 1)
+
+
+def funnels(f, p):
+    """The tail: glass funnels in a fan, each with a filter of folded paper."""
+    root = v(0.96, 0, 1.12)
+    f.ball("brass", root + v(0.12, 0, 0), (0.34, 0.46, 0.34), 20)
+    mouths = []
+    for i in range(5):
+        u = i / 4
+        a = math.radians(14 + p["tail"] + 86 * u * p["fan"])
+        y = (0.0, -0.4, 0.34, -0.3, 0.12)[i]
+        long = p["plume"] * (1.0 + 0.42 * math.sin(math.pi * min(1.0, 0.2 + u * 0.8)))
+        d, q = v(math.cos(a), 0, math.sin(a)), v(math.sin(a), 0, -math.cos(a))
+        r0 = root + d * 0.25 + v(0, y * 0.5, 0)
+        path = curve([r0, r0 + d * long * 0.5 - q * 0.08 + v(0, y * 0.5, 0), r0 + d * long + q * 0.08 + v(0, y, 0)], 20)
+        f.tube("copper2", path, [0.1, 0.09, 0.1], 12)
+        with f.frame(frames(path)[-1]):
+            f.lathe("brass", [(0.09, -0.16), (0.14, -0.14), (0.14, -0.02), (0.1, 0.0)], 16)
+            f.lathe("copper", [(0.1, -0.02), (0.13, 0.08), (0.45, 0.62), (0.5, 0.66), (0.5, 0.71), (0.45, 0.71)], 28)
+            with f.shaped(folds):
+                f.lathe("filter", [(0.4, 0.6), (0.52, 0.86), (0.49, 0.86), (0.1, 0.3)], 66)
+            f.lathe("liquor", [(0.37, 0.66), (0.03, 0.66)], 24)
+            mouths.append((f.at @ v(0, 0, 0.8, 1))[:3])
+    return [mouths[k] for k in (0, 1, 1, 2, 3, 3, 4)]
+
+
+def stopper(f, p):
+    """Cut glass, as on a bottle that costs more than what is in it."""
+    with f.frame(move(0.04, 0, 0.6), turn("y", 8)):
+        f.lathe("brass", [(0.12, -0.06), (0.2, -0.04), (0.2, 0.05), (0.12, 0.07)], 18)
+        with f.spinning("z", p["valve"]):
+            f.lathe("gem", [(0.1, 0.06), (0.4, 0.42), (0.27, 0.74), (0.02, 0.76)], 6, smooth=False, crease=10)
+
+
+def coil(f, p, fr, g):
+    """What it makes runs down around its neck, for all to see."""
+    way = []
+    for k, q in enumerate(np.linspace(15.5, 41, 150)):
+        m, n = fr[int(q)], fr[min(int(q) + 1, len(fr) - 1)]
+        a, r = k / 150 * 7 * TAU, float(np.interp(q, [14, 42], [0.36, 0.29])) * g
+        way.append((m @ v(math.cos(a) * r, math.sin(a) * r, 0, 1))[:3] + (n[:3, 3] - m[:3, 3]) * (q - int(q)))
+    f.tube("liquor", way, 0.055, 8)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -446,4 +566,15 @@ def fall(i):
 
 FOES = {
     "still": dict(make=still, clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), **VIEW, room=(36, 36, 30)),
+    "still_glass": dict(make=functools.partial(still, flask, funnels, stopper, coil), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), **VIEW, room=(36, 36, 30), stuffs={
+        "copper": stuff((186, 232, 228), (20, 66, 76), 1.0, 0.3),
+        "copper2": stuff((140, 208, 212), (16, 58, 68), 1.0, 0.35),
+        "liquor": stuff((232, 86, 146), (88, 10, 50), 1.0, 0.3),
+        "liquor2": stuff((255, 176, 206), (120, 30, 76), 1.0, 0.0, 0.7),
+        "froth": stuff((255, 206, 224), (130, 36, 84), 1.0, 0.0, 0.7),
+        "shine": stuff((255, 255, 250), (120, 170, 176), 0.4, 0.0, 0.0),
+        "filter": stuff((255, 246, 222), (92, 72, 56), 0.8, 0.15),
+        "gem": stuff((190, 170, 246), (44, 26, 96), 1.0, 0.25),
+        "oak": stuff((255, 240, 214), (92, 72, 56), 0.9, 0.2),
+        "acid": stuff((240, 98, 156), (100, 10, 56), 1.0, 0.1, 0.8, True)}),
 }

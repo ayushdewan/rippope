@@ -4,7 +4,8 @@ it fishes for whoever comes near, as angler fish do.
 
 What it carries is a part to be exchanged, and so are the thing on the hook and the crane: `stevedore(LOAD, BAIT, JIB, **pose)`.
 - A load is `load(f, p, low, high)`. It fills the boxes LOW and HIGH around the middles of the two jaws. `tumbled` takes each of its pieces, up to
-  ten, from there to a place in the heap when it bursts, so sacks, crates or casks need no fall of their own.
+  ten, from there to a place in the heap when it bursts, so sacks, crates or casks need no fall of their own. `sacks`, `truck` and `crates` are
+  the other three, each with a heap of its own.
 - A bait is `bait(f, p)`. It hangs down from the origin, which lies in the bowl of the hook.
 - A jib is `jib(f, p)`, in the frame of the upper jaw. It returns the middle of the wheel at its tip and the place where the rope leaves the drum.
 """
@@ -167,9 +168,9 @@ HEAP = [
 ]
 
 
-def tumbled(p, n, m):
-    """Piece `n` of a load that stands at `m`: where it is now that the load has burst, and how flat the blow of landing makes it."""
-    place, turned_by, late, fly, hop = HEAP[n]
+def tumbled(p, n, m, heap=HEAP, soft=0.16):
+    """Piece `n` of a load that stands at `m`: where it is now that the load has burst, and how flat the blow of landing makes it, if it is `soft`."""
+    place, turned_by, late, fly, hop = heap[n]
     t = p["burst"] - late
     if t <= 0:
         return m
@@ -179,7 +180,7 @@ def tumbled(p, n, m):
     now[2, 3] = m[2, 3] + (place[2] - m[2, 3]) * q * q + hop * 4 * q * (1 - q)
     b = min(max((t - fly) / 3, 0.0), 1.0)
     now[2, 3] += 0.14 * 4 * b * (1 - b)
-    flat = 0.16 * max(0.0, 1 - abs(t - fly) / 1.2)
+    flat = soft * max(0.0, 1 - abs(t - fly) / 1.2)
     ground = place[2] - 0.3
     return move(0, 0, ground) @ scale(1 + flat * 0.4, 1 + flat * 0.4, 1 - flat) @ move(0, 0, -ground) @ now
 
@@ -364,6 +365,34 @@ def spar(p):
     return np.stack([x, x * 0, z], 1)
 
 
+def pulley(f, p, way):
+    """The wheel at the tip of a jib that takes `way`, in its two cheeks. Returns its middle."""
+    tip = way[-1] + unit(way[-1] - way[-2]) * 0.12
+    for y in (-0.13, 0.13):
+        f.beam("hoop", way[-5] + v(0, y, 0), tip + unit(way[-1] - way[-2]) * 0.1 + v(0, y, 0), 0.05, 0.2, up=(0, 0, 1), bevel=0.02)
+    with f.frame(move(*tip), turn("x", 90)):
+        with f.turning("z", p["swing"]):
+            f.lathe("brass", [(0.05, -0.08), (WHEEL + 0.05, -0.08), (WHEEL + 0.05, -0.05), (WHEEL - 0.02, 0), (WHEEL + 0.05, 0.05), (WHEEL + 0.05, 0.08), (0.05, 0.08)], 26)
+        f.lathe("hoop", [(0.02, -0.2), (0.075, -0.2), (0.075, 0.2), (0.02, 0.2)], 12)
+    return tip
+
+
+def winch(f, p, rel):
+    """Drum, wheel and crank on two cheeks; `rel` is the middle of the drum."""
+    for y in (-0.27, 0.27):
+        f.beam("hoop", rel + v(-0.24, y, -0.36), rel + v(0, y, 0.08), 0.06, 0.12, bevel=0.02)
+        f.beam("hoop", rel + v(0.24, y, -0.36), rel + v(0, y, 0.08), 0.06, 0.12, bevel=0.02)
+    with f.frame(move(*rel), turn("x", 90)), f.turning("z", p["drum"]):
+        f.lathe("oak", [(0.05, -0.25), (0.26, -0.25), (0.26, -0.2), (0.17, -0.2), (0.17, 0.2), (0.26, 0.2), (0.26, 0.25), (0.05, 0.25)], 22)
+        for k in range(5):
+            with f.frame(move(0, 0, -0.14 + 0.07 * k)):
+                f.ring("hemp", 0.18, 0.036, segs=22, thin=8)
+        with f.frame(move(0, 0, 0.38)):
+            f.gear("brass", 0.36, 0.08, 18, 4, rim=0.2)
+        f.beam("iron", (0, 0, 0.47), (0.3, 0.1, 0.47), 0.07, 0.05)
+        f.rod("boxwood", (0.3, 0.1, 0.47), (0.3, 0.1, 0.72), 0.055, segs=12)
+
+
 def timber(f, p):
     """A jib of bent timber in iron bands, with its winch behind it."""
     foot = v(*FOOT)
@@ -383,28 +412,9 @@ def timber(f, p):
             with f.frame(fr[i]):
                 f.lathe("hoop", [(r * 0.8, -0.055), (r + 0.028, -0.055), (r + 0.028, 0.055), (r * 0.8, 0.055)], 18)
                 f.rod("brass", (0, 0, 0), (0, -r - 0.075, 0), 0.045, segs=10)
-        # The wheel at the tip, in its two cheeks
-        tip = way[-1] + unit(way[-1] - way[-2]) * 0.12
-        for y in (-0.13, 0.13):
-            f.beam("hoop", way[-5] + v(0, y, 0), tip + unit(way[-1] - way[-2]) * 0.1 + v(0, y, 0), 0.05, 0.2, up=(0, 0, 1), bevel=0.02)
-        with f.frame(move(*tip), turn("x", 90)):
-            with f.turning("z", p["swing"]):
-                f.lathe("brass", [(0.05, -0.08), (WHEEL + 0.05, -0.08), (WHEEL + 0.05, -0.05), (WHEEL - 0.02, 0), (WHEEL + 0.05, 0.05), (WHEEL + 0.05, 0.08), (0.05, 0.08)], 26)
-            f.lathe("hoop", [(0.02, -0.2), (0.075, -0.2), (0.075, 0.2), (0.02, 0.2)], 12)
-        # Winch: drum, wheel and crank on two cheeks
+        tip = pulley(f, p, way)
         rel = drum - foot
-        for y in (-0.27, 0.27):
-            f.beam("hoop", rel + v(-0.24, y, -0.36), rel + v(0, y, 0.08), 0.06, 0.12, bevel=0.02)
-            f.beam("hoop", rel + v(0.24, y, -0.36), rel + v(0, y, 0.08), 0.06, 0.12, bevel=0.02)
-        with f.frame(move(*rel), turn("x", 90)), f.turning("z", p["drum"]):
-            f.lathe("oak", [(0.05, -0.25), (0.26, -0.25), (0.26, -0.2), (0.17, -0.2), (0.17, 0.2), (0.26, 0.2), (0.26, 0.25), (0.05, 0.25)], 22)
-            for k in range(5):
-                with f.frame(move(0, 0, -0.14 + 0.07 * k)):
-                    f.ring("hemp", 0.18, 0.036, segs=22, thin=8)
-            with f.frame(move(0, 0, 0.38)):
-                f.gear("brass", 0.36, 0.08, 18, 4, rim=0.2)
-            f.beam("iron", (0, 0, 0.47), (0.3, 0.1, 0.47), 0.07, 0.05)
-            f.rod("boxwood", (0.3, 0.1, 0.47), (0.3, 0.1, 0.72), 0.055, segs=12)
+        winch(f, p, rel)
     turned_by = move(*foot) @ turn("z", -p["slew"])
     return at(turned_by, *tip), at(turned_by, *(rel + v(-0.05, 0, 0.2)))
 
@@ -445,6 +455,803 @@ def tackle(f, p, bait, tip, start, heading):
         f.tube("steel", curve([(0, 0, -0.26), (0, 0, -0.42), (0.13, 0, -0.55), (0.17, 0, -0.7), (0.03, 0, -0.84), (-0.13, 0, -0.76), (-0.2, 0, -0.58)], 26), [0.06, 0.075, 0.085, 0.085, 0.08, 0.055, 0.012], 12)
         with f.frame(move(0.02, 0, -0.79), turn("y", p["bob"])):
             bait(f, p)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sacks: two stuffed ones to a jaw, lying across, in slings of rope, and a mailbag on top
+# ---------------------------------------------------------------------------------------------------------------------
+# As in HEAP. In this order: the sack that is the lower lip, the one behind it, the two of the upper jaw, the mailbag
+SACK_HEAP = [
+    ((-1.66, 1.25, 0.5), (28, 8, 0), 0.2, 5.0, 0.2),
+    ((0.72, 2.1, 0.52), (76, 4, 0), 0.6, 5.0, 0.3),
+    ((0.35, 2.4, 1.44), (97, -5, 0), 1.5, 6.0, 0.5),
+    ((-0.5, 2.9, 0.5), (75, 6, 0), 0.9, 6.0, 0.7),
+    ((-1.3, 1.9, 1.02), (26, -58, 0), 0.8, 7.0, 0.9),
+]
+SACK = (0.79, 1.16)  # half as deep and half as long as a sack that lies across
+
+
+def cloth(size, seed, near="seam", droop=0.0, empty=0.0, full=4.4):
+    """The skin of a full sack that lies along y, as a function: along it from -1, the near end, to 1, about it in turns from the top toward +x,
+    and how far above the cloth. `size` is half of it: deep, long, high. One end is always sewn, with an ear at each corner; `near` says whether
+    the other is too or tied into a neck. `droop` lets the ends hang, `empty` takes the grain out of it, `full` says how
+    far to the ends it is thick."""
+    w, l, h = size
+    rng = np.random.default_rng(seed)
+    fold = rng.uniform(0, TAU, 6)
+
+    def at_(t, a, out=0.0):
+        t, a = np.broadcast_arrays(np.asarray(t, float), np.asarray(a, float) * TAU)
+        k = np.abs(t)
+        c, s = np.cos(a), np.sin(a)
+        # Round above, flatter where it lies
+        n = np.where(c > 0, 2.3, 2.9)
+        x, z = np.sign(s) * np.abs(s) ** (2 / n), np.sign(c) * np.abs(c) ** (2 / n)
+        tied = (near == "neck") & (t < 0)
+        fat = np.sqrt(np.maximum(1 - k**full, 0))
+        wide, high = (
+            np.where(tied, 0.14 / w + (1 - 0.14 / w) * fat**1.1, 1 - 0.13 * k**5),
+            np.where(tied, 0.14 / h + (1 - 0.14 / h) * fat**1.1, 0.05 / h + (1 - 0.05 / h) * fat),
+        )
+        # The cloth is gathered at the neck, and pulls from ear to ear along a seam
+        close = np.exp(-(1 - k) / 0.16)
+        rough = (
+            np.where(
+                tied,
+                0.05 * np.sin(11 * a + fold[0]) + 0.03 * np.sin(19 * a + fold[1]),
+                0.022 * np.sin(9 * a + fold[2]) + 0.018 * np.sin(17 * a + fold[3]),
+            )
+            * close
+        )
+        rough = rough + 0.014 * np.sin(3 * a + 4.2 * t + fold[4]) + 0.012 * np.sin(5 * a - 6 * t + fold[5])
+        r = 1 + rough + out / np.minimum(w, h)
+        x, z = x * w * wide * r, z * h * high * r
+        y = t * l + np.where(tied, 0.0, np.sign(t) * k**7 * l * (0.13 * (np.abs(x) / w) ** 3 - 0.07))
+        z = z * (1 - 0.42 * empty * (1 - 0.3 * np.sin(2.6 * t + 1))) - 0.42 * empty * h
+        return np.stack([x * (1 + 0.1 * empty), y, z - droop * t * t], -1)
+
+    return at_
+
+
+def sack(f, mat, skin, size, near="seam", stripes=(), stripe="stripe"):
+    """A sack in its `skin`. `stripes` are woven in along it: from and to where about it."""
+    n = 56
+    a = np.arange(n) / n
+    ts = [-1.0, -0.985, -0.95, -0.9, -0.83, -0.74, -0.62, -0.45, -0.25, 0.0, 0.25, 0.45, 0.62, 0.74, 0.83, 0.9, 0.95, 0.985, 1.0]
+    rings = [skin(t, a) for t in ts]
+    closed = [rings[-1].mean(0) + (rings[-1] - rings[-1].mean(0)) * k for k in (0.6, 0.1)]
+    if near == "neck":
+        # Above the cord the mouth of the sack falls open like a flower
+        neck = rings[0].mean(0)
+        turns = a * TAU
+        frill = [
+            neck + np.column_stack([np.sin(turns) * r * k, np.full(n, -y), np.cos(turns) * r * k - 0.35 * max(y - 0.08, 0)])
+            for r, y, d in ((0.13, 0.07, 0.0), (0.2, 0.17, 0.1), (0.29, 0.27, 0.2), (0.31, 0.3, 0.22), (0.2, 0.24, 0.2), (0.05, 0.12, 0.0))
+            for k in (1 + d * np.sin(9 * turns)[:, None][:, 0],)
+        ]
+        rings = frill[::-1] + rings
+    else:
+        rings = [rings[0].mean(0) + (rings[0] - rings[0].mean(0)) * k for k in (0.1, 0.6)] + rings
+    loft(f, mat, rings + closed, ends=(True, True))
+    if near == "neck":
+        with f.frame(move(*neck), turn("x", 90)):
+            f.ring("redcord", 0.15, 0.05, segs=20, thin=8)
+            f.ball("redcord", (0.1, 0.11, 0.02), 0.075, 12)
+            f.tube("redcord", curve([(0.12, 0.12, 0.02), (0.24, 0.02, 0.1), (0.27, -0.18, 0.06)], 8), 0.032, 8)
+    for s in (1,) if near == "neck" else (-1, 1):
+        # The seam, sewn over and over, and the ears that a man takes hold of
+        for q in (0.25, 0.75):
+            tip = skin(s, q)
+            way = unit(v(tip[0] * 0.9, s * 0.62, -0.18))
+            f.tube(
+                mat, [tip - way * 0.1, tip + way * 0.03, tip + way * 0.07, tip + way * 0.16, tip + way * 0.23], [0.1, 0.075, 0.06, 0.105, 0.085], 12
+            )
+            with f.frame(aim(tip + way * 0.055, way)):
+                f.ring("twine", 0.065, 0.026, segs=14, thin=6)
+        for x in np.linspace(-0.74, 0.74, 8):
+            q = math.asin(math.copysign(abs(x) ** 1.15, x)) / TAU
+            top, low = skin(s * 0.972, q, 0.012), skin(s * 0.972, 0.5 - q, 0.012)
+            f.tube("twine", curve([top, (top + low) / 2 + v(0.04, s * 0.05, 0), low], 6), 0.02, 6)
+    for a0, a1 in stripes:
+        woven(f, stripe, skin, -0.93, 0.93, a0, a1)
+
+
+def woven(f, mat, skin, t0, t1, a0, a1, n=22):
+    """A strip of other thread in the cloth of a sack."""
+    t = np.linspace(t0, t1, n)
+    rows = [skin(t, a, 0.016) for a in np.linspace(a0, a1, 4)]
+    tri = [q for r in range(3) for i in range(n - 1) for j in (r * n + i,) for q in ((j, j + 1, j + n), (j + 1, j + n + 1, j + n))]
+    with f.named("woven"):
+        f.add(mat, np.vstack(rows), tri, True)
+
+
+def rounded(size, off, shift):
+    """The outline of a sack seen along it, `off` outside of its cloth."""
+    a = np.arange(48) / 48 * TAU
+    c, s = np.cos(a), np.sin(a)
+    n = np.where(c > 0, 2.3, 2.9)
+    return np.column_stack([np.sign(s) * np.abs(s) ** (2 / n) * (size[0] + off) + shift, np.sign(c) * np.abs(c) ** (2 / n) * (size[2] + off)])
+
+
+def around(points, n):
+    """The way that a tight rope takes around `points`, from the middle of the underside on and back to it."""
+    p = sorted(map(tuple, points))
+    half = []
+    for q in (p, p[::-1]):
+        h = []
+        for c in q:
+            while len(h) > 1 and (h[-1][0] - h[-2][0]) * (c[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (c[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(c)
+        half += h[:-1]
+    k = int(np.argmin([abs(x) + 10 * z for x, z in half]))
+    loop = np.array(half[k:] + half[: k + 1])
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))])
+    s = np.linspace(0, far[-1], n)
+    return np.stack([np.interp(s, far, loop[:, i]) for i in (0, 1)], 1)
+
+
+# Where the four slings lie when they have snapped, as `seen`: their middles, and which way they run
+SLINGS = [((-1.9, 0.2), 14), ((0.3, 2.4), 80), ((1.35, 0.35), -20), ((0.9, 2.6), 60)]
+
+
+def sling(f, p, n, jaw, way, y):
+    """A rope around both sacks of a jaw. It snaps, and what is left of it falls as it likes."""
+    here = np.array([at(jaw, x, y, z) for x, z in way])
+    t = min(max((p["burst"] - 0.1 * n) / 5, 0.0), 1.0)
+    if t > 0:
+        (right, away), way_ = SLINGS[n]
+        k = np.linspace(-1, 1, len(way))
+        c, s = math.cos(math.radians(way_)), math.sin(math.radians(way_))
+        q = np.stack([k * 0.85, 0.2 * np.sin(k * 5 + n)], 1) @ np.array([[c, s], [-s, c]])
+        there = np.array([at(turn("z", -VIEW["yaw"]), right + a, away + b, 0.06 + 0.05 * abs(math.sin(9 * u))) for (a, b), u in zip(q, k)])
+        flat = here + (there - here) * t
+        flat[:, 2] = here[:, 2] + (there[:, 2] - here[:, 2]) * t * t
+        here = flat
+    f.tube("hemp", here, 0.058, 10)
+
+
+ENVELOPES = [(-0.14, -0.16, 0.34, -14, -6), (0.1, -0.14, 0.5, 8, 5), (0.2, 0.08, 0.42, 22, 4), (-0.1, 0.12, 0.62, -8, -4)]
+# Where they end on the floor, as `seen`, and how they are turned about there
+POSTED = [
+    ((-2.2, 0.0, 0.05), (20, 0, -90)),
+    ((-1.25, -0.25, 0.05), (-35, 0, -90)),
+    ((1.5, 0.2, 0.05), (60, 0, -90)),
+    ((0.05, -0.35, 0.05), (-10, 0, -90)),
+]
+
+
+def mailbag(f, p, m):
+    """A mailbag that stands open, for more will come. The letters fly when it falls."""
+    n = 48
+    a = np.arange(n) / n * TAU
+    fold = 0.02 * np.sin(7 * a + 1) + 0.014 * np.sin(12 * a + 2)
+
+    def ring(r, z, k):
+        # Squarer at the bottom, pleated toward the mouth
+        q = 1 + fold * k * 2.2
+        return np.column_stack([np.cos(a) * r * 0.86 * q + 0.03 * z, np.sin(a) * r * q, np.full(n, z) + 0.03 * k * np.sin(3 * a + 1)])
+
+    with f.frame(m):
+        body = [
+            (0.1, 0.0, 0),
+            (0.36, 0.0, 0),
+            (0.46, 0.04, 0.2),
+            (0.51, 0.14, 0.3),
+            (0.52, 0.28, 0.5),
+            (0.48, 0.44, 0.8),
+            (0.41, 0.58, 1),
+            (0.38, 0.66, 1),
+            (0.42, 0.74, 1),
+            (0.46, 0.8, 1),
+            (0.44, 0.83, 1),
+            (0.36, 0.76, 1),
+            (0.31, 0.62, 1),
+            (0.05, 0.6, 1),
+        ]
+        loft(f, "mailbag", [ring(*r) for r in body], ends=(True, True))
+        with f.frame(move(0.02, 0, 0.655)):
+            f.ring("brass", 0.375, 0.035, segs=30, thin=8)
+
+        def side(q):
+            # On the belly, turned to whoever looks
+            t = math.radians(232) + q[:, 0] / 0.52
+            r = np.interp(q[:, 1], [z for _, z, _ in body[1:8]], [r for r, _, _ in body[1:8]]) + 0.03
+            return np.column_stack([np.cos(t) * r * 0.86 + 0.03 * q[:, 1], np.sin(t) * r, q[:, 1]])
+
+        painted(f, "paper", [[(-0.3, 0.52), (-0.17, 0.16)], [(-0.17, 0.16), (-0.04, 0.52)]] + brushed("R", 0.36, 0.08, 0.16), 0.075, side)
+    for i, (x, y, z, lean, over) in enumerate(ENVELOPES):
+        here = m @ move(x, y, 0.72 + z * 0.5) @ turn("z", lean - VIEW["yaw"]) @ turn("x", over) @ turn("y", lean * 0.4)
+        t = p["burst"] - 2.0 - 0.7 * i
+        q = min(max(t / 8, 0.0), 1.0)
+        now = between(here, seen(*POSTED[i]), q, 0.8 * 4 * q * (1 - q)) if q > 0 else here
+        flutter = 26 * math.sin(math.pi * 3 * q + i) * math.sin(math.pi * q)
+        with f.frame(now, turn("y", flutter)):
+            f.block("paper", (0.46, 0.025, 0.36))
+            for s in (-1, 1):
+                f.beam("twine", (s * 0.21, -0.016, 0.16), (0, -0.016, 0.01), 0.018, 0.012, up=(0, 1, 0))
+            f.rod("paint", (0, -0.01, 0.0), (0, -0.035, 0.0), 0.06, segs=10)
+
+
+KERNELS = 26
+
+
+def spill(f, p):
+    """Barley that runs out of the sack in front and heaps itself up behind the boots."""
+    t = p["burst"]
+    grown = min(max((t - 3.0) / 6.0, 0.0), 1.0)
+    grown = grown * (2 - grown)
+    ground = turn("z", -VIEW["yaw"])
+    n = 60
+    a = np.arange(n) / n * TAU
+    rough = 1 + 0.05 * np.sin(3 * a + 0.5) + 0.03 * np.sin(7 * a) + 0.02 * np.sin(13 * a + 2)
+    # At rest it is a dot in the shade under the load, so the light is asked for high above it
+    with f.passing(ground @ move(0.1, 1.05, 0) @ scale(max(grown, NONE), max(grown, NONE), max(grown**0.7, NONE)), lit=move(0, 0, 60) @ ground):
+        profile = [(1.62, -0.02), (1.5, 0.05), (1.25, 0.18), (0.95, 0.42), (0.62, 0.7), (0.34, 0.9), (0.14, 1.0), (0.03, 1.02)]
+        loft(
+            f, "grain", [np.column_stack([np.cos(a) * r * rough, np.sin(a) * r * 0.8 * rough, np.full(n, z)]) for r, z in profile], ends=(False, True)
+        )
+    rng = np.random.default_rng(5)
+    for i in range(KERNELS):
+        # Each flies its own way, and lies still in front of the heap
+        x, y = rng.uniform(-2.2, 1.75), rng.uniform(-0.45, 0.25)
+        u = min(max((t - 1.5 - i * 0.16) / 5, 0.0), 1.0)
+        start = v(rng.uniform(-1.3, -0.4), 0.2, rng.uniform(1.0, 1.7))
+        q = start + (v(x, y, 0.05) - start) * u
+        q[2] = start[2] + (0.05 - start[2]) * u * u + 0.5 * 4 * u * (1 - u)
+        k = 1.0 if u > 0 else NONE
+        with f.passing(ground @ move(*q) @ turn("z", rng.uniform(0, 180) + 300 * u) @ scale(k), lit=move(0, 0, 60) @ ground):
+            f.ball("grain", (0, 0, 0), (0.085, 0.05, 0.05), 8)
+
+
+EAR = [[(0, -0.5), (0, 0.22)], *[[(s * 0.07, z), (s * 0.2, z + 0.2)] for z in (-0.16, 0.12) for s in (-1, 1)], [(0, 0.32), (0, 0.52)]]
+
+
+def sacks(f, p, low, high):
+    """Four sacks and a mailbag. Barley is in the one with the ear of barley on it."""
+    d, l = SACK
+    empty = min(max((p["burst"] - 3) / 7, 0.0), 1.0)
+    # The lower jaw: the lip in front is the fattest of all
+    lip, rear = (d + 0.04, l + 0.04, 0.62), (d, l - 0.03, 0.58)
+    skin = cloth(lip, 3, empty=empty)
+    with f.frame(tumbled(p, 0, low @ move(-0.65, 0, 0.02), SACK_HEAP)):
+        # About it in turns: 0.75 is the front, 0.5 the underside
+        sack(f, "jute", skin, lip, stripes=((0.575, 0.605), (0.63, 0.645), (0.855, 0.87), (0.895, 0.925)))
+        painted(
+            f,
+            "stripe",
+            [[(x * 1.05, z * 0.66) for x, z in line] for line in EAR],
+            0.08,
+            lambda q: np.array([skin(-0.1 + s / l, 0.75 + z / (TAU * 0.68), 0.03) for s, z in q]),
+        )
+    with f.frame(tumbled(p, 1, low @ move(0.66, 0, 0), SACK_HEAP)):
+        sack(f, "jute2", cloth(rear, 4, droop=-0.1, full=7), rear)
+    # The upper one: a white sack tied with a red cord, whose neck hangs down over the corner of the mouth, and a brown one that the crane stands on
+    cap, seat = (d + 0.06, l, 0.52), (d, l - 0.03, 0.48)
+    with f.frame(tumbled(p, 2, high @ move(-0.72, 0, 0.03), SACK_HEAP)):
+        sack(
+            f,
+            "flour",
+            cloth(cap, 5, near="neck", droop=0.12),
+            cap,
+            near="neck",
+            stripes=((0.8, 0.83), (0.85, 0.865), (0.885, 0.915)),
+            stripe="stripe2",
+        )
+    with f.frame(tumbled(p, 3, high @ move(0.57, 0, -0.02), SACK_HEAP)):
+        sack(f, "jute", cloth(seat, 6, droop=0.16, full=7), seat)
+    mailbag(f, p, tumbled(p, 4, high @ move(-0.78, -0.12, 0.5) @ turn("y", -9), SACK_HEAP))
+    for n, (jaw, one, two, y) in enumerate(
+        (
+            (low, (lip, -0.65), (rear, 0.66), -0.66),
+            (low, (lip, -0.65), (rear, 0.66), 0.7),
+            (high, (cap, -0.72), (seat, 0.57), -0.66),
+            (high, (cap, -0.72), (seat, 0.57), 0.7),
+        )
+    ):
+        sling(f, p, n, jaw, around(np.vstack([rounded(s, 0.035, x) for s, x in (one, two)]), 70), y)
+    spill(f, p)
+
+
+def sample(f, p):
+    """A little bag of the best, tied with a red cord. Whoever wants to see what is in it has to come close."""
+    n = 40
+    a = np.arange(n) / n * TAU
+    pleat = np.sin(9 * a)
+    rows = [
+        (0.02, -0.17, 0.0),
+        (0.12, -0.12, 0.0),
+        (0.2, -0.06, 0.12),
+        (0.19, -0.05, 0.12),
+        (0.12, -0.15, 0.08),
+        (0.085, -0.22, 0.04),
+        (0.17, -0.29, 0.05),
+        (0.3, -0.4, 0.025),
+        (0.37, -0.54, 0.0),
+        (0.37, -0.68, 0.0),
+        (0.31, -0.8, 0.0),
+        (0.2, -0.86, 0.0),
+        (0.02, -0.865, 0.0),
+    ]
+    loft(
+        f,
+        "flour",
+        [np.column_stack([np.cos(a) * r * (1 + k * pleat), np.sin(a) * r * (1 + k * pleat), np.full(n, z)]) for r, z, k in rows[::-1]],
+        ends=(True, True),
+    )
+    f.tube("redcord", curve([(0, 0.09, -0.2), (0, 0.11, -0.03), (0, 0.0, 0.05), (0, -0.11, -0.03), (0, -0.09, -0.2)], 18), 0.032, 8)
+    with f.frame(move(0, 0, -0.22)):
+        f.ring("redcord", 0.1, 0.045, segs=18, thin=8)
+    side = lambda q: np.column_stack(
+        [np.cos(math.radians(232) + q[:, 0] / 0.37) * 0.385, np.sin(math.radians(232) + q[:, 0] / 0.37) * 0.385, q[:, 1] - 0.6]
+    )
+    painted(f, "stripe", [[(x * 0.4, z * 0.36) for x, z in line] for line in EAR], 0.055, side)
+
+
+def hoist(f, p):
+    """The crane of the bales with the red rope wheel that sacks are hoisted by."""
+    out = timber(f, p)
+    with f.frame(move(*FOOT), turn("z", -p["slew"]), move(-0.55, 0, 0.5), turn("x", 90)), f.turning("z", p["drum"]):
+        f.lathe("wheelred", [(0.47, 0.5), (0.6, 0.5), (0.6, 0.53), (0.545, 0.56), (0.6, 0.59), (0.6, 0.62), (0.47, 0.62), (0.47, 0.5)], 40)
+        f.lathe("wheelred", [(0.03, 0.47), (0.13, 0.47), (0.13, 0.65), (0.03, 0.65)], 16)
+        for k in range(6):
+            with f.frame(turn("z", k * 60 + 15)):
+                f.beam("wheelred", (0.1, 0, 0.56), (0.5, 0, 0.56), 0.075, 0.06)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The crane itself: two boxes of riveted plate with teeth, a jib of lattice, and a stone in the tongs
+# ---------------------------------------------------------------------------------------------------------------------
+# As in HEAP, for plates: how each lies. Of the lower box the deck, front, near, far and rear side, and then the same of the upper one
+PLATE_HEAP = [
+    ((-0.62, 1.75, 0.72), (6, 0, 38), 0.8, 5.0, 0.3),
+    ((-1.72, 0.95, 0.52), (14, 0, 66), 0.2, 4.0, 0.3),
+    ((0.98, 1.3, 0.5), (-6, 0, 68), 0.4, 5.0, 0.2),
+    ((-0.2, 2.9, 0.1), (0, 0, 0), 0.5, 5.0, 0.2),
+    ((0.6, 2.2, 0.1), (20, 0, 0), 0.6, 5.0, 0.3),
+    ((0.62, 2.5, 0.95), (-9, 0, 44), 1.6, 6.0, 0.5),
+    ((0.0, 1.0, 0.4), (-24, 0, 52), 1.0, 6.0, 0.6),
+    ((-1.0, 2.9, 0.75), (10, 0, 60), 1.2, 6.0, 0.7),
+    ((0.5, 3.4, 0.2), (0, 0, 0), 1.1, 6.0, 0.3),
+    ((-0.6, 2.3, 0.2), (-30, 0, 0), 1.4, 6.0, 0.4),
+]
+
+
+def written(text, high, x, z, gap=0.22):
+    """Lines of letters for `painted`."""
+    out = []
+    for ch in text:
+        lines, wide = LETTERS[ch]
+        out += [[(x + a * high, z + b * high) for a, b in line] for line in lines]
+        x += (wide + gap) * high
+    return out
+
+
+def sheet(f, mat, wide, high, n, m):
+    """A plate in its angle irons, on the sheet of the frame: x along it, y up, z out; `n` and `m` rivets to a side."""
+    f.block(mat, (wide, high, 0.1), (0, 0, -0.05), 0.0)
+    b = 0.13
+    for s in (-1, 1):
+        f.block("iron2", (wide, b, 0.06), (0, s * (high - b) / 2, 0.02), 0.015)
+        f.block("iron2", (b, high - 2 * b, 0.06), (s * (wide - b) / 2, 0, 0.02), 0.015)
+        f.rivets("bright", [(x, s * (high - b) / 2, 0.045) for x in np.linspace(-wide / 2 + b / 2, wide / 2 - b / 2, n)], 0.036)
+        f.rivets("bright", [(s * (wide - b) / 2, y, 0.045) for y in np.linspace(-high / 2 + b / 2, high / 2 - b / 2, m + 2)[1:-1]], 0.036)
+
+
+def flanged(f, r):
+    """A wheel of a railway truck, in the frame of a plate."""
+    f.lathe(
+        "iron2",
+        [
+            (0.03, 0.0),
+            (r * 1.14, 0.0),
+            (r * 1.14, 0.05),
+            (r, 0.07),
+            (r, 0.2),
+            (r * 0.8, 0.2),
+            (r * 0.76, 0.13),
+            (r * 0.3, 0.13),
+            (r * 0.28, 0.24),
+            (0.03, 0.24),
+        ],
+        30,
+        crease=30,
+    )
+    f.lathe("bright", [(r * 0.8, 0.2), (r * 1.0, 0.2), (r * 1.0, 0.205), (r * 0.8, 0.205)], 30)
+    for k in range(6):
+        with f.frame(turn("z", 60 * k + 12)):
+            f.beam("bright", (r * 0.28, 0, 0.15), (r * 0.8, 0, 0.15), 0.075, 0.05)
+
+
+def buffer(f):
+    """A dumb buffer: a block of oak in an iron band."""
+    f.block("oak", (0.4, 0.34, 0.36), (0, 0, 0.16), 0.03)
+    f.block("iron2", (0.43, 0.37, 0.09), (0, 0, 0.2), 0.02)
+
+
+def rack(f, spots, up):
+    """Teeth of a rack, each at its place on the deck. `up` is 1 for those that stand and -1 for those that hang."""
+    for x, y, along in spots:
+        with f.frame(move(x, y, up * 0.09), turn("z", along)) if up > 0 else f.frame(move(x, y, up * 0.09), turn("z", along), turn("x", 180)):
+            f.block("bright", (0.17, 0.17, 0.2), bevel=0.02, taper=(0.5, 0.8))
+
+
+def truck(f, p, low, high):
+    """What a crane stands on and what it carries is all the same to it: the truck is the lower jaw and the house of the winch the upper one."""
+    sides = lambda l, w, h: [
+        # Frames of the plates: x along each, y up, z out
+        move(0, 0, h / 2),
+        move(-l / 2, 0, 0) @ turn("z", -90) @ turn("x", 90),
+        move(0, -w / 2, 0) @ turn("x", 90),
+        move(0, w / 2, 0) @ turn("z", 180) @ turn("x", 90),
+        move(l / 2, 0, 0) @ turn("z", 90) @ turn("x", 90),
+    ]
+    near = [(x, -0.98, 0) for x in np.linspace(-1.02, 1.06, 8)]
+    # The truck
+    l, w, h = LOW[0], LOW[1], LOW[2]
+    at_ = sides(l, w, h)
+    piece = lambda n: f.frame(tumbled(p, n, (low if n < 5 else high) @ at_[n % 5], PLATE_HEAP, 0.0))
+    with piece(0):
+        f.block("irongreen", (l, w, 0.1), (0, 0, -0.06), 0.02)
+        rack(f, near + [(-1.2, 0.98, 90)], 1)
+    with piece(1):
+        sheet(f, "irongreen", w, h, 9, 4)
+        f.block("bufferred", (w + 0.06, 0.44, 0.12), (0, -0.2, 0.06), 0.03)
+        for x in (-0.64, 0.64):
+            with f.frame(move(x, -0.2, 0.12)):
+                buffer(f)
+        f.tube(
+            "bright",
+            curve([(0, -0.2, 0.1), (0, -0.2, 0.26), (0, -0.34, 0.34), (0, -0.44, 0.24), (0, -0.4, 0.14)], 14),
+            [0.06, 0.06, 0.055, 0.045, 0.02],
+            10,
+        )
+        painted(f, "cream", written("10 T", 0.2, -0.27, 0.13), 0.05, lambda q: np.column_stack([q[:, 0], q[:, 1], np.full(len(q), 0.015)]))
+    with piece(2):
+        sheet(f, "irongreen", l, h, 11, 4)
+        for x in (-0.74, 0.62):
+            with f.frame(move(x, -0.38, 0.05)):
+                flanged(f, 0.4)
+    for n in (3, 4):
+        with piece(n):
+            sheet(f, "irongreen", l if n == 3 else w, h, 9, 4)
+    # The house on it
+    l, w, h = HIGH[0], HIGH[1], HIGH[2]
+    at_ = sides(l, w, h)
+    with piece(5):
+        sheet(f, "irongreen", l, w, 11, 9)
+        with f.frame(move(FOOT[0] - 0.05, 0, 0.06)):
+            f.gear("bright", 0.66, 0.1, 26, 0)
+    with piece(6):
+        sheet(f, "irongreen", w, h, 9, 3)
+        with f.frame(move(0, -h / 2, 0), turn("x", 90)):
+            rack(f, [(-0.98, -0.1, 0), (0.98, -0.1, 0)], 1)
+        # The plate of its maker. No lamps: they would be taken for its eyes
+        f.block("brass", (0.86, 0.36, 0.05), (0, 0.02, 0.02), 0.015)
+        for y, x in ((0.11, 0.3), (0.02, 0.24), (-0.07, 0.3)):
+            f.block("hole", (2 * x, 0.035, 0.02), (0, y, 0.05))
+    with piece(7):
+        sheet(f, "irongreen", l, h, 11, 3)
+        f.block("bufferred", (1.3, 0.5, 0.05), (0.1, 0, 0.02), 0.01)
+        painted(f, "cream", written("NO. 9", 0.3, -0.42, -0.15), 0.065, lambda q: np.column_stack([q[:, 0], q[:, 1], np.full(len(q), 0.06)]))
+        with f.frame(move(0, -h / 2, 0), turn("x", 90)):
+            rack(f, [(x + 0.15, -0.12, 0) for x, _, _ in near[:-1]], 1)
+    for n in (8, 9):
+        with piece(n):
+            sheet(f, "irongreen", l if n == 8 else w, h, 9, 3)
+
+
+BOOM, TILT, BAYS = 3.42, 166.0, 9  # how long the jib of lattice is, which way it points (180 is ahead), and its panels
+
+
+def boom(p):
+    """The middle line of the straight jib. It gives a little at the tip."""
+    n = 30
+    s = np.linspace(0, 1, n)
+    a = np.radians(TILT + p["luff"] + p["flex"] * 1.3 * s * s)
+    step = BOOM / (n - 1)
+    x, z = np.concatenate([[0], np.cumsum(np.cos(a[1:]) * step)]), np.concatenate([[0], np.cumsum(np.sin(a[1:]) * step)])
+    return np.stack([x - 0.42, x * 0, z + 0.32], 1)
+
+
+def derrick(f, p):
+    """A jib of lattice, held from the head of two sheer legs."""
+    foot = v(*FOOT)
+    turned_by = move(*foot) @ turn("z", -p["slew"])
+    with f.frame(turned_by):
+        f.block("iron2", (1.0, 0.94, 0.1), (-0.05, 0, 0.12), 0.03)
+        way = boom(p)
+        d = np.gradient(way, axis=0)
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        up = np.column_stack([d[:, 2], d[:, 1] * 0, -d[:, 0]])
+        s = np.linspace(0, 1, len(way))
+        tall = 0.07 + 0.2 * np.minimum(np.minimum(s / 0.28, (1 - s) / 0.5), 1.0)
+        wide = 0.2 - 0.08 * s
+        chords = {(a, b): way + up * (a * tall)[:, None] + np.column_stack([s * 0, b * wide, s * 0]) for a in (1, -1) for b in (-1, 1)}
+        for c in chords.values():
+            f.tube("redlead", c, 0.05, 8)
+        k = np.linspace(0, len(way) - 3, BAYS + 1).round().astype(int)
+        for b in (-1, 1):
+            for i in range(BAYS):
+                f.beam("redlead", chords[1 if i % 2 else -1, b][k[i]], chords[-1 if i % 2 else 1, b][k[i + 1]], 0.05, 0.065, up=(0, 1, 0))
+        for i in range(1, BAYS + 1):
+            f.beam("redlead", chords[1, -1][k[i]], chords[1, 1][k[i]], 0.05, 0.05)
+        f.rod("bright", way[0] + v(0, -0.32, 0), way[0] + v(0, 0.32, 0), 0.08, segs=12)
+        for y in (-0.27, 0.27):
+            f.beam("iron2", way[0] + v(0, y, 0.04), way[0] + v(0.04, y, -0.24), 0.07, 0.2, bevel=0.02)
+        tip = pulley(f, p, way)
+        # The sheer legs, and the stays from their head to the jib and to the back
+        head = v(0.02, 0, 2.0)
+        for y in (-0.42, 0.42):
+            f.beam("redlead", v(0.2, y, 0.14), head + v(0, y * 0.14, 0), 0.1, 0.12, bevel=0.02, taper=0.75)
+            f.rod("bright", v(0.42, y * 0.8, 0.12), head + v(0.04, y * 0.2, -0.04), 0.026, segs=8)
+            f.tube("hemp", [head + v(0, y * 0.2, 0), chords[1, -1 if y < 0 else 1][-6] + v(0, 0, 0.04)], 0.03, 8)
+            f.tube("hemp", [head + v(0, y * 0.2, 0), chords[1, -1 if y < 0 else 1][15] + v(0, 0, 0.04)], 0.024, 8)
+        for z in (0.75, 1.3):
+            w = 0.42 * (1 - 0.86 * (z - 0.14) / 1.86)
+            x = 0.2 - 0.18 * (z - 0.14) / 1.86
+            f.rod("redlead", (x, -w, z), (x, w, z), 0.04, segs=8)
+        with f.frame(move(*head), turn("x", 90)):
+            f.lathe("bright", [(0.03, -0.12), (0.17, -0.12), (0.12, 0.0), (0.17, 0.12), (0.03, 0.12)], 20)
+        f.ball("bright", head + v(0, 0, 0.2), 0.09, 12)
+        rel = v(0.02, 0, 0.5)
+        winch(f, p, rel)
+    return at(turned_by, *tip), at(turned_by, *(rel + v(-0.05, 0, 0.2)))
+
+
+def ashlar(f, p):
+    """A dressed stone in a pair of tongs, which hold the tighter the heavier it is."""
+    x, y, z = 0.7, 0.58, 0.52
+    f.tube(
+        "bright",
+        curve([(0, 0.07, -0.02), (0, 0.0, 0.05), (0, -0.07, -0.02), (0, -0.05, -0.12), (0, 0.05, -0.12), (0, 0.07, -0.02)], 20),
+        0.032,
+        8,
+        caps=False,
+    )
+    for s in (-1, 1):
+        f.tube(
+            "bright",
+            curve(
+                [
+                    (s * 0.05, s * 0.035, -0.08),
+                    (s * 0.16, s * 0.035, -0.16),
+                    (0, s * 0.035, -0.29),
+                    (-s * 0.27, s * 0.035, -0.33),
+                    (-s * 0.45, s * 0.02, -0.42),
+                    (-s * 0.45, 0, -0.54),
+                    (-s * (x / 2 - 0.02), 0, -0.6),
+                ],
+                24,
+            ),
+            [0.035, 0.045, 0.055, 0.055, 0.05, 0.045, 0.02],
+            10,
+        )
+    f.rod("iron2", (0, -0.1, -0.275), (0, 0.1, -0.275), 0.055, segs=12)
+    with f.frame(move(0, 0, -0.36 - z / 2)):
+        f.block("ashlar", (x, y, z), bevel=0.045)
+        # The mark of the mason, on the two sides that are seen
+        lines = [[(0, -0.13), (0, 0.13)], [(-0.1, 0.03), (0, 0.14)], [(0, 0.14), (0.1, 0.03)]]
+        painted(f, "chisel", lines, 0.04, lambda q: np.column_stack([q[:, 0], np.full(len(q), -y / 2 - 0.012), q[:, 1]]))
+        painted(f, "chisel", lines, 0.04, lambda q: np.column_stack([np.full(len(q), -x / 2 - 0.012), -q[:, 0], q[:, 1]]))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Crates: one of slats to a jaw, not quite in line, and on top an open one with bottles in the straw
+# ---------------------------------------------------------------------------------------------------------------------
+# As in PLATE_HEAP: the lid, front, near, far and rear side of the lower crate, then those of the upper one, and the open crate
+CRATE_HEAP = [
+    ((-1.3, 2.9, 0.62), (8, 0, 60), 0.9, 5.0, 0.3),
+    ((-1.78, 0.95, 0.52), (16, 0, 64), 0.2, 4.0, 0.3),
+    ((0.94, 1.35, 0.5), (-9, 0, 66), 0.4, 5.0, 0.2),
+    ((-0.2, 3.1, 0.1), (0, 0, 0), 0.5, 5.0, 0.2),
+    ((0.5, 2.4, 0.1), (20, 0, 0), 0.6, 5.0, 0.3),
+    ((0.64, 2.75, 0.85), (-12, 0, 48), 1.6, 6.0, 0.5),
+    ((-0.72, 2.2, 1.05), (24, 0, 56), 1.0, 6.0, 0.6),
+    ((0.35, 3.2, 0.95), (-6, 0, 74), 1.2, 6.0, 0.7),
+    ((0.5, 3.6, 0.2), (0, 0, 0), 1.1, 6.0, 0.3),
+    ((-0.6, 2.6, 0.2), (-30, 0, 0), 1.4, 6.0, 0.4),
+    ((1.3, 1.75, 1.12), (-24, 34, 0), 0.8, 7.0, 0.9),
+]
+ARROW = [[(0, -0.5), (0, 0.5)], [(-0.26, 0.16), (0, 0.52)], [(0, 0.52), (0.26, 0.16)], [(-0.34, -0.56), (0.34, -0.56)]]
+GOBLET = [
+    [(-0.26, 0.5), (0.26, 0.5)],
+    [(-0.26, 0.5), (-0.22, 0.2), (-0.1, 0.0), (0.0, -0.05), (0.1, 0.0), (0.22, 0.2), (0.26, 0.5)],
+    [(0, -0.05), (0, -0.46)],
+    [(-0.24, -0.5), (0.24, -0.5)],
+]
+RHOMB = [[(0, -0.62), (0.62, 0)], [(0.62, 0), (0, 0.62)], [(0, 0.62), (-0.62, 0)], [(-0.62, 0), (0, -0.62)]]
+
+
+def drawn(sign, high, x, z):
+    """A sign for `painted`, `high` for a length of 1 and its middle at x, z."""
+    return [[(x + a * high, z + b * high) for a, b in line] for line in sign]
+
+
+def slats(f, wide, high, n, seed, bare=False):
+    """A side of a crate on the sheet of the frame: `n` boards with gaps between them, a batten at each end, nails, and irons at the corners."""
+    rng = np.random.default_rng(seed)
+    f.block("gloom", (wide - 0.06, high - 0.06, 0.04), (0, 0, -0.1))
+    step = high / n
+    for i in range(n):
+        y = (i + 0.5) * step - high / 2
+        a, b = rng.uniform(-0.025, 0.025, 2)
+        with f.frame(move(a, y, -0.045), turn("z", b * 14)):
+            f.block("deal" if (i + seed) % 3 else "deal2", (wide - 0.02, step - 0.05, 0.075), bevel=0.012)
+    b = 0.17
+    for s in (-1, 1):
+        x = s * (wide - b) / 2
+        f.block("deal2", (b, high + 0.01, 0.07), (x, 0, 0.028), 0.015)
+        if not bare:
+            f.rivets("nail", [(x, (i + 0.5) * step - high / 2, 0.06) for i in range(n)], 0.03)
+            for t in (-1, 1):
+                f.block("hoop", (0.24, 0.16, 0.03), (s * (wide / 2 - 0.11), t * (high / 2 - 0.08), 0.07), 0.01)
+
+
+def straw(f, spots, seed, long=0.42):
+    """Tufts of straw, each a few stalks from the same place: at `spots`, which are places and ways."""
+    rng = np.random.default_rng(seed)
+    for at_, way in spots:
+        way = unit(np.array(way, float))
+        for i in range(4):
+            to = unit(way + rng.normal(0, 0.34, 3)) * long * rng.uniform(0.7, 1.15)
+            a = np.array(at_, float) + rng.normal(0, 0.03, 3)
+            f.tube("straw" if i % 2 else "straw2", curve([a, a + to * 0.55 + v(0, 0, 0.03), a + to + v(0, 0, -0.07)], 6), [0.036, 0.03, 0.008], 6)
+
+
+def bottle(f, m, seed):
+    """A bottle of green glass with a cork and a seal; it stands on the origin of the frame `m`."""
+    with f.frame(m):
+        f.lathe(
+            "bottle",
+            [
+                (0.03, 0.0),
+                (0.135, 0.0),
+                (0.14, 0.05),
+                (0.14, 0.36),
+                (0.12, 0.44),
+                (0.06, 0.52),
+                (0.048, 0.56),
+                (0.048, 0.7),
+                (0.065, 0.71),
+                (0.065, 0.75),
+                (0.03, 0.75),
+            ],
+            18,
+        )
+        f.lathe("wax", [(0.02, 0.7), (0.07, 0.705), (0.072, 0.79), (0.055, 0.83), (0.015, 0.83)], 14)
+        with f.shaped(lambda q: np.stack([np.sin(q[:, 0] / 0.146) * (0.146 + q[:, 2]), -np.cos(q[:, 0] / 0.146) * (0.146 + q[:, 2]), q[:, 1]], 1)):
+            f.block("paper", (0.2, 0.17, 0.008), (0, 0.22, 0))
+
+
+CELLAR = [(-0.2, -0.16, 0.02, 9, -7), (0.2, -0.2, -0.06, 8, 9), (0.02, 0.16, 0.08, -8, 3)]
+ROLLED = [((-2.25, -0.1, 0.15), (40, 90, 0)), ((1.5, -0.05, 0.15), (-60, 90, 0)), ((0.1, -0.42, 0.15), (12, 90, 0))]
+
+
+def crates(f, p, low, high):
+    """Two crates of slats whose signs say what is in them and which way is up, and an open one."""
+    t = p["burst"]
+    sides = lambda l, w, h: [
+        move(0, 0, h / 2),
+        move(-l / 2, 0, 0) @ turn("z", -90) @ turn("x", 90),
+        move(0, -w / 2, 0) @ turn("x", 90),
+        move(0, w / 2, 0) @ turn("z", 180) @ turn("x", 90),
+        move(l / 2, 0, 0) @ turn("z", 90) @ turn("x", 90),
+    ]
+    flat = lambda q: np.column_stack([q[:, 0], q[:, 1], np.full(len(q), 0.012)])
+    lower, upper = sides(*LOW), sides(HIGH[0] - 0.06, HIGH[1] - 0.04, HIGH[2])
+    skew = high @ turn("z", 3.5)  # nobody has stacked them with care
+    piece = lambda n: f.frame(tumbled(p, n, low @ lower[n] if n < 5 else skew @ upper[n - 5], CRATE_HEAP, 0.0))
+    for n in range(5):
+        l, w, h = LOW
+        with piece(n):
+            slats(f, (l, w, l, l, w)[n], (w, h, h, h, h)[n], (5, 3, 3, 3, 3)[n], n, n in (3, 4))
+            if n == 1:
+                painted(f, "tar", written("TEA", 0.52, -0.64, -0.26, 0.26), 0.12, flat)
+            if n == 2:
+                painted(f, "cream", drawn(ARROW, 0.6, -0.85, 0.02) + drawn(GOBLET, 0.6, -0.28, 0.0), 0.085, flat)
+    for n in range(5, 10):
+        l, w, h = HIGH[0] - 0.06, HIGH[1] - 0.04, HIGH[2]
+        with piece(n):
+            slats(f, (l, w, l, l, w)[n - 5], (w, h, h, h, h)[n - 5], (5, 2, 2, 2, 2)[n - 5], n, n > 7)
+            if n == 6:
+                # The straw that hangs out of it is its moustache
+                straw(f, [((x, -h / 2 + 0.03, 0.02), (x * 0.35, -0.5, 0.55)) for x in (-0.86, -0.72, 0.72, 0.86)], 3, 0.34)
+                painted(f, "red", drawn([[(-0.5, 0), (0.5, 0)]], 1.3, 0, 0.225) + drawn([[(-0.5, 0), (0.5, 0)]], 1.3, 0, -0.225), 0.07, flat)
+            if n == 7:
+                painted(f, "cream", drawn(RHOMB, 0.62, 0.0, 0.0) + written("7", 0.4, -0.11, -0.2), 0.08, flat)
+                straw(f, [((x, -h / 2 + 0.02, 0.0), (0.1, -0.6, 0.5)) for x in (-1.0, -0.35, 0.8)], 4, 0.26)
+    # The open crate
+    box = tumbled(p, 10, skew @ move(-0.76, -0.1, 0.5) @ turn("z", -12), CRATE_HEAP, 0.0)
+    a, b, c = 0.92, 0.98, 0.56
+    with f.frame(box):
+        f.block("gloom", (a - 0.1, b - 0.1, 0.4), (0, 0, 0.22))
+        with f.frame(move(0, 0, c / 2)):
+            for m, wide in zip(sides(a, b, c)[1:], (b, a, a, b)):
+                with f.frame(m):
+                    f.block("teak", (wide, c, 0.06), (0, 0, -0.03), 0.01)
+                    for s in (-1, 1):
+                        f.block("tin", (0.1, c + 0.03, 0.035), (s * (wide / 2 - 0.04), 0, 0.01), 0.01)
+                        f.block("tin", (wide + 0.02, 0.09, 0.035), (0, s * (c / 2 - 0.035), 0.014), 0.01)
+            with f.frame(sides(a, b, c)[2]):
+                painted(
+                    f, "cream", written("RD", 0.27, -0.21, -0.13, 0.3), 0.06, lambda q: np.column_stack([q[:, 0], q[:, 1], np.full(len(q), 0.012)])
+                )
+            with f.frame(sides(a, b, c)[1]):
+                painted(
+                    f,
+                    "cream",
+                    drawn([RHOMB[0], RHOMB[1], RHOMB[2], RHOMB[3]], 0.27, 0, 0),
+                    0.055,
+                    lambda q: np.column_stack([q[:, 0], q[:, 1], np.full(len(q), 0.012)]),
+                )
+        rim = [(math.cos(q) * 0.36, math.sin(q) * 0.4) for q in np.radians(np.arange(0, 360, 30))]
+        straw(
+            f,
+            [((x, y, c - 0.06), (x * 1.5, y * 1.5, 0.75)) for x, y in rim]
+            + [((x, y, c - 0.04), (0, 0, 1)) for x, y in ((0.2, 0.1), (-0.15, 0.0), (0.05, -0.2))],
+            7,
+        )
+    for i, (x, y, z, over, lean) in enumerate(CELLAR):
+        here = box @ move(x, y, 0.36 + z) @ turn("x", over) @ turn("y", lean)
+        q = min(max((t - 2.4 - 0.7 * i) / 6, 0.0), 1.0)
+        bottle(f, between(here, seen(*ROLLED[i]), q, 0.9 * 4 * q * (1 - q)) if q > 0 else here, i)
+    # What was in the two others: straw, and more straw
+    grown = min(max((t - 2.5) / 5.0, 0.0), 1.0)
+    grown = max(grown * (2 - grown), NONE)
+    ground = turn("z", -VIEW["yaw"])
+    with f.passing(ground @ move(0.05, 1.25, 0) @ scale(grown, grown, grown**0.7), lit=move(0, 0, 60) @ ground):
+        n = 60
+        a = np.arange(n) / n * TAU
+        rough = 1 + 0.06 * np.sin(3 * a + 0.5) + 0.04 * np.sin(8 * a) + 0.03 * np.sin(19 * a + 2)
+        profile = [(1.6, -0.02), (1.55, 0.1), (1.32, 0.3), (0.98, 0.52), (0.62, 0.7), (0.3, 0.8), (0.05, 0.83)]
+        loft(
+            f,
+            "straw2",
+            [np.column_stack([np.cos(a) * r * rough, np.sin(a) * r * 0.72 * rough, np.full(n, z)]) for r, z in profile],
+            ends=(False, True),
+        )
+        rng = np.random.default_rng(9)
+        tufts = []
+        for _ in range(26):
+            q, r = rng.uniform(math.pi * 0.95, math.pi * 2.05), rng.uniform(0.35, 1.0) ** 0.6
+            tufts.append(((math.cos(q) * 1.45 * r, math.sin(q) * 1.02 * r, 0.8 * (1 - r) ** 0.8 + 0.04), (math.cos(q), math.sin(q), 0.9 - 0.5 * r)))
+        straw(f, tufts, 11, 0.5)
+
+
+def teapot(f, p):
+    """A teapot of blue and white. It has come all the way from China without a crack."""
+    with f.frame(move(0, 0, -0.86), turn("z", 8)):
+        belly = [
+            (0.03, 0.0),
+            (0.2, 0.0),
+            (0.21, 0.03),
+            (0.18, 0.05),
+            (0.31, 0.13),
+            (0.385, 0.25),
+            (0.375, 0.36),
+            (0.29, 0.46),
+            (0.17, 0.5),
+            (0.03, 0.5),
+        ]
+        f.lathe("china", belly, 30, crease=50)
+        for r, z in ((0.355, 0.165), (0.335, 0.425)):
+            f.lathe("delft", [(r - 0.02, z - 0.02), (r + 0.02, z - 0.02), (r + 0.012, z + 0.025), (r - 0.03, z + 0.025)], 30)
+        f.lathe("delft", [(0.03, 0.48), (0.2, 0.485), (0.19, 0.52), (0.1, 0.57), (0.03, 0.58)], 24)
+        f.ball("delft", (0, 0, 0.62), 0.055, 12)
+        f.tube("china", curve([(-0.3, 0, 0.18), (-0.45, 0, 0.22), (-0.52, 0, 0.36), (-0.6, 0, 0.46)], 14), [0.095, 0.08, 0.055, 0.05], 14)
+        # A handle of cane over the lid, by which the hook has it
+        f.tube(
+            "cane",
+            curve([(0.27, 0, 0.45), (0.33, 0, 0.62), (0.2, 0, 0.82), (0, 0, 0.9), (-0.2, 0, 0.82), (-0.33, 0, 0.62), (-0.27, 0, 0.45)], 26),
+            0.036,
+            10,
+        )
+        side = lambda q: np.column_stack([np.sin(q[:, 0] / 0.38) * 0.395, -np.cos(q[:, 0] / 0.38) * 0.395, q[:, 1] + 0.285])
+        flower = [[(0.03 * math.cos(q), 0.03 * math.sin(q)), (0.1 * math.cos(q), 0.09 * math.sin(q))] for q in np.radians(np.arange(0, 360, 60))]
+        for x in (-0.26, 0.05, 0.36):
+            painted(f, "delft", [[(x + a, b) for a, b in line] for line in flower], 0.045, side)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -587,7 +1394,8 @@ def leg(f, p, foot, hip, s):
         f.ring("twine", float(r[17]) + 0.005, 0.03, segs=22, thin=8)
 
 
-def stevedore(load, bait, jib, **change):
+def stevedore(load, bait, jib, wrecked=((1.35, 2.0, 0.8), (33.6, -7.6, -10)), **change):
+    """`wrecked` is where the crane ends, as `seen`."""
     p = {**REST, **change}
     f = Foe()
     x, y, z = p["hips"]
@@ -600,7 +1408,7 @@ def stevedore(load, bait, jib, **change):
     load(f, p, low, high)
     crane = high
     if p["wreck"] > 0:
-        crane = between(high @ move(*FOOT), seen((1.35, 2.0, 0.8), (33.6, -7.6, -10)), p["wreck"]) @ move(*(-q for q in FOOT))
+        crane = between(high @ move(*FOOT), seen(*wrecked), p["wreck"]) @ move(*(-q for q in FOOT))
     with f.frame(crane):
         tip, start = jib(f, p)
     heading = (crane @ turn("z", -p["slew"]))[:3, 0] * -1
@@ -654,6 +1462,12 @@ def hit(i):
     return act(i, [(0, {}), (1, knock), (2, caught), (3, {**caught, "swing": 14.0, "luff": -2.0, "flex": -2.0}), (5, haul), (7, {})], fluff=i / 7)
 
 
+def hit_box(i):
+    """The same for boxes, whose corners stand out farther than those of bales: the upper one does not slide as far."""
+    p = hit(i)
+    return {**p, "slide": (p["slide"][0] * 0.8, *p["slide"][1:])}
+
+
 def strike(i):
     """It crouches and draws the jib back like a rod, the parcel swings in under it; then all of it goes forward and the parcel flies out."""
     (x, y, z), (nx, ny, _, na, _), (fx, fy, _, fa, _) = START["hips"], START["near"], START["far"]
@@ -700,6 +1514,56 @@ STUFFS = {
     "iris": stuff((250, 150, 40), (120, 50, 4), 1.0, 0.0, 0.5, True),
 }
 
+SACKS = {
+    **STUFFS,
+    "jute": stuff((232, 172, 98), (88, 46, 18), 1.0, 0.42),
+    "jute2": stuff((206, 140, 78), (78, 38, 16), 1.0, 0.46),
+    "flour": stuff((255, 246, 224), (84, 64, 66), 0.6, 0.32),
+    "stripe": stuff((44, 92, 168), (20, 44, 104), 1.0, 0.0, 0.6),
+    "stripe2": stuff((56, 112, 188), (24, 52, 116), 1.0, 0.3, 0.4),
+    "mailbag": stuff((70, 122, 190), (14, 24, 54), 1.0, 0.45),
+    "redcord": stuff((224, 52, 44), (84, 10, 14), 1.0, 0.2, 0.8),
+    "wheelred": stuff((222, 56, 44), (78, 10, 12), 1.0, 0.35),
+    "grain": stuff((255, 204, 92), (122, 68, 14), 1.0, 0.4),
+}
+
+IRON = {
+    **STUFFS,
+    "irongreen": stuff((104, 170, 128), (12, 40, 34), 1.0, 0.42),
+    "iron2": stuff((74, 126, 100), (10, 32, 30), 1.0, 0.45),
+    "bright": stuff((198, 208, 226), (38, 40, 62), 0.9, 0.35),
+    "bufferred": stuff((222, 56, 44), (78, 10, 12), 1.0, 0.35),
+    "redlead": stuff((250, 128, 66), (104, 30, 10), 1.0, 0.3, 0.8),
+    "ashlar": stuff((244, 236, 218), (76, 66, 84), 0.7, 0.34),
+    "chisel": stuff((92, 78, 100), (60, 48, 70), 1.0, 0.0, 0.5),
+}
+
+WOOD = {
+    **STUFFS,
+    "deal": stuff((246, 186, 108), (94, 48, 16), 1.0, 0.4),
+    "deal2": stuff((222, 148, 78), (84, 40, 14), 1.0, 0.44),
+    "gloom": stuff((66, 36, 40), (24, 12, 20), 1.0, 0.3, 0.6),
+    "nail": stuff((96, 88, 108), (30, 26, 40), 1.0, 0.0, 0.6),
+    "tar": stuff((52, 40, 56), (40, 30, 44), 1.0, 0.0, 0.6),
+    "red": stuff((214, 44, 40), (196, 34, 34), 1.0, 0.0, 0.6),
+    "teak": stuff((62, 146, 142), (10, 44, 50), 1.0, 0.42),
+    "tin": stuff((206, 214, 228), (40, 42, 64), 0.9, 0.3),
+    "straw": stuff((255, 226, 128), (128, 84, 22), 1.0, 0.32, 0.8),
+    "straw2": stuff((246, 200, 92), (118, 74, 18), 1.0, 0.2, 0.8),
+    "bottle": stuff((72, 148, 88), (10, 46, 30), 1.0, 0.4),
+    "wax": stuff((222, 56, 44), (78, 10, 12), 1.0, 0.2, 0.8),
+    "china": stuff((252, 252, 255), (66, 74, 110), 0.5, 0.25),
+    "delft": stuff((58, 104, 196), (18, 34, 100), 1.0, 0.0, 0.6),
+    "cane": stuff((226, 168, 88), (90, 50, 14), 1.0, 0.2, 0.9),
+    "mahogany": stuff((92, 122, 190), (16, 24, 60), 1.0, 0.45),  # the jib is painted, as everything of the Navy is
+}
+
 FOES = {
     "stevedore": dict(make=functools.partial(stevedore, bales, parcel, timber), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall), room=(114, 24, 23), stuffs=STUFFS, **VIEW),
+    "stevedore_sacks": dict(make=functools.partial(stevedore, sacks, sample, hoist), clips=dict(idle=idle, hit=hit, strike=strike, fall=fall),
+                            room=(114, 24, 23), stuffs=SACKS, **VIEW),
+    "stevedore_crane": dict(make=functools.partial(stevedore, truck, ashlar, derrick, wrecked=((1.25, 1.8, 1.35), (22.0, 3.0, -76))),
+                            clips=dict(idle=idle, hit=hit_box, strike=strike, fall=fall), room=(114, 24, 23), stuffs=IRON, **VIEW),
+    "stevedore_crates": dict(make=functools.partial(stevedore, crates, teapot, timber), clips=dict(idle=idle, hit=hit_box, strike=strike, fall=fall),
+                             room=(114, 24, 23), stuffs=WOOD, **VIEW),
 }
