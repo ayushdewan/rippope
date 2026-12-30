@@ -27,7 +27,6 @@ export function AccountBar({
   return (
     <header id="account-bar">
       <div className="account-bar-left">
-        <span className="brand-mark">rippope</span>
         <span className="sync-pill" data-state={syncState}>
           {SYNC_LABELS[syncState]}
         </span>
