@@ -245,6 +245,7 @@ Run `npx convex dev` again after a change in `convex/`, and `tools/build_web.py`
 An account can start 5 runs a minute and 100 a day, and all accounts together 1,000 a day. That last number is what keeps
 the bill of Daytona down, as anyone can make another account. They are all in `LIMITS` in `convex/lib/protocol.ts`.
 Days begin at midnight UTC. Raising a daily limit that has been reached only helps from the next one on.
+All tests of a run together may take 2 minutes (`testBudgetMs`). Those that are left after that are not run and count as too slow.
 
 To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 250 MB for
 any web server, over HTTPS or on localhost.

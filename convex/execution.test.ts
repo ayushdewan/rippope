@@ -1,7 +1,7 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as execution from "./execution";
-import { getProblemMeta } from "./lib/protocol";
+import { getProblemMeta, LIMITS } from "./lib/protocol";
 import type { SandboxRawEvent } from "./lib/sandbox";
 
 const sandbox = vi.hoisted(() => ({
@@ -34,7 +34,7 @@ const BUILT: SandboxRawEvent = { seq: 0, kind: "built", ok: true, log: "", ms: 9
 const PASSED: SandboxRawEvent[] = [
   ...Array.from({ length: TESTS }, (_, i): SandboxRawEvent => ({
     seq: i + 1, kind: "ran", caseIndex: i, stdoutBytes: 0, stdoutPath: null, outputTruncated: false, stderr: "", exitCode: 0,
-    timedOut: false, elapsedMs: 5, cpuMs: 4, peakKb: 100,
+    timedOut: false, overBudget: false, elapsedMs: 5, cpuMs: 4, peakKb: 100,
   })),
   { seq: TESTS + 1, kind: "done" },
 ];
@@ -143,6 +143,22 @@ describe("a run in time", () => {
     expect(b.said()).toEqual(["built", "done"]);
     expect(b.all("submissions")).toMatchObject([{ verdict: "CompileError", passed: 0, total: TESTS }]);
     expect(b.all("matchParticipants")[0].attempts).toBe(1);
+  });
+
+  it("says which tests were too slow because all of them together were", async () => {
+    const b = backend();
+    await b.call("provisionAndLaunch");
+    finds([BUILT, ...PASSED.map((ev) => (ev.kind === "ran" && ev.caseIndex === TESTS - 1 ? { ...ev, timedOut: true, overBudget: true } : ev))]);
+    await b.call("pollAndGrade", { attempt: 0 });
+
+    const manifest = sandbox.createAndLaunchSandbox.mock.calls[0][1].manifest;
+    expect(manifest.testBudgetMs).toBe(LIMITS.testBudgetMs);
+    const said = b.all("executionSteps").flatMap((s) => {
+      const event = s.event as { kind: string; result?: { stderr?: string } };
+      return event.kind === "tested" ? [event.result?.stderr] : [];
+    });
+    expect(said.slice(0, -1).every((text) => text === undefined)).toBe(true);
+    expect(said.at(-1)).toBe("All tests of a run together may take 120 seconds, and this run used them up.");
   });
 
   it("stays completed if its sandbox cannot be deleted", async () => {

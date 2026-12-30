@@ -22,6 +22,7 @@ export interface SandboxManifest {
   readonly source: string;
   readonly inputs: readonly string[];
   readonly timeLimitMs: number;
+  readonly testBudgetMs: number;
   readonly memoryLimitMb: number;
   readonly maxStdoutBytes: number;
   readonly maxTraceBytes: number;
@@ -39,6 +40,8 @@ export type SandboxRawEvent =
       readonly stderr: string;
       readonly exitCode: number;
       readonly timedOut: boolean;
+      /** It was cut short, or not run at all, as all tests together had used up their time. */
+      readonly overBudget: boolean;
       readonly elapsedMs: number;
       readonly cpuMs: number;
       readonly peakKb: number;

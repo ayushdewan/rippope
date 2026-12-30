@@ -659,8 +659,28 @@ def run_judge_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
     run_cmd = [sys.executable, src_path] if lang == "python" else [bin_path]
     limit_sec = max(0.2, manifest["timeLimitMs"] / 1000.0)
     max_out = manifest["maxStdoutBytes"]
+    # What all tests together may still take. A sandbox costs money for as long as it lives, whatever the program does.
+    left_ms = manifest["testBudgetMs"]
 
     for idx, inp in enumerate(manifest["inputs"]):
+        if left_ms <= 0:
+            emit(
+                {
+                    "kind": "ran",
+                    "caseIndex": idx,
+                    "stdoutBytes": 0,
+                    "stdoutPath": None,
+                    "outputTruncated": False,
+                    "stderr": "",
+                    "exitCode": 0,
+                    "timedOut": True,
+                    "overBudget": True,
+                    "elapsedMs": 0,
+                    "cpuMs": 0,
+                    "peakKb": 0,
+                }
+            )
+            continue
         out_path = os.path.join(job_dir, f"case-{idx}.out")
         err_path = os.path.join(job_dir, f"case-{idx}.err")
         in_path = os.path.join(job_dir, f"case-{idx}.in")
@@ -674,10 +694,12 @@ def run_judge_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
             out_path,
             err_path,
             fresh_dir(work_dir),
-            limit_sec,
+            min(limit_sec, left_ms / 1000.0),
             manifest["memoryLimitMb"],
             max_out + 1024 * 1024,
         )
+        over_budget = timed_out and left_ms < limit_sec * 1000
+        left_ms -= elapsed_ms
 
         stdout_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 0
         truncated = stdout_bytes > max_out
@@ -694,6 +716,7 @@ def run_judge_job(manifest: dict, job_dir: str, work_dir: str, src_path: str, bi
                 "stderr": stderr_preview,
                 "exitCode": exit_code,
                 "timedOut": timed_out,
+                "overBudget": over_budget,
                 "elapsedMs": elapsed_ms,
                 "cpuMs": cpu_ms,
                 "peakKb": peak_kb,

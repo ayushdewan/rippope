@@ -41,6 +41,8 @@ function isOver(job: Doc<"executionJobs">): boolean {
   return job.cancelRequested || job.status === "cancelled" || job.status === "failed";
 }
 
+const OVER_BUDGET = `All tests of a run together may take ${LIMITS.testBudgetMs / 1000} seconds, and this run used them up.`;
+
 export const startJob = mutation({
   args: {
     kind: vJobKind,
@@ -578,6 +580,7 @@ export const provisionAndLaunch = internalAction({
           source: job.source,
           inputs,
           timeLimitMs: job.limitMs,
+          testBudgetMs: LIMITS.testBudgetMs,
           memoryLimitMb: job.memoryLimitMb,
           maxStdoutBytes: LIMITS.maxGradedStdoutBytes,
           maxTraceBytes: LIMITS.maxTraceBytes,
@@ -743,7 +746,7 @@ export const pollAndGrade = internalAction({
                   },
                 },
           );
-          const graded: GradedCase = g.result;
+          const graded: GradedCase = ev.overBudget ? { ...g.result, stderr: OVER_BUDGET } : g.result;
           const caseDiags: Diagnostic[] = outputTruncated ? [] : g.diagnostics;
 
           if (compileDiags.length === 0 && caseDiags.length > 0) {

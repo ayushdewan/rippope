@@ -24,7 +24,7 @@ def as_root(uid=65534, gid=65534):
     )
 
 
-class Isolation(unittest.TestCase):
+class RunnerCase(unittest.TestCase):
     def setUp(self):
         # kill(-1) would end everything that whoever runs the tests has open. It is guarded, but never rely on that here.
         self.kill = self.patch(mock.patch.object(runner.os, "kill"))
@@ -42,7 +42,7 @@ class Isolation(unittest.TestCase):
         """Runs a program, one that leaves a mark if none is given, and gives the events of the runner."""
         manifest = {
             "jobId": self.job, "kind": kind, "lang": "python", "source": source or f"open({str(self.mark)!r}, 'w')\n",
-            "inputs": inputs, "timeLimitMs": 5000, "memoryLimitMb": 0, "maxStdoutBytes": 65536, "maxTraceBytes": 65536,
+            "inputs": inputs, "timeLimitMs": 5000, "testBudgetMs": 60_000, "memoryLimitMb": 0, "maxStdoutBytes": 65536, "maxTraceBytes": 65536,
         }
         (self.job_dir / "job.json").write_text(json.dumps(manifest))
         (self.job_dir / "events.ndjson").unlink(missing_ok=True)
@@ -59,6 +59,8 @@ class Isolation(unittest.TestCase):
     def printed(self, events):
         return [pathlib.Path(e["stdoutPath"]).read_text() for e in events if e["kind"] == "ran"]
 
+
+class Isolation(RunnerCase):
     def assert_refused(self, events):
         # Not even a compiler has run, there would be a "built" otherwise.
         self.assertEqual([e["kind"] for e in events], ["trouble"])
@@ -158,6 +160,38 @@ class Isolation(unittest.TestCase):
         self.assertEqual(event["trouble"], "")
         self.assertIn("\ta\tint\t1", pathlib.Path(event["tracePath"]).read_text())
         self.assertEqual(pathlib.Path(event["outputPath"]).read_text(), "1\n")
+
+
+class Budget(RunnerCase):
+    """What all tests of a run may take together. No program is run here: each test takes as long as its input says, in ms."""
+
+    def run_tests(self, *takes):
+        self.limits = []
+
+        def run_limited(cmd, in_path, out_path, err_path, work_dir, limit_sec, mem_mb, fsize_bytes):
+            self.limits.append(round(limit_sec, 3))
+            for path in (out_path, err_path):
+                pathlib.Path(path).touch()
+            needs = int(pathlib.Path(in_path).read_text())
+            allowed = round(limit_sec * 1000)
+            return 0, needs > allowed, min(needs, allowed), 1, 1
+
+        events = self.run_job(inputs=[str(ms) for ms in takes], run_limited=run_limited)
+        self.assertEqual((events[0]["kind"], events[-1]["kind"]), ("built", "done"))
+        return [(e["caseIndex"], e["timedOut"], e["overBudget"], e["elapsedMs"]) for e in events if e["kind"] == "ran"]
+
+    def test_leaves_a_run_within_its_budget_alone(self):
+        ran = self.run_tests(*[5000] * 12)
+        self.assertEqual(ran, [(k, False, False, 5000) for k in range(12)])
+
+    def test_a_test_over_its_own_limit_is_just_too_slow(self):
+        self.assertEqual(self.run_tests(9000, 10), [(0, True, False, 5000), (1, False, False, 10)])
+
+    def test_cuts_the_test_that_uses_up_the_budget_and_runs_no_more(self):
+        ran = self.run_tests(*[4900] * 14)
+        self.assertEqual(ran[:12], [(k, False, False, 4900) for k in range(12)])
+        self.assertEqual(ran[12:], [(12, True, True, 1200), (13, True, True, 0)])
+        self.assertEqual(self.limits, [5.0] * 12 + [1.2])
 
 
 if __name__ == "__main__":

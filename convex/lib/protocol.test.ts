@@ -88,6 +88,8 @@ describe("protocol boundary parsers", () => {
       expect(meta.rating).toBeLessThanOrEqual(LIMITS.matchProblemMaxRating);
       // Printing the answers of the samples must not win.
       expect(meta.hiddenCount).toBeGreaterThan(0);
+      // Nobody loses a duel because all tests together took too long.
+      expect((meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs, problemId).toBeLessThanOrEqual(LIMITS.testBudgetMs);
     }
     // Estimated ratings are good enough, as for CSES.
     const packs = new Set(pool.map(({ problemId }) => problemId.split("/")[0]));
@@ -119,10 +121,10 @@ describe("protocol boundary parsers", () => {
   it("gives up no run on a problem's trials while its tests may still take their time", () => {
     for (const { problemId, meta } of listTrialProblems()) {
       const tests = meta.sampleCount + meta.hiddenCount;
-      const needed = LIMITS.watchdogTimeoutMs + tests * meta.timeLimitMs;
+      const needed = LIMITS.watchdogTimeoutMs + Math.min(tests * meta.timeLimitMs, LIMITS.testBudgetMs);
       expect(watchdogMs(meta.timeLimitMs, tests), problemId).toBe(needed);
     }
-    expect(watchdogMs(15_000, LIMITS.maxCustomCases)).toBe(LIMITS.watchdogMaxMs);
+    expect(watchdogMs(15_000, LIMITS.maxCustomCases)).toBe(LIMITS.watchdogTimeoutMs + LIMITS.testBudgetMs);
   });
 
   it("normalizes and validates room join codes", () => {

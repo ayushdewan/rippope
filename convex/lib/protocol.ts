@@ -4,9 +4,10 @@ import packsMeta from "./packs_meta.json";
 export const LIMITS = {
   // For everyone alike, in duels and out of them, the debugger included.
   runsPerMin: 5,
-  // What a day may cost. A run takes its sandbox about 10 seconds and never more than `watchdogMaxMs`, 10 minutes, which at
-  // the prices of 2026 ($0.067 an hour) makes 1,000 runs $0.20 as a rule and $11 at the very worst. An account costs nothing
-  // to make, so it is the limit for the whole app that keeps the bill down; the others keep one player from using it all.
+  // What a day may cost. A run takes its sandbox about 10 seconds and never more than `watchdogTimeoutMs` and `testBudgetMs`
+  // together, 3.5 minutes, which at the prices of 2026 ($0.067 an hour) makes 1,000 runs $0.20 as a rule and $4 at the very
+  // worst. Convex's own part comes on top. An account costs nothing to make, so it is the limit for the whole app that keeps
+  // the bill down; the others keep one player from using it all.
   anonRunsPerDay: 50,
   linkedRunsPerDay: 100,
   appRunsPerDay: 1_000,
@@ -46,9 +47,10 @@ export const LIMITS = {
   maxCustomTimeLimitMs: 10_000,
   traceTimeoutMs: 10_000,
   defaultMemoryLimitMb: 512,
+  // What all tests of a run may take together. Those that are left when it is used up are not run and count as too slow.
+  testBudgetMs: 2 * 60 * 1000,
   // A run is given up after this long, and as long as its tests may take on top. See `watchdogMs`.
   watchdogTimeoutMs: 90_000,
-  watchdogMaxMs: 10 * 60 * 1000,
   daytonaDefaultImage: "rippope-sandbox",
   saveVersion: 3,
 } as const;
@@ -327,12 +329,16 @@ export function listTrialProblems(): ReadonlyArray<{ readonly problemId: string;
 
 /**
  * The trial problems that two players of any strength can be given: neither unrated nor too hard for the time there is, and with
- * tests that nobody sees, or whoever prints the answers of the samples would win.
+ * tests that nobody sees, or whoever prints the answers of the samples would win. Their tests fit in `testBudgetMs` even if each
+ * takes all its time, so that no duel is lost to that.
  */
 export function listMatchProblems(): ReturnType<typeof listTrialProblems> {
   return listTrialProblems().filter(
     ({ meta }) =>
-      meta.rating >= LIMITS.matchProblemMinRating && meta.rating <= LIMITS.matchProblemMaxRating && meta.hiddenCount > 0,
+      meta.rating >= LIMITS.matchProblemMinRating &&
+      meta.rating <= LIMITS.matchProblemMaxRating &&
+      meta.hiddenCount > 0 &&
+      (meta.sampleCount + meta.hiddenCount) * meta.timeLimitMs <= LIMITS.testBudgetMs,
   );
 }
 
@@ -356,9 +362,9 @@ export function runLimits(
   };
 }
 
-/** How long a run may take before it is given up, if every one of its tests uses up its time. */
+/** How long a run may take before it is given up, if every one of its tests uses up its time, or all of them their budget. */
 export function watchdogMs(limitMs: number, tests: number): number {
-  return Math.min(LIMITS.watchdogTimeoutMs + limitMs * tests, LIMITS.watchdogMaxMs);
+  return LIMITS.watchdogTimeoutMs + Math.min(limitMs * tests, LIMITS.testBudgetMs);
 }
 
 export function parseProblemId(raw: string): ParseResult<ProblemId> {
