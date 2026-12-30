@@ -836,8 +836,12 @@ pub fn foe_move(verdict: judge.Verdict, each: u64) -> Option<FoeMove> {
 const FALLEN_FADE_START: f32 = 0.62
 const FALLEN_GONE: f32 = 0.82
 
+/// How much of its way to the hero a creature goes when its strike has frames of its own. In those it reaches out, and if it
+/// came all the way as well, he would stand in front of the blow.
+const REACHING: f32 = 0.5
+
 /// Leaves to the creature's clips what they show, so that it is not done twice: the shaking when it is hit, the swelling
-/// when it strikes, and the shrinking when it is beaten. Where it stands stays as in the sequence.
+/// when it strikes, and the shrinking when it is beaten. Where it stands stays as in the sequence, but it does not come as close.
 fn apply_foe_clips(pose: FramePose, b: Beat, art: rippope.FoeArt) -> FramePose {
     let out = pose
     match b.phase {
@@ -847,6 +851,7 @@ fn apply_foe_clips(pose: FramePose, b: Beat, art: rippope.FoeArt) -> FramePose {
             }
         } else if art.can(.Strike) {
             out.foe_scale = 1.0
+            out.foe_dx *= REACHING
         },
         .Finale { won: true } => if art.can(.Fall) {
             out.foe_scale = 1.0

@@ -705,7 +705,15 @@ test "clips take over the shaking, swelling and shrinking, and without them all 
         let new = apply_foe_clips(old, b, fake_foe_art(true))
         assert new.foe_scale == 1.0 && new.hero_dx == old.hero_dx
         match b.phase {
-            .Strike { verdict, .. } => assert new.foe_dx == (if verdict == .Accepted { 0.0 } else { old.foe_dx }) && new.foe_opacity == 1.0,
+            .Strike { verdict, .. } => {
+                assert new.foe_opacity == 1.0
+                // Hit, it stays where it is; striking, it goes only part of the way.
+                if verdict == .Accepted {
+                    assert new.foe_dx == 0.0
+                } else {
+                    assert old.foe_dx < 0.0 && approx(new.foe_dx, old.foe_dx * REACHING, 0.01)
+                }
+            },
             _ => assert new.foe_alive && (if b.t < 0.5 { new.foe_opacity == 1.0 } else { new.foe_opacity > 0.0 && new.foe_opacity < 1.0 }),
         }
     }
