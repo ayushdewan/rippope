@@ -5,6 +5,17 @@ extern service Page {
     fn shaders(scene: [u8], rock: [u8], blur: [u8], finish: [u8]) = "rippope_web_shaders"
     /// Has the picture called `name` answer to `id`. Returns 0 if there is no such picture.
     fn art(id: u32, name: [u8], burns: u32) -> u32 = "rippope_web_art"
+    /// Whether the picture called `name` comes by day and by night, so that `fetch_art` has to ask for it.
+    fn comes_by_night(name: [u8]) -> u32 = "rippope_web_comes_by_night"
+    /// Fetches picture `file`, to answer to `id`. How that went comes via `rippope_web_fetched`.
+    fn fetch_art(id: u32, file: [u8]) = "rippope_web_fetch_art"
+    /// Has picture `day` turn into `night` as far as `draw` says.
+    fn blend_art(day: u32, night: u32) = "rippope_web_blend_art"
+    fn forget_art(id: u32) = "rippope_web_forget_art"
+    /// Tells the page how much of the night is on show, from 0 to 1, for the picture that it draws itself.
+    fn show_night(night: f32) = "rippope_web_show_night"
+    /// Seconds since midnight where the visitor is.
+    fn local_second() -> u32 = "rippope_web_local_second"
     /// Reads what was kept under `key` and returns its length, which can be more than fits in `out`, or
     /// `NOTHING_KEPT`. An empty key reads the list of keys, one to a line.
     fn load(key: [u8], mut out: [u8]) -> u64 = "rippope_web_load"
@@ -23,7 +34,7 @@ extern service Page {
     fn shape(runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], text: [u8], clips: [ui.engine.ClipRect]) -> u32 = "rippope_web_shape"
     /// Copies out the flags of the letters that `shape` made.
     fn glyph_flags(mut out: [u32]) = "rippope_web_glyph_flags"
-    fn draw(quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], order: [u32], batches: [u32], lights: [f32], t: f32) = "rippope_web_draw"
+    fn draw(quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], order: [u32], batches: [u32], lights: [f32], t: f32, turned: f32) = "rippope_web_draw"
 }
 
 const NOTHING_KEPT: u64 = 0xFFFF_FFFF
@@ -57,6 +68,13 @@ struct Job {
 struct DuelAnswer {
     match_id: str = "",
     problem_id: str = "",
+}
+
+/// A picture from `Page.fetch_art`, and the id it goes by, or 0 if there is none to be had.
+@derive(std.Json)
+struct ArtAnswer {
+    file: str,
+    id: u32,
 }
 
 @derive(std.Json)

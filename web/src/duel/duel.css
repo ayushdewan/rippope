@@ -24,14 +24,29 @@
 .arena-picture {
   position: relative;
   aspect-ratio: 2048 / 1600;
-  background: linear-gradient(#efe6d4, #dcceb2);
+  /* The paper gets dark in the colors of `build_cutaway_backdrop_mesh`. */
+  --dusk: calc(var(--night) * 100%);
+  background: linear-gradient(color-mix(in srgb, #efe6d4, #262140 var(--dusk)), color-mix(in srgb, #dcceb2, #3a3354 var(--dusk)));
   container-type: inline-size;
 }
 
-.arena-picture img {
-  display: block;
+/* Day and night add up in here, before anything of the paper shows through them. */
+.arena-hours {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.arena-hours img {
+  position: absolute;
   width: 100%;
   height: 100%;
+  opacity: calc(1 - var(--night));
+}
+
+.arena-hours .by-night {
+  opacity: var(--night);
+  mix-blend-mode: plus-lighter;
 }
 
 .arena-name {

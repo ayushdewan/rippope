@@ -147,6 +147,11 @@ Feature folders under `app/rippope/` never import one another. `AppState` in `ap
 
 Everything that touches the outside world leaves `AppState` as an `Effect` in `Outbox` (`app/rippope/effect.blood`): compiling and judging code, recording debugger traces, saving files, playing audio, reading the clipboard, opening links, and firing haptics. Each host runs one `match` over `Effect` and passes results back through `AppState.judged`, `AppState.traced`, `AppState.kept`, and `AppState.pasted`. On macOS, `desk.blood` runs judge, trace, and save workers on separate channels so builds never block typing or drawing. In headless runs, `perform_headless` executes judge and trace effects inline for tests and screenshots.
 
+The hour is an input like any other: hosts read the local clock and pass it in with `AppState.tell_time`, and
+`app/rippope/daylight.blood` turns it into how much of the night shows. A picture with a `<name>_night.webp` next to it
+changes with the hour. The app asks for the other version with `FetchArt`, gets it through `AppState.painted`, mixes the
+two with `BlendArt` and lets go of the old one with `ForgetArt`. Setting `RIPPOPE_ART` to a folder tries out other art, file by file.
+
 | Layer | Where it lives | Role |
 |---|---|---|
 | Hosts | `main.blood`, `desk.blood`, `disk.blood`, `effect.blood`, `app/web`, `web/` | Event loops, worker channels, storage, and GPU presentation |

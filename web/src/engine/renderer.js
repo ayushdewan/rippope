@@ -29,8 +29,9 @@ export class Renderer {
         // The last pass writes sRGB itself.
         this.format = navigator.gpu.getPreferredCanvasFormat();
         this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
+        // Pictures that wait for the app to name them, then those it knows by a number.
+        this.waiting = new Map();
         this.art = new Map();
-        this.groups = new Map();
         const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
         const stored = (binding) => ({ binding, visibility: both, buffer: { type: 'read-only-storage' } });
         const sampled = (binding) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: {} });
@@ -41,7 +42,7 @@ export class Renderer {
                 ...[1, 2, 3, 4, 5, 6, 7].map(stored), sampled(8), sampling(9), sampled(10), sampling(11), sampled(12),
             ],
         });
-        this.artLayout = device.createBindGroupLayout({ entries: [sampled(0)] });
+        this.artLayout = device.createBindGroupLayout({ entries: [sampled(0), sampled(1)] });
         this.tiled = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
         this.even = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
         this.letters = device.createTexture({ size: [ATLAS, ATLAS], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
@@ -79,19 +80,47 @@ export class Renderer {
         this.rock = texture;
     }
 
-    // Keeps a decoded picture until the app names it.
-    addArt(name, bitmap) {
+    upload(bitmap) {
         const size = [bitmap.width, bitmap.height];
         const texture = this.device.createTexture({ size, format: 'rgba8unorm-srgb', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
         this.device.queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: false }, size);
         bitmap.close();
-        this.art.set(name, this.device.createBindGroup({ layout: this.artLayout, entries: [{ binding: 0, resource: texture.createView() }] }));
+        return texture;
+    }
+
+    // Keeps a decoded picture until the app names it.
+    addArt(name, bitmap) {
+        this.waiting.set(name, this.upload(bitmap));
     }
 
     nameArt(id, name) {
-        const group = this.art.get(name);
-        if (group) this.groups.set(id, group);
-        return group ? 1 : 0;
+        const texture = this.waiting.get(name);
+        if (texture) this.putArt(id, texture);
+        return texture ? 1 : 0;
+    }
+
+    putArt(id, texture) {
+        this.forgetArt(id);
+        this.art.set(id, { texture, into: id, group: this.artGroup(texture, texture) });
+    }
+
+    artGroup(texture, into) {
+        return this.device.createBindGroup({ layout: this.artLayout, entries: [texture, into].map((t, binding) => ({ binding, resource: t.createView() })) });
+    }
+
+    // Has picture `id` turn into `into` as far as `turned` says in `draw`.
+    blendArt(id, into) {
+        const [from, to] = [this.art.get(id), this.art.get(into)];
+        if (from && to) this.art.set(id, { texture: from.texture, into, group: this.artGroup(from.texture, to.texture) });
+    }
+
+    forgetArt(id) {
+        const gone = this.art.get(id);
+        if (!gone) return;
+        this.art.delete(id);
+        for (const [other, art] of this.art) if (art.into === id) this.blendArt(other, other);
+        // Frames that were sent off are drawn all the same.
+        gone.texture.destroy();
     }
 
     // Changed rows of the letters. `rows` starts at row `y`.
@@ -151,8 +180,9 @@ export class Renderer {
         pass.end();
     }
 
-    // `data` has the bytes of each store in order, `view` the size in points, the scale and the time.
-    draw(data, batches, lights, view) {
+    // `data` has the bytes of each store in order, `view` the size in points, the scale and the time, and `turned` how far
+    // pictures have turned into the others that `blendArt` gave them.
+    draw(data, batches, lights, view, turned) {
         const { device } = this;
         data.forEach((bytes, i) => {
             if (bytes.byteLength > this.stores[i].size) {
@@ -162,7 +192,7 @@ export class Renderer {
             }
             if (bytes.byteLength) device.queue.writeBuffer(this.stores[i], 0, bytes);
         });
-        device.queue.writeBuffer(this.frame, 0, new Float32Array([...view, lights.length / 8, 0, 0, 0, ...lights]));
+        device.queue.writeBuffer(this.frame, 0, new Float32Array([...view, lights.length / 8, turned, 0, 0, ...lights]));
         this.group ??= device.createBindGroup({
             layout: this.layout,
             entries: [
@@ -182,9 +212,9 @@ export class Renderer {
                 if (isOverlay !== onlyOverlay) continue;
                 const kind = rawKind & 15;
                 if (kind === PICTURE) {
-                    const art = this.groups.get(image);
+                    const art = this.art.get(image);
                     if (!art) continue;
-                    pass.setBindGroup(1, art);
+                    pass.setBindGroup(1, art.group);
                 }
                 if (bound !== kind) pass.setPipeline(this.pipelines[kind]);
                 bound = kind;

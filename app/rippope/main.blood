@@ -6,6 +6,7 @@
 /// `--at <ms>` picks a moment of the animation, counted from the verdict or from entering the room,
 /// `--width <points>` tries another window size, and `--saving unsaved|sending|saved|failed` how `--screenshot` shows saving.
 /// `--screenshot-map <path> --then <steps> --frames <n,...>` moves over the map and pictures the last move; see `map_step`.
+/// `--time <hh:mm:ss>` takes that for the player's local time; the seconds may be left out. Pictures are taken at noon without it.
 /// `--smoke <text>` opens the window, types the text, and quits after three seconds.
 namespace rippope
 
@@ -117,8 +118,36 @@ priv enum ScreenshotMode {
     Assist,
 }
 
-/// The app with its fonts and art.
-priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs, std.tasks.Tasks } {
+/// Seconds since midnight in "18:50" or "18:50:30".
+fn parse_time(text: str) -> Option<u64> {
+    let parts = text.split(":")
+    if parts.len() < 2 || parts.len() > 3 {
+        return .None
+    }
+    let most: [u64; 3] = [23, 59, 59]
+    let out: u64 = 0
+    for i in 0..3u64 {
+        let n = if i < parts.len() { try { std.num.parse_u64(parts[i])? } catch { _ => return .None } } else { 0u64 }
+        if n > most[i] {
+            return .None
+        }
+        out = out * 60 + n
+    }
+    .Some(out)
+}
+
+/// Seconds since midnight on this machine's clock, in the time zone it is in now. With `--time` the clock runs on from
+/// there; `since` is when it was started.
+priv fn local_second(start: Option<u64>, since: u64) -> u64 needs { std.sys.Clock } {
+    if start is .Some(from) {
+        return (from + (std.sys.Clock.now() - since) / 1_000_000_000u64) % DAY_S
+    }
+    let now = try { std.time.local(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => return NOON_S }
+    now.time.hour.to_u64() * 3600 + now.time.minute.to_u64() * 60 + now.time.second.to_u64()
+}
+
+/// The app with its fonts and art. The art that depends on the hour comes with `settle_art`.
+priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
     app.look.output_face = output_face
@@ -126,12 +155,18 @@ priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { 
     app.look.paper_faces = MathFaces { prose: FACE_LABEL, line: 1.28, prose_rise: baseline_rise(sh, FACE_LABEL), ..app.look.math_faces }
     app.look.hero_art = load_hero_art(mut sh, mut r)
     app.look.foe_art = load_foe_art(mut sh, mut r)
-    app.look.props = load_prop_art(mut sh, mut r)
+    app.look.props = load_prop_art(mut r)
     app
 }
 
 const WRONG: str = "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    long long n;\n    cin >> n;\n    if (n == 1) { cout << \"1\\n\"; return 0; }\n    cout << n << \" 99 1\\n\";\n    return 0;\n}"
 const BROKEN: str = "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    long long n;\n    cin >> n;\n    cout << missing_var << '\\n';\n    return 0;\n}"
+
+/// Shows the city as it is at `--time`.
+priv fn pose_time(mut app: AppState, mut r: render.Renderer) needs { render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let _ = app.tell_time(parse_time(find_arg_value(std.os.args(), "--time") ?? "") ?? NOON_S)
+    settle_art(mut app, mut r)
+}
 
 /// Brings saving to the state called `name`, to see how it looks.
 priv fn pose_saving(mut app: AppState, name: str) {
@@ -209,6 +244,7 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     let app = open_app(mut sh, mut r)
     // A nonzero clock lets verdict poses show in captures.
     app.look.now_ns = 1_000_000_000u64
+    pose_time(mut app, mut r)
     if parse_screenshot_lang(find_arg_value(args, "--lang") ?? "") is .Some(l) {
         app.use_language(l)
     }
@@ -482,6 +518,7 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
     let r = try { render.Renderer.open(true)? } catch { e => return no_renderer(e) }
     let app = open_app(mut sh, mut r)
     app.look.now_ns = 1_000_000_000u64
+    pose_time(mut app, mut r)
     app.enable_dev()
 
     let has_problem = find_clean_arg(args, "--problem").is_some()
@@ -628,6 +665,10 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     app.look.now_ns = std.sys.Clock.now()
     let kept_in = kept_dir() ?? ""
     app.restore(read_kept(kept_in))
+    let time_from = parse_time(find_clean_arg(args, "--time") ?? "")
+    let opened = std.sys.Clock.now()
+    let _ = app.tell_time(local_second(time_from, opened))
+    settle_art(mut app, mut r)
     if has_flag(args, "--dev") {
         app.enable_dev()
     }
@@ -657,6 +698,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
 
     let env = judge.Env.capture()
+    let folders = prop_folders()
     let desk = Desk.open()
     let frozen_frame: Option<FrozenFrame> = .None
     scope {
@@ -665,6 +707,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         let tracing = fork { trace_worker(desk, env) }
         let keeping = fork { keep_worker(desk, kept_in) }
         let dev_notes = fork { dev_note_worker(desk, feedback_root) }
+        let painting = fork { art_worker(desk, folders) }
 
         // `--smoke` types its text into the open problem and quits by itself.
         let smoke = find_clean_arg(args, "--smoke")
@@ -697,13 +740,16 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
                     w.invalidate()
                 }
             }
+            let relit = app.tell_time(local_second(time_from, opened))
             let moved = app.advance(std.sys.Clock.now())
             let answered = if app.dev.is_frozen() { false } else { desk.take_answers(mut app) }
-            let asked = perform_desktop(mut app, mut sh, mut sound, desk, mut frozen_frame)
+            let hung = if app.dev.is_frozen() { false } else { desk.take_painting(mut app, mut r) }
+            let asked = perform_desktop(mut app, mut sh, mut r, mut sound, desk, mut frozen_frame)
+            r.turned = app.dusk()
             if !app.dev.is_frozen() && frozen_frame.is_some() {
                 frozen_frame = .None
             }
-            if steer_panels(mut app, mut w) || moved || answered || asked {
+            if steer_panels(mut app, mut w) || relit || moved || answered || hung || asked {
                 w.invalidate()
             }
 
@@ -751,7 +797,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         }
 
         app.leave()
-        let _ = perform_desktop(mut app, mut sh, mut sound, desk, mut frozen_frame)
+        let _ = perform_desktop(mut app, mut sh, mut r, mut sound, desk, mut frozen_frame)
         desk.finish_keeping()
         keeping.join_ok()
         dev_notes.join_ok()
@@ -763,6 +809,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         desk.finish()
         judging.join_ok()
         tracing.join_ok()
+        painting.join_ok()
     }
     desk.release()
     r.close()

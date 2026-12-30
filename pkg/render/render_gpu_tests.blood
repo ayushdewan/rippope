@@ -13,10 +13,11 @@ priv fn render_rgba(mut r: Renderer, fb: ui.engine.FrameBuffers, w: u32, h: u32)
     record(r, mut e, view_)
     e.copy_texture_to_buffer(target.as_image_copy(), .{ buffer: copied, layout: .{ bytes_per_row: .Some(row), rows_per_image: .Some(h) } }, .{ width: w, height: h })
     let _ = d.submit([e.finish()])
-    let bytes = d.download_buffer(copied)?
+    let got = try d.download_buffer(copied)
     d.drop(copied)
     d.drop(view_)
     d.drop(target)
+    let bytes = got?
     let out: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
     for y in 0..h.to_u64() {
         let from = y * row.to_u64()
@@ -193,5 +194,140 @@ test "Renderer.capture_rgba preserves RGBA channel order for Rgba8Unorm and Bgra
         r_bgra.close()
 
         sh.close()
+    } }
+}
+
+/// `side` by `side` pixels of one color.
+priv fn swatch(side: u64, rgba: [u8; 4]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for _ in 0..side * side {
+        for b in rgba {
+            out.push(b)
+        }
+    }
+    out
+}
+
+/// Picture `id` at `opacity` on the right half of a gray wall.
+priv fn hung(id: ui.ImageId, opacity: f32) -> ui.engine.FrameBuffers {
+    let fb = ui.engine.FrameBuffers.empty()
+    let clear = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    fb.quads.push(ui.engine.quad(ui.Rect { x: 0.0, y: 0.0, w: 80.0, h: 40.0 }, clear, ui.engine.QUAD_RECT, 0u32, 0.0, 0.0, ui.Color.from_rgb(0x909090u32, 1.0), ui.Color.clear(), 0.0, 0.0, 0.0, 1.0))
+    fb.images.push(ui.engine.image_inst(ui.Rect { x: 40.0, y: 0.0, w: 40.0, h: 40.0 }, clear, id, 0u32, opacity))
+    fb
+}
+
+/// What that looks like. While other tests keep the GPU busy, waiting for a frame can time out.
+priv fn shot(mut r: Renderer, id: ui.ImageId, opacity: f32) -> Vec<u8> needs { Draw } {
+    for _ in 0..4u64 {
+        let px = try { render_rgba(mut r, hung(id, opacity), 80, 40)? } catch { _ => [] }
+        if !px.is_empty() {
+            return px
+        }
+    }
+    []
+}
+
+/// Waits until the GPU is done, and what was dropped is really gone.
+priv fn settled(r: Renderer) -> bool needs { Draw } {
+    for _ in 0..4u64 {
+        if (try r.device.poll()).is_ok() {
+            return true
+        }
+    }
+    false
+}
+
+/// The light in one channel of a pixel, 0 to 1.
+priv fn light_of(level: u32) -> f32 {
+    let c = level.to_f32() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+test "a picture on its way into another is a plain mix of the two, whatever their sizes, soft edges and opacity" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null, Host, std.sys.Host } {
+        let r = try { Renderer.open(true)? } catch { _ => { assert false; return } }
+        let good = true
+        // Solid, half clear, and almost clear.
+        for alpha in [255u8, 128, 40] {
+            let day = r.upload(swatch(8, [200, 150, 60, alpha]).view_of(), 8, 8)
+            let night = r.upload(swatch(16, [30, 40, 110, alpha]).view_of(), 16, 16)
+            for opacity in [1.0f32, 0.66] {
+                r.turned = 0.0
+                let by_day = pixel_at(shot(mut r, day, opacity), 80, 60, 20)
+                let by_night = pixel_at(shot(mut r, night, opacity), 80, 60, 20)
+                r.blend(day, night)
+                // Being told what to turn into changes nothing by itself.
+                good = good && pixel_at(shot(mut r, day, opacity), 80, 60, 20) == by_day
+                for turned in [0.25f32, 0.5, 0.9] {
+                    r.turned = turned
+                    let mixed = pixel_at(shot(mut r, day, opacity), 80, 60, 20)
+                    for (a, b, m) in [(by_day.0, by_night.0, mixed.0), (by_day.1, by_night.1, mixed.1), (by_day.2, by_night.2, mixed.2)] {
+                        let want = light_of(a) + (light_of(b) - light_of(a)) * turned
+                        // A level and a half, for the rounding of three frames and the grain.
+                        good = good && light_of(m) > want - 0.010 && light_of(m) < want + 0.010
+                    }
+                    // A picture with nothing to turn into stays exactly as it is.
+                    good = good && pixel_at(shot(mut r, night, opacity), 80, 60, 20) == by_night
+                }
+                r.blend(day, day)
+            }
+        }
+        r.close()
+        assert good
+    } }
+}
+
+test "forgetting a picture frees it, even in the middle of a frame, twice, or before its id is used again" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null, Host, std.sys.Host } {
+        let r = try { Renderer.open(true)? } catch { _ => { assert false; return } }
+        let day = r.upload(swatch(64, [200, 150, 60, 255]).view_of(), 64, 64)
+        let bare = shot(mut r, ui.ImageId.none(), 1.0)
+        let by_day = shot(mut r, day, 1.0)
+        assert settled(r)
+        let c0 = r.device.get_internal_counters()
+
+        // Forgotten after the frame that shows it was recorded, before the GPU gets it.
+        let night = r.upload(swatch(64, [30, 40, 110, 255]).view_of(), 64, 64, true)
+        r.blend(day, night)
+        r.turned = 0.5
+        resize(mut r, 80, 40)
+        load(mut r, hung(day, 1.0), [], 80.0, 40.0, 1.0, 0.0)
+        let target = r.device.create_texture(size: .{ width: 80, height: 40 }, format: r.format, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT)
+        let view_ = r.device.create_view(target)
+        let e = r.device.create_command_encoder()
+        record(r, mut e, view_)
+        r.forget(night)
+        let _ = r.device.submit([e.finish()])
+        r.device.drop(view_)
+        r.device.drop(target)
+
+        // What was turning into it is itself again, and a frame that still names it leaves it out.
+        let day_again = shot(mut r, day, 1.0)
+        let gone = shot(mut r, night, 1.0)
+        r.forget(night)
+        r.forget(ui.ImageId { raw: 4_000_000u32 })
+        r.blend(day, night)
+        let day_still = shot(mut r, day, 1.0)
+        assert settled(r)
+        let c1 = r.device.get_internal_counters()
+
+        // The same id for another picture: it does not burn like the old one, and nothing turns into it unasked.
+        r.picture(night, swatch(64, [200, 150, 60, 255]).view_of(), 64, 64)
+        let reused = shot(mut r, night, 1.0)
+        let day_last = shot(mut r, day, 1.0)
+        // A new picture in place of one that is there frees the old one.
+        r.picture(night, swatch(32, [200, 150, 60, 255]).view_of(), 32, 32)
+        r.forget(night)
+        let _ = shot(mut r, day, 1.0)
+        assert settled(r)
+        let c2 = r.device.get_internal_counters()
+        r.close()
+
+        assert by_day != bare && gone == bare
+        assert day_again == by_day && day_still == by_day && day_last == by_day && reused == by_day
+        for c in [c1, c2] {
+            assert c.textures.read() == c0.textures.read() && c.texture_views.read() == c0.texture_views.read() && c.bind_groups.read() == c0.bind_groups.read()
+        }
     } }
 }

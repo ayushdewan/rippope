@@ -23,7 +23,7 @@ const utf8 = new TextDecoder();
 const encoder = new TextEncoder();
 const bytesOf = (value) => encoder.encode(value);
 
-export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) {
+export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, onNight }) {
     let app = null;
     let session = 0n;
     let renderer = null;
@@ -34,6 +34,9 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
     let unmounted = false;
     let inWasm = false;
     let rafId = 0;
+    // Pictures that come by day and by night, and the fetches of those that the app asked for.
+    let pairs = new Set();
+    const fetching = new Set();
     let size = { w: 0, h: 0, scale: 1, zoom: 1 };
     const text = new Text();
     const mixer = new Mixer();
@@ -113,6 +116,18 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
 
         rippope_web_shaders: (...at) => renderer.setShaders(...[0, 2, 4, 6].map((i) => read(at[i], at[i + 1]))),
         rippope_web_art: (id, at, n) => renderer.nameArt(id, read(at, n)),
+        rippope_web_comes_by_night: (at, n) => (pairs.has(read(at, n)) ? 1 : 0),
+        rippope_web_fetch_art: (id, at, n) => {
+            const job = fetchArt(id, read(at, n)).finally(() => fetching.delete(job));
+            fetching.add(job);
+        },
+        rippope_web_blend_art: (day, night) => renderer.blendArt(day, night),
+        rippope_web_forget_art: (id) => renderer.forgetArt(id),
+        rippope_web_show_night: (night) => onNight(pairs.has('cutaway_arena') ? night : 0),
+        rippope_web_local_second: () => {
+            const now = new Date();
+            return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+        },
         rippope_web_load: (at, n, out, room) => {
             const key = read(at, n);
             const kept = bridge.load(key);
@@ -152,11 +167,11 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
             const to = words(out, n);
             for (let i = 0; i < n; i++) to[i] = text.words[i * 12 + 11];
         },
-        rippope_web_draw: (quads, nq, tris, nt, strokes, ns, images, ni, clips, nc, order, no, batches, nb, lights, nl, t) => {
+        rippope_web_draw: (quads, nq, tris, nt, strokes, ns, images, ni, clips, nc, order, no, batches, nb, lights, nl, t, turned) => {
             const glyphs = new Uint8Array(text.glyphs, 0, text.count * 48);
             const data = [bytes(quads, nq * 80), bytes(tris, nt * 64), bytes(strokes, ns * 64), bytes(images, ni * 64), glyphs, bytes(clips, nc * 32), bytes(order, no * 4)];
             renderer.resize(canvas.pixels.w, canvas.pixels.h);
-            renderer.draw(data, words(batches, nb), new Float32Array(app.memory.buffer, lights >>> 0, nl), [size.w, size.h, size.scale, t]);
+            renderer.draw(data, words(batches, nb), new Float32Array(app.memory.buffer, lights >>> 0, nl), [size.w, size.h, size.scale, t], turned);
         },
     };
 
@@ -284,12 +299,37 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         }
     }
 
+    const unpack = (picture) => createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+
+    // Fetches picture `file` for the app, which knows it as `id` from then on, and tells it how that went.
+    async function fetchArt(id, file, tries = 1) {
+        const answer = await fetch(`art/${file}.webp`).catch(() => null);
+        const picture = answer?.ok ? await answer.blob().catch(() => null) : null;
+        if (unmounted) return;
+        if (!picture && !(answer?.status < 500 && !answer.ok)) {
+            // A laptop that wakes up may take a while to find its network.
+            setTimeout(() => !unmounted && fetchArt(id, file, tries + 1), Math.min(tries, 6) * 5000);
+            return;
+        }
+        const bitmap = picture && (await unpack(picture).catch(() => null));
+        if (unmounted || !renderer) {
+            bitmap?.close();
+            return;
+        }
+        if (bitmap) renderer.putArt(id, renderer.upload(bitmap));
+        send('rippope_web_fetched', JSON.stringify({ file, id: bitmap ? id : 0 }));
+    }
+
     async function loadArt() {
         const names = await (await fetch('art/index.json')).json();
-        await Promise.all(names.map(async (name) => {
+        const nights = names.filter((name) => name.endsWith('_night'));
+        pairs = new Set(nights.map((name) => name.slice(0, -'_night'.length)));
+        // The app fetches those itself, once it knows the hour and what the player prefers.
+        const plain = names.filter((name) => !pairs.has(name) && !nights.includes(name));
+        await Promise.all(plain.map(async (name) => {
             const picture = await (await fetch(`art/${name}.webp`)).blob();
             if (unmounted) return;
-            const bitmap = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+            const bitmap = await unpack(picture);
             if (unmounted || !renderer) {
                 bitmap.close();
                 return;
@@ -325,6 +365,8 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen }) 
         app.__wasm_call_ctors?.();
         measure();
         session = withWasm(() => app.rippope_web_open(size.w, size.h, now()));
+        await Promise.all(fetching);
+        if (unmounted) return;
         bridge.attach({
             onKept: (ack) => send('rippope_web_kept', JSON.stringify(ack)),
             onJudged: (answer) => send('rippope_web_judged', JSON.stringify(answer)),

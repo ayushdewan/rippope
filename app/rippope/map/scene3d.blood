@@ -659,11 +659,12 @@ pub fn cutaway_z_layer_opacity(depth: u64, active_depth: u64, open: bool) -> f32
 
 /// Warm aged-parchment architectural folio backdrop behind transparent copperplate cutaway plates
 /// (`#EFE6D4` -> `#DDD0B6`, matching the hand-colored engraving print paper with zero dark void).
-pub fn build_cutaway_backdrop_mesh(alpha: f32, w: f32, h: f32) -> rippope.Mesh {
+/// By `night` it is a deep indigo, for which the pale outlines of the plates by night are made.
+pub fn build_cutaway_backdrop_mesh(alpha: f32, night: f32, w: f32, h: f32) -> rippope.Mesh {
     let m = rippope.Mesh.new(1.0)
-    let paper_top = ui.Color.with_alpha(rippope.rgb(0xEFE6D4u32), alpha)
-    let paper_mid = ui.Color.with_alpha(rippope.rgb(0xE8DCC5u32), alpha)
-    let paper_bot = ui.Color.with_alpha(rippope.rgb(0xDCCEB2u32), alpha)
+    let paper_top = ui.Color.with_alpha(rippope.tint(rippope.rgb(0xEFE6D4u32), rippope.rgb(0x262140u32), night), alpha)
+    let paper_mid = ui.Color.with_alpha(rippope.tint(rippope.rgb(0xE8DCC5u32), rippope.rgb(0x2E2849u32), night), alpha)
+    let paper_bot = ui.Color.with_alpha(rippope.tint(rippope.rgb(0xDCCEB2u32), rippope.rgb(0x3A3354u32), night), alpha)
     let horizon = h * 0.48
 
     m.soft_quad(
@@ -693,7 +694,7 @@ pub fn build_cutaway_backdrop_mesh(alpha: f32, w: f32, h: f32) -> rippope.Mesh {
 }
 
 /// The leaders from the elevation tags to the floors of a building seen at `plate`.
-fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect) -> rippope.Mesh {
+fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect, night: f32) -> rippope.Mesh {
     let k = std.num.clamp(plate.w / 1320.0, 0.65, 1.35)
     let m = rippope.Mesh.new(k)
     let vis = cutaway_visible_floors(world.campaign, s.view_floor)
@@ -709,7 +710,7 @@ fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect) -> rippop
         } else if s.hovered_floor == .Some(fi) {
             rippope.rgb(0xB88232u32)
         } else {
-            ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.52 * f_mul)
+            ui.Color.with_alpha(rippope.tint(rippope.rgb(0x5B4735u32), rippope.rgb(MOONLIT), night), 0.52 * f_mul)
         }
         if tx - 12.0 * k > MAP_SIDEBAR_W + 16.0 {
             push_beam(mut m, ui.canvas.Pt.new(tx - 12.0 * k, ty), ui.canvas.Pt.new(tx + 8.0 * k, ty), if here { 1.4 * k } else { 0.9 * k }, rail_col)
@@ -719,13 +720,13 @@ fn build_floor_leaders(s: State, world: rippope.World, plate: ui.Rect) -> rippop
 }
 
 /// Paints the names of the floors beside the floors of a building seen at `plate`.
-fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, mut v: ui.View<rippope.Msg>) {
+fn paint_floor_tags(s: State, world: rippope.World, plate: ui.Rect, night: f32, mut v: ui.View<rippope.Msg>) {
     let k = std.num.clamp(plate.w / 1320.0, 0.72, 1.25)
     let vis = cutaway_visible_floors(world.campaign, s.view_floor)
     let tag_font = ui.Font { align: .Center, ..rippope.font(11.8, rippope.FACE_DISPLAY) }
 
-    let parchment = rippope.rgb(0xEFE6D4u32)
-    let parchment_hi = rippope.rgb(0xF8F2E4u32)
+    let parchment = card_paper(0xEFE6D4u32, night)
+    let parchment_hi = card_paper(0xF8F2E4u32, night)
     let sepia_ink = rippope.rgb(0x231B14u32)
     let sepia_mid = rippope.rgb(0x5B4735u32)
     let brass_edge = rippope.rgb(0xA6752Au32)

@@ -67,10 +67,12 @@ fn arena_plate_at(wide: f32, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32
 fn draw_arena_plate(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, at: Option<ui.Rect>, seen: ui.Rect) {
     let (x, y) = arena_xy(seen)
     let bold = s.hovered_arena
+    let ink = look.props.ink_at("london_atlas", look.night)
+    let solid = bold || ink.is_some()
     v.col("arena_ribbon", ui.Box { w: .Fill, h: .Fill }) { v =>
         let m = rippope.Mesh.new(1.0)
         if bold {
-            let outline = build_district_outline(ARENA_OUTLINE, seen)
+            let outline = build_district_outline(ARENA_OUTLINE, seen, ink)
             v.tris(outline.tris)
         }
         let shade = rippope.rgb(0x1B1520u32)
@@ -83,7 +85,7 @@ fn draw_arena_plate(mut v: ui.View<rippope.Msg>, s: State, look: rippope.Look, a
         let swell = rippope.wave(look.now_ns, 2600, 0.5) * 1.4
         push_two_sided(mut m, x, y, 10.5 + swell, 7.2 + swell * 0.6, 1.0)
         if at is .Some(p) {
-            push_ribbon(mut m, p, ui.Color.with_alpha(rippope.rgb(PAPER), if bold { 0.95 } else { 0.82 }), bold)
+            push_ribbon(mut m, p, ui.Color.with_alpha(label_paper(PAPER, ink), if solid { 0.95 } else { 0.82 }), solid)
             push_two_sided(mut m, p.x + PLATE_H * 0.5, p.y + PLATE_H * 0.5, PLATE_H * 0.46, PLATE_H * 0.46, 1.6)
         }
         v.tris(m.tris)

@@ -1,0 +1,53 @@
+/// Day and night over the city, by the player's own clock. Pictures that have a second file, `<name>_night.webp`,
+/// change with it; the others look the same at any hour.
+namespace rippope
+
+/// Which of its two faces the city shows: the one for the hour, or always the same.
+@derive(Copy, Eq, Show)
+pub enum Daylight {
+    Auto,
+    Day,
+    Night,
+}
+
+pub const DAYLIGHTS: [Daylight; 3] = [.Auto, .Day, .Night]
+
+pub fn Daylight.label(d: Daylight) -> str {
+    match d {
+        .Auto => "Auto",
+        .Day => "Day",
+        .Night => "Night",
+    }
+}
+
+/// The save file knows it by its label. Whatever this version does not know follows the clock.
+fn Daylight.labelled(label: str) -> Daylight {
+    for d in DAYLIGHTS {
+        if d.label() == label {
+            return d
+        }
+    }
+    .Auto
+}
+
+const DAY_S: u64 = 24 * 60 * 60
+const NOON_S: u64 = 12 * 60 * 60
+const DAWN_S: u64 = 7 * 60 * 60
+const DUSK_S: u64 = 19 * 60 * 60
+/// How long the light takes to change, half of it before the hour and half after.
+const FADE_S: u64 = 30 * 60
+/// It changes in steps this far apart, each too small to see, so a fade costs a frame now and then.
+const FADE_STEP_S: u64 = 15
+
+/// How much of the night is on show `second` seconds after midnight: 0 by day, 1 by night.
+pub fn night_at(second: u64) -> f32 {
+    let now = second % DAY_S
+    let at = now - now % FADE_STEP_S
+    1.0 - faded(at, DAWN_S) + faded(at, DUSK_S)
+}
+
+/// How far the change around `hour` has come, 0 to 1.
+priv fn faded(at: u64, hour: u64) -> f32 {
+    let from = hour - FADE_S / 2
+    if at <= from { 0.0 } else { std.num.min((at - from).to_f32() / FADE_S.to_f32(), 1.0) }
+}

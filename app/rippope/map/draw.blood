@@ -36,8 +36,8 @@ priv fn paint_embers(s: State, world: rippope.World, look: rippope.Look, pal: ri
 }
 
 /// Antique copperplate double-ruled sepia border & architectural compass ticks framing the cutaway folio.
-priv fn paint_cutaway_blueprint_strokes(mut c: ui.canvas.Ctx, pal: rippope.Palette, w: f32, h: f32) {
-    let sepia = rippope.rgb(0x4A3826u32)
+priv fn paint_cutaway_blueprint_strokes(mut c: ui.canvas.Ctx, pal: rippope.Palette, night: f32, w: f32, h: f32) {
+    let sepia = rippope.tint(rippope.rgb(0x4A3826u32), rippope.rgb(MOONLIT), night)
     let fine = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.with_alpha(sepia, 0.30), caps: ui.CAP_ROUND }
     let lit = ui.canvas.StrokeStyle { width: 1.35, ink: ui.Color.with_alpha(sepia, 0.52), caps: ui.CAP_ROUND }
     let m: f32 = 8.0
@@ -107,7 +107,7 @@ priv fn draw_london_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope.
                     let routes = build_london_routes(s, world, plate)
                     v.tris(routes.tris)
                     if s.hovered_chapter is .Some(ci) {
-                        let outline = build_district_outline(ci, plate)
+                        let outline = build_district_outline(ci, plate, look.props.ink_at("london_atlas", look.night))
                         v.tris(outline.tris)
                     }
                     let marks = build_district_marks(s, world, look, plates, plate)
@@ -221,13 +221,14 @@ priv fn draw_cutaway_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope
                 paint_embers(s, world, look, pal, w, h, mut v)
             }
             v.canvas("cutaway_blueprint", ui.Size { w, h }) { mut c, _ =>
-                paint_cutaway_blueprint_strokes(mut c, pal, w, h)
+                paint_cutaway_blueprint_strokes(mut c, pal, 0.0, w, h)
             }
         }
         return
     }
+    let night = look.props.ink_at(if chapter != 0 { cutaway_district_prop(chapter) } else { "cutaway_shell" }, look.night) ?? 0.0
     v.col("cutaway_backdrop", ui.Box { w: .Fill, h: .Fill }) { v =>
-        let sheet = build_cutaway_backdrop_mesh(paper, w, h)
+        let sheet = build_cutaway_backdrop_mesh(paper, night, w, h)
         v.tris(sheet.tris)
     }
     if chapter != 0 {
@@ -251,34 +252,34 @@ priv fn draw_cutaway_layer(mut v: ui.View<rippope.Msg>, s: State, world: rippope
     let small = v.style(ui.Style { opacity: std.num.clamp((1.2 - near) * 7.0, 0.0, 1.0) })
     v.stack("cutaway_pins", ui.Box { w: .Fill, h: .Fill, style: faded }) { v =>
         v.col("cutaway_lights", ui.Box { w: .Fill, h: .Fill }) { v =>
-            let leaders = build_floor_leaders(s, world, pinned)
+            let leaders = build_floor_leaders(s, world, pinned, night)
             v.tris(leaders.tris)
             let marks = build_machine_marks(s, world, look, cards)
             v.tris(marks.tris)
         }
         v.col("cutaway_tags", ui.Box { w: .Fill, h: .Fill }) { v =>
-            paint_floor_tags(s, world, pinned, mut v)
+            paint_floor_tags(s, world, pinned, night, mut v)
         }
         v.col("cutaway_chips", ui.Box { w: .Fill, h: .Fill, style: small }) { v =>
-            paint_machine_cards(s, world, cards, false, false, w, mut v)
+            paint_machine_cards(s, world, cards, night, false, false, w, mut v)
         }
         v.col("cutaway_cards", ui.Box { w: .Fill, h: .Fill }) { v =>
-            paint_machine_cards(s, world, cards, true, false, w, mut v)
+            paint_machine_cards(s, world, cards, night, true, false, w, mut v)
         }
         v.col("cutaway_top_chip", ui.Box { w: .Fill, h: .Fill, style: small }) { v =>
-            paint_machine_cards(s, world, cards, false, true, w, mut v)
+            paint_machine_cards(s, world, cards, night, false, true, w, mut v)
         }
         v.col("cutaway_top_card", ui.Box { w: .Fill, h: .Fill }) { v =>
-            paint_machine_cards(s, world, cards, true, true, w, mut v)
+            paint_machine_cards(s, world, cards, night, true, true, w, mut v)
         }
         if open_list(s, world.campaign, cards, w, h) is .Some(list) {
             let opened = v.style(ui.Style { opacity: std.num.clamp((near - 1.0) * 8.0, 0.0, 1.0) })
             v.col("cutaway_list", ui.Box { w: .Fill, h: .Fill, style: opened }) { v =>
-                paint_machine_list(s, world, list, mut v)
+                paint_machine_list(s, world, list, night, mut v)
             }
         }
         v.canvas("cutaway_blueprint", ui.Size { w, h }) { mut c, _ =>
-            paint_cutaway_blueprint_strokes(mut c, pal, w, h)
+            paint_cutaway_blueprint_strokes(mut c, pal, night, w, h)
         }
     }
 }

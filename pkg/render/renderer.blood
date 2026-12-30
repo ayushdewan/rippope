@@ -35,6 +35,14 @@ priv struct Sized {
     finish: bgpu.BindGroup,
 }
 
+/// A picture, and the one it is turning into.
+priv struct Art {
+    seen: bgpu.TextureView,
+    /// Its own id while it is not turning into anything.
+    into: u32,
+    group: bgpu.BindGroup,
+}
+
 pub linear struct Renderer {
     priv instance: bgpu.Instance,
     priv adapter: bgpu.Adapter,
@@ -56,8 +64,10 @@ pub linear struct Renderer {
     priv tiled: bgpu.Sampler,
     priv even: bgpu.Sampler,
     priv sized: Option<Sized>,
-    priv art: Map<u32, bgpu.BindGroup>,
+    priv art: Map<u32, Art>,
     priv next_art: u32,
+    /// How far pictures have turned into the others that `blend` gave them, from 0 up to 1.
+    pub turned: f32,
     priv fires: Set<u32>,
     priv order: Vec<u32>,
     priv batches: Vec<Batch>,
@@ -124,7 +134,7 @@ priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move dev
         .{ binding: 0, visibility: STAGE_BOTH, ty: .Buffer { ty: .Uniform, has_dynamic_offset: false, min_binding_size: .None } },
         stored(1), stored(2), stored(3), stored(4), stored(5), stored(6), stored(7), sampled(8), sampling(9), sampled(10), sampling(11), sampled(12),
     ])
-    let art_layout = d.create_bind_group_layout(entries: [sampled(0)])
+    let art_layout = d.create_bind_group_layout(entries: [sampled(0), sampled(1)])
     let module = d.create_shader_module(source: .Wgsl(SCENE))
     let plain = d.create_pipeline_layout(bind_group_layouts: [.Some(layout)])
     let with_art = d.create_pipeline_layout(bind_group_layouts: [.Some(layout), .Some(art_layout)])
@@ -152,7 +162,7 @@ priv fn build(move instance: bgpu.Instance, move adapter: bgpu.Adapter, move dev
         frame: d.create_buffer(size: 32 + 32 * MAX_LIGHTS, usage: bgpu_types.BufferUsages.UNIFORM | bgpu_types.BufferUsages.COPY_DST),
         instance: move instance, adapter: move adapter, device: move device, out: move out, format,
         pipelines: move pipelines, blur, finish, layout, art_layout, stores: move stores, group: .None, sized: .None,
-        art: Map.new(), next_art: 0u32, fires: Set.new(), order: [], batches: [], lights: [], atlas_rows: std.buf.filled<u8>(ATLAS.to_u64() * 512, 0u8), last: (0, 0),
+        art: Map.new(), next_art: 0u32, turned: 0.0, fires: Set.new(), order: [], batches: [], lights: [], atlas_rows: std.buf.filled<u8>(ATLAS.to_u64() * 512, 0u8), last: (0, 0),
     }
     d.close()
     made
@@ -211,14 +221,47 @@ pub fn Renderer.upload(mut r: Renderer, rgba: [u8], w: u64, h: u64, burns: bool 
 }
 
 pub fn Renderer.picture(mut r: Renderer, id: ui.ImageId, rgba: [u8], w: u64, h: u64, burns: bool = false) needs { Draw } {
+    r.forget(id)
     let texture = r.device.create_texture_with_data(.{
         size: .{ width: w.to_u32(), height: h.to_u32() }, format: .Rgba8UnormSrgb, usage: bgpu_types.TextureUsages.TEXTURE_BINDING | bgpu_types.TextureUsages.COPY_DST,
     }, rgba)
-    let view_ = r.device.create_view(texture)
-    r.art.insert(id.raw, r.device.create_bind_group(layout: r.art_layout, entries: [.{ binding: 0, resource: .TextureView(view_) }]))
+    let seen = r.device.create_view(texture)
+    r.device.drop(texture)
+    r.art.insert(id.raw, Art { seen, into: id.raw, group: art_group(r, seen, seen) })
     if burns {
         let _ = r.fires.insert(id.raw)
     }
+}
+
+priv fn art_group(r: Renderer, seen: bgpu.TextureView, into: bgpu.TextureView) -> bgpu.BindGroup needs { Draw } {
+    r.device.create_bind_group(layout: r.art_layout, entries: [.{ binding: 0, resource: .TextureView(seen) }, .{ binding: 1, resource: .TextureView(into) }])
+}
+
+/// Has picture `id` turn into `into` as far as `turned` says. The two may differ in size: both fill the same rectangle.
+pub fn Renderer.blend(mut r: Renderer, id: ui.ImageId, into: ui.ImageId) needs { Draw } {
+    let .Some(from) = r.art.lookup(id.raw) else { return }
+    let .Some(to) = r.art.lookup(into.raw) else { return }
+    r.device.drop(from.group)
+    r.art.insert(id.raw, Art { seen: from.seen, into: into.raw, group: art_group(r, from.seen, to.seen) })
+}
+
+/// Lets go of a picture and its memory. Work that was sent off keeps what it uses until it is done, and a frame that
+/// still names the picture leaves it out.
+pub fn Renderer.forget(mut r: Renderer, id: ui.ImageId) needs { Draw } {
+    let .Some(gone) = r.art.remove(id.raw) else { return }
+    let _ = r.fires.remove(id.raw)
+    // Whatever was turning into it stays as it is.
+    let left: Vec<u32> = []
+    r.art.for_each() { other, art =>
+        if art.into == id.raw {
+            left.push(other)
+        }
+    }
+    for other in left {
+        r.blend(ui.ImageId { raw: other }, ui.ImageId { raw: other })
+    }
+    r.device.drop(gone.group)
+    r.device.drop(gone.seen)
 }
 
 priv fn clear_group(mut r: Renderer) needs { Draw } {
@@ -339,7 +382,7 @@ priv fn load(mut r: Renderer, fb: ui.engine.FrameBuffers, text: [u8], w: f32, h:
     }
 
     find_lights(fb, r.fires, w, t, mut r.lights)
-    let frame: Vec<f32> = [w, h, scale, t, r.lights.len().to_f32(), 0.0, 0.0, 0.0]
+    let frame: Vec<f32> = [w, h, scale, t, r.lights.len().to_f32(), r.turned, 0.0, 0.0]
     for l in r.lights {
         for x in [l.x, l.y, l.z, l.radius, l.r, l.g, l.b, 0.0] {
             frame.push(x)
@@ -376,7 +419,7 @@ priv fn draw_batches(r: Renderer, mut pass: bgpu.RenderPass, group: bgpu.BindGro
         }
         if b.kind == .Picture {
             let .Some(art) = r.art.lookup(b.image) else { continue }
-            pass.set_bind_group(1, art)
+            pass.set_bind_group(1, art.group)
         }
         if bound != .Some(b.kind) {
             pass.set_pipeline(r.pipelines[match b.kind { .Quad => 0u64, .Tri => 1, .Picture => 2, .Stroke => 3, .Glyph => 4 }])

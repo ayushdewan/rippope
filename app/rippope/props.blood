@@ -33,11 +33,112 @@ pub fn prop_names() -> Vec<str> {
 
 /// Uploaded scenery by file name.
 pub struct PropArt {
+    /// What is up for each name right now.
     pub images: Map<str, ui.ImageId>,
+    /// The scenery that comes by day and by night.
+    priv pairs: Vec<Pair>,
+}
+
+/// One of the two versions of a picture.
+@derive(Copy, Eq)
+priv enum Version {
+    Away,
+    Coming,
+    Here { id: ui.ImageId },
+    /// There is none to be had, so the other one stands in.
+    Missing,
+}
+
+priv struct Pair {
+    name: str,
+    day: Version,
+    night: Version,
+    /// The day version was told to turn into the night one.
+    blended: bool,
 }
 
 pub fn PropArt.none() -> PropArt {
-    PropArt { images: Map.new<str, ui.ImageId>() }
+    PropArt { images: Map.new<str, ui.ImageId>(), pairs: [] }
+}
+
+/// File of the night version of picture `name`.
+pub fn night_file(name: str) -> str {
+    "${name}_night"
+}
+
+priv fn Version.id(v: Version) -> Option<ui.ImageId> {
+    if v is .Here { id } { .Some(id) } else { .None }
+}
+
+/// Has `name` come by day and by night. `follow` then asks for whichever is needed.
+pub fn PropArt.add_pair(mut art: PropArt, name: str) {
+    art.pairs.push(Pair { name: name.clone(), day: .Away, night: .Away, blended: false })
+}
+
+/// Takes in a version that `follow` asked for by its file, or that it cannot be had.
+fn PropArt.take_in(mut art: PropArt, file: str, id: Option<ui.ImageId>) {
+    let got: Version = if id is .Some(id) { .Here { id } } else { .Missing }
+    for i in 0..art.pairs.len() {
+        if art.pairs[i].name == file {
+            art.pairs[i].day = got
+        } else if night_file(art.pairs[i].name) == file {
+            art.pairs[i].night = got
+        }
+    }
+}
+
+/// Brings the scenery in line with how much of the night is on show: asks for the versions that are needed, puts up
+/// what is there and lets go of what is over. Until a version has come, the other one stays up.
+/// Returns whether anything else is up now.
+fn PropArt.follow(mut art: PropArt, night: f32, mut out: Outbox) -> bool {
+    let changed = false
+    for i in 0..art.pairs.len() {
+        let wants_day = night < 1.0 || art.pairs[i].night == .Missing
+        let wants_night = night > 0.0 || art.pairs[i].day == .Missing
+        if wants_day && art.pairs[i].day == .Away {
+            art.pairs[i].day = .Coming
+            out.ask(.FetchArt { file: art.pairs[i].name.clone() })
+        }
+        if wants_night && art.pairs[i].night == .Away {
+            art.pairs[i].night = .Coming
+            out.ask(.FetchArt { file: night_file(art.pairs[i].name) })
+        }
+        let by_day = art.pairs[i].day.id()
+        let by_night = art.pairs[i].night.id()
+        let up = if by_day.is_some() && (wants_day || by_night.is_none()) { by_day } else { by_night }
+        if up is .Some(id) && art.images.lookup(art.pairs[i].name) != up {
+            art.images.insert(art.pairs[i].name.clone(), id)
+            changed = true
+        }
+        let .Some(day_id) = by_day else { continue }
+        let .Some(night_id) = by_night else { continue }
+        if !wants_night {
+            art.pairs[i].night = .Away
+            art.pairs[i].blended = false
+            out.ask(.ForgetArt { id: night_id })
+        } else if !wants_day {
+            art.pairs[i].day = .Away
+            art.pairs[i].blended = false
+            out.ask(.ForgetArt { id: day_id })
+        } else if !art.pairs[i].blended {
+            art.pairs[i].blended = true
+            out.ask(.BlendArt { day: day_id, night: night_id })
+        }
+    }
+    changed
+}
+
+/// How much of `night` shows in picture `name` if it is of the set in ink and wash, which is much lighter by day than
+/// the older one and comes by day and by night. Having a night file is what tells the two sets apart. What is drawn
+/// over or around a picture of the older set, for which this is nothing, has to stay as it is.
+pub fn PropArt.ink_at(art: PropArt, name: str, night: f32) -> Option<f32> {
+    for p in art.pairs {
+        if p.name == name {
+            // The day stands in for a night that is not there.
+            return .Some(if p.night.id().is_some() { night } else { 0.0 })
+        }
+    }
+    .None
 }
 
 /// Whether `name` was uploaded into `art` (false in headless tests or before assets are rendered).
@@ -51,34 +152,105 @@ pub fn PropArt.has(art: PropArt, name: str) -> bool {
 /// How many pictures are unpacked at once: enough to keep every core busy without holding them all in memory.
 const PROP_BATCH: u64 = 8
 
-priv fn unpack_prop(file: Vec<u8>) -> Option<image.Image> {
+fn unpack_prop(file: Vec<u8>) -> Option<image.Image> {
     try { .Some(image.decode(file, image.Caps.default())?) } catch { _ => .None }
 }
 
-pub fn load_prop_art(mut sh: ui.Window, mut r: render.Renderer) -> PropArt needs { ui.WindowHost, render.Draw, std.sys.Fs, std.tasks.Tasks } {
+/// Where pictures are looked for, in turn: the folder that `RIPPOPE_ART` names, for trying out other art, then the game's own.
+pub fn prop_folders() -> Vec<str> needs { std.sys.Env } {
+    let own = "resources/props"
+    if std.sys.Env.var("RIPPOPE_ART") is .Some(other) { [move other, own] } else { [own] }
+}
+
+/// The file of picture `name`, empty if there is none.
+fn read_prop(folders: Vec<str>, name: str) -> Vec<u8> needs { std.sys.Fs } {
+    for folder in folders {
+        let file = try { std.sys.Fs.read("${folder}/${name}.webp")? } catch { _ => [] }
+        if !file.is_empty() {
+            return file
+        }
+    }
+    []
+}
+
+priv fn has_prop(folders: Vec<str>, name: str) -> bool needs { std.sys.Fs } {
+    for folder in folders {
+        if try { std.sys.Fs.exists("${folder}/${name}.webp")? } catch { std.sys.IoError { .. } => false } {
+            return true
+        }
+    }
+    false
+}
+
+/// Hands a picture to the renderer.
+fn upload_prop(mut r: render.Renderer, name: str, picture: Option<image.Image>) -> Option<ui.ImageId> needs { render.Draw } {
+    let .Some(picture) = picture else { return .None }
+    let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
+    if picture.pixels.len() != w * h * 4 {
+        return .None
+    }
+    .Some(r.upload(picture.pixels.view_of(), w, h, name.starts_with("flame")))
+}
+
+/// Everything that looks the same at any hour. What comes by day and by night is only noted, for `settle_art`.
+pub fn load_prop_art(mut r: render.Renderer) -> PropArt needs { render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let art = PropArt.none()
-    let names = prop_names()
+    let folders = prop_folders()
+    let names: Vec<str> = []
+    for name in prop_names() {
+        if has_prop(folders, night_file(name)) { art.add_pair(name) } else { names.push(name.clone()) }
+    }
+    for (name, id) in upload_props(folders, names, mut r) {
+        if id is .Some(id) {
+            art.images.insert(name.clone(), id)
+        }
+    }
+    art
+}
+
+/// Does all that the app asks for its art right here, for when nobody is typing yet: at launch and for screenshots.
+pub fn settle_art(mut app: AppState, mut r: render.Renderer) needs { render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let folders = prop_folders()
+    while true {
+        let _ = app.light_city()
+        let files: Vec<str> = []
+        let rest: Vec<Effect> = []
+        for e in move std.mem.replace(mut app.out.effects, []) {
+            match move e {
+                .FetchArt { file } => files.push(move file),
+                .BlendArt { day, night } => r.blend(day, night),
+                .ForgetArt { id } => r.forget(id),
+                other => rest.push(move other),
+            }
+        }
+        app.out.effects = move rest
+        if files.is_empty() {
+            r.turned = app.dusk()
+            return
+        }
+        for (file, id) in upload_props(folders, files, mut r) {
+            app.look.props.take_in(file, id)
+        }
+    }
+}
+
+/// Reads, unpacks and uploads pictures, several at once. Those that cannot be had have no id.
+priv fn upload_props(folders: Vec<str>, names: Vec<str>, mut r: render.Renderer) -> Vec<(str, Option<ui.ImageId>)> needs { render.Draw, std.sys.Fs, std.tasks.Tasks } {
+    let out: Vec<(str, Option<ui.ImageId>)> = []
     let next: u64 = 0
     while next < names.len() {
         let end = if next + PROP_BATCH < names.len() { next + PROP_BATCH } else { names.len() }
         let files: Vec<Vec<u8>> = []
         for i in next..end {
-            files.push(try { std.sys.Fs.read("resources/props/${names[i]}.webp")? } catch { _ => [] })
+            files.push(read_prop(folders, names[i]))
         }
         let pictures = std.tasks.par_map_dynamic(files, 1, unpack_prop)
         for i in next..end {
-            let .Some(picture) = pictures[i - next] else {
-                continue
-            }
-            let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
-            if picture.pixels.len() == w * h * 4 {
-                let id = r.upload(picture.pixels.view_of(), w, h, names[i].starts_with("flame"))
-                art.images.insert(names[i].clone(), id)
-            }
+            out.push((names[i].clone(), upload_prop(mut r, names[i], pictures[i - next])))
         }
         next = end
     }
-    art
+    out
 }
 
 priv fn flame_name(frame: u64) -> str {

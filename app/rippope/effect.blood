@@ -24,6 +24,12 @@ pub enum Effect {
     /// which answer with `AppState.begin_duel` once there is one.
     OpenArena,
     Haptic,
+    /// Fetches a picture by its file name. Answered with `AppState.painted`.
+    FetchArt { file: str },
+    /// Has the day version of a picture turn into the night one as far as `AppState.dusk` says.
+    BlendArt { day: ui.ImageId, night: ui.ImageId },
+    /// Frees a picture that is no longer up.
+    ForgetArt { id: ui.ImageId },
     CommitDevNote { seq: u64, rect: ui.Rect, comment: str },
 }
 
@@ -84,7 +90,7 @@ pub fn AppState.perform_headless(mut s: AppState) needs { std.sys.Fs, std.sys.Pr
                     s.traced(move t)
                 }
             },
-            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .OpenArena | .Haptic | .CommitDevNote { .. } => {},
+            .StopJudge { .. } | .StopTrace { .. } | .Play { .. } | .Mute { .. } | .Keep { .. } | .Copy { .. } | .AskPaste | .OpenUrl { .. } | .OpenArena | .Haptic | .FetchArt { .. } | .BlendArt { .. } | .ForgetArt { .. } | .CommitDevNote { .. } => {},
         }
     }
 }

@@ -9,6 +9,12 @@ enum Answer {
     DevNoteSaved { bundle_id: str, dir: str, trouble: Option<str> },
 }
 
+/// A picture that was read and unpacked, or that cannot be had.
+struct Painting {
+    file: str,
+    picture: Option<image.Image>,
+}
+
 /// The workers' queues, and the one for their answers.
 pub struct Desk {
     priv judge: std.sync.Channel<judge.Request>,
@@ -16,6 +22,9 @@ pub struct Desk {
     priv keep: std.sync.Channel<vault.Parcel>,
     priv dev_notes: std.sync.Channel<SaveJob>,
     priv answers: std.sync.Channel<Answer>,
+    priv art: std.sync.Channel<str>,
+    /// Holds one, so that no more than that waits in memory.
+    priv paintings: std.sync.Channel<Painting>,
     priv stop_judge: judge.Stop,
     priv stop_trace: judge.Stop,
 }
@@ -25,6 +34,7 @@ pub fn Desk.open() -> Desk {
         judge: std.sync.Channel.unbounded<judge.Request>(), trace: std.sync.Channel.unbounded<judge.TraceRequest>(),
         keep: std.sync.Channel.unbounded<vault.Parcel>(), dev_notes: std.sync.Channel.unbounded<SaveJob>(),
         answers: std.sync.Channel.unbounded<Answer>(),
+        art: std.sync.Channel.unbounded<str>(), paintings: std.sync.Channel.new<Painting>(1),
         stop_judge: judge.Stop.new(), stop_trace: judge.Stop.new(),
     }
 }
@@ -77,6 +87,28 @@ pub fn dev_note_worker(d: Desk, root_dir: str) needs { std.sys.Fs } {
     }
 }
 
+/// Reads and unpacks pictures, which takes too long to do between two keystrokes.
+pub fn art_worker(d: Desk, folders: Vec<str>) needs { std.sys.Fs } {
+    while true {
+        let file = try { d.art.recv()? } catch { std.sync.ChannelClosed { .. } => return }
+        let picture = unpack_prop(read_prop(folders, file))
+        if !d.paintings.send(Painting { file: move file, picture: move picture }).is_ok() {
+            return
+        }
+    }
+}
+
+/// Hands the app one picture that is ready, if there is any: sending more to the GPU at once would hold up a frame.
+pub fn Desk.take_painting(d: Desk, mut app: AppState, mut r: render.Renderer) -> bool needs { render.Draw } {
+    match d.paintings.try_recv() {
+        .Ok(p) => {
+            app.painted(p.file, upload_prop(mut r, p.file, p.picture))
+            true
+        },
+        .Err(_) => false,
+    }
+}
+
 pub fn Desk.send_dev_note(d: Desk, move job: SaveJob) -> bool {
     d.dev_notes.try_send(move job).is_ok()
 }
@@ -94,15 +126,19 @@ pub fn Desk.finish(d: Desk) {
     std.sync.Channel.close(d.judge)
     std.sync.Channel.close(d.trace)
     std.sync.Channel.close(d.answers)
+    std.sync.Channel.close(d.art)
+    std.sync.Channel.close(d.paintings)
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { judge: a, trace: b, keep: c, dev_notes: dn, answers: e, stop_judge: _, stop_trace: _ } = move d
+    let Desk { judge: a, trace: b, keep: c, dev_notes: dn, answers: e, art: f, paintings: g, stop_judge: _, stop_trace: _ } = move d
     std.sync.Channel.release(move a)
     std.sync.Channel.release(move b)
     std.sync.Channel.release(move c)
     std.sync.Channel.release(move dn)
     std.sync.Channel.release(move e)
+    std.sync.Channel.release(move f)
+    std.sync.Channel.release(move g)
 }
 
 /// Tells the app what the workers have to say. Returns whether there was anything.
@@ -122,12 +158,12 @@ pub fn Desk.take_answers(d: Desk, mut app: AppState) -> bool {
 }
 
 /// Does what the app asked for since the last frame. Returns whether there was anything.
-pub fn perform(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: Desk) -> bool needs { ui.WindowHost, sfx.AudioHost, std.sys.Process } {
+pub fn perform(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, mut sound: sfx.Engine, d: Desk) -> bool needs { ui.WindowHost, render.Draw, sfx.AudioHost, std.sys.Process } {
     let empty: Option<FrozenFrame> = .None
-    perform_desktop(mut app, mut sh, mut sound, d, mut empty)
+    perform_desktop(mut app, mut sh, mut r, mut sound, d, mut empty)
 }
 
-pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engine, d: Desk, mut frozen: Option<FrozenFrame>) -> bool needs { ui.WindowHost, sfx.AudioHost, std.sys.Process } {
+pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, mut sound: sfx.Engine, d: Desk, mut frozen: Option<FrozenFrame>) -> bool needs { ui.WindowHost, render.Draw, sfx.AudioHost, std.sys.Process } {
     let effects = app.take_effects()
     let any = !effects.is_empty()
     for e in move effects {
@@ -170,6 +206,11 @@ pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut sound: sfx.Engi
                     let _ = sh.haptic(ui.HAPTIC_ALIGNMENT)
                 }
             },
+            .FetchArt { file } => {
+                let _ = d.art.try_send(move file)
+            },
+            .BlendArt { day, night } => r.blend(day, night),
+            .ForgetArt { id } => r.forget(id),
             .CommitDevNote { seq, rect, comment } => {
                 if move std.mem.replace(mut frozen, .None) is .Some(frame) {
                     if frame.meta.seq == seq {

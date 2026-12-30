@@ -27,6 +27,7 @@ struct Clip { rect: vec4f, radii: vec4f }
 @group(0) @binding(11) var smooth_: sampler;
 @group(0) @binding(12) var backdrop: texture_2d<f32>;
 @group(1) @binding(0) var art: texture_2d<f32>;
+@group(1) @binding(1) var art_next: texture_2d<f32>;
 
 const STONE = 1u;
 const SLATE = 2u;
@@ -418,25 +419,22 @@ fn bend(a: vec2f, b: vec2f, c: vec2f, t: f32) -> vec2f { return mix(mix(a, b, t)
     return Out(placed(m.rect.xy + c * m.rect.zw), i, mix(m.uv.xy, m.uv.zw, c));
 }
 
-@fragment fn picture_fs(in: Out) -> @location(0) vec4f {
-    let m = pictures[in.i];
-    let p = in.pos.xy / u.view.z;
-    let seen = shown(m.flags, m.clip, p);
-    let c = textureSampleLevel(art, smooth_, in.uv, 0.0);
-    if (seen * c.a <= 0.0005) { discard; }
-    let tint = half4(m.tint);
+/// A picture in the light of the scene, with its colors multiplied by its coverage.
+fn painted(from_: texture_2d<f32>, uv: vec2f, p: vec2f, burns: bool) -> vec4f {
+    let c = textureSampleLevel(from_, smooth_, uv, 0.0);
+    if (c.a <= 0.0005) { return vec4f(0.0); }
     var rgb = c.rgb;
-    if ((m.flags & 1u) != 0u) {
+    if (burns) {
         rgb *= 1.38 + 1.55 * smoothstep(0.32, 0.92, c.r);
     } else {
-        let dim = vec2f(textureDimensions(art, 0));
+        let dim = vec2f(textureDimensions(from_, 0));
         let step_uv = 1.25 / max(dim, vec2f(1.0));
         let luma_w = vec3f(0.2126, 0.7152, 0.0722);
         let l0 = dot(rgb, luma_w);
-        let lx1 = dot(textureSampleLevel(art, smooth_, in.uv + vec2f(step_uv.x, 0.0), 0.0).rgb, luma_w);
-        let lx0 = dot(textureSampleLevel(art, smooth_, in.uv - vec2f(step_uv.x, 0.0), 0.0).rgb, luma_w);
-        let ly1 = dot(textureSampleLevel(art, smooth_, in.uv + vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
-        let ly0 = dot(textureSampleLevel(art, smooth_, in.uv - vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
+        let lx1 = dot(textureSampleLevel(from_, smooth_, uv + vec2f(step_uv.x, 0.0), 0.0).rgb, luma_w);
+        let lx0 = dot(textureSampleLevel(from_, smooth_, uv - vec2f(step_uv.x, 0.0), 0.0).rgb, luma_w);
+        let ly1 = dot(textureSampleLevel(from_, smooth_, uv + vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
+        let ly0 = dot(textureSampleLevel(from_, smooth_, uv - vec2f(0.0, step_uv.y), 0.0).rgb, luma_w);
         let ink_mask = smoothstep(0.03, 0.14, l0) * smoothstep(0.45, 0.90, c.a);
         let n = normalize(vec3f((lx0 - lx1) * 2.2 * ink_mask, (ly0 - ly1) * 2.2 * ink_mask, 1.0));
         let l = lit(p, n, 24.0);
@@ -446,7 +444,20 @@ fn bend(a: vec2f, b: vec2f, c: vec2f, t: f32) -> vec2f { return mix(mix(a, b, t)
         let rune = smoothstep(0.55, 0.95, hi) * smoothstep(0.38, 0.75, sat) * 0.32;
         rgb = rgb * (0.82 + l.flow * 0.30 + rune) + l.shine * (0.045 * ink_mask * smoothstep(0.12, 0.65, l0));
     }
-    return vec4f(rgb * c.a, c.a) * tint * seen;
+    return vec4f(rgb * c.a, c.a);
+}
+
+@fragment fn picture_fs(in: Out) -> @location(0) vec4f {
+    let m = pictures[in.i];
+    let p = in.pos.xy / u.view.z;
+    let seen = shown(m.flags, m.clip, p);
+    if (seen <= 0.0005) { discard; }
+    let burns = (m.flags & 1u) != 0u;
+    var c = painted(art, in.uv, p, burns);
+    // Mixed before either covers what is behind, so that soft edges and faded plates stay as thin as they are.
+    if (u.info.y > 0.0) { c += (painted(art_next, in.uv, p, burns) - c) * u.info.y; }
+    if (seen * c.a <= 0.0005) { discard; }
+    return c * half4(m.tint) * seen;
 }
 
 @vertex fn glyph_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Out {

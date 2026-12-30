@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import anchors from "../../../resources/3d/arena_anchors.json";
 import { clockText, useNow } from "./clock";
 import { progressText } from "./DuelBar";
+import { useNight } from "./night";
 import { sideOf } from "./sides";
 import type { DuelControls, DuelPlayer, MatchView } from "./useDuel";
 import "./duel.css";
@@ -52,6 +53,7 @@ export function ArenaPanel({ duel, player, covered, onSignIn, onClose }: ArenaPa
   const match = state.kind === "match" ? state.match : null;
   const status = match?.status ?? null;
   const now = useNow(state.kind === "searching" || status === "countdown" || status === "active");
+  const night = useNight();
   const [sure, setSure] = useState(false);
 
   useEffect(() => setSure(false), [status]);
@@ -159,8 +161,11 @@ export function ArenaPanel({ duel, player, covered, onSignIn, onClose }: ArenaPa
   return (
     <div className="arena-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className="arena" role="dialog" aria-modal="true" aria-labelledby="arena-title">
-        <div className="arena-picture">
-          <img src="art/cutaway_arena.webp" alt="" draggable={false} />
+        <div className="arena-picture" style={{ "--night": night } as CSSProperties}>
+          <div className="arena-hours">
+            {night < 1 ? <img src="art/cutaway_arena.webp" alt="" draggable={false} /> : null}
+            {night > 0 ? <img className="by-night" src="art/cutaway_arena_night.webp" alt="" draggable={false} /> : null}
+          </div>
           {match && status !== "aborted" ? (
             <div className="arena-board">
               <strong>{status === "countdown" ? "–:––" : clockText(shown)}</strong>

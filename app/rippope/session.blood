@@ -57,6 +57,43 @@ pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
     was_moving || sparks || blinked || s.is_moving() || !s.out.effects.is_empty()
 }
 
+/// Takes in how many seconds it is since midnight where the player is. The host reads that anew every time, because
+/// clocks get set, sleep and travel. Returns whether the city looks different now.
+pub fn AppState.tell_time(mut s: AppState, second: u64) -> bool {
+    if s.dev.is_frozen() {
+        return false
+    }
+    s.local_s = .Some(second)
+    s.light_city()
+}
+
+/// Has the city follow the hour, or what the player prefers. Before the host has told the time and brought the save, it
+/// is too early to ask for pictures.
+fn AppState.light_city(mut s: AppState) -> bool {
+    let .Some(second) = s.local_s else { return false }
+    let night: f32 = match s.prefs.daylight {
+        .Auto => night_at(second),
+        .Day => 0.0,
+        .Night => 1.0,
+    }
+    let turned = night != s.look.night
+    s.look.night = night
+    s.look.props.follow(night, mut s.out) || turned
+}
+
+/// The host's answer to `Effect.FetchArt`: the picture, or nothing if there is none to be had.
+pub fn AppState.painted(mut s: AppState, file: str, id: Option<ui.ImageId>) {
+    s.look.props.take_in(file, id)
+    let _ = s.light_city()
+}
+
+/// How far pictures have turned from day to night, for a renderer that mixes them in linear light. There a dark picture
+/// hardly shows until most of the bright one is gone, so the bright one goes faster at first and the eye sees an even fade.
+/// Outside a fade there is nothing to turn.
+pub fn AppState.dusk(s: AppState) -> f32 {
+    if s.look.night < 1.0 { 1.0 - std.f32.pow(1.0 - s.look.night, 1.5) } else { 0.0 }
+}
+
 /// The time that torches flicker by, in seconds. It stands still when motion is turned off.
 pub fn AppState.fire_time(s: AppState) -> f32 {
     if s.dev.is_frozen() {

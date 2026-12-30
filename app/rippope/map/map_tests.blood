@@ -777,3 +777,22 @@ test "the pictures of the building fit together at any size" {
         }
     }
 }
+
+/// How well `ink` stands out from `paper`, as WCAG counts it. Small print needs 4.5.
+priv fn contrast(ink: ui.Color, paper: ui.Color) -> f32 {
+    let (a, b) = (ink.r * 0.2126 + ink.g * 0.7152 + ink.b * 0.0722, paper.r * 0.2126 + paper.g * 0.7152 + paper.b * 0.0722)
+    (std.num.max(a, b) + 0.05) / (std.num.min(a, b) + 0.05)
+}
+
+test "labels keep their colors over the older pictures, and can be read by day and by night over those in ink and wash" {
+    for paper in [PAPER, GILT, 0xD5C9B1u32, 0xDCEBCDu32] {
+        assert label_paper(paper, .None) == rippope.rgb(paper) && card_paper(paper, 0.0) == rippope.rgb(paper)
+        for night in [0.0f32, 0.5, 1.0] {
+            let sheet = label_paper(paper, .Some(night))
+            assert contrast(rippope.rgb(SEPIA), sheet) > 4.5 && contrast(rippope.rgb(0x4F3521u32), sheet) > 4.5
+        }
+    }
+    for rating in [0u64, 800, 1300, 1700, 2400] {
+        assert contrast(grade_ink(rating), card_paper(0xF8F2E4u32, 1.0)) > 4.4
+    }
+}

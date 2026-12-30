@@ -19,6 +19,8 @@ struct Session {
     events: buf<ui.engine.HostEvent>,
     sound: sfx.Engine,
     fires: Set<u32>,
+    /// The last id that was given to a picture.
+    next_art: u32,
     judging: Option<ActiveJudge>,
     tracing: Option<judge.TraceRequest>,
     order: Vec<u32>,
@@ -138,11 +140,14 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     for i in 0..names.len() {
         if !ids[i].is_none() {
             app.look.props.images.insert(names[i].clone(), ids[i])
+        } else if Page.comes_by_night(std.bytes.of_str(names[i])) != 0 {
+            app.look.props.add_pair(names[i])
         }
     }
     app.look.now_ns = now_ns
     app.map.duels = true
     app.restore(kept())
+    let _ = app.tell_time(Page.local_second().to_u64())
     app.run.deal(now_ns)
     let scene = ui.Scene.open<rippope.Msg>(512, w, h)
     let _ = scene.step_host(app, mut sh)
@@ -150,7 +155,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     Session {
         sound: sfx.Engine.open(!app.prefs.is_on(.Sound)), app: move app, w: move scene, sh: move sh, text: ui.OutlineText { advance: char_w },
         events: std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }),
-        fires: move fires, judging: .None, tracing: .None, order: [], batches: [], lights: [], refocus: false,
+        fires: move fires, next_art: next, judging: .None, tracing: .None, order: [], batches: [], lights: [], refocus: false,
     }
 }
 
@@ -261,6 +266,12 @@ priv fn perform(mut s: Session) needs { Hosts } {
             .AskPaste => Page.ask_paste(),
             .OpenUrl { url } => Page.open_url(std.bytes.of_str(url)),
             .OpenArena => Page.open_arena(),
+            .FetchArt { file } => {
+                s.next_art += 1
+                Page.fetch_art(s.next_art, std.bytes.of_str(file))
+            },
+            .BlendArt { day, night } => Page.blend_art(day.raw, night.raw),
+            .ForgetArt { id } => Page.forget_art(id.raw),
             .Haptic | .CommitDevNote { .. } => {},
         }
     }
@@ -293,7 +304,8 @@ priv fn draw(mut s: Session, w: f32) needs { Page } {
         }
     }
     let fb = s.sh.core.fb
-    Page.draw(fb.quads.view_of(), fb.tris.view_of(), fb.strokes.view_of(), images.view_of(), fb.clips.view_of(), s.order.view_of(), batches.view_of(), lights.view_of(), t)
+    Page.show_night(s.app.look.night)
+    Page.draw(fb.quads.view_of(), fb.tris.view_of(), fb.strokes.view_of(), images.view_of(), fb.clips.view_of(), s.order.view_of(), batches.view_of(), lights.view_of(), t, s.app.dusk())
 }
 
 /// Takes in what the visitor did, and returns whether the scene was laid out on the way. `poll_inputs` would do the
@@ -315,7 +327,12 @@ priv fn take_events(mut s: Session) -> bool needs { Hosts } {
 /// Starts the app in a page `w` by `h` points large. Everything else here takes the number this returns.
 @export("rippope_web_open")
 pub fn open(w: f32, h: f32, now_ns: u64) -> u64 {
-    provide { ui.WindowHost, sfx.AudioHost, Page } { std.hot.box_new(start(w, h, now_ns)) }
+    provide { ui.WindowHost, sfx.AudioHost, Page } {
+        let s = start(w, h, now_ns)
+        // The page waits for the pictures this asks for before it shows anything.
+        perform(mut s)
+        std.hot.box_new(move s)
+    }
 }
 
 /// One turn of the loop: takes in the events that wait, moves the clocks on and draws if anything changed or
@@ -328,7 +345,8 @@ pub fn frame(raw: u64, w: f32, now_ns: u64, must_draw: u32) -> u32 {
         if now_ns > 0 {
             let _ = s.sh.route_event(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: now_ns }, mut s.w, mut s.app)
         }
-        if s.app.advance(now_ns) {
+        let relit = s.app.tell_time(Page.local_second().to_u64())
+        if s.app.advance(now_ns) || relit {
             s.w.invalidate()
         }
         perform(mut s)
@@ -398,6 +416,18 @@ pub fn duel(raw: u64, answer: [u8]) {
         } else if s.app.match_id() != d.match_id && s.app.begin_duel(d.match_id, d.problem_id) {
             s.refocus = true
         }
+        s.w.invalidate()
+    }
+    std.hot.box_put(raw, move s)
+}
+
+/// Takes an `ArtAnswer`.
+@export("rippope_web_fetched")
+pub fn fetched(raw: u64, answer: [u8]) {
+    let s = std.hot.box_take<Session>(raw)
+    let decoded: Option<ArtAnswer> = try { .Some(std.json.decode_bytes<ArtAnswer>(answer)?) } catch { std.json.Bad { .. } => .None }
+    if decoded is .Some(a) {
+        s.app.painted(a.file, if a.id == 0 { .None } else { .Some(ui.ImageId { raw: a.id }) })
         s.w.invalidate()
     }
     std.hot.box_put(raw, move s)

@@ -302,6 +302,7 @@ fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
     let c = world.campaign
     let chosen = c.floors[s.view_floor].chapter
     let layer: u64 = if on_top { 1 } else { 0 }
+    let ink = look.props.ink_at("london_atlas", look.night)
     let shown: Vec<DistrictPlate> = []
     for p in plates {
         if (s.hovered_chapter == .Some(p.chapter)) == on_top {
@@ -318,8 +319,8 @@ fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
         let m = rippope.Mesh.new(1.0)
         for p in shown {
             let open = c.chapter_open(p.chapter)
-            let paper = rippope.rgb(if p.chapter == chosen { GILT } else if !open { 0xD5C9B1u32 } else if c.chapter_cleared(p.chapter) { 0xDCEBCDu32 } else { PAPER })
-            let solid = on_top || p.chapter == chosen
+            let paper = label_paper(if p.chapter == chosen { GILT } else if !open { 0xD5C9B1u32 } else if c.chapter_cleared(p.chapter) { 0xDCEBCDu32 } else { PAPER }, ink)
+            let solid = on_top || p.chapter == chosen || ink.is_some()
             push_ribbon(mut m, p.at, ui.Color.with_alpha(paper, if solid { 0.95 } else { 0.70 }), solid)
         }
         v.tris(m.tris)
@@ -343,6 +344,14 @@ fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
             })
         }
     }
+}
+
+/// `paper` for a label over a picture at `ink`, from `PropArt.ink_at`. The city in ink and wash is as light as paper by
+/// day, so labels take a deeper one, and by night they are dimmed so that they do not outshine it.
+fn label_paper(paper: u32, ink: Option<f32>) -> ui.Color {
+    let .Some(night) = ink else { return rippope.rgb(paper) }
+    let by_day = rippope.tint(rippope.rgb(paper), rippope.rgb(0xE2C48Au32), 0.42)
+    rippope.tint(by_day, rippope.tint(rippope.rgb(paper), rippope.rgb(DUSK), 0.30), night)
 }
 
 /// A ribbon of `paper` that comes out from behind the emblem at the left of `at` and ends in a cleft.
@@ -403,7 +412,8 @@ fn build_district_marks(s: State, world: rippope.World, look: rippope.Look, plat
 }
 
 /// A light over the buildings of district `chapter` and a gold line around them, with the city seen at `seen`.
-fn build_district_outline(chapter: u64, seen: ui.Rect) -> rippope.Mesh {
+/// By day the city in ink and wash is too light for pale gold, so there it is deeper and wider. `ink` is from `PropArt.ink_at`.
+fn build_district_outline(chapter: u64, seen: ui.Rect, ink: Option<f32>) -> rippope.Mesh {
     let m = rippope.Mesh.new(1.0)
     let line = london_outline_uv(chapter)
     let n = line.len() / 2
@@ -415,7 +425,8 @@ fn build_district_outline(chapter: u64, seen: ui.Rect) -> rippope.Mesh {
         let (x, y) = london_uv_to_xy(seen, line[i * 2].to_f32() / 10000.0, line[i * 2 + 1].to_f32() / 10000.0)
         pts.push(ui.canvas.Pt.new(x, y))
     }
-    let light = ui.Color.with_alpha(rippope.rgb(0xFFE7A8u32), 0.03)
+    let day = 1.0 - (ink ?? 1.0)
+    let light = ui.Color.with_alpha(rippope.rgb(0xFFE7A8u32), 0.03 + 0.09 * day)
     let fill = london_outline_fill(chapter)
     for t in 0..fill.len() / 3 {
         let (a, b, c) = (pts[fill[t * 3].to_u64()], pts[fill[t * 3 + 1].to_u64()], pts[fill[t * 3 + 2].to_u64()])
@@ -432,19 +443,20 @@ fn build_district_outline(chapter: u64, seen: ui.Rect) -> rippope.Mesh {
         let reach = 1.0 / std.num.max(nx * ay - ny * ax, 0.55)
         outward.push(ui.canvas.Pt.new(nx * reach, ny * reach))
     }
-    let gold = rippope.rgb(0xFFD884u32)
+    let gold = rippope.tint(rippope.rgb(0xFFD884u32), rippope.rgb(0xFFB414u32), day)
     let shade = rippope.rgb(0x1B1520u32)
-    let glow = rippope.rgb(0xFFC65Au32)
+    let glow = rippope.tint(rippope.rgb(0xFFC65Au32), rippope.rgb(0xF09A0Cu32), day)
+    let wide = 1.0 + 0.6 * day
     // From the outside in: how far out, and the color there.
     let bands: Vec<(f32, ui.Color)> = [
-        (11.0, ui.Color.with_alpha(glow, 0.0)), (3.4, ui.Color.with_alpha(glow, 0.55)),
+        (11.0, ui.Color.with_alpha(glow, 0.0)), (3.4, ui.Color.with_alpha(glow, 0.55 + 0.35 * day)),
         (3.3, ui.Color.with_alpha(shade, 0.0)), (2.6, ui.Color.with_alpha(shade, 0.95)), (1.6, ui.Color.with_alpha(shade, 0.95)),
         (1.1, gold), (-1.2, gold),
         (-1.8, ui.Color.with_alpha(shade, 0.85)), (-3.2, ui.Color.with_alpha(shade, 0.0)),
     ]
     for b in 0..bands.len() - 1 {
-        let (far, far_ink) = bands[b]
-        let (near, near_ink) = bands[b + 1]
+        let (far, far_ink) = (bands[b].0 * wide, bands[b].1)
+        let (near, near_ink) = (bands[b + 1].0 * wide, bands[b + 1].1)
         for i in 0..n {
             let j = if i + 1 < n { i + 1 } else { 0 }
             m.soft_quad(

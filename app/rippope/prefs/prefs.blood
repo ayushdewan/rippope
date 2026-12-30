@@ -32,6 +32,7 @@ const SWITCHES: [SwitchInfo; 4] = [
 pub struct State {
     pub open: bool,
     pub theme: rippope.ThemeId,
+    pub daylight: rippope.Daylight,
     /// Switches that are not as they start.
     priv flipped: Vec<Switch>,
     /// Settings from the save file that this version does not know. They are saved again as they were.
@@ -42,11 +43,12 @@ pub struct State {
 pub enum Msg {
     Show { open: bool },
     UseTheme { id: rippope.ThemeId },
+    UseDaylight { which: rippope.Daylight },
     Flip { which: Switch },
 }
 
 pub fn State.new() -> State {
-    State { open: false, theme: .LanternVault, flipped: [], unknown: [] }
+    State { open: false, theme: .LanternVault, daylight: .Auto, flipped: [], unknown: [] }
 }
 
 pub fn State.is_on(s: State, which: Switch) -> bool {
@@ -73,6 +75,12 @@ pub fn update(mut s: State, msg: Msg, mut out: rippope.Outbox) -> bool {
             out.ask(.Haptic)
             true
         },
+        .UseDaylight { which } => {
+            s.daylight = which
+            out.say("City light: ${which.label()}")
+            out.play(.UiClick, 0.60, 1.0)
+            true
+        },
         .Flip { which } => {
             if s.flipped.contains(which) { s.flipped.retain({ w => w != which }) } else { s.flipped.push(which) }
             for info in SWITCHES {
@@ -91,7 +99,7 @@ pub fn update(mut s: State, msg: Msg, mut out: rippope.Outbox) -> bool {
 
 /// The settings as lines of the save file.
 pub fn State.lines(s: State) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = [("theme", "${s.theme.number()}")]
+    let out: Vec<(str, str)> = [("theme", "${s.theme.number()}"), ("daylight", s.daylight.label())]
     for info in SWITCHES {
         out.push((info.key.clone(), if s.flipped.contains(info.which) { "1" } else { "0" }))
     }
@@ -104,9 +112,11 @@ pub fn State.lines(s: State) -> Vec<(str, str)> {
 /// Takes in the settings of a save file.
 pub fn State.restore(mut s: State, lines: Vec<(str, str)>) {
     for (key, value) in lines {
-        let known = key == "theme"
-        if known {
+        let known = key == "theme" || key == "daylight"
+        if key == "theme" {
             s.theme = rippope.ThemeId.numbered(std.num.parse_u64(value) ?? 4)
+        } else if key == "daylight" {
+            s.daylight = rippope.Daylight.labelled(value)
         }
         for info in SWITCHES {
             if info.key == key {
@@ -192,6 +202,18 @@ pub fn draw(s: State, current: lang.Language, look: rippope.Look, mut v: ui.View
                                     v.text("lbl", tid.label(), lbl_st)
                                 }
                             }
+                        }
+                    }
+                }
+
+                v.row("daylight", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { v =>
+                    v.col("text", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
+                        v.text("n", "City light", name)
+                        v.text("d", "Auto follows your clock: day from 7:00 to 19:00", hint)
+                    }
+                    v.row("choices", ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+                        for d in rippope.DAYLIGHTS {
+                            v.button_styled(d.label(), d.label(), if d == s.daylight { ghost_on } else { ghost }, .Prefs { msg: .UseDaylight { which: d } })
                         }
                     }
                 }

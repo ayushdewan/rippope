@@ -1,0 +1,229 @@
+/// Tests of the hours, of what follows them, and of which pictures are in memory for it.
+namespace rippope
+
+const HOUR: u64 = 3600
+const MINUTE: u64 = 60
+
+test "day and night change at seven, over half an hour and in small steps" {
+    for (at, night) in [
+        (0u64, 1.0f32), (3 * HOUR, 1.0), (6 * HOUR + 45 * MINUTE, 1.0), (7 * HOUR, 0.5), (7 * HOUR + 15 * MINUTE, 0.0),
+        (12 * HOUR, 0.0), (18 * HOUR + 45 * MINUTE, 0.0), (19 * HOUR, 0.5), (19 * HOUR + 15 * MINUTE, 1.0),
+        // Midnight is in the middle of the night, from either side.
+        (24 * HOUR - 1, 1.0), (24 * HOUR, 1.0), (31 * HOUR, 0.5),
+    ] {
+        assert night_at(at) == night
+    }
+    let steps: u64 = 0
+    let last_step: u64 = 0
+    for s in 1..24 * HOUR {
+        let (was, is_) = (night_at(s - 1), night_at(s))
+        if was != is_ {
+            let morning = s < 12 * HOUR
+            assert std.f32.abs(is_ - was) < 0.009 && (is_ < was) == morning
+            assert last_step == 0 || s - last_step >= FADE_STEP_S
+            last_step = s
+            steps += 1
+        }
+    }
+    assert steps == 2 * FADE_S / FADE_STEP_S
+}
+
+/// A clock on the wall at `utc_s`, in New York in 2026, where summer time starts on March 8 at 07:00 UTC.
+priv layer std.sys.Clock.NewYork(move utc_s: i64): std.sys.Clock needs { std.sys.Clock } {
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: utc_s * 1_000_000_000 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { if t.ns < 1_772_953_200_000_000_000 { -5 * 3600 } else { -4 * 3600 } }
+    ..
+}
+
+test "the hour is read from the clock on the wall, through summer time, and a made-up one runs on from where it starts" {
+    provide { std.sys.Host } {
+        let before = provide { std.sys.Clock.NewYork(1_772_953_199) } { local_second(.None, 0) }
+        let after = provide { std.sys.Clock.NewYork(1_772_953_200) } { local_second(.None, 0) }
+        assert before == 2 * HOUR - 1 && after == 3 * HOUR
+        let now = std.sys.Clock.now()
+        assert local_second(.Some(18 * HOUR), now) - 18 * HOUR < 5
+        let minute_ago = local_second(.Some(24 * HOUR - 30), now - 60_000_000_000u64)
+        assert minute_ago >= 30 && minute_ago < 35
+    }
+    assert parse_time("18:50") == .Some(18 * HOUR + 50 * MINUTE) && parse_time("06:45:30") == .Some(6 * HOUR + 45 * MINUTE + 30)
+    for wrong in ["", "18", "24:00", "7:60", "7:00:60", "seven:00", "1:2:3:4"] {
+        assert parse_time(wrong) == .None
+    }
+}
+
+/// The files that `app` asks for, and the pictures it lets go of and has turn into others.
+priv fn art_asked(mut app: AppState) -> (Vec<str>, Vec<ui.ImageId>, Vec<(ui.ImageId, ui.ImageId)>) {
+    let files: Vec<str> = []
+    let gone: Vec<ui.ImageId> = []
+    let blends: Vec<(ui.ImageId, ui.ImageId)> = []
+    for e in move app.take_effects() {
+        match move e {
+            .FetchArt { file } => files.push(move file),
+            .ForgetArt { id } => gone.push(id),
+            .BlendArt { day, night } => blends.push((day, night)),
+            _ => {},
+        }
+    }
+    (move files, move gone, move blends)
+}
+
+const PLAIN: ui.ImageId = ui.ImageId { raw: 1u32 }
+const DAY_ID: ui.ImageId = ui.ImageId { raw: 2u32 }
+const NIGHT_ID: ui.ImageId = ui.ImageId { raw: 3u32 }
+
+/// An app whose city comes by day and by night, and whose lift does not.
+priv fn with_pair() -> AppState {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.props.images.insert("cutaway_lift", PLAIN)
+    app.look.props.add_pair("london_atlas")
+    app
+}
+
+priv fn city(app: AppState) -> Option<ui.ImageId> {
+    app.look.props.images.lookup("london_atlas")
+}
+
+test "only the version in use is fetched and kept, and a fade needs both" {
+    let app = with_pair()
+    let _ = app.tell_time(12 * HOUR)
+    assert art_asked(mut app) == (["london_atlas"], [], [])
+    assert city(app) == .None
+    app.painted("london_atlas", .Some(DAY_ID))
+    assert city(app) == .Some(DAY_ID) && app.dusk() == 0.0
+
+    // Nothing more happens until the fade begins.
+    for m in 0u64..405 {
+        assert !app.tell_time(12 * HOUR + m * MINUTE)
+    }
+    assert art_asked(mut app) == ([], [], [])
+    assert app.tell_time(18 * HOUR + 46 * MINUTE)
+    assert art_asked(mut app) == (["london_atlas_night"], [], [])
+    assert city(app) == .Some(DAY_ID)
+    app.painted("london_atlas_night", .Some(NIGHT_ID))
+    assert city(app) == .Some(DAY_ID) && app.dusk() > 0.0
+    assert art_asked(mut app) == ([], [], [(DAY_ID, NIGHT_ID)])
+    assert app.tell_time(19 * HOUR) && !app.tell_time(19 * HOUR + 1)
+    assert art_asked(mut app) == ([], [], [])
+
+    // By night only the night is left, and the lift is as it always was.
+    assert app.tell_time(19 * HOUR + 15 * MINUTE)
+    assert city(app) == .Some(NIGHT_ID) && app.dusk() == 0.0
+    assert art_asked(mut app) == ([], [DAY_ID], [])
+    assert app.look.props.images.lookup("cutaway_lift") == .Some(PLAIN)
+    assert !app.tell_time(24 * HOUR - 1) && !app.tell_time(0) && !app.tell_time(6 * HOUR)
+
+    // In the morning the night stays up until the day has come.
+    let again = ui.ImageId { raw: 4u32 }
+    assert app.tell_time(6 * HOUR + 50 * MINUTE)
+    assert art_asked(mut app) == (["london_atlas"], [], [])
+    assert city(app) == .Some(NIGHT_ID)
+    app.painted("london_atlas", .Some(again))
+    assert city(app) == .Some(again) && app.dusk() > 0.5
+    assert art_asked(mut app) == ([], [], [(again, NIGHT_ID)])
+    assert app.tell_time(7 * HOUR + 15 * MINUTE)
+    assert city(app) == .Some(again)
+    assert art_asked(mut app) == ([], [NIGHT_ID], [])
+}
+
+test "waking up, or landing, at another hour goes straight to it" {
+    let app = with_pair()
+    let _ = app.tell_time(15 * HOUR)
+    app.painted("london_atlas", .Some(DAY_ID))
+    let _ = art_asked(mut app)
+    assert app.tell_time(23 * HOUR)
+    // The day stays up for as long as the night takes to load.
+    assert city(app) == .Some(DAY_ID) && app.dusk() == 0.0
+    assert art_asked(mut app) == (["london_atlas_night"], [], [])
+    // The clock goes back before that is there: it is let go as soon as it comes.
+    assert app.tell_time(14 * HOUR)
+    app.painted("london_atlas_night", .Some(NIGHT_ID))
+    assert city(app) == .Some(DAY_ID)
+    assert art_asked(mut app) == ([], [NIGHT_ID], [])
+    // An app that is opened at night never loads the day.
+    let late = with_pair()
+    let _ = late.tell_time(2 * HOUR)
+    assert art_asked(mut late) == (["london_atlas_night"], [], [])
+}
+
+test "without a night file, or with one that cannot be read, the day stays up all night" {
+    let app = with_pair()
+    let _ = app.tell_time(23 * HOUR)
+    assert app.look.props.ink_at("london_atlas", app.look.night) == .Some(0.0)
+    app.painted("london_atlas_night", .None)
+    assert art_asked(mut app).0 == ["london_atlas_night", "london_atlas"]
+    app.painted("london_atlas", .Some(DAY_ID))
+    assert city(app) == .Some(DAY_ID)
+    // What is drawn around a picture only gets dark together with it.
+    assert app.look.props.ink_at("london_atlas", 1.0) == .Some(0.0) && app.look.props.ink_at("cutaway_lift", 1.0) == .None
+    for h in 0..48u64 {
+        let _ = app.tell_time(h % 24 * HOUR + 5 * MINUTE)
+        assert city(app) == .Some(DAY_ID) && app.look.props.images.lookup("cutaway_lift") == .Some(PLAIN)
+    }
+    assert art_asked(mut app) == ([], [], [])
+}
+
+test "the preference overrules the clock, acts at once and is saved, and saves without it follow the clock" {
+    let app = with_pair()
+    let w = ui.Scene.open<Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
+    let _ = app.tell_time(12 * HOUR)
+    assert app.prefs.daylight == .Auto && app.look.night == 0.0
+    app.on(Msg.Prefs { msg: .Show { open: true } }, mut ui.Cmds.new<Msg>())
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+    let choices = ui.key("root").child("prefs").child("center").child("panel").child("daylight").child("choices")
+    w.input(mut app, ui.Input.Activate { id: choices.child("Night") })
+    assert app.prefs.daylight == .Night && app.look.night == 1.0
+    let _ = app.tell_time(12 * HOUR + 1)
+    assert app.look.night == 1.0
+    let kept = reopened(mut app)
+    kept.look.props.add_pair("london_atlas")
+    // Nothing is asked for until the hour is known.
+    assert kept.prefs.daylight == .Night && art_asked(mut kept) == ([], [], [])
+    let _ = kept.tell_time(12 * HOUR)
+    assert art_asked(mut kept) == (["london_atlas_night"], [], [])
+    w.input(mut app, ui.Input.Activate { id: choices.child("Day") })
+    let _ = app.tell_time(23 * HOUR)
+    assert app.look.night == 0.0 && reopened(mut app).prefs.daylight == .Day
+    w.input(mut app, ui.Input.Activate { id: choices.child("Auto") })
+    assert app.look.night == 1.0 && reopened(mut app).prefs.daylight == .Auto
+
+    for (line, want) in [("", Daylight.Auto), ("daylight=Night\n", .Night), ("daylight=Eclipse\n", .Auto)] {
+        let old = AppState.new(ui.FACE_MONO, 9.0)
+        old.restore([found(vault.PROGRESS, "version=${vault.SAVE_VERSION}\ntheme=1\n${line}muted=1\nsolved=redhook/001\n")])
+        assert old.prefs.daylight == want && old.prefs.theme == .TokyoNight && !old.prefs.is_on(.Sound) && old.world.campaign.is_solved(0)
+    }
+}
+
+/// Runs the hosts' loop for `minutes` from `from`, with nobody there, and counts how often it has to draw.
+priv fn idle_frames(mut app: AppState, from: u64, minutes: u64) -> u64 {
+    let now = app.look.now_ns
+    let _ = app.tell_time(from)
+    // Everything that moves by itself comes to rest first.
+    for _ in 0u64..1000 {
+        now += 16_000_000
+        let _ = app.advance(now)
+        let _ = app.take_effects()
+    }
+    let frames: u64 = 0
+    let begin = now
+    while now - begin < minutes * 60_000_000_000 {
+        now += app.ms_until_frame(false, now) * 1_000_000
+        let relit = app.tell_time(from + (now - begin) / 1_000_000_000)
+        if app.advance(now) || relit {
+            frames += 1
+        }
+        let _ = app.take_effects()
+    }
+    frames
+}
+
+test "a fade costs an app that stands still one frame every fifteen seconds" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000_000
+    app.on(Msg.Prefs { msg: .Flip { which: .FloatingCards } }, mut ui.Cmds.new<Msg>())
+    // Nor does a cursor blink.
+    app.edit.focused = false
+    assert idle_frames(mut app, 12 * HOUR, 60) == 0
+    assert idle_frames(mut app, 18 * HOUR + 30 * MINUTE, 60) == FADE_S / FADE_STEP_S
+    assert idle_frames(mut app, 23 * HOUR, 60) == 0
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useConvex } from "convex/react";
 import { CloudBridge, type ActiveDuel, type SyncState } from "../bridge/cloudBridge";
+import { setNight } from "../duel/night";
 import { mountRippopeHost } from "../engine/host";
 
 interface RippopeStageProps {
@@ -52,6 +53,7 @@ export function RippopeStage({
       word: wordRef.current,
       bridge,
       isOverlayOpen: () => overlayOpenRef.current,
+      onNight: setNight,
     });
 
     return () => {

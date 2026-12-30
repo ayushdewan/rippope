@@ -293,7 +293,7 @@ priv fn capital(text: str) -> str {
 }
 
 /// `rippope.rating_tier_color`, dark enough to read on paper.
-priv fn grade_ink(rating: u64) -> ui.Color {
+fn grade_ink(rating: u64) -> ui.Color {
     rippope.rgb(if rating == 0 {
         0x5B4735u32
     } else if rating < 1200 {
@@ -305,6 +305,11 @@ priv fn grade_ink(rating: u64) -> ui.Color {
     } else {
         0x9C4A12u32
     })
+}
+
+/// `paper` in a building by `night`, as dim as it can be with the inks of `grade_ink` still easy to read.
+fn card_paper(paper: u32, night: f32) -> ui.Color {
+    rippope.tint(rippope.rgb(paper), rippope.rgb(DUSK), 0.16 * night)
 }
 
 /// A small closed padlock with its top left corner at `(x, y)`.
@@ -348,10 +353,10 @@ priv fn is_chosen(s: State, c: campaign.State, floor: u64, k: u64) -> bool {
 
 /// Paints the cards that are `full` or the small ones: either all but the one under the pointer, or, `on_top`, only that
 /// one, as wide as it needs. It goes on a layer of its own, or the writing on the cards beneath would show through.
-fn paint_machine_cards(s: State, world: rippope.World, cards: Vec<MachineCard>, full: bool, on_top: bool, w: f32, mut v: ui.View<rippope.Msg>) {
+fn paint_machine_cards(s: State, world: rippope.World, cards: Vec<MachineCard>, night: f32, full: bool, on_top: bool, w: f32, mut v: ui.View<rippope.Msg>) {
     for card in cards {
         if card.full == full && (s.hovered_machine == .Some((card.floor, card.machine))) == on_top {
-            paint_machine_card(s, world, card, on_top, w, mut v)
+            paint_machine_card(s, world, card, night, on_top, w, mut v)
         }
     }
 }
@@ -382,7 +387,7 @@ priv fn paint_pips(c: campaign.State, first: u64, count: u64, small: bool, right
     left
 }
 
-priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, hovered: bool, w: f32, mut v: ui.View<rippope.Msg>) {
+priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, night: f32, hovered: bool, w: f32, mut v: ui.View<rippope.Msg>) {
     let c = world.campaign
     let f = c.floors[card.floor]
     let (first, count) = f.machine(card.machine)
@@ -390,8 +395,8 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ho
     let selected = is_chosen(s, c, card.floor, card.machine)
     let sealed = st == .Locked
 
-    let paper = rippope.rgb(0xF8F2E4u32)
-    let dull_paper = rippope.rgb(0xD5C9B1u32)
+    let paper = card_paper(0xF8F2E4u32, night)
+    let dull_paper = card_paper(0xD5C9B1u32, night)
     let sepia = rippope.rgb(0x231B14u32)
     let faded = rippope.rgb(0x5B4735u32)
     let brass = rippope.rgb(0xA6752Au32)
@@ -470,8 +475,8 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ho
 }
 
 /// Paints the problems of a machine, one to a row: its state, what it is called, its kinds and how hard it is.
-fn paint_machine_list(s: State, world: rippope.World, list: MachineList, mut v: ui.View<rippope.Msg>) {
-    let paper = rippope.rgb(0xF8F2E4u32)
+fn paint_machine_list(s: State, world: rippope.World, list: MachineList, night: f32, mut v: ui.View<rippope.Msg>) {
+    let paper = card_paper(0xF8F2E4u32, night)
     let sepia = rippope.rgb(0x231B14u32)
     let faded = rippope.rgb(0x5B4735u32)
     let crimson = rippope.rgb(0x8E3126u32)
@@ -488,9 +493,9 @@ fn paint_machine_list(s: State, world: rippope.World, list: MachineList, mut v: 
         let st = world.campaign.status(idx)
         let row = list.row(i)
         if idx == s.selected {
-            let _ = v.paint_rect(ui.PaintRect { at: row, fill: rippope.rgb(0xF0D9A4u32), radius: 3.0, border_w: 1.0, border_color: rippope.rgb(0xB88232u32) })
+            let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xF0D9A4u32, night), radius: 3.0, border_w: 1.0, border_color: rippope.rgb(0xB88232u32) })
         } else if s.hovered == .Some(idx) {
-            let _ = v.paint_rect(ui.PaintRect { at: row, fill: rippope.rgb(0xEBDFC6u32), radius: 3.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xEBDFC6u32, night), radius: 3.0 })
         }
         paint_sign(mut v, st, row.x + 5.0, row.y + row.h * 0.5)
 
