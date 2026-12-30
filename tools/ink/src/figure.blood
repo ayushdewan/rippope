@@ -1,0 +1,357 @@
+/// A creature that moves. The city is drawn by finding lines on the sheet, which would crawl from one frame to the next. Here every stroke,
+/// wash and grain of paper belongs to a place on the creature: for every dot this looks up where that place was while the creature stood at
+/// rest, and paints what belongs there. What does not move does not change by a single dot, and what moves takes its marks along.
+///
+/// tools/ink/foes/kit.py writes marks.bin beside the model. After "MRK1" and the numbers of points, triangles and solids come, as f32, for every
+/// point: where the light finds it, how it faces there, where its marks are, and two lengths along the shape that the pen follows (not a number
+/// if there are none); for every triangle its grain and whether it throws no shadow; for every solid its size, its width and
+/// a number that solids share if they are to have the same strokes.
+namespace ink
+
+pub struct Marks {
+    pub lit: Vec<V3>, pub bend: Vec<V3>, pub at: Vec<V3>, pub flow: Vec<V2>
+    pub grain: Vec<V3>, pub free: Vec<bool>
+    pub size: Vec<f32>, pub wide: Vec<f32>, pub kin: Vec<u32>
+}
+
+pub fn read_marks(path: str, m: Mesh) -> Marks needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let b = std.sys.Fs.read(path)?
+    if b.len() < 16 || b[0] != 77 || b[1] != 82 || b[2] != 75 || b[3] != 49 { fail Trouble.Bad { why: "$path does not begin with MRK1" } }
+    let (nv, nf, ns) = (u32_at(b, 4).to_u64(), u32_at(b, 8).to_u64(), u32_at(b, 12).to_u64())
+    if nv != m.verts.len() || nf != m.faces.len() || b.len() != 16 + nv * 44 + nf * 16 + ns * 12 { fail Trouble.Bad { why: "$path does not fit mesh.bin" } }
+    let at: u64 = 16
+    let out = Marks { lit: Vec.with_capacity<V3>(nv), bend: Vec.with_capacity<V3>(nv), at: Vec.with_capacity<V3>(nv), flow: Vec.with_capacity<V2>(nv), grain: Vec.with_capacity<V3>(nf), free: Vec.with_capacity<bool>(nf), size: [], wide: [], kin: [] }
+    for i in 0..nv {
+        let q = at + i * 44
+        out.lit.push(v3(f32_at(b, q), f32_at(b, q + 4), f32_at(b, q + 8)))
+        out.bend.push(v3(f32_at(b, q + 12), f32_at(b, q + 16), f32_at(b, q + 20)))
+        out.at.push(v3(f32_at(b, q + 24), f32_at(b, q + 28), f32_at(b, q + 32)))
+        out.flow.push(v2(f32_at(b, q + 36), f32_at(b, q + 40)))
+    }
+    at += nv * 44
+    for i in 0..nf {
+        let q = at + i * 16
+        out.grain.push(v3(f32_at(b, q), f32_at(b, q + 4), f32_at(b, q + 8)))
+        out.free.push(f32_at(b, q + 12) > 0.5)
+    }
+    at += nf * 16
+    for i in 0..ns { out.size.push(f32_at(b, at + i * 12)); out.wide.push(f32_at(b, at + i * 12 + 4)); out.kin.push(f32_at(b, at + i * 12 + 8).to_u32()) }
+    out
+}
+@inline(always) fn f32_at(b: [u8], at: u64) -> f32 { std.f32.from_bits(u32_at(b, at)) }
+
+/// One dot of a creature: the light that falls there, how dark the pen makes it, and where its marks are.
+@derive(Copy)
+struct Place { light: f32 = 1.0, tone: f32 = 0.0, warm: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0, drawn: f32 = 0.0, set: u32 = 0 }
+
+struct Easel {
+    m: Mesh, k: Marks, e: Eye, tree: Tree, shade: Tree, looks: [Look], mood: Mood, day: Day, hand: Hand
+    /// How much of the scene a dot covers.
+    dot: f32
+    /// Ways to look for the open sky, the same for every dot, so that no grain appears that could move.
+    ways: [V3]
+    fires: [Fire]
+}
+/// Something that shines, how far it reaches and how strongly.
+@derive(Copy)
+struct Fire { at: V3, reach: f32, power: f32 }
+
+/// A ray now and then slips through the seam between two triangles and sees what is behind them, or nothing. One such dot would get an outline
+/// of its own. So a dot that lies deeper than all four around it, which lie side by side, is taken for one of them.
+fn mended(spots: [Spot], e: Eye) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for i in 0..spots.len() {
+        let s = spots[i]
+        let x = i % e.w
+        if x == 0 || x + 1 == e.w || i < e.w || i + e.w >= spots.len() { out.push(s); continue }
+        let (a, b, c, d) = (spots[i - 1].deep, spots[i + 1].deep, spots[i - e.w].deep, spots[i + e.w].deep)
+        let lo = std.f32.min(std.f32.min(a, b), std.f32.min(c, d))
+        let hi = std.f32.max(std.f32.max(a, b), std.f32.max(c, d))
+        let dot = e.dot(hi)
+        out.push(if lo >= 0.0 && hi - lo < 6.0 * dot && (s.deep < 0.0 || s.deep > hi + 3.0 * dot + hi - lo) { spots[i - 1] } else { s })
+    }
+    out
+}
+
+fn sphere_ways(n: u64) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for i in 0..n {
+        let z = 1.0 - (f(i) + 0.5) * 2.0 / f(n)
+        let r = sqrt(1.0 - z * z)
+        let a = f(i) * 2.39996323
+        out.push(v3(r * cos(a), r * sin(a), z))
+    }
+    out
+}
+
+/// Splits a place in a triangle into its corners' shares.
+@inline
+fn shares_of(m: Mesh, t: Face, p: V3) -> V2 {
+    let a = m.verts[t.a.to_u64()]
+    let u = m.verts[t.b.to_u64()].sub(a)
+    let v = m.verts[t.c.to_u64()].sub(a)
+    let w = p.sub(a)
+    let (uu, uv, vv, wu, wv) = (u.dot(u), u.dot(v), v.dot(v), w.dot(u), w.dot(v))
+    let d = uu * vv - uv * uv
+    if abs(d) < 1.0e-14 { return v2(0.0, 0.0) }
+    v2(sat((vv * wu - uv * wv) / d), sat((uu * wv - uv * wu) / d))
+}
+@inline(always) fn blend3(q: [V3], t: Face, s: V2) -> V3 { q[t.a.to_u64()].mul(1.0 - s.x - s.y).go(q[t.b.to_u64()], s.x).go(q[t.c.to_u64()], s.y) }
+
+/// How a solid would be hatched: the lines are where `phi` is a whole number and a half, and `s` runs along them.
+@derive(Copy)
+struct Rule { phi: f32, s: f32, pitch: f32 }
+
+/// Lines for one of the three sets at a place `q` of a surface that faces `n` at rest.
+fn Easel.rule(k: Easel, face: u64, t: Face, part: u32, set: u64, q: V3, flow: V2, n: V3, pitch: f32) -> Rule {
+    let own = sway(hash(k.k.kin[part.to_u64()] * 3 + 11))
+    if t.round() && flow.x == flow.x {
+        // Around or along the shape; what crosses runs aslant over it.
+        let a: f32 = if set == 0 { 0.0 } else if set == 1 { 0.95 } else { -0.80 }
+        return Rule { phi: (flow.x * cos(a) + flow.y * sin(a)) / pitch, s: flow.y * cos(a) - flow.x * sin(a), pitch }
+    }
+    let tu = if abs(n.z) > 0.95 { v3(1.0, 0.0, 0.0) } else { v3(-n.y, n.x, 0.0).norm() }
+    let base: f32 = if abs(n.z) > 0.95 { 0.12 } else if n.z > 0.25 { 1.5708 + own * 0.3 } else { 1.36 + own * k.hand.vary }
+    let g = k.k.grain[face]
+    let along = g.sub(n.mul(g.dot(n)))
+    if along.len() > 0.4 { tu = along.norm(); base = own * 0.10 }
+    let tv = n.cross(tu)
+    let turn = base + if set == 0 { 0.0 } else if set == 1 { -0.72 } else { 0.66 }
+    let d = tu.mul(cos(turn)).go(tv, sin(turn))
+    let c = n.cross(d)
+    // Lines keep their distance on the sheet, however the surface leans.
+    let (l, h) = (v2(d.dot(k.e.right), d.dot(k.e.up)), v2(c.dot(k.e.right), c.dot(k.e.up)))
+    let gap = max(abs(l.x * h.y - l.y * h.x) / max(l.len(), 0.02), 0.22)
+    Rule { phi: q.dot(c) * gap / pitch, s: q.dot(d), pitch }
+}
+
+/// Whether the pen touches a place, for a wanted darkness `tone`. The answer is 0, or the number of the set plus one.
+fn Easel.hatched(k: Easel, face: u64, t: Face, part: u32, q: V3, flow: V2, n: V3, tone: f32) -> u32 {
+    let u = k.dot * k.day.pen
+    let lk = k.looks[t.stuff()]
+    if lk.hatch <= 0.0 || lk.lay == Lay.Glow || k.m.clump(t) || k.k.wide[part.to_u64()] < 13.0 * u { return 0 }
+    let pitch = 8.6 * u * k.hand.open * mix(0.62, 1.0, step(20.0, 120.0, k.k.size[part.to_u64()] / u))
+    let kind = hash2(t.object, k.k.kin[part.to_u64()])
+    for set in 0..3 {
+        if set > 0 && tone < 0.36 { break }
+        let share = min(shares(tone, set), most(lk))
+        if share <= 0.0 { continue }
+        let r = k.rule(face, t, part, set, q, flow, n, pitch)
+        let seed = hash2(kind, set.to_u32())
+        let (x, y) = (r.s / u, r.phi * pitch / u)
+        let phi = r.phi + noise2(x * 0.011, y * 0.011, seed) * 0.3 + noise2(x * 0.04, y * 0.04, seed) * 0.07 + unit(seed)
+        let row = std.f32.floor(phi)
+        let line = hash2(seed, (row + 40000.0).to_u32())
+        // Every line has its own weight, and the pen is lifted now and then.
+        let press = 0.84 + 0.32 * unit(line)
+        let shake = 1.0 + noise2(x * 0.02, 3.5 + f(line.to_u64() % 97), seed) * 0.4
+        let far = 90.0 + 170.0 * unit(hash(line + 5))
+        let cut = x / far + unit(hash(line + 9))
+        let near = abs(cut - std.f32.floor(cut) - 0.5) * 2.0
+        let lift = step(1.0, 1.0 - 16.0 / far, near)
+        let wide = share * press * shake * (0.25 + 0.75 * lift)
+        if wide * pitch / u < 0.62 || (lift < 0.12) { continue }
+        if abs(phi - row - 0.5) < wide * 0.5 { return set.to_u32() + 1 }
+    }
+    0
+}
+
+fn Easel.place(k: Easel, s: Spot, x: f32, y: f32) -> Place {
+    let (o, d) = k.e.ray(x, y)
+    let p = o.go(d, s.deep)
+    let face = s.face.to_u64()
+    let t = k.m.faces[face]
+    let part = k.m.parts[face]
+    let q = shares_of(k.m, t, p)
+    // Turned over with the triangle that is seen, not toward the eye: at rest the place may face away.
+    let a = k.m.verts[t.a.to_u64()]
+    let over: f32 = if k.m.verts[t.b.to_u64()].sub(a).cross(k.m.verts[t.c.to_u64()].sub(a)).dot(d) > 0.0 { -1.0 } else { 1.0 }
+    let la = k.k.lit[t.a.to_u64()]
+    let n = k.k.lit[t.b.to_u64()].sub(la).cross(k.k.lit[t.c.to_u64()].sub(la)).norm().mul(over)
+    let soft = n
+    if t.round() { let b = blend3(k.k.bend, t, q).norm().mul(over); if b.dot(n) > 0.72 { soft = b } }
+    let l = blend3(k.k.lit, t, q).go(n, k.dot * 0.8)
+    let clump = k.m.clump(t)
+    let sun: f32 = 0.0
+    let toward = k.day.toward
+    if soft.dot(toward) > 0.0 && (clump || (n.dot(toward) > 0.0 && !k.shade.blocked(l, toward, k.dot * 0.5, 1.0e5))) { sun = soft.dot(toward) }
+    let open: f32 = 0.0
+    for w in k.ways {
+        let way = w.go(soft, 1.001).norm()
+        if way.dot(n) > 0.0 && !k.shade.blocked(l, way, k.dot * 0.5, k.day.reach) { open += 1.0 }
+    }
+    let light = k.day.sun * sun + k.day.sky * open / f(k.ways.len()) * (0.62 + 0.38 * soft.z)
+    let warm: f32 = 0.0
+    for fire in k.fires {
+        let way = fire.at.sub(l)
+        let far = way.len()
+        if far >= fire.reach { continue }
+        let g = 1.0 - far / fire.reach
+        let to = way.mul(1.0 / max(far, 0.0001))
+        warm += g * g * (0.3 + 0.7 * max(to.dot(soft), 0.0)) * fire.power
+    }
+    warm = sat(warm)
+    let lk = k.looks[t.stuff()]
+    let glow = lk.lay == Lay.Glow
+    let tone: f32 = 0.0
+    if !glow {
+        let dark = std.f32.pow(1.0 - sat((light + warm * 0.4) * mix(0.72, 1.12, lk.pale())), 1.25) * lk.hatch
+        tone = sat(dark - 0.12 * step(0.6, 1.0, dark))
+    }
+    let m = blend3(k.k.at, t, q)
+    let ma = k.k.at[t.a.to_u64()]
+    let mn = k.k.at[t.b.to_u64()].sub(ma).cross(k.k.at[t.c.to_u64()].sub(ma)).norm()
+    let g = k.k.flow
+    let (fa, fb, fc) = (g[t.a.to_u64()], g[t.b.to_u64()], g[t.c.to_u64()])
+    let flow = v2(fa.x * (1.0 - q.x - q.y) + fb.x * q.x + fc.x * q.y, fa.y * (1.0 - q.x - q.y) + fb.y * q.x + fc.y * q.y)
+    let set = if k.m.print[t.object.to_u64()] { 0 } else { k.hatched(face, t, part, m, flow, mn, tone) }
+    let at = k.e.sheet(m)
+    Place { light, tone, warm, x: at.x + k.e.left, y: at.y + k.e.top, drawn: 0.0, set }
+}
+
+/// Contours: every border puts ink on the side of what stands in front, as wide as what it belongs to asks for, so that the line moves with it.
+/// Where something dark meets the light a pale stroke runs beside it, below zero in the answer.
+fn Easel.contours(k: Easel, spots: [Spot], places: [Place]) -> Vec<f32> needs { std.tasks.Tasks } {
+    let e = k.e
+    let u = k.day.pen
+    let bs = borders(k.m, spots, e)
+    let out = Vec.filled<f32>(spots.len(), 0.0)
+    for i in 0..spots.len() {
+        for down in 0..2 {
+            let kind = if down == 0 { bs.right(i) } else { bs.down(i) }
+            if kind == 0 { continue }
+            let j = if down == 0 { i + 1 } else { i + e.w }
+            let (a, b) = (spots[i], spots[j])
+            let first = b.deep < 0.0 || (a.deep >= 0.0 && a.deep <= b.deep)
+            let (own, other) = if first { (i, j) } else { (j, i) }
+            let (s, z) = (spots[own], spots[other])
+            let t = k.m.faces[s.face.to_u64()]
+            let part = k.m.parts[s.face.to_u64()].to_u64()
+            let lk = k.looks[t.stuff()]
+            let (p, r) = (places[own], places[other])
+            let gap = if z.deep < 0.0 { 1.0e9 } else { z.deep - s.deep }
+            let small = k.k.size[part] / k.dot / u
+            if kind != 3 && z.deep >= 0.0 { small = min(small, k.k.size[k.m.parts[z.face.to_u64()].to_u64()] / k.dot / u) }
+            let dark = 0.5 - 0.25 * sat(p.light) - 0.25 * sat(if z.deep < 0.0 { p.light } else { r.light })
+            let (x, y) = (p.x / u, p.y / u)
+            let seed = hash(k.k.kin[part] + 71)
+            // The edge of a lit corner breaks off here and there.
+            if kind != 3 && dark < 0.24 && noise2(x * 0.02, y * 0.02, seed) > 0.12 { continue }
+            let clump = k.m.clump(t)
+            let base: f32 = if clump { if kind == 3 { 2.2 } else { 1.2 } } else if kind == 3 { if gap > k.dot * 160.0 * u { 3.9 + dark * 3.0 } else { 2.9 + dark * 2.4 } } else if kind == 2 { 1.9 + dark * 1.8 } else { 1.3 + dark }
+            let size = mix(0.42, 1.0, step(5.0, 64.0, small))
+            let shake = 1.0 + 0.42 * noise2(x * 0.024, y * 0.024, seed + 1) + 0.16 * noise2(x * 0.09, y * 0.09, seed + 2)
+            let wide = u * k.hand.bold * base * size * shake * lk.line * if kind == 3 { 0.86 } else { 0.5 }
+            // A pale stroke inside the line, where something dark turns to the light.
+            let white: f32 = if kind >= 2 && !clump && lk.line >= 0.9 && lk.pale() < 0.22 && p.light > 0.44 && small > 16.0 && noise2(x * 0.015, y * 0.015, seed + 3) > -0.22 { u * 2.1 * size } else { 0.0 }
+            let far = wide + white
+            let reach = (far + 0.5).to_u64()
+            let (cx, cy) = (own % e.w, own / e.w)
+            let (hx, hy) = (f(i % e.w) + if down == 0 { 1.0 } else { 0.5 }, f(i / e.w) + if down == 0 { 0.5 } else { 1.0 })
+            let mate = if kind == 3 || z.deep < 0.0 { part } else { k.m.parts[z.face.to_u64()].to_u64() }
+            for gy in (if cy > reach { cy - reach } else { 0 })..umin(cy + reach + 1, e.h) {
+                for gx in (if cx > reach { cx - reach } else { 0 })..umin(cx + reach + 1, e.w) {
+                    let at = gy * e.w + gx
+                    let q = spots[at]
+                    if q.deep < 0.0 { continue }
+                    let mine = k.m.parts[q.face.to_u64()].to_u64()
+                    if mine != part && mine != mate { continue }
+                    let far2 = v2(f(gx) + 0.5 - hx, f(gy) + 0.5 - hy).len()
+                    if far2 > far { continue }
+                    // Another end of the same solid, seen beside this one, is not under this line.
+                    if abs(q.deep - s.deep) > k.dot * (10.0 + far2 * 5.0) { continue }
+                    if far2 < wide { out[at] = 1.0 } else if out[at] == 0.0 && mine == part { out[at] = -1.0 }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What the washes soak up at a place, as `Desk.soaked` does for the city.
+fn Easel.washed(k: Easel, s: Spot, p: Place) -> V3 {
+    let u = k.day.pen
+    let (x, y) = (p.x / u, p.y / u)
+    let t = k.m.faces[s.face.to_u64()]
+    let lk = k.looks[t.stuff()]
+    let print = k.m.print[t.object.to_u64()]
+    let own = soak(if print && lk.wash.y < 0.30 { lk.ink } else { lk.wash })
+    let pool = cloud2(x * 0.010, y * 0.010, 81, 4)
+    let blot = 1.0 + pool * 0.34 + 0.20 * std.f32.exp(-abs(pool - 0.13) * 60.0) - 0.14 * step(0.13, 0.16, pool)
+    let drift = cloud2(x * 0.0065, y * 0.0065, 82, 3)
+    own = own.mul(1.0 + sway(hash2(t.object, k.k.kin[k.m.parts[s.face.to_u64()].to_u64()])) * 0.07)
+    own = v3(max(own.x, 0.0) * (1.0 - drift * 0.22), max(own.y, 0.0) * (1.0 + drift * 0.06), max(own.z, 0.0) * (1.0 + drift * 0.24)).mul(lk.strong)
+    if lk.lay == Lay.Glow { return own.mul(0.86 + 0.14 * blot) }
+    let v = p.light + noise2(x * 0.06, y * 0.06, 84) * 0.012 + p.warm * 0.35
+    let half = glaze(v, 0.60, 0.02, 0.35)
+    let deep = glaze(v, 0.32, 0.02, 0.22)
+    if print { half = half * 0.4; deep = deep * 0.2 }
+    own.mul(0.72 + 0.24 * sat(half) + 0.26 * sat(deep)).add(soak(k.mood.shade).mul(half)).add(soak(k.mood.deep).mul(deep)).add(soak(k.mood.lamp).mul(p.warm * 0.9)).mul(blot)
+}
+
+/// Draws the whole sheet. `toward` points at the sun and `glow` is how far what shines lights the creature itself.
+pub fn figure(move m: Mesh, move marks: Marks, e: Eye, fine: u64, palette: Palette, stuffs: [Stuff], hand: Hand, pen: f32, toward: V3, glow: f32) -> Vec<Dot> needs { std.tasks.Tasks } {
+    let all: Vec<u32> = [i.to_u32() for i in 0..m.faces.len()]
+    let casts: Vec<u32> = [i for i in all if !marks.free[i.to_u64()] && !m.clump(m.faces[i.to_u64()])]
+    if casts.len() == 0 { casts.push(0) }
+    let rest = Mesh { verts: marks.lit.clone(), faces: m.faces.clone(), bends: [], parts: [], quiet: [], print: [], sheer: m.sheer.clone(), mist: m.mist.clone(), leafy: m.leafy.clone(), puffy: m.puffy.clone(), brick: [], skin: [], star: [], starry: false, lamp: [], house: false }
+    let tree = grow(m, all)
+    let shade = grow(rest, casts)
+    let dot = e.dot(1.0)
+    let day = Day { toward, pen, reach: dot * 240.0 * pen }
+    // One fire for every solid that shines, in proportion to its size.
+    let fires: Vec<Fire> = []
+    if glow > 0.0 {
+        let mid = Vec.filled<V3>(marks.size.len(), V3 {})
+        let much = Vec.filled<f32>(marks.size.len(), 0.0)
+        for i in 0..m.faces.len() {
+            let t = m.faces[i]
+            if palette.looks[t.stuff()].lay != Lay.Glow || stuffs[t.stuff()].name == "warp" { continue }
+            let (a, b, c) = (marks.lit[t.a.to_u64()], marks.lit[t.b.to_u64()], marks.lit[t.c.to_u64()])
+            let area = b.sub(a).cross(c.sub(a)).len()
+            let part = m.parts[i].to_u64()
+            mid[part] = mid[part].add(a.add(b).add(c).mul(area / 3.0))
+            much[part] = much[part] + area
+        }
+        for i in 0..much.len() { if much[i] > 0.0 { fires.push(Fire { at: mid[i].mul(1.0 / much[i]), reach: glow * (0.4 + 0.6 * sat(marks.size[i])), power: sat(marks.size[i] * 1.2) }) } }
+    }
+    let held = Vec.filled<bool>(m.quiet.len(), false)
+    let spots = mended(look_once(tree, .None, m, e, held), e)
+    let ways = sphere_ways(22)
+    let k = Easel { m: move m, k: move marks, e, tree, shade, looks: palette.looks.clone(), mood: palette.mood.clone(), day, hand: hand.clone(), dot, ways, fires }
+    let places = Vec.filled<Place>(spots.len(), Place {})
+    std.tasks.par_for_chunks_mut(mut places, e.w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let s = spots[b * 4 * e.w + i]
+            if s.deep >= 0.0 { run[i] = k.place(s, f(i % e.w) + 0.5, f(b * 4 + i / e.w) + 0.5) }
+        }
+    })
+    let lines = k.contours(spots, places)
+    let (w, h) = (e.w / fine, e.h / fine)
+    let out = Vec.filled<Dot>(w * h, Dot {})
+    std.tasks.par_for_chunks_mut(mut out, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let (px, py) = (i % w, b * 4 + i / w)
+            let sum = V3 {}
+            let cover: f32 = 0.0
+            for q in 0..fine * fine {
+                let at = (py * fine + q / fine) * e.w + px * fine + q % fine
+                let s = spots[at]
+                if s.deep < 0.0 { continue }
+                let p = places[at]
+                let (x, y) = (p.x / f(fine) * 2.0, p.y / f(fine) * 2.0)
+                let g = tooth(x, y)
+                let grip = 1.0 - g * 0.32
+                let d = k.washed(s, p)
+                let c = paper(k.mood, x, y, g).per(v3(std.f32.exp(-d.x * grip), std.f32.exp(-d.y * grip), std.f32.exp(-d.z * grip)))
+                if p.set == 1 { c = c.lerp(k.looks[k.m.faces[s.face.to_u64()].stuff()].ink, 0.90) } else if p.set > 1 { c = c.lerp(k.mood.cross, 0.90) }
+                if lines[at] > 0.0 { c = c.lerp(k.mood.edge, 0.95) } else if lines[at] < 0.0 { c = c.lerp(k.mood.white, 0.62) }
+                sum = sum.add(c)
+                cover += 1.0
+            }
+            let one = 1.0 / f(fine * fine)
+            run[i] = Dot { c: sum.mul(one), a: cover * one }
+        }
+    })
+    out
+}

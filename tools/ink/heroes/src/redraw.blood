@@ -1,0 +1,528 @@
+/// Redraws one painted figure: its forms in a few thin washes on paper, its lines with a pen, and its shadows hatched across the forms.
+namespace heroes
+
+/// How far the redrawing goes.
+@derive(Copy)
+pub struct Hand {
+    /// Dots for every dot of the painting. All other lengths are in dots of the painting.
+    pub k: f32 = 1.5
+    /// How light the darkest wash is, and how much stronger colors get.
+    pub lift: f32 = 0.13, pub vivid: f32 = 1.25
+    /// How much of the painting's own shading stays in the wash, and how strong the glazes over shadows are.
+    pub model: f32 = 0.0, pub glaze: f32 = 0.6
+    /// Distance between the lines of shading, how wide they get, and from which darkness on they are drawn; 0 wide draws none.
+    pub pitch: f32 = 9.0, pub wide: f32 = 0.44, pub from: f32 = 0.14
+    /// Whether the darkest places get a second set across the first.
+    pub cross: f32 = 0.0
+    pub nib: f32 = 1.35, pub faint: f32 = 0.035, pub full: f32 = 0.12
+    /// How far the brush wanders off the line.
+    pub stray: f32 = 1.6
+    /// How much the turn of the form counts for shadows, beside those of the painting.
+    pub form: f32 = 0.95
+    /// How strong the outlines are, and the lines where one thing lies before another; 0 leaves only the fine pen.
+    pub bold: f32 = 1.4
+    /// 1 leaves out the washes, for a look at the strokes alone.
+    pub bare: f32 = 0.0
+}
+
+/// What is known about a figure before it is drawn.
+pub struct Study {
+    pub s: Sheet
+    /// The color of each thing in the light, and the painting without its lines and small marks.
+    pub own: [Field; 3], pub flat: [Field; 3]
+    /// How dark each place is because it lies in shade, 0 to 1.
+    pub shade: Field
+    /// How much a place is skin, which is drawn finely and left almost bare; and how much it only glows.
+    pub skin: Field, pub glow: Field
+    /// Skin with its beard, brows and eyes and a little around it.
+    pub face: Field
+    /// Where the painting itself is kept: small bright marks, and what was asked for.
+    pub keep: Field
+    /// What burns or shines with a color of its own: fire, spells, lamps.
+    pub burn: Field
+    pub line: Field
+    /// Outlines and overlaps, drawn with a broad pen. They reach a little beyond the figure.
+    pub rim: Field
+    /// The color of the eyes, and the eyes whole.
+    pub iris: Field, pub zone: Field
+    pub run: Grain
+}
+
+const HALF: u64 = 2
+const QUARTER: u64 = 4
+
+/// Averages blocks of `n` by `n` dots.
+fn shrink(a: Field, n: u64) -> Field {
+    let out = field(a.w / n, a.h / n, 0.0)
+    let part = 1.0 / f(n * n)
+    for y in 0..out.h { for x in 0..out.w {
+        let sum: f32 = 0.0
+        for j in 0..n { for i in 0..n { sum += a.d[(y * n + j) * a.w + x * n + i] } }
+        out.d[y * out.w + x] = sum * part
+    } }
+    out
+}
+
+/// Fills in what `keep` leaves out from what is around it.
+fn heal(a: Field, keep: Field, far: f32) -> Field needs { std.tasks.Tasks } {
+    let part = field(a.w, a.h, 0.0)
+    for i in 0..a.d.len() { part.d[i] = a.d[i] * (keep.d[i] + 0.0005) }
+    let sum = blur(part, far)
+    let all = blur(keep, far)
+    let out = field(a.w, a.h, 0.0)
+    for i in 0..a.d.len() { out.d[i] = mix(sum.d[i] / (all.d[i] + 0.0005), a.d[i], keep.d[i]) }
+    out
+}
+
+/// Evens out a color where it hardly changes and keeps its edges. `up` favors what is lighter than the dot itself.
+fn even(c: [Field; 3], keep: Field, reach: f32, near: f32, tint: f32, up: f32) -> [Field; 3] needs { std.tasks.Tasks } {
+    let (w, h) = (keep.w, keep.h)
+    let r = (reach * 2.0 + 0.5).to_u64()
+    let mixed = Vec.filled<V3>(w * h, V3 {})
+    std.tasks.par_for_chunks_mut(mut mixed, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 4 * w + i
+            let x = i % w
+            let y = b * 4 + i / w
+            let o = v3(c[0].d[at], c[1].d[at], c[2].d[at])
+            let sum = V3 {}
+            let all: f32 = 0.0
+            for yy in (if y > r { y - r } else { 0 })..umin(y + r + 1, h) {
+                for xx in (if x > r { x - r } else { 0 })..umin(x + r + 1, w) {
+                    let j = yy * w + xx
+                    if keep.d[j] <= 0.001 { continue }
+                    let dx = f(xx) - f(x)
+                    let dy = f(yy) - f(y)
+                    let v = v3(c[0].d[j], c[1].d[j], c[2].d[j])
+                    let d = v.sub(o)
+                    let k = keep.d[j] * std.f32.exp(-(dx * dx + dy * dy) / (2.0 * reach * reach) - d.x * d.x / (2.0 * near * near) - (d.y * d.y + d.z * d.z) / (2.0 * tint * tint) + up * v.x)
+                    sum = sum.go(v, k)
+                    all += k
+                }
+            }
+            run[i] = if all > 0.000001 { sum.mul(1.0 / all) } else { o }
+        }
+    })
+    let (x, y, z) = (field(w, h, 0.0), field(w, h, 0.0), field(w, h, 0.0))
+    for i in 0..w * h { x.d[i] = mixed[i].x; y.d[i] = mixed[i].y; z.d[i] = mixed[i].z }
+    [x, y, z]
+}
+
+/// Looks at a painting: where its lines, its colors and its shadows are.
+pub fn study(move s: Sheet, marks: [u8], marks_w: u64, hand: Hand) -> Study needs { std.tasks.Tasks } {
+    let (w, h) = (s.w, s.h)
+    let k = hand.k
+    // Skin is pale, reddish and not too yellow; eyes and mouth lie within it.
+    let pale = field(w, h, 0.0)
+    let half_there = field(w, h, 0.0)
+    for i in 0..w * h {
+        let c = s.eye(i)
+        pale.d[i] = step(0.62, 0.72, c.x) * step(0.016, 0.034, c.y) * step(0.108, 0.088, c.z) * s.a.d[i]
+        // Light is bright and colorful; the soft edge of hair or a glass is not.
+        half_there.d[i] = if s.a.d[i] > 0.03 && s.a.d[i] < 0.90 { step(0.40, 0.55, c.x) * step(0.05, 0.09, sqrt(c.y * c.y + c.z * c.z)) } else { 0.0 }
+    }
+    let hot = field(w, h, 0.0)
+    for i in 0..w * h {
+        let c = s.eye(i)
+        hot.d[i] = step(0.70, 0.80, c.x) * step(0.095, 0.135, sqrt(c.y * c.y + c.z * c.z)) * s.a.d[i]
+    }
+    let burn = blur(hot, 2.0 * k)
+    let skin = blur(pale, 5.0 * k)
+    let glow = blur(half_there, 3.0 * k)
+    let face = blur(pale, 6.0 * k)
+    for i in 0..w * h { face.d[i] = step(0.10, 0.24, face.d[i]) }
+    for i in 0..w * h { skin.d[i] = step(0.22, 0.45, skin.d[i]); glow.d[i] = step(0.35, 0.60, glow.d[i]); burn.d[i] = step(0.18, 0.55, burn.d[i]) * (1.0 - skin.d[i]) }
+
+    // Beside the figure lies pale paper, so its outline counts as a line too.
+    let lit = field(w, h, 0.0)
+    for i in 0..w * h { lit.d[i] = mix(0.93, s.l.d[i], s.a.d[i]) }
+    let asked = field(w, h, 0.0)
+    if marks.len() > 0 {
+        for i in 0..w * h {
+            let x = umin((f(i % w) / k).to_u64(), marks_w - 1)
+            let y = umin((f(i / w) / k).to_u64(), marks.len() / marks_w - 1)
+            asked.d[i] = f(marks[y * marks_w + x].to_u64()) / 255.0
+        }
+        asked = blur(asked, 1.0 * k)
+    }
+    let nib = field(w, h, 1.0)
+    for i in 0..w * h { nib.d[i] = 1.0 - 0.42 * max(skin.d[i], asked.d[i]) }
+    let line = pen_lines(lit, grain(lit, 0.8 * k, 2.2 * k, 0.0, 1.0, 0.00002), nib, Nib { fine: hand.nib * k, faint: hand.faint, full: hand.full, uneven: 0.30 }, 41)
+    // Light has no outline, only what stands before it.
+    for i in 0..w * h { line.d[i] = line.d[i] * (1.0 - glow.d[i]) * (1.0 - burn.d[i] * step(0.36, 0.52, s.l.d[i])) }
+
+    // The face is small and is read first. Brows, lids and the line of the mouth are drawn in full. Around an iris only what is truly black is a line,
+    // or the lid would cover half of it.
+    let hard = field(w, h, 0.0)
+    for i in 0..w * h { hard.d[i] = step(0.40, 0.28, s.l.d[i]) * face.d[i] }
+    let near = blur(hard, 3.0 * k)
+    let iris = field(w, h, 0.0)
+    for i in 0..w * h {
+        let c = s.eye(i)
+        let strong = sqrt(c.y * c.y + c.z * c.z)
+        // Amber and green are yellower than skin; an orange iris is only stronger.
+        let tint = max(step(0.070, 0.095, strong) * step(1.5, 2.2, c.z / max(c.y, 0.005)), step(0.125, 0.155, strong))
+        iris.d[i] = tint * step(0.40, 0.52, c.x) * step(0.14, 0.26, near.d[i]) * face.d[i]
+    }
+    let zone = blur(iris, 3.0 * k)
+    for i in 0..w * h {
+        let here = step(0.05, 0.16, zone.d[i]) * face.d[i]
+        line.d[i] = max(line.d[i] * (1.0 - here), hard.d[i])
+        // The white of the eye and the light in it belong to it.
+        zone.d[i] = here * (1.0 - hard.d[i])
+    }
+    // The colors without the lines.
+    let there = shrink(s.a, HALF)
+    let bare = shrink(line, HALF)
+    for i in 0..bare.d.len() { bare.d[i] = there.d[i] * (1.0 - sat(bare.d[i] * 1.3)) }
+    let c = [heal(shrink(s.l, HALF), bare, 2.0 * k), heal(shrink(s.p, HALF), bare, 2.0 * k), heal(shrink(s.q, HALF), bare, 2.0 * k)]
+    let reach = 3.2 * k / f(HALF)
+    let flat = even(even(c, bare, reach, 0.055, 0.045, 0.0), bare, reach, 0.045, 0.040, 0.0)
+    // The color a thing has in the light: that of the lighter places near by that have the same tint.
+    let few = shrink(bare, 2)
+    let pooled = even([shrink(flat[0], 2), shrink(flat[1], 2), shrink(flat[2], 2)], few, 9.0 * k / f(QUARTER), 0.20, 0.028, 5.0)
+    // Soft changes from one color to another become edges, as between two washes.
+    let own = even(even(even(pooled, few, 2.4, 0.07, 0.022, 0.0), few, 2.4, 0.06, 0.018, 0.0), few, 2.4, 0.05, 0.016, 0.0)
+    let shade = field(own[0].w, own[0].h, 0.0)
+    for y in 0..shade.h { for x in 0..shade.w {
+        let i = y * shade.w + x
+        shade.d[i] = sat(1.0 - flat[0].at(f(x * 2 + 1), f(y * 2 + 1)) / max(own[0].d[i], 0.05))
+    } }
+    // Small marks that shine are lost with the lines, so they are laid on again, as a hand would with white and gold.
+    let keep = field(w, h, 0.0)
+    for y in 0..h { for x in 0..w {
+        let i = y * w + x
+        let q = 1.0 / f(HALF)
+        let more = s.l.d[i] - flat[0].at((f(x) + 0.5) * q, (f(y) + 0.5) * q)
+        keep.d[i] = max(asked.d[i] * 0.85, step(0.07, 0.17, more) * step(0.50, 0.66, s.l.d[i])) * (1.0 - skin.d[i])
+    } }
+    // Both kinds of shadow together: that of the painting, and that of the form.
+    let form = cushions(shrink(line, QUARTER), few, 24.0 * k / f(QUARTER), 1.6)
+    // A face is not a cushion: it keeps the shadows it was painted with.
+    let calm = shrink(skin, QUARTER)
+    for i in 0..shade.d.len() { shade.d[i] = sat(max(shade.d[i] * mix(1.5, 1.1, calm.d[i]), hand.form * form.d[i] * (1.0 - 0.85 * calm.d[i]))) }
+    let rim = if hand.bold > 0.0 { outline(s, line, own, face, glow, burn, hand) } else { field(w, h, 0.0) }
+    let run = grain(shrink(flat[0], 2), 0.8, 11.0 * k / f(QUARTER), 0.42, 0.91, 0.03)
+    Study { s, own, flat, shade, skin, glow, face, keep, burn, line, rim, iris, zone, run }
+}
+
+/// The broad pen: along the edge of the figure, and where a line parts two things of different color. It presses now more and now less.
+fn outline(s: Sheet, line: Field, own: [Field; 3], face: Field, glow: Field, burn: Field, hand: Hand) -> Field needs { std.tasks.Tasks } {
+    let (w, h) = (s.w, s.h)
+    let k = hand.k
+    // Only where the painting has a dark line itself. A part that was cut off has none at the cut.
+    let black = field(w, h, 0.0)
+    for i in 0..w * h { black.d[i] = line.d[i] * s.a.d[i] * step(0.50, 0.34, s.l.d[i]) * (1.0 - glow.d[i]) * (1.0 - burn.d[i]) }
+    let sign = blur(black, 2.2 * k)
+    let side = blur(s.a, 1.6 * k)
+    let bulk = blur(s.a, 4.5 * k)
+    let crowd = blur(line, 5.0 * k)
+    // How much the color changes there.
+    let part = field(own[0].w, own[0].h, 0.0)
+    for y in 2..part.h - 2 { for x in 2..part.w - 2 {
+        let i = y * part.w + x
+        let sum: f32 = 0.0
+        for q in 0..3 {
+            let weight = if q == 0 { 1.0 } else { 2.2 }
+            let gx = (own[q].d[i + 2] - own[q].d[i - 2]) * weight
+            let gy = (own[q].d[i + 2 * part.w] - own[q].d[i - 2 * part.w]) * weight
+            sum += gx * gx + gy * gy
+        }
+        part.d[i] = sqrt(sum)
+    } }
+    let differ = blur(part, 1.2)
+    let inner = field(w, h, 0.0)
+    for y in 0..h { for x in 0..w {
+        let i = y * w + x
+        let q = 1.0 / f(QUARTER)
+        inner.d[i] = black.d[i] * step(0.05, 0.13, differ.at((f(x) + 0.5) * q, (f(y) + 0.5) * q)) * (1.0 - face.d[i])
+    } }
+    let thick = blur(inner, 1.3 * k)
+    let out = field(w, h, 0.0)
+    for y in 0..h { for x in 0..w {
+        let i = y * w + x
+        let m = std.f32.clamp(side.d[i], 0.001, 0.999)
+        let there = step(0.10, 0.24, sign.d[i])
+        if there <= 0.0 && thick.d[i] <= 0.02 { continue }
+        let (u, v) = (f(x) / k, f(y) / k)
+        let press = hand.bold * max(1.0 + 0.75 * noise2(u * 0.024, v * 0.024, 57) + 0.35 * noise2(u * 0.075, v * 0.075, 58), 0.35)
+        // How far inside the edge, in dots of the painting.
+        let far = std.f32.ln(m / (1.0 - m)) / 1.702 * 1.6
+        // Little of it lies outside, or the tips of the hair would run together.
+        // Where many lines run together, as in hair, the fine pen has said it all. Seen from further off, a lock of hair is nearer to its edge than it is, and a gap between two locks is too. The pen goes lightly there.
+        let b = std.f32.clamp(bulk.d[i], 0.001, 0.999)
+        let wide = std.f32.ln(b / (1.0 - b)) / 1.702 * 4.5
+        let light = (1.0 - 0.72 * step(0.5, 2.4, if far > 0.0 { far - wide } else { wide - far })) * (1.0 - 0.6 * step(0.30, 0.46, crowd.d[i]))
+        // The light along an edge is part of the figure and stays.
+        let free = 1.0 - step(0.46, 0.60, s.l.d[i]) * s.a.d[i]
+        let beyond = min(1.0 * press, 1.7) * light
+        let within = min(2.3 * press, 5.2) * light
+        let edge = step(-beyond - 0.35, -beyond + 0.35, far) * step(within + 0.45, within - 0.45, far) * there * free
+        // An overlap lies inside the figure.
+        let least = max(0.30 / (press * light), 0.16)
+        out.d[i] = max(edge * (1.0 - glow.d[i]), step(least, least + 0.14, thick.d[i]) * step(-0.6, 0.6, far) * free)
+    } }
+    out
+}
+
+/// How far each place is turned away from a light at the upper left, 0 to 1, if everything between two lines were a cushion. The painting hardly
+/// models its dark cloth, and the pen needs a side to shade.
+fn cushions(line: Field, there: Field, soft: f32, high: f32) -> Field needs { std.tasks.Tasks } {
+    let (w, h) = (line.w, line.h)
+    let a = field(w, h, 0.0)
+    let b = field(w, h, 0.0)
+    let fall = 1.0 / (4.0 + 1.0 / (soft * soft))
+    for turn in 0..(soft * soft * 1.2).to_u64() {
+        std.tasks.par_for_chunks_mut(mut b.d, w * 16, { c, mut run =>
+            for i in 0..run.len() {
+                let at = c * 16 * w + i
+                let x = at % w
+                let y = at / w
+                if x == 0 || y == 0 || x + 1 == w || y + 1 == h || there.d[at] < 0.5 { continue }
+                run[i] = (a.d[at - 1] + a.d[at + 1] + a.d[at - w] + a.d[at + w] + 1.0 / (soft * soft)) * fall * (1.0 - sat(line.d[at] * 1.6))
+            }
+        })
+        let hold = std.mem.replace(mut a, field(1, 1, 0.0))
+        a = std.mem.replace(mut b, hold)
+    }
+    for i in 0..w * h { a.d[i] = sqrt(a.d[i]) }
+    let s = blur(a, 1.0)
+    let out = field(w, h, 0.0)
+    for y in 1..h - 1 { for x in 1..w - 1 {
+        let i = y * w + x
+        let n = v3((s.d[i - 1] - s.d[i + 1]) * 0.5 * high * soft, (s.d[i - w] - s.d[i + w]) * 0.5 * high * soft, 1.0).norm()
+        out.d[i] = sat((LIGHT.z - n.dot(LIGHT)) / LIGHT.z)
+    } }
+    blur(out, 1.2)
+}
+const LIGHT: V3 = V3 { x: -0.62, y: -0.50, z: 0.60 }
+
+/// How strongly a glaze soaks up light, from the color it leaves. This and the next three are those of ../../src/wash.blood.
+fn soak(c: V3) -> V3 { v3(-std.f32.ln(max(c.x, 0.02)), -std.f32.ln(max(c.y, 0.02)), -std.f32.ln(max(c.z, 0.02))) }
+@inline
+fn glaze(v: f32, at: f32, slope: f32, rim: f32) -> f32 {
+    let d = (at - v) / max(slope, 0.02)
+    if d <= -1.2 { return 0.0 }
+    step(-1.2, 1.2, d) * (1.0 + rim * std.f32.exp(-max(d, 0.0) * 0.28))
+}
+fn tooth(x: f32, y: f32) -> f32 { noise2(x * 0.42, y * 0.42, 301) * 0.6 + noise2(x * 0.16, y * 0.19, 302) * 0.5 }
+fn paper(x: f32, y: f32, g: f32) -> V3 {
+    let age = cloud2(x * 0.0011, y * 0.0011, 311, 3)
+    PAPER.mul(1.0 + (age * 0.012 + g * 0.022))
+}
+const PAPER: V3 = V3 { x: 0.868, y: 0.792, z: 0.655 }
+const EDGE: V3 = V3 { x: 0.0150, y: 0.0105, z: 0.0110 }
+const SHADE: V3 = V3 { x: 0.62, y: 0.54, z: 0.70 }
+const DEEP: V3 = V3 { x: 0.40, y: 0.33, z: 0.52 }
+const DUSK: V3 = V3 { x: 0.60, y: 0.57, z: 0.56 }
+const DUSK2: V3 = V3 { x: 0.38, y: 0.355, z: 0.375 }
+const CROSS: V3 = V3 { x: 0.026, y: 0.024, z: 0.082 }
+
+fn Study.own_at(t: Study, x: f32, y: f32) -> V3 { let q = 1.0 / f(QUARTER); v3(t.own[0].at(x * q, y * q), t.own[1].at(x * q, y * q), t.own[2].at(x * q, y * q)) }
+fn Study.flat_at(t: Study, x: f32, y: f32) -> V3 { let q = 1.0 / f(HALF); v3(t.flat[0].at(x * q, y * q), t.flat[1].at(x * q, y * q), t.flat[2].at(x * q, y * q)) }
+
+/// Lays the washes.
+pub fn paint(t: Study, hand: Hand) -> Vec<Dot> needs { std.tasks.Tasks } {
+    let (w, h) = (t.s.w, t.s.h)
+    let k = hand.k
+    let out = Vec.filled<Dot>(w * h, Dot {})
+    std.tasks.par_for_chunks_mut(mut out, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 4 * w + i
+            let a = t.s.a.d[at]
+            if a <= 0.0 { continue }
+            let x = f(i % w) + 0.5
+            let y = f(b * 4 + i / w) + 0.5
+            let (ux, uy) = (x / k, y / k)
+            let g = tooth(ux, uy)
+            let grip = 1.0 - g * 0.32
+            // The brush does not keep quite to the line.
+            let loose = hand.stray * k * (1.0 - 0.8 * t.skin.d[at])
+            let (bx, by) = (x + noise2(ux * 0.035, uy * 0.035, 71) * loose * 1.4, y + noise2(ux * 0.035, uy * 0.035, 72) * loose * 1.4)
+            let own = t.own_at(bx, by)
+            let flat = t.flat_at(bx, by)
+            let skin = t.skin.d[at]
+            let glow = t.glow.d[at]
+            let v = flat.x / max(own.x, 0.05)
+            let dark = t.shade.at(bx / f(QUARTER), by / f(QUARTER)) + noise2(ux * 0.09, uy * 0.09, 84) * 0.03
+            // A face keeps its eyes, which are small patches of color and not lines.
+            let e = own.lerp(flat, hand.model).lerp(t.s.eye(at), 0.85 * skin)
+            // Thin paint lets the paper through: nothing dark stays dark, and colors come out.
+            let dim = 1.0 - step(0.25, 0.75, own.x)
+            let c = light_of(v3(mix(hand.lift, 1.0, std.f32.pow(sat(e.x), 1.05)), e.y * hand.vivid * (1.0 + 0.25 * dim), e.z * hand.vivid * (1.0 + 0.25 * dim) - 0.004 + 0.005 * dim))
+            let pool = cloud2(ux * 0.022, uy * 0.022, 81, 4)
+            let blot = 1.0 + pool * 0.30 + 0.16 * std.f32.exp(-abs(pool - 0.13) * 60.0) - 0.10 * step(0.13, 0.16, pool)
+            let n = v + noise2(ux * 0.09, uy * 0.09, 84) * 0.02
+            let half = glaze(1.0 - dark, 0.76, 0.035, 0.30) * (1.0 - 0.45 * skin)
+            let deep = glaze(1.0 - dark, 0.42, 0.045, 0.22) * (1.0 - 0.5 * skin)
+            let light = 1.0 - 0.45 * step(1.10, 1.30, n)
+            // On what is dark by itself the violet of the shadows would show as a color, so there they are brown.
+            let veil = 1.0 - 0.72 * dim
+            let (tint, tint2) = (soak(SHADE.lerp(DUSK, dim)), soak(DEEP.lerp(DUSK2, dim)))
+            // Paper takes away some light itself, so the wash is that much thinner.
+            let q = soak(v3(min(c.x / PAPER.x, 1.0), min(c.y / PAPER.y, 1.0), min(c.z / PAPER.z, 1.0))).mul((0.86 + 0.16 * sat(half) + 0.20 * sat(deep)) * blot * light).add(tint.mul(half * hand.glaze * veil)).add(tint2.mul(deep * 0.8 * hand.glaze * veil))
+            let laid = paper(ux, uy, g).per(v3(std.f32.exp(-q.x * grip), std.f32.exp(-q.y * grip), std.f32.exp(-q.z * grip)))
+            // What only glows is color without paper.
+            let shine = light_of(v3(sat(flat.x * 1.02 + 0.03), flat.y * 1.1, flat.z * 1.1))
+            let eye = t.s.eye(at)
+            // An iris is two dots on the screen, so it is painted stronger than it is, and the white beside it whiter.
+            let richer = 1.0 + t.iris.d[at] * std.f32.clamp(0.185 / max(sqrt(eye.y * eye.y + eye.z * eye.z), 0.01) - 1.0, 0.0, 0.6)
+            let mark = s_light(v3(mix(eye.x * 1.04, eye.x * 0.92, t.iris.d[at]), eye.y * richer, eye.z * richer))
+            let done = laid.lerp(shine, glow).lerp(mark, max(max(t.keep.d[at], t.zone.d[at]), 0.9 * t.burn.d[at]) * (1.0 - glow))
+            run[i] = Dot { c: done.mul(a), a }
+        }
+    })
+    out
+}
+
+fn s_light(e: V3) -> V3 { light_of(v3(sat(e.x * 1.04 + 0.02), e.y * 1.05, e.z * 1.05)) }
+
+/// A line of shading before it is drawn: places a few dots apart.
+struct Trail { pts: Vec<V2> }
+
+/// Lays out lines that run evenly spaced, `turn` away from straight across the forms.
+fn lay_out(t: Study, hand: Hand, pitch: f32, turn: f32, seed: u32) -> Vec<Trail> {
+    let (w, h) = (t.s.w, t.s.h)
+    let cell: f32 = 3.0
+    let cw = (f(w) / cell).to_u64() + 1
+    let ch = (f(h) / cell).to_u64() + 1
+    // How near the closest line is, for every cell.
+    let gap = Vec.filled<f32>(cw * ch, 1.0e6)
+    let out: Vec<Trail> = []
+    let luck = dice(seed)
+    let hop: f32 = 3.0
+    let cs = cos(turn)
+    let sn = sin(turn)
+    let next: u64 = 0
+    let tries: u64 = 0
+    let most = (f(w * h) / (pitch * pitch)).to_u64() * 2
+    let wait: Vec<V2> = []
+    while tries < most {
+        let p = V2 {}
+        if next < wait.len() { p = wait[next]; next += 1 } else {
+            wait.clear()
+            next = 0
+            tries += 1
+            p = v2(luck.span(1.0, f(w) - 1.0), luck.span(1.0, f(h) - 1.0))
+        }
+        if !open_at(t, p) || near_line(gap, cw, cell, p) < pitch * 0.94 { continue }
+        let pts: Vec<V2> = []
+        for side in 0..2 {
+            let q = p
+            let d = t.across(q, cs, sn)
+            if side == 1 { d = d.mul(-1.0) }
+            let half: Vec<V2> = []
+            let long = luck.span(40.0, 130.0) * hand.k
+            let gone: f32 = 0.0
+            while gone < long {
+                let e = t.across(q, cs, sn)
+                if e.dot(d) < 0.0 { e = e.mul(-1.0) }
+                // A sharp turn is the edge of another form.
+                if e.dot(d) < 0.86 { break }
+                d = d.lerp(e, 0.5).norm()
+                q = q.add(d.mul(hop))
+                if !open_at(t, q) || near_line(gap, cw, cell, q) < pitch * 0.62 { break }
+                half.push(q)
+                gone += hop
+            }
+            if side == 0 { for j in 0..half.len() { pts.push(half[half.len() - 1 - j]) }; pts.push(p) } else { for j in half { pts.push(j) } }
+        }
+        if f(pts.len()) * hop < pitch * 0.9 { continue }
+        for j in 0..pts.len() {
+            let a = pts[j]
+            stamp(mut gap, cw, ch, cell, a, pitch)
+            if j % 2 == 0 {
+                let d = pts[umin(j + 1, pts.len() - 1)].sub(pts[if j > 0 { j - 1 } else { 0 }]).norm()
+                let far = pitch * luck.span(0.96, 1.12)
+                wait.push(v2(a.x - d.y * far, a.y + d.x * far))
+                wait.push(v2(a.x + d.y * far, a.y - d.x * far))
+            }
+        }
+        out.push(Trail { pts })
+    }
+    out
+}
+fn near_line(gap: [f32], cw: u64, cell: f32, p: V2) -> f32 { gap[(p.y / cell).to_u64() * cw + (p.x / cell).to_u64()] }
+fn stamp(mut gap: Vec<f32>, cw: u64, ch: u64, cell: f32, p: V2, r: f32) {
+    let x0 = max((p.x - r) / cell, 0.0).to_u64()
+    let y0 = max((p.y - r) / cell, 0.0).to_u64()
+    for y in y0..umin(((p.y + r) / cell).to_u64() + 1, ch) { for x in x0..umin(((p.x + r) / cell).to_u64() + 1, cw) {
+        let d = v2((f(x) + 0.5) * cell - p.x, (f(y) + 0.5) * cell - p.y).len()
+        if d < gap[y * cw + x] { gap[y * cw + x] = d }
+    } }
+}
+/// Whether a line of shading may pass here: on the figure, and not over one of its lines.
+fn open_at(t: Study, p: V2) -> bool {
+    if p.x < 1.0 || p.y < 1.0 || p.x > f(t.s.w) - 1.0 || p.y > f(t.s.h) - 1.0 { return false }
+    let i = p.y.to_u64() * t.s.w + p.x.to_u64()
+    t.s.a.d[i] > 0.9 && t.line.d[i] < 0.5 && t.glow.d[i] < 0.3 && t.burn.d[i] < 0.3
+}
+/// The way across the forms, turned a little.
+fn Study.across(t: Study, p: V2, cs: f32, sn: f32) -> V2 {
+    let i = umin((p.y / f(QUARTER)).to_u64(), t.run.x.h - 1) * t.run.x.w + umin((p.x / f(QUARTER)).to_u64(), t.run.x.w - 1)
+    let (x, y) = (0.0 - t.run.y.d[i], t.run.x.d[i])
+    v2(x * cs - y * sn, x * sn + y * cs)
+}
+
+/// The shading, as strokes that swell where it is darker. Returns the ink of each stroke with them.
+pub fn shading(t: Study, hand: Hand) -> (Drawing, Vec<V3>) {
+    let d = Drawing.new()
+    let inks: Vec<V3> = []
+    if hand.wide <= 0.0 { return (d, inks) }
+    for set in 0..if hand.cross > 0.0 { 2u64 } else { 1u64 } {
+        let pitch = hand.pitch * hand.k * if set == 0 { 1.0 } else { 1.12 }
+        let trails = lay_out(t, hand, pitch, if set == 0 { 0.18 } else { -0.80 }, 900 + set.to_u32())
+        let luck = dice(77 + set.to_u32())
+        let dabs: Vec<Dab> = []
+        for tr in trails {
+            let n = tr.pts.len()
+            let mid = tr.pts[n / 2]
+            let own = t.own_at(mid.x, mid.y)
+            // On dark cloth only black ink shows; on light things it would look like dirt.
+            let ink = light_of(v3(own.x * 0.40, own.y * 0.9, own.z * 0.9)).lerp(CROSS, if set == 0 { 0.45 } else { 0.85 }).lerp(EDGE, step(0.75, 0.50, own.x))
+            let press = luck.span(0.84, 1.16)
+            let seed = luck.seed()
+            dabs.clear()
+            for j in 0..n + 1 {
+                let wide: f32 = 0.0
+                if j < n {
+                    let p = tr.pts[j]
+                    let q = 1.0 / f(QUARTER)
+                    let i = p.y.to_u64() * t.s.w + p.x.to_u64()
+                    let dark = t.shade.at(p.x * q, p.y * q) + (1.0 - own.x) * 0.10
+                    let tone = if set == 0 { step(hand.from, 0.50, dark) } else { hand.cross * step(0.26, 0.55, dark) }
+                    tone = tone * (1.0 - 0.9 * max(t.skin.d[i], t.face.d[i]))
+                    wide = tone * hand.wide * pitch * press * (1.0 + 0.28 * noise2(f(j) * 0.12, 3.5, seed))
+                    // Strokes begin and end thin.
+                    wide = wide * mix(0.45, 1.0, step(0.0, 7.0, f(umin(j, n - 1 - j))))
+                }
+                if wide > 0.55 { let p = tr.pts[j]; dabs.push(Dab { x: p.x, y: p.y, w: wide }) } else {
+                    if dabs.len() > 3 { d.stroke(dabs, inks.len().to_u32(), 0.95, false); inks.push(ink) }
+                    dabs.clear()
+                }
+            }
+        }
+    }
+    (d, inks)
+}
+
+/// The whole drawing.
+pub fn redraw(t: Study, hand: Hand) -> Vec<Dot> needs { std.tasks.Tasks } {
+    let px = paint(t, hand)
+    if hand.bare > 0.5 { for i in 0..px.len() { let a = px[i].a; px[i] = Dot { c: PAPER.mul(a), a } } }
+    let (d, inks) = shading(t, hand)
+    ink_over(mut px, t.s.w, 1.0, d, inks)
+    let w = t.s.w
+    for i in 0..px.len() {
+        let c = t.line.d[i]
+        if px[i].a <= 0.0 || c <= 0.0 { px[i] = rimmed(px[i], t.rim.d[i]); continue }
+        let own = t.own_at(f(i % w) + 0.5, f(i / w) + 0.5)
+        // Lines within a thing are the dark of its own color; the outline is almost black.
+        let ink = EDGE.lerp(light_of(v3(own.x * 0.30, own.y * 0.9, own.z * 0.9)), 0.18 + 0.42 * t.skin.d[i])
+        px[i] = rimmed(Dot { c: px[i].c.lerp(ink.mul(px[i].a), c * 0.97), a: px[i].a }, t.rim.d[i])
+    }
+    px
+}
+
+/// A dot with the broad pen gone over it. It covers what is there and what is not.
+fn rimmed(d: Dot, rim: f32) -> Dot { Dot { c: d.c.lerp(EDGE, rim), a: d.a + (1.0 - d.a) * rim } }

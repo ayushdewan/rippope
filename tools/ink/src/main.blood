@@ -48,6 +48,10 @@
 ///     --indoor 2,3     at night, the only wide lamps that are lit, as rows of lights.tsv counted from 0; they light only what is before them
 ///     --lamplit P.tsv  at night, the palette of what the wide lamps light, which is the day's
 ///
+/// A creature that moves, see figure.blood:
+///     --figure         strokes, washes and paper belong to places on the creature, which marks.bin in the scene's folder knows. Of the other
+///                      options only --size, --fine, --pen, --open, --bold, --vary, --print, --sun and --glow count
+///
 /// For looking into a picture:
 ///     --step NAME      show one step instead: lines, outlines, wash, light, tone, patches
 ///     --ask x,y,x,y    only say what stands at these places, in dots of the picture at size 1
@@ -60,7 +64,7 @@ fn with_value() -> Vec<str> {
     ["--size", "--fine", "--soft", "--part", "--only", "--hold", "--pen", "--open", "--bold", "--stray", "--vary", "--stars", "--marks", "--earth", "--print", "--people", "--brick", "--haze", "--floor",
         "--house", "--empty", "--keep", "--sun", "--room", "--airy", "--moon", "--glow", "--shine", "--windows", "--indoor", "--lamplit", "--step", "--ask"]
 }
-fn alone() -> Vec<str> { ["--clear", "--crowd", "--no-leaves", "--night"] }
+fn alone() -> Vec<str> { ["--clear", "--crowd", "--no-leaves", "--night", "--figure"] }
 
 /// A misspelled option would only show as a picture that is not quite right, so it is refused.
 fn check(args: [str]) fails { ink.Trouble } {
@@ -124,6 +128,16 @@ pub fn main() fails { std.sys.IoError, image.Error, ink.Trouble } {
         // A line is as wide on a picture as it would be on one 2880 dots across, unless asked otherwise.
         let pen = amount(args, "--pen", 1.0) * ink.f(shot.w * fine) / 5760.0
         let hand = ink.Hand { open: amount(args, "--open", 1.0), bold: amount(args, "--bold", 1.0), stray: amount(args, "--stray", 1.0), vary: amount(args, "--vary", 0.16), crowd: args.contains("--crowd"), marks: amount(args, "--marks", 0.0) }
+
+        if args.contains("--figure") {
+            m.print = things_in(args, "--print", scene.things)
+            let px = ink.figure(m.clone(), ink.read_marks("${args[0]}/marks.bin", m)?, eye, fine, palette, scene.stuffs, hand, pen, way(args, "--sun", ink.Day {}.toward), amount(args, "--glow", 0.0))
+            let done = ink.picture(px, eye.w / fine)
+            ink.spread(mut done, 8)
+            std.sys.Fs.write(out, image.png_encode(done)?)?
+            say("$out, ${done.w} x ${done.h}, ${(std.perf.now_ns() - t0) / 1000000} ms")
+            return
+        }
 
         let only = names(args, "--only")
         let hold = names(args, "--hold")

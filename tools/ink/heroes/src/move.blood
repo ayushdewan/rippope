@@ -1,0 +1,136 @@
+/// Moves drawings that are done: every layer is bent by handles, places that go somewhere, and laid over the ones before. Lines, hatching and
+/// paper belong to the layer, so they move with the body and never change by themselves.
+namespace heroes
+
+/// A layer: a finished drawing of one part of a figure.
+pub struct Cel { pub name: str, pub w: u64, pub h: u64, pub px: Vec<u8> }
+
+/// A place of the drawing, already at the scale of the frame, and where it goes.
+@derive(Copy)
+pub struct Hold { pub p: V2, pub q: V2, pub k: f32 = 1.0 }
+
+/// Where a place goes: turned and moved as the handles near it are, and never stretched more than they ask for (rigid moving least squares,
+/// after Schaefer, McPhail and Warren).
+fn bent(v: V2, holds: [Hold]) -> V2 {
+    let all: f32 = 0.0
+    let p = V2 {}
+    let q = V2 {}
+    for h in holds {
+        let d = h.p.sub(v)
+        let r = d.dot(d) + 0.01
+        let w = h.k / (r * sqrt(r))
+        all += w
+        p = p.add(h.p.mul(w))
+        q = q.add(h.q.mul(w))
+    }
+    p = p.mul(1.0 / all)
+    q = q.mul(1.0 / all)
+    let a: f32 = 0.0
+    let b: f32 = 0.0
+    for h in holds {
+        let d = h.p.sub(v)
+        let r = d.dot(d) + 0.01
+        let w = h.k / (r * sqrt(r))
+        let x = h.p.sub(p)
+        let y = h.q.sub(q)
+        a += w * x.dot(y)
+        b += w * (x.x * y.y - x.y * y.x)
+    }
+    let n = sqrt(a * a + b * b)
+    let d = v.sub(p)
+    if n < 0.0000001 { return q.add(d) }
+    a = a / n
+    b = b / n
+    v2(q.x + d.x * a - d.y * b, q.y + d.x * b + d.y * a)
+}
+
+const MESH: u64 = 12
+
+/// Lays a layer over the frame. `scale` is how many dots of the frame one of the layer covers, `solid` how much of it is seen.
+pub fn lay_over(mut px: Vec<Dot>, w: u64, cel: Cel, scale: f32, holds: [Hold], solid: f32, light: [f32]) needs { std.tasks.Tasks } {
+    let h = px.len() / w
+    let mw = cel.w / MESH + 2
+    let mh = cel.h / MESH + 2
+    let at = Vec.filled<V2>(mw * mh, V2 {})
+    std.tasks.par_for_chunks_mut(mut at, mw, { b, mut run =>
+        for i in 0..run.len() { let v = v2(f(i * MESH) * scale, f(b * MESH) * scale); run[i] = if holds.len() == 0 { v } else { bent(v, holds) } }
+    })
+    // Only cells with something in them.
+    let used: Vec<u32> = []
+    for y in 0..mh - 1 { for x in 0..mw - 1 { if any_ink(cel, x * MESH, y * MESH) { used.push((y * mw + x).to_u32()) } } }
+    std.tasks.par_for_chunks_mut(mut px, w * 32, { b, mut run =>
+        let top = b * 32
+        let rows = run.len() / w
+        for u in used {
+            let i = u.to_u64()
+            let (x, y) = (f(i % mw * MESH), f(i / mw * MESH))
+            let m = f(MESH)
+            let (a, c, d, e) = (at[i], at[i + 1], at[i + mw], at[i + mw + 1])
+            fill(mut run, w, top, rows, cel, solid, light, a, c, d, v2(x, y), v2(x + m, y), v2(x, y + m))
+            fill(mut run, w, top, rows, cel, solid, light, c, e, d, v2(x + m, y), v2(x + m, y + m), v2(x, y + m))
+        }
+    })
+}
+fn any_ink(c: Cel, x0: u64, y0: u64) -> bool {
+    for y in y0..umin(y0 + MESH + 1, c.h) { for x in x0..umin(x0 + MESH + 1, c.w) { if c.px[(y * c.w + x) * 4 + 3] > 0 { return true } } }
+    false
+}
+/// Fills one triangle of the frame from the layer. A dot on the edge of two triangles belongs to one of them only.
+fn fill(mut run: [Dot], w: u64, top: u64, rows: u64, cel: Cel, solid: f32, light: [f32], a: V2, b: V2, c: V2, ta: V2, tb: V2, tc: V2) {
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    // A triangle that has turned over lies behind another.
+    if area <= 0.00001 { return }
+    let y0 = max(min(a.y, min(b.y, c.y)) - 0.5, f(top)).to_u64()
+    let y1 = min(max(a.y, max(b.y, c.y)) + 0.5, f(top + rows) - 1.0)
+    let x0 = max(min(a.x, min(b.x, c.x)) - 0.5, 0.0).to_u64()
+    let x1 = min(max(a.x, max(b.x, c.x)) + 0.5, f(w) - 1.0)
+    if y1 < f(top) || x1 < 0.0 { return }
+    let inv = 1.0 / area
+    for y in umax(y0, top)..y1.to_u64() + 1 { for x in x0..x1.to_u64() + 1 {
+        let p = v2(f(x) + 0.5, f(y) + 0.5)
+        let u = side(b, c, p)
+        let v = side(c, a, p)
+        let s = side(a, b, p)
+        if !(inside(u, b, c) && inside(v, c, a) && inside(s, a, b)) { continue }
+        let (i, j, k) = (u * inv, v * inv, s * inv)
+        let got = look_up(cel, ta.x * i + tb.x * j + tc.x * k, ta.y * i + tb.y * j + tc.y * k, light)
+        if got.a <= 0.0 { continue }
+        let at = (y - top) * w + x
+        let under = run[at]
+        let cover = got.a * solid
+        run[at] = Dot { c: got.c.mul(solid).go(under.c, 1.0 - cover), a: cover + under.a * (1.0 - cover) }
+    } }
+}
+@inline fn side(a: V2, b: V2, p: V2) -> f32 { (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
+@inline fn inside(d: f32, a: V2, b: V2) -> bool { d > 0.0 || (d == 0.0 && (b.y > a.y || (b.y == a.y && b.x < a.x))) }
+/// The layer between its dots.
+fn look_up(c: Cel, x: f32, y: f32, light: [f32]) -> Dot {
+    let px = x - 0.5
+    let py = y - 0.5
+    let bx = std.f32.floor(px)
+    let by = std.f32.floor(py)
+    let sum = Dot {}
+    for q in 0..4 {
+        let ix = bx + f(q % 2)
+        let iy = by + f(q / 2)
+        if ix < 0.0 || iy < 0.0 || ix >= f(c.w) || iy >= f(c.h) { continue }
+        let i = (iy.to_u64() * c.w + ix.to_u64()) * 4
+        let a = f(c.px[i + 3].to_u64()) / 255.0 * (1.0 - abs(px - ix)) * (1.0 - abs(py - iy))
+        if a <= 0.0 { continue }
+        sum.c = sum.c.go(v3(light[c.px[i].to_u64()], light[c.px[i + 1].to_u64()], light[c.px[i + 2].to_u64()]), a)
+        sum.a = sum.a + a
+    }
+    sum
+}
+
+/// Makes a frame `n` times smaller.
+pub fn smaller(px: [Dot], w: u64, n: u64) -> Vec<Dot> {
+    let out: Vec<Dot> = []
+    let part = 1.0 / f(n * n)
+    for y in 0..px.len() / w / n { for x in 0..w / n {
+        let d = Dot {}
+        for j in 0..n { for i in 0..n { let q = px[(y * n + j) * w + x * n + i]; d.c = d.c.go(q.c, part); d.a = d.a + q.a * part } }
+        out.push(d)
+    } }
+    out
+}

@@ -1,0 +1,138 @@
+/// Pictures as plain numbers: blurring, looking things up, and colors as the eye orders them.
+namespace heroes
+
+/// One number for every dot of a picture.
+pub struct Field { pub w: u64, pub h: u64, pub d: Vec<f32> }
+
+pub fn field(w: u64, h: u64, v: f32) -> Field { Field { w, h, d: Vec.filled<f32>(w * h, v) } }
+
+/// The number at a place between dots, whose middles lie at halves.
+pub fn Field.at(a: Field, x: f32, y: f32) -> f32 {
+    let px = min(max(x - 0.5, 0.0), f(a.w - 1) - 0.001)
+    let py = min(max(y - 0.5, 0.0), f(a.h - 1) - 0.001)
+    let ix = px.to_u64()
+    let iy = py.to_u64()
+    let fx = px - f(ix)
+    let fy = py - f(iy)
+    let i = iy * a.w + ix
+    mix(mix(a.d[i], a.d[i + 1], fx), mix(a.d[i + a.w], a.d[i + a.w + 1], fx), fy)
+}
+
+fn bell(sigma: f32) -> Vec<f32> {
+    let r = (sigma * 2.6 + 1.0).to_u64()
+    let out: Vec<f32> = []
+    let sum: f32 = 0.0
+    for i in 0..2 * r + 1 { let d = f(i) - f(r); let v = std.f32.exp(-d * d / (2.0 * sigma * sigma)); out.push(v); sum += v }
+    [v / sum for v in out]
+}
+
+/// Softens a field.
+pub fn blur(a: Field, sigma: f32) -> Field needs { std.tasks.Tasks } {
+    if sigma < 0.2 { return Field { w: a.w, h: a.h, d: a.d.clone() } }
+    let k = bell(sigma)
+    let r = k.len() / 2
+    let (w, h) = (a.w, a.h)
+    let side = field(w, h, 0.0)
+    std.tasks.par_for_chunks_mut(mut side.d, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let row = (b * 4 + i / w) * w
+            let x = i % w
+            let s: f32 = 0.0
+            for q in 0..k.len() { let at = if x + q < r { 0 } else { umin(x + q - r, w - 1) }; s += a.d[row + at] * k[q] }
+            run[i] = s
+        }
+    })
+    let out = field(w, h, 0.0)
+    std.tasks.par_for_chunks_mut(mut out.d, w * 4, { b, mut run =>
+        for y in 0..run.len() / w {
+            for q in 0..k.len() {
+                let yy = b * 4 + y + q
+                let at = (if yy < r { 0 } else { umin(yy - r, h - 1) }) * w
+                let v = k[q]
+                for x in 0..w { run[y * w + x] = run[y * w + x] + side.d[at + x] * v }
+            }
+        }
+    })
+    out
+}
+
+/// Linear light to a color as the eye orders it: x how light it is, y from green to red, z from blue to yellow (Oklab, by Björn Ottosson).
+pub fn eye_of(c: V3) -> V3 {
+    let l = cbrt(0.4122214708 * c.x + 0.5363325363 * c.y + 0.0514459929 * c.z)
+    let m = cbrt(0.2119034982 * c.x + 0.6806995451 * c.y + 0.1073969566 * c.z)
+    let s = cbrt(0.0883024619 * c.x + 0.2817188376 * c.y + 0.6299787005 * c.z)
+    v3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+}
+/// And back, kept within what a screen can show.
+pub fn light_of(e: V3) -> V3 {
+    let l = e.x + 0.3963377774 * e.y + 0.2158037573 * e.z
+    let m = e.x - 0.1055613458 * e.y - 0.0638541728 * e.z
+    let s = e.x - 0.0894841775 * e.y - 1.2914855480 * e.z
+    let (l3, m3, s3) = (l * l * l, m * m * m, s * s * s)
+    v3(sat(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3), sat(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3), sat(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3))
+}
+fn cbrt(x: f32) -> f32 { if x <= 0.0 { 0.0 } else { std.f32.pow(x, 0.33333333) } }
+
+/// A picture taken apart: how solid every dot is, and its color in three fields. Where nothing is, the color of what is near.
+pub struct Sheet { pub w: u64, pub h: u64, pub a: Field, pub l: Field, pub p: Field, pub q: Field }
+
+pub fn Sheet.eye(s: Sheet, i: u64) -> V3 { v3(s.l.d[i], s.p.d[i], s.q.d[i]) }
+
+/// Reads raw RGBA of `iw` by `ih` dots, `k` times as large.
+pub fn open_sheet(raw: [u8], iw: u64, ih: u64, k: f32) -> Sheet needs { std.tasks.Tasks } {
+    let light = Vec.filled<f32>(256, 0.0)
+    for i in 0..256 { light[i] = from_screen(f(i) / 255.0) }
+    let small: Vec<Field> = []
+    for c in 0..4 { small.push(field(iw, ih, 0.0)) }
+    for i in 0..iw * ih {
+        let a = f(raw[i * 4 + 3].to_u64()) / 255.0
+        small[3].d[i] = a
+        let e = eye_of(v3(light[raw[i * 4].to_u64()], light[raw[i * 4 + 1].to_u64()], light[raw[i * 4 + 2].to_u64()]))
+        small[0].d[i] = e.x * a
+        small[1].d[i] = e.y * a
+        small[2].d[i] = e.z * a
+    }
+    // What lies just outside takes on the color of the edge, so nothing dark or white creeps in.
+    let near = blur(small[3], 3.0)
+    for c in 0..3 {
+        let soft = blur(small[c], 3.0)
+        for i in 0..iw * ih {
+            let a = small[3].d[i]
+            let out = if near.d[i] > 0.002 { soft.d[i] / near.d[i] } else { 0.0 }
+            small[c].d[i] = small[c].d[i] + out * (1.0 - a)
+        }
+    }
+    let w = (f(iw) * k).to_u64()
+    let h = (f(ih) * k).to_u64()
+    let grown: Vec<Field> = []
+    for c in 0..4 { grown.push(enlarge(small[c], w, h, k)) }
+    let q = grown.pop() ?? field(1, 1, 0.0)
+    let z = grown.pop() ?? field(1, 1, 0.0)
+    let y = grown.pop() ?? field(1, 1, 0.0)
+    let x = grown.pop() ?? field(1, 1, 0.0)
+    Sheet { w, h, a: q, l: x, p: y, q: z }
+}
+/// A cubic look between dots, so that lines stay round when they grow.
+fn enlarge(a: Field, w: u64, h: u64, k: f32) -> Field needs { std.tasks.Tasks } {
+    let out = field(w, h, 0.0)
+    std.tasks.par_for_chunks_mut(mut out.d, w * 8, { b, mut run =>
+        for n in 0..run.len() {
+            let px = (f(n % w) + 0.5) / k - 0.5
+            let py = (f(b * 8 + n / w) + 0.5) / k - 0.5
+            let bx = std.f32.floor(px)
+            let by = std.f32.floor(py)
+            let sum: f32 = 0.0
+            for j in 0..4 {
+                let wy = cubic(py - (by + f(j) - 1.0))
+                let yy = min(max(by + f(j) - 1.0, 0.0), f(a.h - 1)).to_u64() * a.w
+                for i in 0..4 { sum += wy * cubic(px - (bx + f(i) - 1.0)) * a.d[yy + min(max(bx + f(i) - 1.0, 0.0), f(a.w - 1)).to_u64()] }
+            }
+            run[n] = sum
+        }
+    })
+    out
+}
+fn cubic(d: f32) -> f32 {
+    let x = abs(d)
+    if x < 1.0 { 1.5 * x * x * x - 2.5 * x * x + 1.0 } else if x < 2.0 { -0.5 * x * x * x + 2.5 * x * x - 4.0 * x + 2.0 } else { 0.0 }
+}

@@ -1,0 +1,94 @@
+/// Draws a painted figure again, and moves such drawings. tools/ink/heroes/draw.py writes the files it reads and runs it.
+///
+///     heroes ink IN.rgba WIDTH HEIGHT OUT.rgba [--NAME NUMBER ...]   raw RGBA in and out; the names are those of `Hand` in redraw.blood
+///         --detail MASK.raw   one byte for every dot: where it is not 0, small marks are kept as they are painted
+///     heroes move FRAMES.txt                                         see `move` below
+namespace heroes.main
+
+fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+fn number(s: str) -> f32 { std.num.parse_f32(s) ?? 0.0 }
+fn whole(s: str) -> u64 { number(s).to_u64() }
+fn option(args: [str], name: str, usual: f32) -> f32 {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return number(args[i + 1]) } }
+    usual
+}
+
+fn ink(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    let raw = std.sys.Fs.read(args[1])?
+    let o = heroes.Hand {}
+    let hand = heroes.Hand {
+        k: option(args, "--k", o.k), lift: option(args, "--lift", o.lift), vivid: option(args, "--vivid", o.vivid), model: option(args, "--model", o.model), glaze: option(args, "--glaze", o.glaze),
+        pitch: option(args, "--pitch", o.pitch), wide: option(args, "--wide", o.wide), from: option(args, "--from", o.from), cross: option(args, "--cross", o.cross),
+        nib: option(args, "--nib", o.nib), faint: option(args, "--faint", o.faint), full: option(args, "--full", o.full), stray: option(args, "--stray", o.stray), form: option(args, "--form", o.form), bold: option(args, "--bold", o.bold), bare: option(args, "--bare", o.bare),
+    }
+    let marks: Vec<u8> = []
+    for i in 0..args.len() { if args[i] == "--detail" { marks = std.sys.Fs.read(args[i + 1])? } }
+    let t = heroes.study(heroes.open_sheet(raw, whole(args[2]), whole(args[3]), hand.k), marks, whole(args[2]), hand)
+    let px = heroes.redraw(t, hand)
+    std.sys.Fs.write(args[4], heroes.bytes(px, t.s.w))?
+    say("${args[4]}, ${t.s.w} x ${t.s.h}, ${(std.perf.now_ns() - t0) / 1000000} ms")
+}
+
+/// The file has one thing on every line, its words apart by single spaces:
+///
+///     size W H                              dots of a frame while it is made; what is written is 2 and 4 times smaller
+///     cel NAME FILE W H                     a layer, raw RGBA
+///     frame FILE                            begins a frame, to be written as FILE_2.rgba and FILE_1.rgba
+///     lay NAME SCALE SOLID [px py qx qy k ...]  lays a layer over the frame, bent by handles from p to q (p at the scale of the frame)
+///     stroke R G B STRONG [x y w ...]       a stroke of the pen, colors 0 to 1 in light
+fn move_(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let t0 = std.perf.now_ns()
+    let light: Vec<f32> = []
+    for i in 0..256 { light.push(heroes.from_screen(heroes.f(i) / 255.0)) }
+    let cels: Vec<heroes.Cel> = []
+    let (w, h): (u64, u64) = (0, 0)
+    let px: Vec<heroes.Dot> = []
+    let file = ""
+    let done: u64 = 0
+    let text = std.sys.Fs.read_text(args[1])?
+    for line in text.lines() {
+        let r = line.split(" ")
+        match r[0] {
+            "size" => { w = whole(r[1]); h = whole(r[2]) }
+            "cel" => cels.push(heroes.Cel { name: r[1].clone(), w: whole(r[3]), h: whole(r[4]), px: std.sys.Fs.read(r[2])? })
+            "frame" => {
+                if file.len() > 0 { keep(file, px, w)? }
+                file = r[1].clone()
+                px = Vec.filled<heroes.Dot>(w * h, heroes.Dot {})
+                done += 1
+            }
+            "lay" => {
+                let holds: Vec<heroes.Hold> = []
+                for i in 0..(r.len() - 4) / 5 {
+                    let at = 4 + i * 5
+                    holds.push(heroes.Hold { p: heroes.v2(number(r[at]), number(r[at + 1])), q: heroes.v2(number(r[at + 2]), number(r[at + 3])), k: number(r[at + 4]) })
+                }
+                for c in cels { if c.name == r[1] { heroes.lay_over(mut px, w, c, number(r[2]), holds, number(r[3]), light) } }
+            }
+            "stroke" => {
+                let dabs: Vec<heroes.Dab> = []
+                for i in 0..(r.len() - 5) / 3 { let at = 5 + i * 3; dabs.push(heroes.Dab { x: number(r[at]), y: number(r[at + 1]), w: number(r[at + 2]) }) }
+                let d = heroes.Drawing.new()
+                d.stroke(dabs, 0, number(r[4]), true)
+                heroes.ink_over(mut px, w, 1.0, d, [heroes.v3(number(r[1]), number(r[2]), number(r[3]))])
+            }
+            _ => {}
+        }
+    }
+    if file.len() > 0 { keep(file, px, w)? }
+    say("$done frames, ${(std.perf.now_ns() - t0) / 1000000} ms")
+}
+fn keep(file: str, px: [heroes.Dot], w: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let half = heroes.smaller(px, w, 2)
+    let quarter = heroes.smaller(half, w / 2, 2)
+    std.sys.Fs.write("${file}_2.rgba", heroes.bytes(half, w / 2))?
+    std.sys.Fs.write("${file}_1.rgba", heroes.bytes(quarter, w / 4))?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() > 4 && args[0] == "ink" { ink(args)? } else if args.len() > 1 && args[0] == "move" { move_(args)? } else { say("usage: heroes ink IN.rgba W H OUT.rgba [--NAME NUMBER ...] | heroes move FRAMES.txt") }
+    }
+}

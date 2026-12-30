@@ -1,0 +1,123 @@
+/// Finds the pen lines of a painted figure: the dark lines it already has, made even in strength and drawn with a hand that presses unevenly.
+namespace heroes
+
+/// Which way the forms run at every dot, and how sure that is, 0..1.
+pub struct Grain { pub x: Field, pub y: Field, pub sure: Field }
+
+/// The run of the forms of `l`: along its edges, evened out over `reach` dots. Where nothing decides it, it leans to (`lx`, `ly`) by `lean`.
+pub fn grain(l: Field, fine: f32, reach: f32, lx: f32, ly: f32, lean: f32) -> Grain needs { std.tasks.Tasks } {
+    let s = blur(l, fine)
+    let (w, h) = (l.w, l.h)
+    let xx = field(w, h, 0.0)
+    let xy = field(w, h, 0.0)
+    let yy = field(w, h, 0.0)
+    for y in 1..h - 1 { for x in 1..w - 1 {
+        let i = y * w + x
+        let gx = (s.d[i + 1] - s.d[i - 1]) * 2.0 + s.d[i + 1 - w] - s.d[i - 1 - w] + s.d[i + 1 + w] - s.d[i - 1 + w]
+        let gy = (s.d[i + w] - s.d[i - w]) * 2.0 + s.d[i + w - 1] - s.d[i - w - 1] + s.d[i + w + 1] - s.d[i - w + 1]
+        xx.d[i] = gx * gx
+        xy.d[i] = gx * gy
+        yy.d[i] = gy * gy
+    } }
+    let a = blur(xx, reach)
+    let b = blur(xy, reach)
+    let c = blur(yy, reach)
+    let out = Grain { x: field(w, h, 0.0), y: field(w, h, 0.0), sure: field(w, h, 0.0) }
+    for i in 0..w * h {
+        // The lean counts as an edge that runs that way.
+        let e = a.d[i] + lean * ly * ly
+        let g = b.d[i] - lean * lx * ly
+        let q = c.d[i] + lean * lx * lx
+        let half = (e - q) * 0.5
+        let r = sqrt(half * half + g * g)
+        let top = (e + q) * 0.5 + r
+        // Across the forms, then turned to run along them.
+        let vx = if e > q { half + r } else { g }
+        let vy = if e > q { g } else { r - half }
+        let n = v2(-vy, vx).norm()
+        out.x.d[i] = n.x
+        out.y.d[i] = n.y
+        out.sure.d[i] = if top > 0.0000001 { 2.0 * r / (e + q) } else { 0.0 }
+    }
+    out
+}
+
+/// How a line is found and drawn; lengths are in dots.
+@derive(Copy)
+pub struct Nib {
+    /// Half the width of the lines looked for.
+    pub fine: f32
+    /// How much darker than its surroundings a line must be to be drawn at all, and to be drawn in full.
+    pub faint: f32, pub full: f32
+    /// How unevenly the hand presses.
+    pub uneven: f32
+}
+
+/// How much of every dot is covered by a line.
+pub fn pen_lines(l: Field, g: Grain, nib: Field, n: Nib, seed: u32) -> Field needs { std.tasks.Tasks } {
+    let (w, h) = (l.w, l.h)
+    // First across every line: how much darker it is than what is beside it.
+    let across = field(w, h, 0.0)
+    std.tasks.par_for_chunks_mut(mut across.d, w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * w + i
+            let x = f(i % w) + 0.5
+            let y = f(b * 8 + i / w) + 0.5
+            let (nx, ny) = (0.0 - g.y.d[at], g.x.d[at])
+            let s1 = n.fine * nib.d[at]
+            let s2 = s1 * 2.0
+            let r = (s2 * 2.4).to_u64() + 1
+            let near: f32 = 0.0
+            let wide: f32 = 0.0
+            let k1: f32 = 0.0
+            let k2: f32 = 0.0
+            for q in 0..2 * r + 1 {
+                let t = f(q) - f(r)
+                let v = l.at(x + nx * t, y + ny * t)
+                let a = std.f32.exp(-t * t / (2.0 * s1 * s1))
+                let c = std.f32.exp(-t * t / (2.0 * s2 * s2))
+                near += v * a
+                wide += v * c
+                k1 += a
+                k2 += c
+            }
+            near = near / k1
+            wide = wide / k2
+            run[i] = (wide - near) / (wide + 0.05)
+        }
+    })
+    // Then along it, so that it runs on through weak places.
+    let out = field(w, h, 0.0)
+    std.tasks.par_for_chunks_mut(mut out.d, w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * w + i
+            let x = f(i % w) + 0.5
+            let y = f(b * 8 + i / w) + 0.5
+            let s = n.fine * nib.d[at] * 2.2
+            let sum = across.d[at]
+            let k: f32 = 1.0
+            for side in 0..2 {
+                let (px, py) = (x, y)
+                let (dx, dy) = if side == 0 { (g.x.d[at], g.y.d[at]) } else { (0.0 - g.x.d[at], 0.0 - g.y.d[at]) }
+                for q in 1..(s * 2.2).to_u64() + 1 {
+                    px += dx
+                    py += dy
+                    if px < 1.0 || py < 1.0 || px > f(w) - 1.0 || py > f(h) - 1.0 { break }
+                    let j = py.to_u64() * w + px.to_u64()
+                    let v = std.f32.exp(-f(q * q) / (2.0 * s * s))
+                    sum += across.at(px, py) * v
+                    k += v
+                    let (ex, ey) = (g.x.d[j], g.y.d[j])
+                    let turn = ex * dx + ey * dy
+                    if abs(turn) < 0.5 { break }
+                    dx = if turn < 0.0 { 0.0 - ex } else { ex }
+                    dy = if turn < 0.0 { 0.0 - ey } else { ey }
+                }
+            }
+            let u = n.fine
+            let press = 1.0 + n.uneven * (noise2(x / (u * 26.0), y / (u * 26.0), seed) + 0.5 * noise2(x / (u * 9.0), y / (u * 9.0), seed + 1))
+            run[i] = step(n.faint * press, n.full * press, sum / k)
+        }
+    })
+    out
+}

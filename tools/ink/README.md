@@ -71,6 +71,40 @@ day and by night, or lines show twice while one picture fades into the other.
 4. Draw it, look at it at full size, and only then change colors, in a `<scene>_day.tsv` and `<scene>_night.tsv` of its own.
 5. Run both checks.
 
+## Creatures that move
+
+The enemies of the fights are machines that have woken up. Each has a file in `foes`, a function of its pose, and needs no Blender:
+
+    uv run --with numpy --with pillow tools/ink/foes/draw.py loom                      # the standing picture
+    uv run --with numpy --with pillow tools/ink/foes/draw.py loom --clip idle strike   # every frame of these clips
+    uv run --with numpy --with pillow tools/ink/foes/draw.py loom --look               # in the hall beside a hero, to judge it
+
+They are drawn with `ink --figure`, see `src/figure.blood`. The city finds its lines on the sheet, which would crawl from frame to frame. Here
+every stroke, wash and grain of paper belongs to a place on the creature as it stands at rest, and `foes/kit.py` writes these places to
+`marks.bin`. What does not move is the same in every frame, to the dot, and a wheel takes its strokes round with it.
+
+`foes/HOWTO.md` says how to make one, and `foes/BESTIARY.md` plans those that are still missing. `foes/foes.tsv` says who lives in which machine;
+after a change run `python3 tools/foe_table.py tools/ink/foes/foes.tsv` and build the app again.
+
+## Heroes
+
+The four heroes are paper puppets: each painting in `resources/sprites/src` is cut into layers, every layer is inked once, and the frames bend
+and move the layers, so no line crawls. `heroes/HOWTO.md` explains it.
+
+    uv run --with pillow --with numpy tools/ink/heroes/draw.py perry --out build/ink/heroes/out
+
+## The hall
+
+The hall of the fights, its flames and the chests:
+
+    uv run --with pillow --with numpy --with "shapely>=2.1" tools/ink/stage/draw.py --out build/ink/stage
+
+## The finished pictures
+
+`final` holds the city by day and by night, `battle` the hall, the heroes and the enemies. The game shows them with
+
+    RIPPOPE_ART=$PWD/tools/ink/final:$PWD/tools/ink/battle ./build/rippope
+
 ## Where it comes from
 
 The way of drawing, and part of the code, comes from [gothic-world](https://github.com/kevintngo/gothic-world) by Kevin Ngo, under the MIT license
