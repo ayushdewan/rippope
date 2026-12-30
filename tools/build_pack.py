@@ -3,6 +3,7 @@
 
 usage: tools/build_pack.py                         build from what is here
        tools/build_pack.py --assemble-cf           merge tools/packs/codeforces/curated/curated_*.json, then build
+       tools/build_pack.py --assemble-gcj          merge what tools/packs/codejam says about its problems, then build
        tools/build_pack.py --check examples.json   also compare the reference solutions with {task: [[input, output]]}
        tools/build_pack.py --fetch cses            first get the task index from the site again
        tools/build_pack.py --fetch codeforces      first get the official ratings, solver counts and tags again
@@ -14,10 +15,16 @@ A pack is a folder with:
   written.json  problems with a statement of their own, and tests written by hand
   trials.py     made inputs and the reference solutions that answer them, and which checker judges a problem
   tests.json    more hidden tests by problem, each an input and its answer
-  ratings.tsv   estimated ratings and tags, where the site has none (cses, by way of tools/reorganize_redhook.py)
+  ratings.tsv   estimated ratings, where the site has none (codejam, used by --assemble-gcj) and tags with them (cses, by way
+                of tools/reorganize_redhook.py)
   official.tsv  the site's own ratings and tags (codeforces, used by --assemble-cf)
   statements.json  the full statements (codeforces, from tools/fetch_statements.py, used by --assemble-cf)
-  checkers.tsv  which checker judges a problem (codeforces, used by --assemble-cf)
+  checkers.tsv  which checker judges a problem (codeforces and codejam, used when they are assembled)
+  problems.json every problem of the site with its statement, limits, samples and solve counts (codejam, used by --assemble-gcj)
+  tags.tsv      tags, a line about each problem and how it can be judged (codejam, used by --assemble-gcj)
+
+--assemble-cf and --assemble-gcj write pack.json, index.tsv, briefs.tsv and written.json of their pack, with the chapters from
+tools/packs/london_districts.json. Not every Code Jam problem becomes a room: see `left_out`.
 """
 import html
 import importlib.util
@@ -28,13 +35,17 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from codejam_answers import SAMPLES, answer  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKS = ROOT / "tools" / "packs"
 OUT = ROOT / "pkg" / "content" / "packs_data.blood"
 TRIALS_OUT = ROOT / "pkg" / "content" / "trials_data.blood"
 
-PACK_ORDER = ["redhook", "cses", "codeforces"]
+PACK_ORDER = ["redhook", "cses", "codeforces", "codejam"]
 ROOMS_PER_FLOOR = 8
+FLOORS_PER_BUILDING = 3
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
 
 
@@ -153,11 +164,11 @@ def cf_band_for(chapter_id, median_rating):
     return "CF 2000+"
 
 
-def floor_slices(total):
-    """Exact mirror of campaign.build_floors for one chapter."""
+def floor_slices(total, most=None):
+    """Shares `total` problems out among floors of about eight, or among `most` floors as campaign.build_floors does."""
     if total == 0:
         return []
-    levels = (total + ROOMS_PER_FLOOR - 1) // ROOMS_PER_FLOOR
+    levels = min((total + ROOMS_PER_FLOOR - 1) // ROOMS_PER_FLOOR, most or total)
     slices = []
     first = 0
     for depth in range(levels):
@@ -351,6 +362,116 @@ def assemble_codeforces(max_tests=2):
     (cf_dir / "index.tsv").write_text("\n".join(index_lines) + "\n")
     (cf_dir / "briefs.tsv").write_text("\n".join(brief_lines) + "\n")
     (cf_dir / "written.json").write_text(json.dumps(written, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+# Problems with tests that would not be fair here, whatever else is known about them.
+GCJ_NO_ROOM = {
+    "2013r1a-C": "a share of guesses at numbers that the input does not tell has to be right",
+    "2013r1b-C": "it needs a dictionary of 3 MB that is not in the input",
+    "2014r1a-C": "a share of guesses has to be right, which needs more cases than a short test holds",
+    "2021qr-E": "a share of guesses has to be right, at a megabyte a case",
+}
+
+# Problems of practice rounds that are word for word an earlier one, and which one. They would be solved twice.
+GCJ_REPEATS = {
+    "2018pr-B": "2016r1c-A", "2018pr-C": "2017r1b-A", "2018pr-D": "2017qr-C", "ks2015_pr-A": "ks2013_pr-A", "ks2015_pr-B": "ks2013_pr-B",
+    "ks2015_pr-C": "ks2013_pr-C", "ks2019_pr-B": "ks2018h-B", "ks2019_pr-C": "ks2018c-C",
+}
+
+
+def left_out(pid, problem, judge, checker, trials):
+    """Why a Code Jam problem is no room, or nothing if it is one."""
+    if problem["interactive"] or judge == "interactive":
+        return "interactive"
+    if judge == "picture":
+        return "needs a picture"
+    if pid in GCJ_NO_ROOM:
+        return "no fair short test"
+    if pid in GCJ_REPEATS:
+        return "a repeat"
+    if checker == "none":
+        return "no checker"
+    if not problem["samples"] and not trials:
+        return "no test"
+    return None
+
+
+def assemble_codejam():
+    """Merges what tools/packs/codejam says about the problems of the Code Jam archive, easiest first, into one chapter."""
+    folder = PACKS / "codejam"
+    districts = json.loads((PACKS / "london_districts.json").read_text())["districts"]
+    d = next(d for d in districts if d["pack"] == "codejam")
+    problems = json.loads((folder / "problems.json").read_text())
+    trials = json.loads((folder / "tests.json").read_text())
+    tags, ratings, checkers = (table(folder / f"{name}.tsv") for name in ("tags", "ratings", "checkers"))
+    for name, rows in (("tags.tsv", tags), ("ratings.tsv", ratings)):
+        missing = [pid for pid in problems if pid not in rows]
+        if missing:
+            sys.exit(f"{name} says nothing about {len(missing)} problems: {', '.join(missing[:12])}")
+
+    rooms, reasons = [], {}
+    for pid, p in problems.items():
+        topics, _, brief, judge = tags[pid][:4]
+        # Only the stored answer is right for a problem that checkers.tsv does not name.
+        checker = checkers[pid][0] if pid in checkers else ""
+        why = left_out(pid, p, judge, checker, trials.get(pid))
+        if why:
+            reasons.setdefault(why, []).append(pid)
+            continue
+        samples = [[given, answer(pid, given)] for given, _ in p["samples"]] if pid in SAMPLES else p["samples"]
+        rooms.append({
+            "id": pid,
+            "year": p["year"],
+            "title": clean_inline(p["title"], 120),
+            "rating": int(ratings[pid][0]),
+            "tags": topics.split(","),
+            # The site's limits are for a whole file of cases, up to eight minutes of them in the early years. A test here is a
+            # small part of one, so its limit is the site's own up to the longest that any pack has. One page says "TBD".
+            "ms": max(1000, min(15000, p["time_ms"] or 15000)),
+            "mb": max(64, min(1024, p["mem_mb"])),
+            "brief": clean_inline(brief, 150),
+            "checker": checker,
+            "story": p["story"],
+            "input": p["input"],
+            "output": p["output"],
+            "limits": p["limits"],
+            "samples": len(samples),
+            "tests": samples,
+        })
+    rooms.sort(key=lambda r: (r["rating"], r["year"], r["id"]))
+
+    alone = sum(not trials.get(r["id"]) for r in rooms)
+    print(f"codejam merge: {len(problems)} problems, {len(rooms)} of them rooms, {alone} of these with nothing but samples")
+    for why, ids in sorted(reasons.items(), key=lambda r: -len(r[1])):
+        print(f"  left out, {why}: {len(ids)}")
+    for first, count in floor_slices(len(rooms), FLOORS_PER_BUILDING):
+        floor = rooms[first : first + count]
+        stratum = f"GCJ {floor[0]['rating']}–{floor[-1]['rating']}"
+        for r in floor:
+            r["stratum"] = stratum
+        print(f"  {stratum}: {count} problems")
+
+    index = [f"0\t{r['id']}\t{r['ms']}\t{r['mb']}\t{r['title']}" for r in rooms]
+    kept = ("rating", "tags", "stratum", "checker", "story", "input", "output", "limits", "samples", "tests")
+    written = {r["id"]: tidy({k: r[k] for k in kept}) for r in rooms}
+    pack_json = {
+        "id": "gcj",
+        "name": "GCJ",
+        "site": "Code Jam archive",
+        "address": "https://zibada.guru/gcj/{round}/problems/#{index}",
+        "chapters": [{
+            "title": d["topic"],
+            "realm": d["title"],
+            "hue": d["hue"],
+            "foes": d["foes"],
+            "after_chapter": d["after"],
+            "lore": d["lore"],
+        }],
+    }
+    (folder / "pack.json").write_text(json.dumps(pack_json, ensure_ascii=False, indent=2) + "\n")
+    (folder / "index.tsv").write_text("\n".join(["# chapter\tid\ttime limit ms\tmemory limit MB\ttitle", *index]) + "\n")
+    (folder / "briefs.tsv").write_text("".join(f"{r['id']}\t{r['brief']}\n" for r in rooms))
+    (folder / "written.json").write_text(json.dumps(written, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def build(folder, examples):
@@ -556,6 +677,9 @@ def main():
             i += 2
         elif args[i] == "--assemble-cf":
             assemble_codeforces()
+            i += 1
+        elif args[i] == "--assemble-gcj":
+            assemble_codejam()
             i += 1
         elif args[i] == "--check":
             examples = json.loads(pathlib.Path(args[i + 1]).read_text())

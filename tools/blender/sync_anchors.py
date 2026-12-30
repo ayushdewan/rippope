@@ -39,7 +39,7 @@ def replace_arms(text, function, field_values):
 def main():
     doc = json.loads((ROOT / "resources/3d/london_anchors.json").read_text())
     by_chapter = {d["chapter"]: d for d in doc["districts"]}
-    assert sorted(by_chapter) == sorted(lc.DISTRICTS) == list(range(13))
+    assert sorted(by_chapter) == sorted(lc.MAP_DISTRICTS) == list(range(14))
     uv = lambda key: {ci: {"u": f"{d[key][0]:.5f}", "v": f"{d[key][1]:.5f}"} for ci, d in by_chapter.items()}
     out = {}
 
@@ -54,12 +54,12 @@ def main():
     out[path] = text
 
     path = ROOT / "app/rippope/map/scene3d.blood"
-    spots = {ci: {"x": f"{d.x * SPOT_SCALE:.2f}", "y": f"{d.y * SPOT_SCALE:.2f}"} for ci, d in lc.DISTRICTS.items()}
+    spots = {ci: {"x": f"{d.x * SPOT_SCALE:.2f}", "y": f"{d.y * SPOT_SCALE:.2f}"} for ci, d in lc.MAP_DISTRICTS.items()}
     out[path] = replace_arms(path.read_text(), "district_spot", spots)
 
     path = ROOT / "tools/packs/london_districts.json"
     text = path.read_text()
-    for ci, d in lc.DISTRICTS.items():
+    for ci, d in lc.MAP_DISTRICTS.items():
         text, n = re.subn(rf'("chapter": {ci},.*?"x": )[-0-9.]+(,\s*"y": )[-0-9.]+', rf"\g<1>{d.x}\g<2>{d.y}", text, count=1, flags=re.S)
         assert n == 1, f"chapter {ci} in {path.name}"
     json.loads(text)

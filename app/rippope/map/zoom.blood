@@ -211,6 +211,7 @@ fn State.go(mut s: State, lens: MapLens) {
 fn State.look_closer(mut s: State, close: bool) {
     s.close = close
     s.roam = .None
+    s.roll = .None
 }
 
 /// Everything of the camera that moves on its own, taken once per draw so that all layers agree.
@@ -221,6 +222,8 @@ struct Shot {
     /// Position in the building's floors of the one in the top bay, on its way.
     scroll: f32,
     lift: f32,
+    /// How far the open list is rolled up.
+    roll: f32,
     /// 0 when a trip to another lens sets off, 1 when it is over.
     arrived: f32,
 }
@@ -254,6 +257,7 @@ fn take_shot(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, presen
         cutaway: at_house.sees(house, .Cutaway, w, h),
         scroll: v.spring("house_scroll", window_start(c, s.view_floor).to_f32(), travel()),
         lift: v.spring("cutaway_lift_z", slot.to_f32(), travel()),
+        roll: rolling(mut v, s, c, w, h),
         arrived: std.num.clamp(1.0 - (s.trip.to_f32() - trip), 0.0, 1.0),
     }
     shot.come_closer(s, c, 1.0 - presence, w, h)

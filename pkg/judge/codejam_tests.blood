@@ -1,0 +1,273 @@
+namespace judge
+
+/// `sample` with another answer to one case.
+priv fn with_answer(sample: str, number: u64, answer: str) -> str {
+    let parts = sample.split("Case #")
+    parts[number] = "${number}: ${answer}\n"
+    std.text.join(parts, "Case #")
+}
+
+/// The sample is right, and so it is with any of `good` in it. It is wrong with any of `bad`, with a case or a heading
+/// missing, and with a word too many.
+priv fn judges(checker: Checker, input: str, sample: str, good: Vec<(u64, str)>, bad: Vec<(u64, str)>) -> bool {
+    if !check_answer(checker, input, sample, sample) {
+        return false
+    }
+    for (number, answer) in good {
+        if !check_answer(checker, input, sample, with_answer(sample, number, answer)) {
+            return false
+        }
+    }
+    for (number, answer) in bad {
+        if check_answer(checker, input, sample, with_answer(sample, number, answer)) {
+            return false
+        }
+    }
+    let parts = sample.split("Case #")
+    let count = parts.len()
+    let _ = parts.pop() ?? ""
+    let short = std.text.join(parts, "Case #")
+    for wrong in ["", short, sample.replace("Case #1:", "Case #2:"), sample.replace("Case #1:", ""), "${sample} x", "${sample}\nCase #${count}: 1"] {
+        if check_answer(checker, input, sample, wrong) {
+            return false
+        }
+    }
+    true
+}
+
+test "divisors, sums and areas are worked out again" {
+    assert judges(.GcjTriangle, "3\n1 1 1\n1 2 64\n10 10 1", "Case #1: 0 0 0 1 1 1\nCase #2: IMPOSSIBLE\nCase #3: 1 1 2 3 5 8",
+        [(1, "1 1 0 1 1 0")],
+        [(1, "0 0 0 1 0 1"), (1, "0 0 0 1 2 0"), (1, "IMPOSSIBLE"), (2, "0 0 1 2 1 1")])
+    // The last ones divide by one, leave a rest, and divide by the coin itself.
+    assert judges(.GcjCoinJam, "1\n6 3", "Case #1:\n100011 5 13 147 31 43 1121 73 77 629\n111111 21 26 105 1302 217 1032 513 13286 10101\n111001 3 88 5 1938 7 208 3 20 11",
+        [(1, "111111 21 26 105 1302 217 1032 513 13286 10101\n100011 5 13 147 31 43 1121 73 77 629\n111001 3 88 5 1938 7 208 3 20 11")],
+        [(1, "100011 5 13 147 31 43 1121 73 77 629\n100011 5 13 147 31 43 1121 73 77 629\n111001 3 88 5 1938 7 208 3 20 11"), (1, "100011 5 13 147 31 43 1121 73 77 1\n111111 21 26 105 1302 217 1032 513 13286 10101\n111001 3 88 5 1938 7 208 3 20 11"), (1, "100011 5 13 147 31 43 1121 73 77 628\n111111 21 26 105 1302 217 1032 513 13286 10101\n111001 3 88 5 1938 7 208 3 20 11"), (1, "100011 5 13 147 31 43 1121 73 77 100011\n111111 21 26 105 1302 217 1032 513 13286 10101\n111001 3 88 5 1938 7 208 3 20 11")])
+    assert judges(.GcjNoFours, "3\n4\n940\n4444", "Case #1: 2 2\nCase #2: 852 88\nCase #3: 667 3777",
+        [(1, "1 3"), (3, "1111 3333")],
+        [(1, "4 0"), (1, "1 2"), (1, "-1 5"), (2, "400 540")])
+    assert judges(.GcjPascalWalk, "3\n1\n4\n19", "Case #1:\n1 1\nCase #2:\n1 1\n2 1\n2 2\n3 3\nCase #3:\n1 1\n2 2\n3 2\n4 3\n5 3\n5 2\n4 1\n3 1",
+        [(2, "\n1 1\n2 1\n3 2")],
+        [(2, "\n1 1\n2 1\n2 2"), (2, "\n2 1\n1 1\n2 2\n3 3"), (2, "\n1 1\n2 1\n1 1\n2 1"), (2, "\n1 1\n3 2\n3 1")])
+    assert judges(.GcjSquary, "4\n2 1\n-2 6\n2 1\n-10 10\n1 1\n0\n3 1\n2 -2 2", "Case #1: 3\nCase #2: IMPOSSIBLE\nCase #3: -1000000000000000000\nCase #4: 2",
+        [(3, "5")],
+        [(1, "4"), (2, "1"), (3, "1 2"), (3, "1000000000000000001")])
+    assert judges(.GcjPartition, "3\n3 1 2\n3 1 1\n3 1 3", "Case #1: POSSIBLE\n1\n2\nCase #2: POSSIBLE\n2\n1 2\nCase #3: IMPOSSIBLE",
+        [(2, "POSSIBLE\n1\n3")],
+        [(2, "POSSIBLE\n1\n2"), (2, "POSSIBLE\n2\n3 3"), (2, "POSSIBLE\n2\n1"), (3, "POSSIBLE\n1\n1")])
+    assert judges(.GcjPrinting, "3\n300000 200000 300000 500000\n300000 200000 500000 300000\n300000 500000 300000 200000\n1000000 1000000 0 0\n0 1000000 1000000 1000000\n999999 999999 999999 999999\n768763 148041 178147 984173\n699508 515362 534729 714381\n949704 625054 946212 951187", "Case #1: 300000 200000 300000 200000\nCase #2: IMPOSSIBLE\nCase #3: 400001 100002 100003 399994",
+        [(3, "400000 100000 100000 400000")],
+        [(3, "400000 100000 100000 399999"), (3, "700000 0 0 300000"), (1, "250000 250000 250000 250000"), (2, "0 0 0 1000000")])
+    assert judges(.GcjNews, "5\n2 2\n1 2\n2 1\n2 1\n1 2\n4 3\n1 2\n2 3\n3 1\n3 4\n1 2\n2 3\n3 1\n2 1\n3 3\n1 3\n2 3\n1 2", "Case #1: 1 1\nCase #2: IMPOSSIBLE\nCase #3: -1 -1 -1\nCase #4: 4 -4 -4 8\nCase #5: -1 1 1",
+        [(1, "4 4"), (5, "1 -1 -1")],
+        [(1, "5 5"), (5, "1 1 1"), (5, "0 0 0"), (2, "1")])
+}
+
+test "lists and orders follow the statement" {
+    assert judges(.GcjKittens, "2\n4 1\n2\n4\n8 3\n1 1 4\n3 7 7", "Case #1: 3\n1 2 1 3\nCase #2: 3\n1 2 3 1 1 3 2 3",
+        [(1, "3\n2 1 2 3")],
+        [(1, "3\n1 1 2 3"), (1, "2\n1 2 1 2"), (1, "4\n1 2 3 4"), (1, "3\n1 2 1 4")])
+    assert judges(.GcjFractiles, "5\n2 3 2\n1 1 1\n2 1 1\n2 1 2\n3 2 3", "Case #1: 2\nCase #2: 1\nCase #3: IMPOSSIBLE\nCase #4: 1 2\nCase #5: 2 6",
+        [(1, "3")],
+        [(1, "1"), (1, "2 3 4"), (1, "9"), (3, "1"), (4, "1 1")])
+    assert judges(.GcjEvacuation, "4\n2\n2 2\n3\n3 2 2\n3\n1 1 2\n3\n2 3 1", "Case #1: AB BA\nCase #2: AA BC C BA\nCase #3: C C AB\nCase #4: BA BB CA",
+        [(1, "AB AB")],
+        [(1, "AA BB"), (1, "AB"), (1, "AB BA A"), (3, "A C AB")])
+    assert judges(.GcjOutfits, "4\n1 1 1 10\n1 2 3 2\n1 1 3 2\n1 2 3 1", "Case #1: 1\n1 1 1\nCase #2: 4\n1 1 2\n1 2 3\n1 2 1\n1 1 1\nCase #3: 2\n1 1 2\n1 1 1\nCase #4: 2\n1 1 3\n1 2 1",
+        [(3, "2\n1 1 3\n1 1 1")],
+        [(3, "3\n1 1 1\n1 1 2\n1 1 3"), (3, "2\n1 1 1\n1 1 1"), (3, "1\n1 1 1"), (4, "2\n1 1 3\n1 1 2")])
+    assert judges(.GcjTwoParents, "4\n3\n360 480\n420 540\n600 660\n3\n0 1440\n1 3\n2 4\n5\n99 150\n1 100\n100 301\n2 5\n150 250\n2\n0 720\n720 1440", "Case #1: CJC\nCase #2: IMPOSSIBLE\nCase #3: JCCJJ\nCase #4: CC",
+        [(1, "JCJ")],
+        [(1, "CCJ"), (1, "CJ"), (1, "CXC"), (1, "IMPOSSIBLE"), (2, "CJC")])
+    assert judges(.GcjLatinSquare, "2\n3 6\n2 3", "Case #1: POSSIBLE\n2 1 3\n3 2 1\n1 3 2\nCase #2: IMPOSSIBLE",
+        [(1, "POSSIBLE\n2 3 1\n1 2 3\n3 1 2")],
+        [(1, "POSSIBLE\n1 2 3\n3 1 2\n2 3 1"), (1, "POSSIBLE\n2 2 2\n2 2 2\n2 2 2"), (1, "POSSIBLE\n2 1 3\n3 2 1"), (2, "POSSIBLE\n1 2\n2 1")])
+    assert judges(.GcjRanks, "3\n2 2\n3 2\n2 3", "Case #1: 1\n2 1\nCase #2: 2\n3 2\n2 1\nCase #3: 2\n2 3\n2 2",
+        [(2, "2\n1 2\n2 3"), (2, "2\n2 2\n1 5")],
+        [(2, "2\n2 2\n1 4\n1 1"), (2, "2\n1 1\n1 1"), (2, "3\n3 2\n2 1\n1 1"), (1, "1\n4 1")])
+    assert judges(.GcjReversort, "5\n4 6\n2 1\n7 12\n7 2\n2 1000", "Case #1: 4 2 1 3\nCase #2: 1 2\nCase #3: 7 6 5 4 3 2 1\nCase #4: IMPOSSIBLE\nCase #5: IMPOSSIBLE",
+        [(1, "1 3 4 2"), (1, "4 3 2 1")],
+        [(1, "1 2 3 4"), (1, "4 2 1 1"), (1, "4 2 1"), (4, "2 1")])
+    assert judges(.GcjBuildings, "3\n4 1 3 1\n4 4 4 3\n5 3 3 2", "Case #1: 4 1 3 2\nCase #2: IMPOSSIBLE\nCase #3: 2 1 5 5 3",
+        [(1, "4 2 3 1")],
+        [(1, "4 3 2 1"), (1, "5 1 3 2"), (1, "4 1 3"), (2, "4 4 4 4")])
+    // The same from below. Then a soldier twice, a turret too few, and one that is too far away.
+    assert judges(.GcjTurrets, "4\n2 2 1\n#S\nT.\n2 6 4\n.T\n.T\n.T\nS#\nS#\nS#\n5 5 4\n.....\nSS#.T\nSS#TT\nSS#.T\n.....\n3 3 8\nS.#\n.#.\n#.T", "Case #1: 1\n1 1\nCase #2: 3\n3 3\n1 1\n2 2\nCase #3: 3\n1 2\n2 1\n6 3\nCase #4: 0",
+        [(3, "3\n5 2\n6 4\n2 3")],
+        [(3, "3\n1 2\n2 1\n1 3"), (3, "2\n1 2\n2 1"), (3, "3\n3 3\n1 2\n2 1"), (1, "0")])
+    assert judges(.GcjJelly, "4\n2\n-3 0\n-1 0\n3 0\n-2 -1\n-2 1\n1\n0 0\n1 1\n2 2\n3\n10 0\n-10 0\n0 0\n0 5\n-1 0\n5 0\n0 -5\n2\n3 4\n3 4\n5 7\n3 4\n5 7", "Case #1: POSSIBLE\n2 2\n1 3\nCase #2: IMPOSSIBLE\nCase #3: POSSIBLE\n3 2\n2 4\n1 3\nCase #4: POSSIBLE\n1 2\n2 3",
+        [(1, "POSSIBLE\n1 2\n2 3")],
+        [(1, "POSSIBLE\n1 2\n2 1"), (1, "POSSIBLE\n1 2\n1 3"), (3, "POSSIBLE\n1 3\n2 4\n3 2"), (2, "POSSIBLE\n1 2")])
+}
+
+test "words follow the statement" {
+    assert judges(.GcjPasswords, "7\n1\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n1\nX\n1\nQQ\n5\nXYZ GCJ OMG LMAO JK\n3\nAB YZ NM\n6\nC PYTHON GO PERL RUBY JS\n2\nSUBDERMATOGLYPHIC UNCOPYRIGHTABLES", "Case #1: QWERTYUIOPASDFGHJKLZXCVBNM\nCase #2: IMPOSSIBLE\nCase #3: ABCDEFGHIJKLMNOPQRSTUVWXYZ\nCase #4: ABCDEFGHIKLMNOPQRSTUVWXYJZ\nCase #5: ZYXWVUTSRQPOMNLKJIHGFEDCBA\nCase #6: IMPOSSIBLE\nCase #7: THEQUICKBROWNFXJMPSVLAZYDG",
+        [(3, "ZYXWVUTSRQPOMNLKJIHGFEDCBA")],
+        [(5, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), (3, "AACDEFGHIJKLMNOPQRSTUVWXYZ"), (2, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), (1, "QWERTY")])
+    assert judges(.GcjUnicorns, "4\n6 2 0 2 0 2 0\n3 1 0 2 0 0 0\n6 2 0 1 1 2 0\n4 0 0 2 0 0 2", "Case #1: RYBRBY\nCase #2: IMPOSSIBLE\nCase #3: YBRGRB\nCase #4: YVYV",
+        [(1, "RYBRYB")],
+        [(1, "RRYYBB"), (1, "RYRYRY"), (1, "RYB"), (2, "RYY"), (3, "YBRGBR")])
+    assert judges(.GcjNewWord, "5\n4 1\nA\nB\nC\nD\n4 2\nWW\nAA\nSS\nDD\n4 2\nAA\nAB\nBA\nBB\n3 4\nCAKE\nTORN\nSHOW\n5 7\nHELPIAM\nTRAPPED\nINSIDEA\nCODEJAM\nFACTORY", "Case #1: -\nCase #2: WA\nCase #3: -\nCase #4: CORN\nCase #5: HOLIDAY",
+        [(2, "AW")],
+        [(2, "WW"), (2, "WX"), (2, "W"), (2, "-"), (1, "A")])
+    assert judges(.GcjRobots, "3\n1\nRS\n3\nR\nP\nS\n7\nRS\nRS\nRS\nRS\nRS\nRS\nRS", "Case #1: RSRSRSP\nCase #2: IMPOSSIBLE\nCase #3: P",
+        [(1, "P")],
+        [(1, "RP"), (1, "RS"), (1, "IMPOSSIBLE"), (2, "R")])
+    assert judges(.GcjPatterns, "2\n2\nA*C*E\n*B*DE\n2\nA*\n*B*C", "Case #1: ABCDE\nCase #2: ABC",
+        [(1, "ACBDE"), (1, "ABXCYDE"), (2, "AXBYC")],
+        [(1, "ABDE"), (1, "ABCDEF"), (1, "ABC*DE"), (2, "BAC")])
+    assert judges(.GcjPatterns, "2\n5\n*CONUTS\n*COCONUTS\n*OCONUTS\n*CONUTS\n*S\n2\n*XZ\n*XYZ", "Case #1: COCONUTS\nCase #2: *",
+        [(1, "XCOCONUTS")],
+        [(1, "CONUTS"), (2, "XYZ")])
+    assert judges(.GcjHackedExam, "4\n1 3\nFFT 3\n1 3\nFFT 2\n2 6\nFFTTTF 2\nFTFTFT 4\n2 2\nFF 1\nTT 1", "Case #1: FFT 3/1\nCase #2: FFT 2/1\nCase #3: FTFFFT 4/1\nCase #4: TF 1/1",
+        [(4, "FT 1/1"), (4, "FF 1/1")],
+        [(1, "FFF 3/1"), (1, "FFT 6/2"), (1, "FF 3/1"), (4, "FT 2/1")])
+    assert judges(.GcjTowers, "6\n5\nCODE JAM MIC EEL ZZZZZ\n6\nCODE JAM MIC EEL ZZZZZ EEK\n2\nOY YO\n2\nHASH CODE\n6\nA AA BB A BA BB\n2\nCAT TAX", "Case #1: ZZZZZJAMMICCODEEEL\nCase #2: IMPOSSIBLE\nCase #3: IMPOSSIBLE\nCase #4: IMPOSSIBLE\nCase #5: BBBBBAAAAA\nCase #6: IMPOSSIBLE",
+        [(1, "JAMMICCODEEELZZZZZ")],
+        [(1, "CODEEELJAMMICZZZZZ"), (1, "JAMMICCODEEEL"), (1, "JAMMICCODEEELZZZZZZ"), (3, "OYYO")])
+    assert judges(.GcjGameSort, "3\n3\nCO DEJ AM\n3\nCODE JA M\n2\nABABABAB AAA", "Case #1: POSSIBLE\nCO DEJ MA\nCase #2: POSSIBLE\nCODE JA M\nCase #3: IMPOSSIBLE",
+        [(1, "POSSIBLE\nCO EDJ MA")],
+        [(1, "POSSIBLE\nCO DEJ AM"), (1, "POSSIBLE\nCO DEX MA"), (1, "POSSIBLE\nCO DEJ"), (3, "POSSIBLE\nAAAABBBB AAA")])
+    assert judges(.GcjGameSplit, "3\n3 CODEJAM\n2 ABABABABAAAA\n3 AABBCDEEFGHIJJKLMNOPQRRSTUVWXYZZ", "Case #1: POSSIBLE\nC O DEJAM\nCase #2: POSSIBLE\nABABABABA AAA\nCase #3: IMPOSSIBLE",
+        [(2, "POSSIBLE\nABABABAB AAAA")],
+        [(1, "POSSIBLE\nCO DEJ AM"), (2, "POSSIBLE\nA BABABABAAAA"), (2, "POSSIBLE\nABABABAB AAA"), (3, "POSSIBLE\nA ABB CDEEFGHIJJKLMNOPQRRSTUVWXYZZ")])
+    assert judges(.GcjStableWall, "4\n4 6\nZOAAMM\nZOAOMM\nZOOOOM\nZZZZOM\n4 4\nXXOO\nXFFO\nXFXO\nXXXO\n5 3\nXXX\nXPX\nXXX\nXJX\nXXX\n3 10\nAAABBCCDDE\nAABBCCDDEE\nAABBCCDDEE", "Case #1: ZOAM\nCase #2: -1\nCase #3: -1\nCase #4: EDCBA",
+        [(1, "ZOMA")],
+        [(1, "OZAM"), (1, "ZOA"), (1, "ZOAMB"), (1, "ZOAMM"), (2, "XFO")])
+    assert judges(.GcjAnagram, "2\nstart\njjj", "Case #1: tarts\nCase #2: IMPOSSIBLE",
+        [(1, "trtsa")],
+        [(1, "trats"), (1, "tarta"), (1, "tart"), (2, "jjj")])
+    assert judges(.GcjPassword, "2\n7\n1234567\n10\n1111234567", "Case #1: 1234567aA&\nCase #2: 1111234567@Rc",
+        [(1, "1234567Bb#")],
+        [(1, "1234567aaa"), (1, "1234567aA&x"), (1, "aA&1234567"), (1, "1234567aA!"), (2, "1111234567")])
+    assert judges(.GcjCompromise, "4\nXYZZY ZZYZX\nY Z\nYYXXYZ ZYYXXY\nXZXZXZ YZ", "Case #1: ZZY\nCase #2: Z\nCase #3: ZYYXXYZ\nCase #4: ZYZX",
+        [(1, "XZZYX"), (2, "Y"), (3, "YYXXY")],
+        [(1, "XYZZY"), (2, "X"), (2, "YZX"), (3, "YYXX")])
+    assert judges(.GcjMascots, "4\n3\n2 1 1\n3 3 2\n6\n3 1 4 1 2 3\n5 3 5 2 4 5\n20\n2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 1 1\n3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 20 2\n19\n2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 1 1\n3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 19 3", "Case #1: IMPOSSIBLE\nCase #2: TSHIRT\nCase #3: HCJKSHCJKSHCJKSHCJKS\nCase #4: CODEJAMROCKSTHEMOST",
+        [(2, "HCJKMH")],
+        [(2, "TTTTTT"), (2, "XSHIRT"), (2, "TSHIR"), (1, "ACD")])
+}
+
+test "walks and ways are followed step by step" {
+    assert judges(.GcjPogo, "2\n3 4\n-3 4", "Case #1: ENWSEN\nCase #2: ENSWN",
+        [(1, "WNSEN")],
+        [(1, "ENSWN"), (1, "WNSE"), (1, "WNSEX")])
+    // The second one arrives too, but not in the fewest jumps.
+    assert judges(.GcjPogo, "1\n200 0", "Case #1: EEEEWEEEEEEEEEEEEEEE",
+        [(1, "EWWEEEEEEEEEEEEEEEEE")],
+        [(1, "EEEEEEEEEEEEEEWEEEEEEEW"), (1, "EEEEEEEEEEEEEEEEEEEE")])
+    assert judges(.GcjSlides, "3\n5 4\n2 1\n4 20", "Case #1: POSSIBLE\n01001\n00110\n00001\n00101\n00000\nCase #2: POSSIBLE\n01\n00\nCase #3: IMPOSSIBLE",
+        [(1, "POSSIBLE\n01111\n00001\n00001\n00001\n00000")],
+        [(1, "POSSIBLE\n01110\n00001\n00001\n00001\n00000"), (2, "POSSIBLE\n01\n10"), (2, "POSSIBLE\n01"), (3, "POSSIBLE\n0111\n0011\n0001\n0000")])
+    assert judges(.GcjGridEscape, "2\n2 3 2\n1 1 0", "Case #1: POSSIBLE\nSES\nSNW\nCase #2: IMPOSSIBLE",
+        [(1, "POSSIBLE\nNEW\nWEW")],
+        [(1, "POSSIBLE\nNEW\nEWW"), (1, "POSSIBLE\nNEW\nWE"), (1, "NEW\nWEW"), (2, "POSSIBLE\nN")])
+    assert judges(.GcjOwnWay, "2\n2\nSE\n5\nEESSSESE", "Case #1: ES\nCase #2: SEEESSES",
+        [(2, "SSEEEESS")],
+        [(1, "SE"), (1, "EE"), (2, "SSSSEEEE"), (2, "SSEEEES")])
+    assert judges(.GcjPylons, "2\n2 2\n2 5", "Case #1: IMPOSSIBLE\nCase #2: POSSIBLE\n2 3\n1 1\n2 4\n1 2\n2 5\n1 3\n2 1\n1 5\n2 2\n1 4",
+        [(2, "POSSIBLE\n2 3\n1 5\n2 2\n1 4\n2 1\n1 3\n2 5\n1 1\n2 4\n1 2")],
+        [(2, "POSSIBLE\n2 3\n1 5\n2 2\n1 4\n2 1\n1 3\n2 5\n1 1\n2 3\n1 5"), (2, "POSSIBLE\n2 3\n1 2\n2 4\n1 1\n2 5\n1 3\n2 1\n1 5\n2 2\n1 4"), (2, "POSSIBLE\n2 3\n1 5"), (1, "POSSIBLE\n1 1\n1 2\n2 1\n2 2")])
+    assert judges(.GcjUpdate, "3\n4 4\n-1 -3 -2\n1 2\n1 3\n2 4\n3 4\n4 4\n-1 -1 -1\n1 4\n1 2\n1 3\n2 3\n3 2\n-2 -1\n2 3\n1 3", "Case #1: 5 10 1 5\nCase #2: 2020 2020 2020 2020\nCase #3: 1000000 1000000",
+        [(2, "7 7 7 1"), (3, "1 2")],
+        [(2, "1 2 2 2"), (3, "0 1"), (3, "1 1000001"), (3, "1"), (1, "5 3 1 5")])
+    assert judges(.GcjSpiral, "4\n5 4\n5 3\n5 12\n3 1", "Case #1: 2\n2 17\n18 25\nCase #2: IMPOSSIBLE\nCase #3: 2\n11 22\n22 25\nCase #4: IMPOSSIBLE",
+        [(1, "2\n1 16\n17 24"), (3, "1\n6 19")],
+        [(1, "1\n2 17"), (1, "2\n17 24\n1 16"), (1, "1\n1 21"), (2, "0"), (1, "3\n2 17\n18 25")])
+    assert judges(.GcjTour, "3\n1 1\n*\n2 2\n**\n*#\n3 4\n****\n*#*#\n****", "Case #1: SENW\nCase #2: SSSENNEENWWW\nCase #3: ESSSSEEENNNWWNEEEEESWWSSSEESWWWWWWWNNNNN",
+        [(1, "ESWN")],
+        [(1, "SENE"), (1, "SEN"), (1, "SNSN"), (2, "SENWSENWSENW")])
+    assert judges(.GcjScale, "2\n4\n3 1 2 4\n4\n1 2 3 4", "Case #1: LRRL\nCase #2: LRLR",
+        [(1, "RLLR")],
+        [(1, "LRLR"), (1, "LLRR"), (1, "LRR"), (1, "LRRX")])
+}
+
+test "grids hold what the statement asks for" {
+    assert judges(.GcjMines, "5\n5 5 23\n3 1 1\n2 2 1\n4 7 3\n10 10 82", "Case #1:\nImpossible\nCase #2:\nc\n.\n*\nCase #3:\nImpossible\nCase #4:\n......*\n.c....*\n.......\n..*....\nCase #5:\n**********\n**********\n**********\n****....**\n***.....**\n***.c...**\n***....***\n**********\n**********\n**********",
+        [(2, "\n*\n.\nc")],
+        [(2, "\nc\n*\n."), (2, "\n.\n.\n*"), (2, "\nc\n.\n."), (3, "\nc*\n.."), (2, "\nImpossible")])
+    assert judges(.GcjWordSearch, "4\n50 1\n50 0\n50 3\n50 8", "Case #1:\nO\n/\nI\nCase #2:\nIO\nCase #3:\nIIIOOO\n/I/O/O\nIIIOOO\nCase #4:\nOOOOO\nO///O\nO/I/O\nO///O\nOOOOO",
+        [(1, "\nI/O")],
+        [(1, "\nIO"), (1, "\nI/O\nI/O"), (1, "\nI/O\nI/"), (2, "\nI/O")])
+    assert judges(.GcjFashionShow, "3\n2 0\n1 1\no 1 1\n3 4\n+ 2 3\n+ 2 1\nx 3 1\n+ 2 2", "Case #1: 4 3\no 2 2\n+ 2 1\nx 1 1\nCase #2: 2 0\nCase #3: 6 2\no 2 3\nx 1 2",
+        [(1, "4 3\no 1 1\n+ 1 2\nx 2 2")],
+        [(1, "4 3\no 1 1\nx 1 2\n+ 2 2"), (1, "3 2\no 1 1\n+ 1 2"), (1, "4 2\no 1 1\n+ 1 2"), (2, "2 1\n+ 1 1")])
+    assert judges(.GcjCake, "3\n3 3\nG??\n?C?\n??J\n3 4\nCODE\n????\n?JAM\n2 2\nCA\nKE", "Case #1:\nGGJ\nCCJ\nCCJ\nCase #2:\nCODE\nCOAE\nJJAM\nCase #3:\nCA\nKE",
+        [(1, "\nGGG\nCCC\nJJJ")],
+        [(1, "\nGGG\nCCJ\nJJJ"), (1, "\nCCC\nCCC\nJJJ"), (1, "\nGGG\nCCC"), (3, "\nCA\nKK")])
+    assert judges(.GcjHedges, "4\n1 1\n1 4 3 2\n1 3\n1 8 2 7 3 4 5 6\n2 2\n8 1 4 5 2 3 7 6\n1 1\n1 3 2 4", "Case #1:\n/\nCase #2:\n//\\\nCase #3:\n//\n\\/\nCase #4:\nIMPOSSIBLE",
+        [(3, "\n/\\\n\\/")],
+        [(1, "\n\\"), (3, "\n\\\\\n\\\\"), (3, "\n//"), (4, "\n/")])
+    assert judges(.GcjBeams, "5\n1 3\n-.-\n3 4\n#.##\n#--#\n####\n2 2\n-.\n#|\n4 3\n.|.\n-//\n.-.\n#\\/\n3 3\n/|\\\n\\\\/\n./#", "Case #1: IMPOSSIBLE\nCase #2: POSSIBLE\n#.##\n#||#\n####\nCase #3: POSSIBLE\n|.\n#|\nCase #4: POSSIBLE\n.-.\n|//\n.|.\n#\\/\nCase #5: IMPOSSIBLE",
+        [(3, "POSSIBLE\n-.\n#|")],
+        [(3, "POSSIBLE\n|.\n#-"), (3, "POSSIBLE\n-.\n.|"), (2, "POSSIBLE\n#.##\n#--#\n####"), (1, "POSSIBLE\n|.|")])
+    assert judges(.GcjFallingBalls, "3\n4\n1 1 1 1\n3\n0 2 1\n6\n3 0 0 2 0 1", "Case #1: 1\n....\nCase #2: IMPOSSIBLE\nCase #3: 3\n.//\\..\n./\\./.\n......",
+        [(3, "3\n../...\n./../.\n......")],
+        [(3, "4\n../...\n./../.\n......\n......"), (3, "3\n......\n......\n......"), (3, "3\n../...\n./../."), (2, "1\n...")])
+    assert judges(.GcjDuplex, "3\n2 2\nAB\nBA\n2 3\nAAB\nABB\n3 4\nBBAA\nBABA\nBBAA", "Case #1: IMPOSSIBLE\nCase #2: POSSIBLE\n..\nCase #3: POSSIBLE\n//\\\n.//",
+        [(2, "POSSIBLE\n/.")],
+        [(2, "POSSIBLE\n\\."), (3, "POSSIBLE\n...\n..."), (2, "POSSIBLE\n."), (1, "POSSIBLE\n.")])
+    assert judges(.GcjSquareFree, "4\n4 4\n3 2 3 3\n3 3 2 3\n2 3\n1 1\n1 1 1\n2 3\n1 2\n1 1 1\n3 3\n2 0 2\n2 0 2", "Case #1: POSSIBLE\n//\\/\n\\/\\/\n///\\\n/\\//\nCase #2: IMPOSSIBLE\nCase #3: POSSIBLE\n\\\\/\n//\\\nCase #4: POSSIBLE\n/\\/\n\\\\\\\n/\\/",
+        [(1, "POSSIBLE\n///\\\n\\\\//\n//\\/\n//\\/")],
+        [(1, "POSSIBLE\n///\\\n/\\\\/\n//\\/\n\\///"), (1, "POSSIBLE\n//\\/\n\\/\\/\n///\\\n//\\/"), (3, "POSSIBLE\n/\\\\\n\\//"), (2, "POSSIBLE\n/\\\\\n\\//")])
+}
+
+test "shapes are measured" {
+    assert judges(.GcjAerobics, "2\n2 6 6\n1 1\n3 320 2\n4 3 2", "Case #1: 0.0 0.0 6.0 6.0\nCase #2: 0.0 0.0 7.0 0.0 12.0 0.0",
+        [(1, "0 0 2.0 0"), (1, "1e0 0 3 0.5")],
+        [(1, "0 0 1.9 0"), (1, "0 0 7 0"), (1, "0 0 -2 0"), (1, "0 0 2"), (1, "nan 0 2 0")])
+    assert judges(.GcjMountains, "4\n6\n2 3 4 5 6\n4\n4 4 4\n4\n3 4 4\n4\n4 3 4", "Case #1: 10 10 10 10 10 2\nCase #2: 10 20 40 80\nCase #3: Impossible\nCase #4: 5 3 6 8",
+        [(2, "0 0 0 1")],
+        [(2, "1 1 1 1"), (2, "1 1 1 -1"), (2, "1 1 1"), (2, "Impossible"), (3, "1 2 3 4")])
+    assert judges(.GcjFence, "3\n4\n1 2\n2 0\n0 0\n1 1\n5\n0 0\n1 1\n2 2\n0 2\n2 0\n3\n0 0\n1 0\n0 1", "Case #1: 0 1 2 3\nCase #2: 0 1 4 2 3\nCase #3: 0 2 1",
+        [(1, "1 2 3 0"), (1, "3 2 1 0")],
+        [(1, "0 1 3 2"), (1, "0 1 1 2"), (1, "0 1 2"), (2, "0 3 4 1 2")])
+    assert judges(.GcjShadow, "2\n1.000000\n1.414213", "Case #1:\n0.5 0 0\n0 0.5 0\n0 0 0.5\nCase #2:\n0.3535533905932738 0.3535533905932738 0\n-0.3535533905932738 0.3535533905932738 0\n0 0 0.5",
+        [(1, "\n0 0 5e-1\n0.5 0 0\n0 0.5 0")],
+        [(1, "\n0.5 0 0\n0.5 0 0\n0 0 0.5"), (1, "\n1 0 0\n0 1 0\n0 0 1"), (2, "\n0.5 0 0\n0 0.5 0\n0 0 0.5"), (1, "\nnan 0 0\n0 0.5 0\n0 0 0.5")])
+    assert judges(.GcjPolygon, "2\n4 36\n5 2", "Case #1: POSSIBLE\n2 5\n6 5\n8 2\n0 2\nCase #2: IMPOSSIBLE",
+        [(1, "POSSIBLE\n0 0\n6 0\n6 3\n0 3")],
+        [(1, "POSSIBLE\n0 0\n6 0\n6 2\n0 2"), (1, "POSSIBLE\n0 0\n3 0\n6 0\n0 6"), (1, "POSSIBLE\n0 0\n6 3\n6 0\n0 3"), (2, "POSSIBLE\n0 0\n1 0\n1 1\n0 1\n0 2")])
+    assert judges(.GcjClock, "3\n0 0 0\n0 21600000000000 23400000000000\n1476000000000 2160000000000 3723000000000", "Case #1: 0 0 0 0\nCase #2: 6 30 0 0\nCase #3: 1 2 3 0",
+        [(2, "0 30 0 0")],
+        [(2, "6 31 0 0"), (3, "1 2 3 1"), (1, "12 0 0 0"), (3, "1 2 3")])
+}
+
+test "two groups with one sum are looked for in the answer, not in the stored one" {
+    let input = "2\n20 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20\n20 1 2 4 8 16 32 64 128 256 512 1024 2048 4096 8192 16384 32768 65536 131072 262144 524288"
+    // What was published leaves the groups out.
+    let stored = "Case #1: Possible\nCase #2: Impossible"
+    for good in ["3 2\n5", "20\n19 1", "1 2 3\n1 5", "Possible\n3 2\n5"] {
+        assert check_answer(.GcjEqualSums, input, stored, "Case #1:\n${good}\nCase #2: Impossible")
+    }
+    for bad in ["", "Possible", "3 2\n4", "3 2\n3 2", "3 2\n2 3", "3 3\n6", "21\n20 1", "5 x"] {
+        assert !check_answer(.GcjEqualSums, input, stored, "Case #1:\n${bad}\nCase #2: Impossible")
+    }
+    assert !check_answer(.GcjEqualSums, input, stored, "Case #1:\n3 2\n5\nCase #2:\n1\n1")
+    assert !check_answer(.GcjEqualSums, input, stored, "Case #1:\n3 2\n5")
+}
+
+test "numbers may be off by as much as the statement allows, and nothing else may" {
+    let stored = "Case #1: 0.5 Possible\nCase #2: 2000000.0"
+    for (checker, near, far) in [
+        (Checker.Close, "0.5000009", "0.5000011"), (Checker.GcjClose5, "0.500009", "0.500011"), (Checker.GcjClose3, "0.5009", "0.5011"),
+        (Checker.GcjClose9, "0.5000000009", "0.5000000011"), (Checker.GcjSampled, "0.529", "0.531"),
+    ] {
+        for right in [stored.clone(), "Case #1: ${near} Possible\nCase #2: 2e6", "Case #1: 5E-1 Possible\nCase #2: 2000000"] {
+            assert check_answer(checker, "2", stored, right)
+        }
+        for wrong in ["Case #1: ${far} Possible\nCase #2: 2e6", "Case #1: nan Possible\nCase #2: 2e6", "Case #1: inf Possible\nCase #2: 2e6", "Case #1: 0.5 Possible\nCase #2: nan"] {
+            assert !check_answer(checker, "2", stored, wrong)
+        }
+        for wrong in ["Case #1: 0.5\nCase #2: 2e6", "Case #1: 0.5 Possible", "Case #1: 0.5 Possible\nCase #2: 2e6 2e6", "Case #1.0000000001: 0.5 Possible\nCase #2: 2e6", "0.5 Possible\n2e6", "Case #1: 0.5 Possible\nCase #2:", ""] {
+            assert !check_answer(checker, "2", stored, wrong)
+        }
+    }
+    assert !check_answer(.Close, "1", "Case #1: 1e-7", "Case #1: 1e-5") && check_answer(.Close, "1", "Case #1: 1e-7", "Case #1: 0")
+}
+
+test "a chance may be off by a hair, a bet may not" {
+    assert judges(.GcjFirstClose, "4\n1 1 3\n3 6 12\n4 20 15\n13 6 20", "Case #1: 0.333333333 1\nCase #2: 0.500000000 3\nCase #3: 0.755555555 3\nCase #4: 0.730769231 6",
+        [(1, "0.3333334 1"), (2, "5e-1 3")],
+        [(1, "0.33334 1"), (1, "0.333333333 2"), (1, "0.333333333"), (1, "nan 1")])
+}

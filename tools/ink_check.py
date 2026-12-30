@@ -60,7 +60,7 @@ SEARCH = 6
 COLORS = 16
 
 DISTRICTS = ["Red Hook", "Sorting Mills", "Shutterglass", "Big Ben", "Railworks", "Kew", "Ledger Vaults", "Greenwich",
-             "Royal Mint", "Fleet Street", "Telegraph", "Westminster", "Citadel", "Amphitheatre"]
+             "Royal Mint", "Fleet Street", "Telegraph", "Westminster", "Citadel", "Hope Brewery", "Amphitheatre"]
 
 
 # What the game knows about places
@@ -302,7 +302,7 @@ def draw_london(pen):
     # Fifteen points around a marker belong to it, with the picture 1320 points wide.
     near = 15 / 1320 * pen.img.width
     for i, name in enumerate(DISTRICTS):
-        pen.line(outlines[i] + outlines[i][:1], "#ffd400" if i < 13 else "#ff4fd8", 2.4)
+        pen.line(outlines[i] + outlines[i][:1], "#ffd400" if i < 14 else "#ff4fd8", 2.4)
         pen.line([beacons[i], feet[i]], "#ffffffb0", 1.2)
         pen.dot(*feet[i], "#39c0ff")
         pen.oval(*beacons[i], near, near, "#ff3b30")

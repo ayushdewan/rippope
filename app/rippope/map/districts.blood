@@ -15,6 +15,8 @@ const PLATE_H: f32 = 37.0
 const PLATE_LIFT: f32 = 14.0
 /// The district whose plate goes under its building: over the Kew Conservatory it would crowd the amphitheatre's.
 const PLATE_BELOW: u64 = 5
+/// The district whose building is so small that the plate of the one before it would hide it: the Hope Brewery.
+const PLATE_SPARED: u64 = 13
 /// The district's emblem on the left of a plate, and the cleft end on the right.
 const PLATE_AROUND: f32 = 54.0
 
@@ -34,6 +36,7 @@ pub fn district_topic(chapter: u64) -> str {
         10 => "Bitmasks, constructive",
         11 => "Geometry, games",
         12 => "Hardest of every kind",
+        13 => "Code Jam, Kick Start",
         _ => "",
     }
 }
@@ -127,6 +130,12 @@ priv fn plate_spots(x: f32, y: f32, wide: f32) -> Vec<PlateSpot> {
     out
 }
 
+/// What the other plates leave free of the Hope Brewery: its tower with the name on it, so that it can be seen and pointed at.
+fn brewery_sight(seen: ui.Rect) -> ui.Rect {
+    let (x, y) = london_plate_xy(seen, PLATE_SPARED)
+    ui.Rect { x: x - seen.w * 0.0145, y: y - 6.0, w: seen.w * 0.029, h: 6.0 + seen.h * 0.045 }
+}
+
 /// Lays the plates out over the city seen at `seen`, each as wide as `wide` says for its district, or as `slim` says where
 /// there is no room for that. None overlaps another or a panel. One is left out only where there is no room for it at all.
 pub fn district_plates(wide: Vec<f32>, slim: Vec<f32>, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32) -> Vec<DistrictPlate> {
@@ -178,12 +187,16 @@ priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui
             // The camera has been moved away from it.
             continue
         }
-        let spot: Option<ui.Rect> = if ci == PLATE_BELOW { spot_below(ci, wide[ci], seen, taken, w, h) } else { .None }
+        let shut = taken.clone()
+        if ci != PLATE_SPARED && wide.len() > PLATE_SPARED {
+            shut.push(brewery_sight(seen))
+        }
+        let spot: Option<ui.Rect> = if ci == PLATE_BELOW { spot_below(ci, wide[ci], seen, shut, w, h) } else { .None }
         if spot.is_none() {
-            spot = best_spot(x, y, wide[ci], taken, w, h)
+            spot = best_spot(x, y, wide[ci], shut, w, h)
         }
         if spot.is_none() {
-            spot = best_spot(x, y, slim[ci], taken, w, h)
+            spot = best_spot(x, y, slim[ci], shut, w, h)
         }
         if spot is .Some(at) {
             taken.push(at)
@@ -309,8 +322,7 @@ fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
             let at = p.at
             if on_top && p.chapter != chosen {
                 // It has more to say now.
-                let need = plate_width(world, p.chapter, true, mut v)
-                at = ui.Rect { x: std.num.clamp(at.x - (need - at.w) * 0.5, 12.0, std.num.max(w - need - 12.0, 12.0)), y: at.y, w: need, h: at.h }
+                at = widened(p, plate_width(world, p.chapter, true, mut v), w)
             }
             shown.push(DistrictPlate { at, ..p })
         }
@@ -338,12 +350,25 @@ fn draw_district_plates(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
             let _ = v.paint_text(district_crest_name(world, p.chapter), ui.PaintText {
                 at: ui.Rect { x, y: at.y + 1.6, w: at.w - PLATE_H, h: 19.0 }, color: rippope.rgb(SEPIA), font: plate_name_font(),
             })
-            let line = fitted(mut v, plate_line(world, p.chapter, on_top || p.chapter == chosen), plate_line_font(), at.w - PLATE_AROUND + 3.0)
+            let line = plate_line(world, p.chapter, on_top || p.chapter == chosen)
+            if v.measure_text(line, plate_line_font()) > at.w - PLATE_AROUND + 3.0 {
+                line = plate_line(world, p.chapter, false)
+            }
+            line = fitted(mut v, line, plate_line_font(), at.w - PLATE_AROUND + 3.0)
             let _ = v.paint_text(line, ui.PaintText {
                 at: ui.Rect { x, y: at.y + 17.2, w: at.w - PLATE_H, h: 17.0 }, color: rippope.rgb(0x4F3521u32), font: plate_line_font(),
             })
         }
     }
+}
+
+/// The plate `p` when it grows to `wide`: to both sides over its marker, and away from it if it stands beside it. Where there is
+/// no room for that it stays as it is, as it would hide the marker and the building.
+fn widened(p: DistrictPlate, wide: f32, w: f32) -> ui.Rect {
+    let (left, right) = (p.at.x + p.at.w <= p.x, p.at.x >= p.x)
+    let x = if left { p.at.x + p.at.w - wide } else if right { p.at.x } else { p.at.x - (wide - p.at.w) * 0.5 }
+    let at = ui.Rect { x: std.num.clamp(x, 12.0, std.num.max(w - wide - 12.0, 12.0)), w: wide, ..p.at }
+    if (left && at.x + at.w > p.x) || (right && at.x < p.x) { p.at } else { at }
 }
 
 /// `paper` for a label over a picture at `ink`, from `PropArt.ink_at`. The city in ink and wash is as light as paper by

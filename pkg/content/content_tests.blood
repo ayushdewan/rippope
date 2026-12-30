@@ -1,9 +1,12 @@
 namespace content
 
+/// How many Code Jam problems are rooms. The rest cannot be judged here, and tools/build_pack.py says why.
+const GCJ_ROOMS: u64 = 656
+
 test "the packs that come with the app can be read, and every test has what it needs" {
     let lib = load()
-    assert lib.packs.len() == 3 && lib.problems.len() == 1608 && lib.chapters.len() == 13
-    assert lib.packs[0].id == "redhook" && lib.packs[1].id == "cses" && lib.packs[2].id == "cf"
+    assert lib.packs.len() == 4 && lib.problems.len() == 1608 + GCJ_ROOMS && lib.chapters.len() == 14
+    assert lib.packs[0].id == "redhook" && lib.packs[1].id == "cses" && lib.packs[2].id == "cf" && lib.packs[3].id == "gcj"
     for c in lib.chapters {
         assert !c.title.is_empty() && !c.lore.is_empty()
     }
@@ -12,6 +15,7 @@ test "the packs that come with the app can be read, and every test has what it n
     let cses_count: u64 = 0
     let cses_with_trials: u64 = 0
     let cf_count: u64 = 0
+    let gcj_count: u64 = 0
     let checked: u64 = 0
     let per_chapter: Vec<u64> = []
     for _ in 0..lib.chapters.len() {
@@ -45,6 +49,17 @@ test "the packs that come with the app can be read, and every test has what it n
                 cses_with_trials += 1
             }
             cses_count += 1
+        } else if pack_id == "gcj" {
+            assert p.chapter == 13 && p.stratum.starts_with("GCJ ") && p.rating % 100 == 0 && p.rating <= 3500
+            // No room without a test. A few problems have no sample that can be shown.
+            assert p.has_trials()
+            assert !p.summary.is_empty() && !p.statement_paras.is_empty() && !p.output_desc.is_empty()
+            assert p.time_limit_ms >= 1000 && p.time_limit_ms <= 15000 && p.memory_limit_mb <= 1024
+            // The round and the letter of the problem in it, as in 2022r1a-A.
+            let parts = p.number.split("-")
+            assert parts.len() == 2 && parts[1].len() == 1
+            assert lib.url(p) == "https://zibada.guru/gcj/${parts[0]}/problems/#${parts[1]}"
+            gcj_count += 1
         } else {
             assert pack_id == "cf" && p.chapter >= 1 && p.chapter <= 12
             assert !p.stratum.is_empty()
@@ -60,12 +75,27 @@ test "the packs that come with the app can be read, and every test has what it n
             cf_count += 1
         }
     }
-    assert redhook_count == 8 && cses_count == 400 && cf_count == 1200
-    assert cses_with_trials == 203 && checked == 191
+    assert redhook_count == 8 && cses_count == 400 && cf_count == 1200 && gcj_count == GCJ_ROOMS
+    assert cses_with_trials == 203 && checked == 323
     assert per_chapter[0] == 408
     for ch in 1..13u64 {
         assert per_chapter[ch] >= 80
     }
+    assert per_chapter[13] == GCJ_ROOMS
+}
+
+test "every checker that a pack names is there" {
+    // One that nobody knows makes the whole library unreadable, and this says which it is.
+    let packs = std.json.decode<Vec<PackData>>(PACKS_DATA) catch { _ => { assert false; return } }
+    let unknown: Vec<str> = []
+    for p in packs {
+        for d in p.problems {
+            if judge.Checker.named(d.checker).is_none() {
+                unknown.push("${p.id}/${d.id} ${d.checker}")
+            }
+        }
+    }
+    assert unknown == []
 }
 
 test "stored answers pass their own checkers" {
@@ -83,8 +113,9 @@ test "a broken answer is wrong or right, and nothing worse" {
     let junk = ["", "-1", "0", "YES", "NO", "1", "99999999999999999999", "-5 -5 -5 -5", "1000000", "YES\n1000000000 7", "é ü", "2\n1 1\n1 1", "FIRST\n0 0 0 0", "3\n1 2 3 4 5 6 7 8 9"]
     for p in load().problems {
         if p.checker != .Exact {
+            let cases = p.cases()
             for text in junk {
-                let _ = judge.check_answer(p.checker, p.samples[0].input, p.samples[0].expected, text)
+                let _ = judge.check_answer(p.checker, cases[0].input, cases[0].expected, text)
             }
         }
     }
@@ -117,6 +148,17 @@ test "a problem has its own starter or one made for its language" {
     let said = lib.problems[alchemy].statement_paras
     assert said.len() == 3 && said[2].ends_with("in order to produce the required number of balls.")
     assert lib.problems[alchemy].input_desc.contains("(0 ≤ A, B ≤ 10⁹)")
+}
+
+test "a number is split at its last dash where the address asks for a round" {
+    let pack = r#"[{"id":"g","name":"G","site":"g.org","address":"https://g.org/{round}/problems/#{index}","chapters":[{"title":"t","realm":"r","hue":1,"foes":["x"]}],"problems":[{"id":"2022r1a-A","chapter":0,"title":"P","ms":1000,"mb":64},{"id":"ks2013_pr-C","chapter":0,"title":"Q","ms":1000,"mb":64},{"id":"a-b-D1","chapter":0,"title":"R","ms":1000,"mb":64}]}]"#
+    let .Some(lib) = read(pack) else { assert false; return }
+    assert lib.url(lib.problems[0]) == "https://g.org/2022r1a/problems/#A"
+    assert lib.url(lib.problems[1]) == "https://g.org/ks2013_pr/problems/#C"
+    assert lib.url(lib.problems[2]) == "https://g.org/a-b/problems/#D1"
+    assert split_round_index("nodash") == ("nodash", "")
+    // Codeforces numbers have no dash and are split after their digits.
+    assert split_contest_index("1920C1") == ("1920", "C1") && split_contest_index("797-B") == ("797", "B")
 }
 
 test "a second pack follows the first with chapters and labels of its own" {

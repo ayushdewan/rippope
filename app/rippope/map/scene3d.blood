@@ -69,8 +69,8 @@ pub fn cutaway_is_hero_redhook(cam: Cam3D, chapter: u64) -> bool {
     chapter == 0 && cutaway_is_hero_angle(cam)
 }
 
-/// True when `props` holds the real orthographic Blender copperplate engraving plate for `chapter` (`0..12`).
-/// Guarantees ZERO procedural box geometry for all 13 districts whenever assets are loaded!
+/// True when `props` holds the real orthographic Blender copperplate engraving plate for `chapter` (`0..13`).
+/// Guarantees ZERO procedural box geometry for all 14 districts whenever assets are loaded!
 pub fn cutaway_uses_plate(props: rippope.PropArt, chapter: u64) -> bool {
     if chapter == 0 {
         props.has("cutaway_shell") || props.has("cutaway_full")
@@ -155,8 +155,9 @@ pub fn district_spot(chapter: u64) -> Spot3D {
         10 => Spot3D { x: -1.62, y: 1.78, style: 4 },
         11 => Spot3D { x: 1.46, y: -2.05, style: 1 },
         12 => Spot3D { x: 2.48, y: 0.73, style: 3 },
+        13 => Spot3D { x: -2.90, y: 2.06, style: 1 },
         _ => {
-            let extra = chapter - 13
+            let extra = chapter - 14
             let ring_x = -2.0 + (extra % 5).to_f32() * 1.0
             let ring_y = 2.0 + (extra / 5).to_f32() * 0.75
             Spot3D { x: ring_x, y: ring_y, style: extra % 4 }
@@ -191,6 +192,7 @@ pub fn district_crest_name(world: rippope.World, chapter: u64) -> str {
         10 => "Telegraph Switchboard",
         11 => "Westminster Foundry",
         12 => "Thames Citadel",
+        13 => "Hope Brewery",
         _ => if chapter < world.lib.chapters.len() {
             let r = world.lib.chapters[chapter].realm.clone()
             if !r.is_empty() { r } else { world.lib.chapters[chapter].title.clone() }

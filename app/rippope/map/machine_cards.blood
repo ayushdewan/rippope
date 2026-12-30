@@ -14,13 +14,21 @@ pub struct MachineCard {
     pub full: bool,
 }
 
-/// The problems of one machine, opened up beside its card.
+/// The problems of one machine, opened up beside its card. A long list shows some of its rows at a time and is rolled
+/// up and down like a towel, with a slide at its right that tells where one is.
+@derive(Copy)
 pub struct MachineList {
     pub floor: u64,
     pub machine: u64,
     pub at: ui.Rect,
     pub first: u64,
     pub count: u64,
+    /// How many rows show at once.
+    pub rows: u64,
+    /// How far it is rolled up, in points.
+    pub roll: f32,
+    /// The chosen problem. Its row never leaves the list: rolled past, it stays at the edge.
+    pub chosen: u64,
 }
 
 const CARD_H: f32 = 50.0
@@ -33,6 +41,19 @@ const FOLIO_REACH: f32 = 206.0
 const LIST_W: f32 = 306.0
 const LIST_ROW_H: f32 = 21.0
 const LIST_PAD: f32 = 6.0
+/// The list of a machine with more problems than this may have to be rolled, and its card counts them in one bar.
+const LIST_MANY: u64 = 8
+/// Rows that a long list shows where there is room, more only if they take no more than this part of the canvas's height,
+/// and those it is content with before it looks for a better place.
+const LIST_ROWS_MOST: u64 = 16
+const LIST_PART: f32 = 0.43
+const LIST_ROWS_ENOUGH: u64 = 10
+/// The strip at the right of a long list that the slide runs in.
+const SLIDE_W: f32 = 16.0
+/// How far a long list keeps from the top, under the title and elsewhere, and where the title ends at the latest.
+const TITLE_REACH: f32 = 92.0
+const TOP_REACH: f32 = 64.0
+const TITLE_END: f32 = 460.0
 
 /// `tag` as it is written on the map.
 priv fn spelled(tag: str) -> str {
@@ -150,26 +171,95 @@ pub fn card_at(cards: Vec<MachineCard>, x: f32, y: f32) -> Option<(u64, u64)> {
 /// way, or else beside it.
 pub fn machine_list(c: campaign.State, card: MachineCard, w: f32, h: f32) -> MachineList {
     let (first, count) = c.floors[card.floor].machine(card.machine)
+    if count > LIST_MANY {
+        return long_list(card, first, count, w, h)
+    }
+    let at = short_list(card, count, w, h)
+    MachineList { floor: card.floor, machine: card.machine, at, first, count, rows: count, roll: 0.0, chosen: first }
+}
+
+priv fn short_list(card: MachineCard, count: u64, w: f32, h: f32) -> ui.Rect {
     let wide = std.num.min(LIST_W, w - MAP_SIDEBAR_W - 48.0)
     let tall = count.to_f32() * LIST_ROW_H + LIST_PAD * 2.0
     let under = card.at.y + card.at.h + 3.0
     let left = std.num.clamp(card.at.x + (card.at.w - wide) * 0.5, MAP_SIDEBAR_W + 24.0, w - 14.0 - wide)
     let folio = w - MAP_FOLIO_W - 26.0
     if under + tall <= h - FOLIO_REACH || (left + wide <= folio && under + tall <= h - 8.0) {
-        return MachineList { floor: card.floor, machine: card.machine, at: ui.Rect { x: left, y: under, w: wide, h: tall }, first, count }
+        return ui.Rect { x: left, y: under, w: wide, h: tall }
     }
     // A little to the left it may still hang from its card.
     if folio - wide > card.at.x - wide * 0.6 && folio > card.at.x + 40.0 && under + tall <= h - 8.0 {
-        return MachineList { floor: card.floor, machine: card.machine, at: ui.Rect { x: folio - wide, y: under, w: wide, h: tall }, first, count }
+        return ui.Rect { x: folio - wide, y: under, w: wide, h: tall }
     }
     let over = card.at.y - tall - 3.0
     if over > 64.0 {
-        return MachineList { floor: card.floor, machine: card.machine, at: ui.Rect { x: left, y: over, w: wide, h: tall }, first, count }
+        return ui.Rect { x: left, y: over, w: wide, h: tall }
     }
     // Neither under the title nor over the folio: beside the card.
     let after = card.at.x + card.at.w + 3.0
     let beside = if after + wide <= w - 14.0 { after } else { card.at.x - wide - 3.0 }
-    MachineList { floor: card.floor, machine: card.machine, at: ui.Rect { x: beside, y: std.num.min(card.at.y, h - FOLIO_REACH - tall), w: wide, h: tall }, first, count }
+    ui.Rect { x: beside, y: std.num.min(card.at.y, h - FOLIO_REACH - tall), w: wide, h: tall }
+}
+
+/// The same for more rows than there is room for. The first place that shows enough of them is good; if none does, the
+/// one that shows the most.
+priv fn long_list(card: MachineCard, first: u64, count: u64, w: f32, h: f32) -> MachineList {
+    let wide = std.num.min(LIST_W, w - MAP_SIDEBAR_W - 48.0)
+    let least_x = MAP_SIDEBAR_W + 24.0
+    let left = std.num.clamp(card.at.x + (card.at.w - wide) * 0.5, least_x, w - 14.0 - wide)
+    let folio = w - MAP_FOLIO_W - 26.0
+    let under = card.at.y + card.at.h + 3.0
+    let over = card.at.y - 3.0
+    // Left edge, top and bottom of every place, the best first. Beside the card, a list stays as level with it as it can.
+    let places: Vec<(f32, f32, f32)> = [(left, under, list_floor(left + wide, w, h))]
+    if folio - wide > card.at.x - wide * 0.6 && folio > card.at.x + 40.0 && folio - wide >= least_x {
+        places.push((folio - wide, under, h - 8.0))
+    }
+    places.push((left, list_ceiling(left), over))
+    let after = card.at.x + card.at.w + 3.0
+    if after + wide <= w - 14.0 {
+        places.push((after, list_ceiling(after), list_floor(after + wide, w, h)))
+    }
+    let before = card.at.x - wide - 3.0
+    if before >= least_x {
+        places.push((before, list_ceiling(before), list_floor(before + wide, w, h)))
+    }
+    let enough = std.num.min(count, LIST_ROWS_ENOUGH)
+    let most = std.num.min(std.num.max((h * LIST_PART / LIST_ROW_H).to_u64(), LIST_ROWS_MOST), count)
+    let (at, rows): (ui.Rect, u64) = (ui.Rect { x: left, y: under, w: wide, h: 0.0 }, 0)
+    for (x, top, bottom) in places {
+        let fit = std.num.max((bottom - top - LIST_PAD * 2.0) / LIST_ROW_H, 0.0).to_u64()
+        let n = std.num.min(fit, most)
+        if n > rows {
+            let tall = n.to_f32() * LIST_ROW_H + LIST_PAD * 2.0
+            let y = if bottom == over { bottom - tall } else { std.num.clamp(card.at.y, top, bottom - tall) }
+            at = ui.Rect { x, y, w: wide, h: tall }
+            rows = n
+        }
+        if rows >= enough {
+            break
+        }
+    }
+    MachineList { floor: card.floor, machine: card.machine, at, first, count, rows: std.num.max(rows, 1), roll: 0.0, chosen: first }
+}
+
+/// How high up a list with its left edge at `x` may go, and how far down one with its right edge there.
+priv fn list_ceiling(x: f32) -> f32 {
+    if x < TITLE_END { TITLE_REACH } else { TOP_REACH }
+}
+
+priv fn list_floor(x: f32, w: f32, h: f32) -> f32 {
+    if x <= w - MAP_FOLIO_W - 26.0 { h - 8.0 } else { h - FOLIO_REACH }
+}
+
+/// The card of machine `k` of `floor`.
+priv fn card_of(cards: Vec<MachineCard>, floor: u64, k: u64) -> Option<MachineCard> {
+    for card in cards {
+        if card.floor == floor && card.machine == k {
+            return .Some(MachineCard { ..card })
+        }
+    }
+    .None
 }
 
 /// The list of the chosen machine, once the camera has moved in on its floor.
@@ -178,25 +268,168 @@ pub fn open_list(s: State, c: campaign.State, cards: Vec<MachineCard>, w: f32, h
         return .None
     }
     let k = c.floors[s.view_floor].machine_of(s.selected)
-    for card in cards {
-        if card.floor == s.view_floor && card.machine == k {
-            return .Some(machine_list(c, card, w, h))
-        }
+    let .Some(card) = card_of(cards, s.view_floor, k) else { return .None }
+    if c.floors[s.view_floor].machine(k).1 <= LIST_MANY {
+        return .Some(machine_list(c, card, w, h))
     }
-    .None
+    // While the camera moves, a long list rides along with its machine but keeps the size and side it has at rest.
+    let .Some(rest) = card_of(machine_cards(s, c, settled_plate(s, c, w, h), w, h), s.view_floor, k) else { return .None }
+    let list = machine_list(c, rest, w, h)
+    list.at.x += card.x - rest.x
+    list.at.y += card.y - rest.y
+    list.chosen = s.selected
+    list.roll = if s.roll is .Some(to) { std.num.clamp(to, 0.0, list.most()) } else { list.around(s.selected) }
+    .Some(list)
 }
 
-fn MachineList.row(l: MachineList, i: u64) -> ui.Rect {
-    ui.Rect { x: l.at.x + 4.0, y: l.at.y + LIST_PAD + i.to_f32() * LIST_ROW_H, w: l.at.w - 8.0, h: LIST_ROW_H }
+/// How far the open list has rolled on its way to where it should be. Taken once per draw, like the camera.
+fn rolling(mut v: ui.View<rippope.Msg>, s: State, c: campaign.State, w: f32, h: f32) -> f32 {
+    let cards = machine_cards(s, c, settled_plate(s, c, w, h), w, h)
+    let .Some(list) = open_list(s, c, cards, w, h) else { return 0.0 }
+    if !list.rolls() {
+        return 0.0
+    }
+    // Every machine has a spring of its own, or its list would open where the last one was left.
+    v.spring("list_roll_${list.first}", list.roll, follow(s.roll.is_some()))
+}
+
+/// The open list as it is seen, rolled up by `roll`.
+fn seen_list(s: State, c: campaign.State, cards: Vec<MachineCard>, roll: f32, w: f32, h: f32) -> Option<MachineList> {
+    let .Some(list) = open_list(s, c, cards, w, h) else { return .None }
+    list.roll = roll
+    .Some(list)
+}
+
+/// Whether there is more of the list than shows.
+pub fn MachineList.rolls(l: MachineList) -> bool {
+    l.rows < l.count
+}
+
+/// How far it can be rolled up.
+pub fn MachineList.most(l: MachineList) -> f32 {
+    (l.count - l.rows).to_f32() * LIST_ROW_H
+}
+
+/// Where the list has to be rolled to for problem `idx` to be in the middle, as far as its ends allow. Whole rows show.
+fn MachineList.around(l: MachineList, idx: u64) -> f32 {
+    let i = if idx >= l.first && idx < l.first + l.count { idx - l.first } else { 0 }
+    let above = (l.rows - 1) / 2
+    std.num.min(if i > above { i - above } else { 0 }, l.count - l.rows).to_f32() * LIST_ROW_H
+}
+
+/// Where row `i` is, whether or not it shows.
+pub fn MachineList.row(l: MachineList, i: u64) -> ui.Rect {
+    let top = l.at.y + LIST_PAD
+    let y = top + i.to_f32() * LIST_ROW_H - l.roll
+    if !l.rolls() {
+        return ui.Rect { x: l.at.x + 4.0, y, w: l.at.w - 8.0, h: LIST_ROW_H }
+    }
+    if l.first + i == l.chosen {
+        y = std.num.clamp(y, top, top + (l.rows - 1).to_f32() * LIST_ROW_H)
+    }
+    ui.Rect { x: l.at.x + 4.0, y, w: l.at.w - 8.0 - SLIDE_W, h: LIST_ROW_H }
+}
+
+/// Whether row `i` shows, at least a part of it.
+pub fn MachineList.shows(l: MachineList, i: u64) -> bool {
+    let y = l.row(i).y - l.at.y - LIST_PAD
+    y > 0.0 - LIST_ROW_H && y < l.rows.to_f32() * LIST_ROW_H
 }
 
 /// The problem of the list at `(x, y)`; on its margin, the nearest.
 pub fn MachineList.problem_at(l: MachineList, x: f32, y: f32) -> Option<u64> {
-    if x < l.at.x || x > l.at.x + l.at.w || y < l.at.y || y > l.at.y + l.at.h {
+    if !holds(l.at, x, y) || l.on_slide(x, y) {
         return .None
     }
-    let i = std.num.clamp((y - l.at.y - LIST_PAD) / LIST_ROW_H, 0.0, (l.count - 1).to_f32())
+    let top = l.at.y + LIST_PAD
+    let inside = std.num.clamp(y - top, 0.0, l.rows.to_f32() * LIST_ROW_H - 0.01)
+    if l.rolls() && l.chosen >= l.first {
+        // Where the chosen row is kept at the edge, it covers another.
+        let kept = l.row(l.chosen - l.first).y - top
+        if inside >= kept && inside < kept + LIST_ROW_H {
+            return .Some(l.chosen)
+        }
+    }
+    let i = std.num.clamp((inside + l.roll) / LIST_ROW_H, 0.0, (l.count - 1).to_f32())
     .Some(l.first + i.to_u64())
+}
+
+/// The strip that the slide of a long list runs in, with a pip for every problem.
+fn MachineList.track(l: MachineList) -> ui.Rect {
+    ui.Rect { x: l.at.x + l.at.w - SLIDE_W - 2.0, y: l.at.y + LIST_PAD, w: SLIDE_W, h: l.rows.to_f32() * LIST_ROW_H }
+}
+
+/// The slide, which frames the pips of the rows that show.
+pub fn MachineList.slide(l: MachineList) -> ui.Rect {
+    let t = l.track()
+    let all = l.count.to_f32() * LIST_ROW_H
+    ui.Rect { x: t.x + 1.5, y: t.y + l.roll / all * t.h, w: t.w - 3.0, h: t.h * l.rows.to_f32() / l.count.to_f32() }
+}
+
+/// Whether `(x, y)` is on the strip of the slide or on the margin around it.
+pub fn MachineList.on_slide(l: MachineList, x: f32, y: f32) -> bool {
+    l.rolls() && holds(l.at, x, y) && x >= l.track().x
+}
+
+/// How far the list is rolled up when the top of the slide is at `y`.
+fn MachineList.slid_to(l: MachineList, y: f32) -> f32 {
+    let t = l.track()
+    std.num.clamp((y - t.y) / t.h * l.count.to_f32() * LIST_ROW_H, 0.0, l.most())
+}
+
+/// What a long list makes of `ev`, while the pointer holds its slide `sliding` points under the top or not at all.
+/// Nothing if that is for the map to say.
+fn MachineList.answer(l: MachineList, sliding: Option<f32>, ev: ui.InputEvent) -> Option<ui.Reply<rippope.Msg>> {
+    if !l.rolls() {
+        return .None
+    }
+    let on_slide = l.on_slide(ev.x, ev.y)
+    match ev.kind {
+        .Down { .. } => if on_slide {
+            // It takes hold of the slide, or brings it there first.
+            let slide = l.slide()
+            let on_it = ev.y >= slide.y && ev.y <= slide.y + slide.h
+            let hold = if on_it { ev.y - slide.y } else { slide.h * 0.5 }
+            .Some(.Send(.Map { msg: .TakeSlide { hold, to: l.slid_to(ev.y - hold) } }))
+        } else {
+            .None
+        },
+        .Move => if sliding is .Some(hold) {
+            .Some(.Send(.Map { msg: .Slide { to: l.slid_to(ev.y - hold) } }))
+        } else if on_slide {
+            .Some(.Send(.Map { msg: .Leave }))
+        } else {
+            .None
+        },
+        .Up { .. } => if sliding.is_some() || on_slide {
+            .Some(.Send(.Map { msg: .DropSlide }))
+        } else if l.problem_at(ev.x, ev.y) is .Some(idx) {
+            .Some(.Send(.Map { msg: .PickRow { idx, from: l.roll } }))
+        } else {
+            .None
+        },
+        .Wheel { dx, dy, precise } => if !holds(l.at, ev.x, ev.y) {
+            .None
+        } else if std.f32.abs(dx) > std.f32.abs(dy) {
+            .Some(.Take)
+        } else {
+            .Some(.Send(.Map { msg: .TurnList { dy, precise, at: ev.time_ns, from: l.roll, most: l.most() } }))
+        },
+        _ => .None,
+    }
+}
+
+/// Where the wheel, turned by `dy`, brings a list that was rolled up by `now` and can go as far as `most`. A trackpad goes
+/// by points, and a notch of a mouse wheel by whole rows.
+fn roll_turned(now: f32, dy: f32, precise: bool, most: f32) -> f32 {
+    if !std.f32.is_finite(dy) || dy == 0.0 {
+        return now
+    }
+    if precise {
+        return std.num.clamp(now + dy, 0.0, most)
+    }
+    let rows = std.num.max(std.f32.round(std.f32.abs(dy) / LIST_ROW_H), 1.0)
+    std.num.clamp((std.f32.round(now / LIST_ROW_H) + (if dy > 0.0 { rows } else { 0.0 - rows })) * LIST_ROW_H, 0.0, most)
 }
 
 /// Where the plate of the open building is seen once the camera is at rest.
@@ -215,7 +448,7 @@ pub fn rooms_within(s: State, c: campaign.State, area: ui.Rect, w: f32, h: f32) 
     let cards = machine_cards(s, c, settled_plate(s, c, w, h), w, h)
     if open_list(s, c, cards, w, h) is .Some(list) {
         for i in 0..list.count {
-            if rects_touch(list.row(i), area, 0.0) {
+            if list.shows(i) && rects_touch(list.row(i), area, 0.0) {
                 out.push(list.first + i)
             }
         }
@@ -361,6 +594,15 @@ fn paint_machine_cards(s: State, world: rippope.World, cards: Vec<MachineCard>, 
     }
 }
 
+/// The colors of the pip of a problem in state `st`: its plate and its edge.
+priv fn pip_colors(st: campaign.Room) -> (ui.Color, ui.Color) {
+    match st {
+        .Solved => (rippope.rgb(0x2E7A4Fu32), rippope.rgb(0x1D4F33u32)),
+        .Available => (rippope.rgb(0xE8B04Au32), rippope.rgb(0x8E3126u32)),
+        .Locked => (ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.0), ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.72)),
+    }
+}
+
 /// How large a pip is, and how far from one to the next.
 priv fn pip_size(small: bool) -> (f32, f32) {
     if small { (4.8, 6.6) } else { (6.0, 8.4) }
@@ -377,12 +619,64 @@ priv fn paint_pips(c: campaign.State, first: u64, count: u64, small: bool, right
     let left = right - pips_w(count, small)
     for i in 0..count {
         let at = ui.Rect { x: left + i.to_f32() * step, y: mid - size * 0.5, w: size, h: size }
-        let (fill, edge) = match c.status(first + i) {
-            .Solved => (rippope.rgb(0x2E7A4Fu32), rippope.rgb(0x1D4F33u32)),
-            .Available => (rippope.rgb(0xE8B04Au32), rippope.rgb(0x8E3126u32)),
-            .Locked => (ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.0), ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.72)),
-        }
+        let (fill, edge) = pip_colors(c.status(first + i))
         let _ = v.paint_rect(ui.PaintRect { at, fill, radius: 1.2, border_w: 1.0, border_color: edge })
+    }
+    left
+}
+
+/// How many of the machine's problems are cleared.
+priv fn cleared_in(c: campaign.State, first: u64, count: u64) -> u64 {
+    let done: u64 = 0
+    for idx in first..first + count {
+        done += if c.is_solved(idx) { 1u64 } else { 0u64 }
+    }
+    done
+}
+
+/// How long the bar of a tally is, and how far from the words after it.
+const TALLY_BAR: f32 = 46.0
+const TALLY_GAP: f32 = 5.0
+/// A card narrower than this has no room for the words of a tally, and one narrower than that none for its bar beside them.
+const TALLY_WORDS_FROM: f32 = 118.0
+const TALLY_BAR_FROM: f32 = 160.0
+
+priv fn tally_font() -> ui.Font {
+    rippope.font(12.0, rippope.FACE_LABEL)
+}
+
+/// How wide the words of a tally of `count` problems get.
+priv fn tally_words_w(mut v: ui.View<rippope.Msg>, count: u64) -> f32 {
+    v.measure_text("${count}/${count}", tally_font())
+}
+
+/// How many problems of a machine are cleared, on the last line of its card at `card`, where there are too many for pips:
+/// a bar that fills up, and the numbers after it. A narrow card has the bar along its foot. Returns where the line has to
+/// end that begins at `x`.
+priv fn paint_tally(done: u64, count: u64, card: ui.Rect, x: f32, mid: f32, beside: bool, mut v: ui.View<rippope.Msg>) -> f32 {
+    let right = card.x + card.w - 7.0
+    let part = done.to_f32() / count.to_f32()
+    let words_w = tally_words_w(mut v, count)
+    let written = beside || card.w >= TALLY_WORDS_FROM
+    if written {
+        let words = "${done}/${count}"
+        let w = v.measure_text(words, tally_font())
+        let _ = v.paint_text(words, ui.PaintText { at: ui.Rect { x: right - w, y: mid - 7.2, w: w + 3.0, h: 14.5 }, color: rippope.rgb(0x5B4735u32), font: tally_font() })
+    }
+    if !beside {
+        let y = card.y + card.h - 4.4
+        rippope.slab(mut v, x, y, right - x, 2.0, ui.Color.with_alpha(rippope.rgb(0x5B4735u32), 0.24), 1.0)
+        if done > 0 {
+            rippope.slab(mut v, x, y, std.num.max((right - x) * part, 3.0), 2.0, rippope.rgb(0x2E7A4Fu32), 1.0)
+        }
+        return if written { right - words_w } else { right + 3.0 }
+    }
+    let left = right - words_w - TALLY_GAP - TALLY_BAR
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: left, y: mid - 3.0, w: TALLY_BAR, h: 6.0 }, fill: rippope.rgb(0xE3D3B1u32), radius: 3.0, border_w: 1.0, border_color: rippope.rgb(BRASS),
+    })
+    if done > 0 {
+        rippope.slab(mut v, left + 1.0, mid - 2.0, std.num.max((TALLY_BAR - 2.0) * part, 4.0), 4.0, rippope.rgb(0x2E7A4Fu32), 2.0)
     }
     left
 }
@@ -416,13 +710,15 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ni
     let (range, short_range, lowest, hardest) = machine_range(world.lib, f, card.machine)
     // The state's sign on the left, and a margin on the right.
     let around: f32 = 26.0
+    let many = count > LIST_MANY
 
     // Under the pointer a card has room for all it has to say.
     let whole = card.full || hovered
     let at = card.at
     if hovered {
         let kinds_w = v.measure_text(std.text.join(kinds, ", "), kind_font)
-        let line_w = v.measure_text(range, grade_font) + 8.0 + count.to_f32() * 8.4
+        let marks_w = if many { tally_words_w(mut v, count) + TALLY_GAP + TALLY_BAR + 6.0 } else { count.to_f32() * 8.4 }
+        let line_w = v.measure_text(range, grade_font) + 8.0 + marks_w
         let need = std.num.max(std.num.max(v.measure_text(name, name_font), kinds_w), line_w) + around + 4.0
         let wide = std.num.max(need, at.w)
         let left = std.num.max(at.x - (wide - at.w) * 0.5, MAP_SIDEBAR_W + 24.0)
@@ -463,7 +759,13 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ni
     let small = count > 5 || card.at.w < 160.0
     let beside = at.w - 34.0 - pips_w(count, small)
     let least = v.measure_text(lowest, grade_font)
-    let pips = if count > 1 && beside >= least { paint_pips(c, first, count, small, at.x + at.w - 7.0, line_y + 7.2, mut v) } else { at.x + at.w - 4.0 }
+    let pips = if many {
+        paint_tally(cleared_in(c, first, count), count, at, x, line_y + 7.2, hovered || at.w >= TALLY_BAR_FROM, mut v)
+    } else if count > 1 && beside >= least {
+        paint_pips(c, first, count, small, at.x + at.w - 7.0, line_y + 7.2, mut v)
+    } else {
+        at.x + at.w - 4.0
+    }
     let line_w = pips - 5.0 - x
     if line_w > 16.0 {
         let said = range
@@ -476,47 +778,104 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ni
 
 /// Paints the problems of a machine, one to a row: its state, what it is called, its kinds and how hard it is.
 fn paint_machine_list(s: State, world: rippope.World, list: MachineList, night: f32, mut v: ui.View<rippope.Msg>) {
-    let paper = card_paper(0xF8F2E4u32, night)
+    let at = list.at
+    rippope.slab(mut v, at.x + 1.5, at.y + 3.0, at.w, at.h, ui.Color.with_alpha(rippope.rgb(0x231B14u32), 0.42), 5.0)
+    let _ = v.paint_rect(ui.PaintRect { at, fill: card_paper(0xF8F2E4u32, night), radius: 5.0, border_w: 2.0, border_color: rippope.rgb(0x8E3126u32) })
+    if !list.rolls() {
+        for i in 0..list.count {
+            paint_list_row(s, world, list.first + i, list.row(i), night, mut v)
+        }
+        return
+    }
+    paint_slide(s, world.campaign, list, night, mut v)
+    // The rows roll by behind the edges of the paper.
+    let window = ui.Rect { x: at.x + 4.0, y: at.y + LIST_PAD, w: at.w - 8.0 - SLIDE_W, h: list.rows.to_f32() * LIST_ROW_H }
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col("list_at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: window.x, top: window.y, right: 0.0, bottom: 0.0 } }) { v =>
+        v.stack("list_window", ui.Box { w: .Fixed { pt: window.w }, h: .Fixed { pt: window.h }, style: clip }) { v =>
+            v.col("list_rows", ui.Box { w: .Fill, h: .Fill }) { v =>
+                for i in 0..list.count {
+                    if list.shows(i) && list.first + i != list.chosen {
+                        paint_list_row(s, world, list.first + i, inside(list.row(i), window), night, mut v)
+                    }
+                }
+            }
+            // The chosen row lies over the one that it covers at the edge.
+            v.col("list_chosen", ui.Box { w: .Fill, h: .Fill }) { v =>
+                if list.chosen >= list.first && list.chosen < list.first + list.count {
+                    let kept = inside(list.row(list.chosen - list.first), window)
+                    for reach in [3.0f32, 1.5] {
+                        rippope.slab(mut v, kept.x, kept.y - reach, kept.w, kept.h + reach * 2.0, ui.Color.with_alpha(rippope.rgb(0x231B14u32), 0.16), 3.0)
+                    }
+                    paint_list_row(s, world, list.chosen, inside(list.row(list.chosen - list.first), window), night, mut v)
+                }
+            }
+        }
+    }
+}
+
+/// `r` as counted from the corner of `window`.
+priv fn inside(r: ui.Rect, window: ui.Rect) -> ui.Rect {
+    ui.Rect { x: r.x - window.x, y: r.y - window.y, w: r.w, h: r.h }
+}
+
+/// The strip at the right of a long list: a pip for every problem, and the brass slide around those whose rows show.
+priv fn paint_slide(s: State, c: campaign.State, list: MachineList, night: f32, mut v: ui.View<rippope.Msg>) {
+    let brass = rippope.rgb(BRASS)
+    let track = list.track()
+    let mid = track.x + track.w * 0.5
+    rippope.slab(mut v, mid - 0.5, track.y + 1.0, 1.0, track.h - 2.0, ui.Color.with_alpha(brass, 0.55), 0.0)
+    let held = s.sliding.is_some()
+    let _ = v.paint_rect(ui.PaintRect {
+        at: list.slide(), fill: card_paper(if held { GILT } else { 0xF0D9A4u32 }, night), radius: 4.0, border_w: if held { 2.0 } else { 1.5 }, border_color: brass,
+    })
+    let step = track.h / list.count.to_f32()
+    let size = std.num.clamp(step * 0.6, 2.0, 5.4)
+    for i in 0..list.count {
+        let st = c.status(list.first + i)
+        let big = if list.first + i == list.chosen { size + 2.0 } else { size }
+        let (fill, edge) = pip_colors(st)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: mid - big * 0.5, y: track.y + (i.to_f32() + 0.5) * step - big * 0.5, w: big, h: big },
+            fill: if list.first + i == list.chosen && st != .Solved { rippope.rgb(0x8E3126u32) } else { fill },
+            radius: 1.2, border_w: if size < 4.0 { 0.6 } else { 1.0 }, border_color: edge,
+        })
+    }
+}
+
+/// One row of a list, for problem `idx`.
+priv fn paint_list_row(s: State, world: rippope.World, idx: u64, row: ui.Rect, night: f32, mut v: ui.View<rippope.Msg>) {
     let sepia = rippope.rgb(0x231B14u32)
     let faded = rippope.rgb(0x5B4735u32)
-    let crimson = rippope.rgb(0x8E3126u32)
-    let at = list.at
-    rippope.slab(mut v, at.x + 1.5, at.y + 3.0, at.w, at.h, ui.Color.with_alpha(sepia, 0.42), 5.0)
-    let _ = v.paint_rect(ui.PaintRect { at, fill: paper, radius: 5.0, border_w: 2.0, border_color: crimson })
-
     let name_font = rippope.font(13.4, rippope.FACE_DISPLAY)
     let grade_font = rippope.font(12.4, rippope.FACE_DISPLAY)
     let kind_font = rippope.font(12.2, rippope.FACE_LABEL_ITALIC)
-    for i in 0..list.count {
-        let idx = list.first + i
-        let p = world.lib.problems[idx]
-        let st = world.campaign.status(idx)
-        let row = list.row(i)
-        if idx == s.selected {
-            let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xF0D9A4u32, night), radius: 3.0, border_w: 1.0, border_color: rippope.rgb(0xB88232u32) })
-        } else if s.hovered == .Some(idx) {
-            let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xEBDFC6u32, night), radius: 3.0 })
-        }
-        paint_sign(mut v, st, row.x + 5.0, row.y + row.h * 0.5)
+    let p = world.lib.problems[idx]
+    let st = world.campaign.status(idx)
+    if idx == s.selected {
+        let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xF0D9A4u32, night), radius: 3.0, border_w: 1.0, border_color: rippope.rgb(0xB88232u32) })
+    } else if s.hovered == .Some(idx) {
+        let _ = v.paint_rect(ui.PaintRect { at: row, fill: card_paper(0xEBDFC6u32, night), radius: 3.0 })
+    }
+    paint_sign(mut v, st, row.x + 5.0, row.y + row.h * 0.5)
 
-        let grade = if p.rating > 0 { rippope.rating_text(world.lib, p) } else { "" }
-        let grade_w = if grade.is_empty() { 0.0 } else { v.measure_text(grade, grade_font) }
-        let right = row.x + row.w - 7.0
-        if !grade.is_empty() {
-            let _ = v.paint_text(grade, ui.PaintText { at: ui.Rect { x: right - grade_w, y: row.y + 3.2, w: grade_w + 3.0, h: 14.5 }, color: grade_ink(p.rating), font: grade_font })
-        }
-        let x = row.x + 22.0
-        let kinds_end = if grade.is_empty() { right } else { right - grade_w - 8.0 }
-        let free = kinds_end - x
-        let name = fitted(mut v, p.title, name_font, std.num.min(free, 172.0))
-        let name_w = v.measure_text(name, name_font)
-        let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x, y: row.y + 2.6, w: name_w + 4.0, h: 16.0 }, color: if st == .Locked { faded } else { sepia }, font: name_font })
-        let kind_w = free - name_w - 8.0
-        if kind_w > 34.0 {
-            let kind = fitted_topics(mut v, topics_of(p), kind_font, kind_w)
-            let kind_at = kinds_end - v.measure_text(kind, kind_font)
-            let _ = v.paint_text(kind, ui.PaintText { at: ui.Rect { x: kind_at, y: row.y + 3.6, w: kind_w + 3.0, h: 14.5 }, color: faded, font: kind_font })
-        }
+    let grade = if p.rating > 0 { rippope.rating_text(world.lib, p) } else { "" }
+    let grade_w = if grade.is_empty() { 0.0 } else { v.measure_text(grade, grade_font) }
+    let right = row.x + row.w - 7.0
+    if !grade.is_empty() {
+        let _ = v.paint_text(grade, ui.PaintText { at: ui.Rect { x: right - grade_w, y: row.y + 3.2, w: grade_w + 3.0, h: 14.5 }, color: grade_ink(p.rating), font: grade_font })
+    }
+    let x = row.x + 22.0
+    let kinds_end = if grade.is_empty() { right } else { right - grade_w - 8.0 }
+    let free = kinds_end - x
+    let name = fitted(mut v, p.title, name_font, std.num.min(free, 172.0))
+    let name_w = v.measure_text(name, name_font)
+    let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x, y: row.y + 2.6, w: name_w + 4.0, h: 16.0 }, color: if st == .Locked { faded } else { sepia }, font: name_font })
+    let kind_w = free - name_w - 8.0
+    if kind_w > 34.0 {
+        let kind = fitted_topics(mut v, topics_of(p), kind_font, kind_w)
+        let kind_at = kinds_end - v.measure_text(kind, kind_font)
+        let _ = v.paint_text(kind, ui.PaintText { at: ui.Rect { x: kind_at, y: row.y + 3.6, w: kind_w + 3.0, h: 14.5 }, color: faded, font: kind_font })
     }
 }
 

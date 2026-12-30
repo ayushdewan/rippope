@@ -1,0 +1,443 @@
+/// Tests for machines with more problems than their list shows at once.
+namespace rippope.map
+
+/// Sizes of the canvas, the first in the smallest window that there can be.
+priv fn list_sizes() -> Vec<(f32, f32)> {
+    [(960.0, 554.0), (1010.0, 604.0), (1320.0, 794.0), (1720.0, 1034.0), (1100.0, 900.0)]
+}
+
+/// A made-up library of all thirteen first chapters, with `count` problems in the last of them and 24 in every other.
+priv fn crowded(count: u64) -> content.Library {
+    let chapters: Vec<str> = []
+    let problems: Vec<str> = []
+    let kinds = ["dp", "graphs", "number theory", "string suffix structures", "constructive algorithms"]
+    for ch in 0..13u64 {
+        chapters.push("{\"title\":\"Chapter ${ch}\",\"realm\":\"Realm ${ch}\",\"hue\":10337098,\"foes\":[\"mimic\",\"golem\"]}")
+        let here: u64 = if ch == 12 { count } else { 24 }
+        for i in 0..here {
+            let title = if i % 5 == 0 { "Problem ${ch}-${i} with a title that is longer than a row has room for" } else { "Problem ${ch}-${i}" }
+            let tags = "\"${kinds[i % 5]}\",\"${kinds[(i / 3 + 1) % 5]}\""
+            problems.push("{\"id\":\"${ch}-${i}\",\"chapter\":${ch},\"title\":\"${title}\",\"ms\":1000,\"mb\":256,\"rating\":${800 + i * 2700 / here / 100 * 100},\"tags\":[${tags}]}")
+        }
+    }
+    content.load_json("[{\"id\":\"made\",\"name\":\"Made up\",\"site\":\"Nowhere\",\"address\":\"\",\"chapters\":[${std.text.join(chapters, ",")}],\"problems\":[${std.text.join(problems, ",")}]}]")
+}
+
+/// The first floor of the crowded building.
+priv fn crowded_floor(c: campaign.State) -> u64 {
+    c.chapter_first_floor(12) ?? 0
+}
+
+/// The open list of `s` with its camera at rest.
+priv fn settled_list(s: State, c: campaign.State, w: f32, h: f32) -> Option<MachineList> {
+    open_list(s, c, machine_cards(s, c, settled_plate(s, c, w, h), w, h), w, h)
+}
+
+test "a long list opens clear of the panels in any window, and shows as many rows as there is room for" {
+    for total in [24 * 9u64, 24 * 12 + 5, 648, 24 * 60] {
+        let c = campaign.State.new(crowded(total))
+        let s = State.new()
+        for (w, h) in list_sizes() {
+            for floor in crowded_floor(c)..crowded_floor(c) + 3 {
+                for k in 0..8u64 {
+                    let (first, count) = c.floors[floor].machine(k)
+                    assert count > LIST_MANY
+                    s.show(first, c)
+                    let cards = machine_cards(s, c, settled_plate(s, c, w, h), w, h)
+                    let .Some(list) = open_list(s, c, cards, w, h) else { assert false; return }
+                    assert list.floor == floor && list.machine == k && list.first == first && list.count == count
+                    assert list.at.x >= MAP_SIDEBAR_W + 16.0 && list.at.x + list.at.w <= w && list.at.y >= TOP_REACH && list.at.y + list.at.h <= h
+                    assert list.at.y >= TITLE_REACH || list.at.x >= TITLE_END
+                    assert list.at.y + list.at.h <= h - FOLIO_REACH || list.at.x + list.at.w <= w - MAP_FOLIO_W - 16.0
+                    assert list.rows >= std.num.min(count, if h < 560.0 { 8u64 } else { LIST_ROWS_ENOUGH })
+                    assert list.rows <= LIST_ROWS_MOST || list.at.h - LIST_PAD * 2.0 <= h * LIST_PART
+                    assert list.rolls() == (list.rows < count)
+                    assert std.f32.abs(list.at.h - list.rows.to_f32() * LIST_ROW_H - LIST_PAD * 2.0) < 0.01
+                    // Its own card stays in sight, to be clicked again.
+                    for card in cards {
+                        assert card.machine != k || !rects_touch(card.at, list.at, 0.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the list of a machine with up to 8 problems is laid out as it always was" {
+    let c = campaign.State.new(crowded(24 * LIST_MANY))
+    let s = State.new()
+    for (w, h) in list_sizes() {
+        for k in 0..8u64 {
+            let (first, count) = c.floors[crowded_floor(c)].machine(k)
+            s.show(first + 3, c)
+            // Nothing that is left over from a long list shows in it.
+            s.roll = .Some(50.0)
+            let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+            assert count == 8 && list.rows == 8 && !list.rolls() && list.roll == 0.0 && list.most() == 0.0
+            assert list.at.h == 180.0 && list.at.w == std.num.min(306.0, w - 254.0)
+            for i in 0..8u64 {
+                let row = list.row(i)
+                assert row.x == list.at.x + 4.0 && row.w == list.at.w - 8.0 && row.y == list.at.y + 6.0 + i.to_f32() * 21.0 && list.shows(i)
+                assert list.problem_at(row.x + row.w - 1.0, row.y + 10.0) == .Some(first + i)
+            }
+            assert !list.on_slide(list.at.x + list.at.w - 5.0, list.at.y + 40.0)
+        }
+    }
+}
+
+test "a list rolled anywhere gives the problem that is drawn under the pointer, and the chosen one never leaves it" {
+    let c = campaign.State.new(crowded(648))
+    let s = State.new()
+    let f = c.floors[crowded_floor(c)]
+    let (first, count) = f.machine(2)
+    assert count == 27
+    for (w, h) in list_sizes() {
+        for at in 0..count {
+            s.show(first + at, c)
+            // Left alone, it has the chosen row in the middle, or as near to that as its ends allow, and shows whole rows.
+            let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+            let view = ui.Rect { x: list.at.x, y: list.at.y + LIST_PAD, w: list.at.w, h: list.rows.to_f32() * LIST_ROW_H }
+            let own = list.row(at)
+            assert std.f32.abs(own.y - (view.y + at.to_f32() * LIST_ROW_H - list.roll)) < 0.01
+            let off = own.y + own.h * 0.5 - view.y - view.h * 0.5
+            assert std.f32.abs(off) <= LIST_ROW_H || list.roll == 0.0 || list.roll == list.most()
+            for to in [0.0f32, 13.0, 77.7, 105.0, list.most() * 0.5, list.most() - 4.0, list.most(), 9999.0] {
+                s.roll = .Some(to)
+                let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+                assert list.roll == std.num.min(to, list.most())
+                let row = list.row(at)
+                assert list.shows(at) && row.y >= view.y - 0.01 && row.y + row.h <= view.y + view.h + 0.01
+                assert list.problem_at(row.x + 3.0, row.y + 2.0) == .Some(first + at) && list.problem_at(row.x + 3.0, row.y + row.h - 2.0) == .Some(first + at)
+                let seen: u64 = 0
+                for i in 0..count {
+                    let r = list.row(i)
+                    let mid = r.y + r.h * 0.5
+                    if mid <= view.y || mid >= view.y + view.h {
+                        continue
+                    }
+                    seen += 1
+                    let covered = i != at && mid >= row.y && mid < row.y + row.h
+                    assert list.problem_at(r.x + 40.0, mid) == .Some(first + (if covered { at } else { i }))
+                }
+                assert seen + 1 >= list.rows && seen <= list.rows + 1
+                // On its margins it is the nearest, and beside it none.
+                assert list.problem_at(list.at.x + 1.0, list.at.y + 1.0).is_some() && list.problem_at(list.at.x + 40.0, list.at.y + list.at.h - 1.0).is_some()
+                assert list.problem_at(list.at.x - 1.0, list.at.y + 9.0) == .None && list.problem_at(list.at.x + 9.0, list.at.y + list.at.h + 1.0) == .None
+            }
+            s.roll = .None
+        }
+    }
+}
+
+test "the wheel rolls a long list to its ends and no further, and moves neither the lift nor the camera" {
+    let c = campaign.State.new(crowded(648))
+    let out = rippope.Outbox.new()
+    let (w, h): (f32, f32) = (1320.0, 794.0)
+    let s = State.new()
+    let floor = crowded_floor(c) + 1
+    let (first, _) = c.floors[floor].machine(5)
+    s.show(first, c)
+    let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+    let most = list.most()
+    let ms: u64 = 1_000_000
+    assert most > 100.0 && list.roll == 0.0
+
+    // A notch goes by whole rows, however little it says it turned, and a trackpad by points.
+    assert update(mut s, .TurnList { dy: 40.0, precise: false, at: 1000 * ms, from: list.roll, most }, c, mut out) == .None
+    assert s.roll == .Some(42.0)
+    assert update(mut s, .TurnList { dy: 1.0, precise: false, at: 1010 * ms, from: 5.0, most }, c, mut out) == .None
+    assert s.roll == .Some(63.0)
+    assert update(mut s, .TurnList { dy: 7.5, precise: true, at: 1020 * ms, from: 5.0, most }, c, mut out) == .None
+    assert s.roll == .Some(70.5)
+    assert update(mut s, .TurnList { dy: -1.0, precise: false, at: 1030 * ms, from: 5.0, most }, c, mut out) == .None
+    assert s.roll == .Some(42.0)
+    assert update(mut s, .TurnList { dy: std.f32.NAN, precise: true, at: 1040 * ms, from: 5.0, most }, c, mut out) == .None
+    assert s.roll == .Some(42.0)
+    for (dy, end) in [(300.0f32, most), (-300.0f32, 0.0)] {
+        for i in 0..20u64 {
+            assert update(mut s, .TurnList { dy, precise: i % 2 == 0, at: (1100 + i * 16) * ms, from: 0.0, most }, c, mut out) == .None
+        }
+        assert s.roll == .Some(end)
+    }
+    assert s.view_floor == floor && s.selected == first && s.close && s.roam.is_none() && s.lens == .Cutaway
+
+    // The pointer's row has rolled away from under it.
+    s.hovered = .Some(first + 2)
+    assert update(mut s, .TurnList { dy: 9.0, precise: true, at: 3000 * ms, from: 0.0, most }, c, mut out) == .None
+    assert s.hovered == .None
+
+    // A swipe that rides through the floors goes on with that where a list opens under the pointer, until it rests.
+    assert update(mut s, .Ride { dy: -40.0, precise: true, at: 5000 * ms }, c, mut out) == .None
+    assert s.view_floor == floor - 1 && s.roll.is_none()
+    assert update(mut s, .TurnList { dy: -30.0, precise: true, at: 5020 * ms, from: 0.0, most }, c, mut out) == .None
+    assert s.roll.is_none()
+    assert update(mut s, .TurnList { dy: 30.0, precise: true, at: 5400 * ms, from: 0.0, most }, c, mut out) == .None
+    assert s.roll == .Some(30.0) && s.view_floor == floor - 1
+}
+
+test "a click on a long list leaves it as it is, so that the next one enters the same problem" {
+    let c = campaign.State.new(crowded(648))
+    let out = rippope.Outbox.new()
+    let (w, h): (f32, f32) = (1320.0, 794.0)
+    let s = State.new()
+    let (first, _) = c.floors[crowded_floor(c)].machine(1)
+    for from in [0.0f32, 63.0, 101.5] {
+        s.show(first + 20, c)
+        s.roll = .Some(from)
+        let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+        let y = list.at.y + LIST_PAD + 50.0
+        let .Some(idx) = list.problem_at(list.at.x + 50.0, y) else { assert false; return }
+        // As if it still followed the problem chosen before when it was clicked.
+        s.roll = .None
+        assert update(mut s, .PickRow { idx, from }, c, mut out) == .None
+        assert s.selected == idx && s.close && s.roll == .Some(from)
+        let .Some(after) = settled_list(s, c, w, h) else { assert false; return }
+        assert after.roll == list.roll && after.problem_at(list.at.x + 50.0, y) == .Some(idx)
+        assert update(mut s, .PickRow { idx, from }, c, mut out) == .Some(idx)
+    }
+    // Chosen from elsewhere, the list goes to the problem.
+    assert update(mut s, .PickRoom { idx: first + 13 }, c, mut out) == .None
+    assert s.roll.is_none()
+    // So it does at another machine, and when the building is stepped back from and entered again.
+    s.roll = .Some(63.0)
+    assert update(mut s, .PickMachine { floor: s.view_floor, machine: 6 }, c, mut out) == .None
+    assert s.roll.is_none() && s.close
+    s.roll = .Some(63.0)
+    assert update(mut s, .ZoomOut, c, mut out) == .None
+    assert s.roll.is_none() && !s.close
+}
+
+test "the keys walk through a long list one by one, by tens and from machine to machine, and the list goes along" {
+    let c = campaign.State.new(crowded(648))
+    let out = rippope.Outbox.new()
+    let (w, h): (f32, f32) = (1320.0, 794.0)
+    let s = State.new()
+    let f = c.floors[crowded_floor(c)]
+    s.show(f.first, c)
+    s.roll = .Some(200.0)
+    // Through all of the floor, problem by problem.
+    for idx in f.first + 1..f.first + f.count {
+        assert update(mut s, .Step { forward: true }, c, mut out) == .None
+        assert s.selected == idx && s.roll.is_none()
+        let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+        assert list.machine == f.machine_of(idx) && list.chosen == idx
+        // Nothing holds it at an edge: the row is where it belongs.
+        let row = list.row(idx - list.first)
+        assert std.f32.abs(row.y - (list.at.y + LIST_PAD + (idx - list.first).to_f32() * LIST_ROW_H - list.roll)) < 0.01
+    }
+    assert update(mut s, .Step { forward: true }, c, mut out) == .None
+    assert s.selected == f.first + f.count - 1
+
+    let (first, count) = f.machine(3)
+    s.show(first + 4, c)
+    for want in [14u64, 24, count - 1, count - 1] {
+        assert update(mut s, .StepFar { forward: true }, c, mut out) == .None && s.selected == first + want
+    }
+    for want in [count - 11, count - 21, 0u64, 0] {
+        assert update(mut s, .StepFar { forward: false }, c, mut out) == .None && s.selected == first + want
+    }
+
+    // Machine by machine, to the first problem that is left to clear.
+    let _ = c.clear(f.machine(4).0)
+    for (forward, k) in [(true, 4u64), (true, 5), (false, 4), (false, 3), (false, 2), (false, 1), (false, 0), (false, 0)] {
+        assert update(mut s, .StepMachine { forward }, c, mut out) == .None
+        assert f.machine_of(s.selected) == k && s.selected == f.machine(k).0 + (if k == 4 { 1u64 } else { 0u64 })
+    }
+    s.selected = f.first + f.count - 1
+    assert update(mut s, .StepMachine { forward: true }, c, mut out) == .None && s.selected == f.first + f.count - 1
+}
+
+/// What `ev` does to the open list, seen at rest.
+priv fn slide_event(mut s: State, c: campaign.State, move kind: ui.InputKind, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let .Some(list) = settled_list(s, c, w, h) else { return false }
+    let ev = ui.InputEvent { kind, x, y, rect: ui.Rect { x: 0.0, y: 0.0, w, h }, mods: ui.Mods {}, time_ns: 9_000_000_000u64 }
+    let out = rippope.Outbox.new()
+    if list.answer(s.sliding, ev) is .Some(reply) {
+        if reply is .Send(.Map { msg }) {
+            let _ = update(mut s, msg, c, mut out)
+        }
+        return true
+    }
+    false
+}
+
+test "the slide frames the rows that show, and can be pulled from one end to the other" {
+    let c = campaign.State.new(crowded(648))
+    let s = State.new()
+    let (first, count) = c.floors[crowded_floor(c)].machine(0)
+    for (w, h) in list_sizes() {
+        s.show(first, c)
+        let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+        let track = list.track()
+        let slide = list.slide()
+        assert slide.y == track.y && std.f32.abs(slide.h / track.h - list.rows.to_f32() / count.to_f32()) < 0.001
+        assert track.x >= list.row(0).x + list.row(0).w && track.x + track.w <= list.at.x + list.at.w
+        assert list.problem_at(track.x + 5.0, track.y + 5.0) == .None && list.on_slide(track.x + 5.0, track.y + 5.0)
+
+        // Taken by its lower part, it does not jump, and follows the hand from there.
+        let (x, y) = (track.x + 7.0, slide.y + slide.h - 3.0)
+        assert slide_event(mut s, c, .Down { button: .Left, clicks: 1u32 }, x, y, w, h)
+        assert s.sliding.is_some() && s.roll == .Some(0.0) && s.grip.is_none()
+        assert slide_event(mut s, c, .Move, x, y + 30.0, w, h)
+        let .Some(moved) = settled_list(s, c, w, h) else { assert false; return }
+        assert std.f32.abs(moved.slide().y - slide.y - 30.0) < 0.05
+        // The hand may leave the strip, and pulling beyond the end does not wind it up.
+        assert slide_event(mut s, c, .Move, x - 300.0, h + 500.0, w, h)
+        assert s.roll == .Some(list.most())
+        let .Some(low) = settled_list(s, c, w, h) else { assert false; return }
+        assert std.f32.abs(low.slide().y + low.slide().h - track.y - track.h) < 0.05
+        assert low.problem_at(low.at.x + 40.0, low.at.y + low.at.h - 9.0) == .Some(first + count - 1)
+        assert slide_event(mut s, c, .Up { button: .Left }, x - 300.0, h + 500.0, w, h)
+        assert s.sliding.is_none() && s.roll == .Some(list.most()) && s.selected == first && s.close
+
+        // A click beside it brings it there.
+        for (y, end) in [(track.y + 2.0, 0.0f32), (track.y + track.h - 2.0, list.most())] {
+            assert slide_event(mut s, c, .Down { button: .Left, clicks: 1u32 }, x, y, w, h)
+            assert s.roll == .Some(end)
+            assert slide_event(mut s, c, .Up { button: .Left }, x, y, w, h)
+        }
+        // The wheel works there too, and what is outside of the list is none of its business.
+        assert slide_event(mut s, c, .Wheel { dx: 0.0, dy: -500.0, precise: true }, x, track.y + 9.0, w, h) && s.roll == .Some(0.0)
+        assert slide_event(mut s, c, .Wheel { dx: 50.0, dy: -20.0, precise: true }, x, track.y + 9.0, w, h) && s.roll == .Some(0.0)
+        assert !slide_event(mut s, c, .Wheel { dx: 0.0, dy: 50.0, precise: true }, list.at.x - 5.0, track.y + 9.0, w, h)
+        assert !slide_event(mut s, c, .Move, list.at.x + 40.0, track.y + 9.0, w, h)
+    }
+}
+
+test "an area of the map takes in only the rows of a long list that show in it" {
+    let c = campaign.State.new(crowded(648))
+    let s = State.new()
+    let (w, h): (f32, f32) = (1320.0, 794.0)
+    let (first, count) = c.floors[crowded_floor(c)].machine(0)
+    s.show(first, c)
+    s.roll = .Some(105.0)
+    let .Some(list) = settled_list(s, c, w, h) else { assert false; return }
+    let rooms = rooms_within(s, c, list.at, w, h)
+    assert rooms.len() == list.rows + 1 && rooms[0] == first && rooms[1] == first + 5
+    assert rooms[rooms.len() - 1] == first + 5 + list.rows - 1 && list.rows + 5 < count
+}
+
+test "a card counts what is cleared of its machine, and only of that" {
+    let c = campaign.State.new(crowded(648))
+    let (first, count) = c.floors[crowded_floor(c)].machine(1)
+    assert cleared_in(c, first, count) == 0
+    for idx in [first, first + 4, first + count - 1, first - 1, first + count] {
+        let _ = c.clear(idx)
+    }
+    assert cleared_in(c, first, count) == 3
+}
+
+/// Lets the window draw and settle for `frames` frames.
+priv fn settle_window(mut app: rippope.AppState, mut sh: ui.Window, mut w: ui.Scene<rippope.Msg>, frames: u64) needs { ui.WindowHost } {
+    for _ in 0..frames {
+        let _ = app.advance(app.look.now_ns + 16_666_667u64)
+        w.invalidate()
+        w.input(mut app, ui.Input.Tick { now_ns: app.look.now_ns })
+        let _ = w.step_host(app, mut sh)
+    }
+}
+
+/// Everything written in the rows of a long list, each with the place of its middle in the window.
+priv fn written_rows(w: ui.Scene<rippope.Msg>, window: ui.Rect) -> Vec<(str, f32)> {
+    let bytes = w.slab.v.decl.bytes.items.view_of()
+    let out: Vec<(str, f32)> = []
+    for pt in w.slab.v.decl.paint_texts {
+        let from = pt.byte_off.to_u64()
+        let to = from + pt.byte_len.to_u64()
+        if to <= bytes.len() {
+            let text = std.text.from_utf8_lossy(bytes[from..to])
+            if text.starts_with("Problem 12-") && pt.x == 22.0 {
+                out.push((text, window.y + pt.y + 8.0))
+            }
+        }
+    }
+    out
+}
+
+test "in the window, a long list rolls under the wheel and a click hits the row that is drawn there" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let sh = ui.Window.open(1320.0, 840.0, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let app = rippope.AppState.new_with(crowded(648), ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        app.view = .Map
+        // Drawn with pictures, as it always is outside of tests.
+        app.look.props.images.insert("cutaway_shell", ui.ImageId { raw: 1u32 })
+        app.look.props.images.insert(cutaway_district_prop(12), ui.ImageId { raw: 2u32 })
+        let c = app.world.campaign
+        let floor = crowded_floor(c)
+        let (first, count) = c.floors[floor].machine(2)
+        app.map.show(first, app.world.campaign)
+        let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+        settle_window(mut app, mut sh, mut w, 90)
+        let bar = rippope.TOP_BAR_H + rippope.LINTEL_H
+        let (cw, ch): (f32, f32) = (1320.0, 840.0 - bar)
+        let .Some(list) = settled_list(app.map, app.world.campaign, cw, ch) else { sh.close(); assert false; return }
+        let window = ui.Rect { x: list.at.x + 4.0, y: bar + list.at.y + LIST_PAD, w: list.at.w, h: list.at.h }
+        let x = list.at.x + 90.0
+
+        for turn in 0..4u64 {
+            // Two notches, a swipe with an odd end, and a turn past the last row.
+            let dy: f32 = if turn < 2 { 40.0 } else if turn == 2 { 33.3 } else { 900.0 }
+            w.input(mut app, ui.Input.Wheel { x, y: bar + list.at.y + 60.0, dy, precise: turn >= 2 })
+            settle_window(mut app, mut sh, mut w, 40)
+            assert app.map.view_floor == floor && app.map.close && app.map.roam.is_none() && app.map.selected == first
+            let .Some(now) = settled_list(app.map, app.world.campaign, cw, ch) else { sh.close(); assert false; return }
+            assert now.roll > 0.0 && (turn < 3 || now.roll == now.most())
+            let rows = written_rows(w, window)
+            assert rows.len() >= list.rows
+            for (text, y) in rows {
+                if y < window.y + LIST_ROW_H || y > window.y + list.rows.to_f32() * LIST_ROW_H - 2.0 {
+                    continue
+                }
+                w.input(mut app, ui.Input.Move { x, y })
+                settle_window(mut app, mut sh, mut w, 1)
+                let .Some(idx) = app.map.hovered else { sh.close(); assert false; return }
+                assert app.world.lib.problems[idx].title.starts_with(text.replace("…", ""))
+            }
+        }
+        // The first click chooses what is drawn there, and the list stays under the pointer; the second enters it.
+        let rolled = app.map.roll
+        let y = window.y + 100.0
+        w.input(mut app, ui.Input.Down { x, y })
+        w.input(mut app, ui.Input.Up { x, y })
+        settle_window(mut app, mut sh, mut w, 60)
+        let chosen = app.map.selected
+        assert chosen > first && chosen < first + count && app.map.roll == rolled && app.view == .Map
+        w.input(mut app, ui.Input.Down { x, y })
+        w.input(mut app, ui.Input.Up { x, y })
+        settle_window(mut app, mut sh, mut w, 60)
+        assert app.view == .Editor && app.world.room == chosen
+        app.on(rippope.Msg.ToggleMap, mut ui.Cmds.new<rippope.Msg>())
+        settle_window(mut app, mut sh, mut w, 90)
+
+        // The slide is pulled up again, even with the hand off the list, and lets go.
+        let .Some(now) = settled_list(app.map, app.world.campaign, cw, ch) else { sh.close(); assert false; return }
+        let slide = now.slide()
+        w.input(mut app, ui.Input.Down { x: slide.x + 5.0, y: bar + slide.y + slide.h * 0.5 })
+        settle_window(mut app, mut sh, mut w, 1)
+        assert app.map.sliding.is_some()
+        w.input(mut app, ui.Input.Move { x: slide.x - 200.0, y: bar + 5.0 })
+        settle_window(mut app, mut sh, mut w, 1)
+        w.input(mut app, ui.Input.Up { x: slide.x - 200.0, y: bar + 5.0 })
+        settle_window(mut app, mut sh, mut w, 30)
+        assert app.map.sliding.is_none() && app.map.roll == .Some(0.0) && app.map.selected == chosen && app.map.close
+
+        // The keys: one on, ten on, and the next machine.
+        app.map.selected = first
+        w.input(mut app, ui.Input.Key { key: .Right })
+        settle_window(mut app, mut sh, mut w, 2)
+        assert app.map.selected == first + 1
+        w.input(mut app, ui.Input.Key { key: .PageDown })
+        settle_window(mut app, mut sh, mut w, 2)
+        assert app.map.selected == first + 11
+        w.input(mut app, ui.Input.Key { key: .Right, mods: ui.Mods { shift: true } })
+        settle_window(mut app, mut sh, mut w, 2)
+        assert app.map.selected == first + count
+
+        // Beside the list the wheel still rides through the floors.
+        w.input(mut app, ui.Input.Wheel { x: 900.0, y: 76.0, dy: 40.0 })
+        settle_window(mut app, mut sh, mut w, 60)
+        assert app.map.view_floor == floor + 1 && app.map.close
+        sh.close()
+    }
+}

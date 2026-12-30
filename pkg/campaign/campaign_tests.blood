@@ -1,5 +1,8 @@
 namespace campaign
 
+/// The chapter of Code Jam & Kick Start.
+const BREWERY: u64 = 13
+
 /// A campaign that opens step by step.
 priv fn gated(lib: content.Library) -> State {
     let s = State.new(lib)
@@ -58,9 +61,9 @@ test "every building has three floors that never change, and every floor at most
         assert floors.len() == FLOORS_PER_BUILDING
         for fi in floors {
             assert s.floors[fi].machine_count() == MACHINES_PER_FLOOR
-            // A few problems each, enough to stay with a machine for a while.
+            // A few problems each, enough to stay with a machine for a while. The brewery has a whole archive to share out.
             let (_, count) = s.floors[fi].machine(0)
-            assert count >= 3 && count <= 6
+            assert if ch == BREWERY { count >= 20 && count <= 30 } else { count >= 3 && count <= 6 }
         }
         // Each floor is harder than the one before it, and each machine than the one beside it.
         for fi in floors {
@@ -525,11 +528,11 @@ test "Floor.quota caps at 4 and a floor shares its problems out evenly" {
     assert b1.machine_of(42) == 7 && b1.machine_of(43) == 0
 }
 
-test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 Codeforces districts" {
+test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10), 12 Codeforces districts and the brewery" {
     let lib = content.load()
     let s = gated(lib)
 
-    assert s.chapter_count() == 13
+    assert s.chapter_count() == 14
     assert s.chapter_floors(0).len() == 11
     assert s.floors[0].count == 8 && s.floors[0].is_training_floor() && s.floors[0].quota() == 4
     assert lib.problems[0].id == "redhook/001"
@@ -586,9 +589,9 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
         }
     }
 
-    // Starting London districts (Ch 1, Ch 7, Ch 10) open immediately; downstream districts stay locked.
-    assert s.unlocked_chapters() == [0, 1, 7, 10]
-    assert s.open_problem_count() == 4 + 13 * 16
+    // Starting London districts (Ch 1, Ch 7, Ch 10, Ch 13) open immediately; downstream districts stay locked.
+    assert s.unlocked_chapters() == [0, 1, 7, 10, BREWERY]
+    assert s.open_problem_count() == 4 + 14 * 16
 
     // Passing Ch 1 (Sifting Sorting Mills) entry floor unlocks Ch 2, 3, 4, 6.
     let ch1_f0 = s.floors[first_floor_of(s, 1)]
@@ -599,12 +602,14 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
     assert !s.chapter_open(5) && !s.chapter_open(8) && !s.chapter_open(9) && !s.chapter_open(12)
 
     // Every other district has three floors, each called after its ratings.
-    for ch in 1..13u64 {
+    for ch in 1..14u64 {
         let (lo, hi) = s.chapter_rating_range(ch, lib)
         assert lo >= 800 && hi >= lo
         for fi in s.chapter_floors(ch) {
             let (flo, fhi) = s.floor_rating_range(fi, lib)
-            assert s.floor_stratum(fi, lib) == "CF ${flo}–${fhi}"
+            // The ratings of the brewery are estimates.
+            let about = if ch == BREWERY { "~" } else { "" }
+            assert s.floor_stratum(fi, lib) == "CF ${about}${flo}–${fhi}"
         }
     }
 
@@ -619,4 +624,42 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10) and 12 
     assert saved.is_solved(0) && saved.is_solved(8) && saved.is_solved(cf_idx)
     assert saved.solved_ids() == ["redhook/001", "cses/1068", cf_id.clone(), "missing/999"]
     assert saved.best_times() == [("redhook/001", 11), ("cses/1068", 22), (cf_id, 33), ("missing/999", 44)]
+}
+
+test "the brewery shares out the Code Jam rooms among three floors of eight machines, the easiest at the top" {
+    let lib = content.load()
+    let s = gated(lib)
+    assert lib.chapters[BREWERY].realm == "Hope Brewery" && lib.chapters[BREWERY].title == "Code Jam & Kick Start"
+    assert lib.chapters[BREWERY].after == .Some(0) && !lib.chapters[BREWERY].foes.is_empty()
+    let floors = s.chapter_floors(BREWERY)
+    assert floors.len() == FLOORS_PER_BUILDING
+    let rooms: u64 = 0
+    for d in 0..floors.len() {
+        let f = s.floors[floors[d]]
+        assert f.depth == d && f.machine_count() == MACHINES_PER_FLOOR
+        for idx in f.first..f.first + f.count {
+            // Nothing but Code Jam lives here, and the pack's own labels are cut at the same places as the floors.
+            assert lib.problems[idx].id.starts_with("gcj/") && lib.problems[idx].stratum == lib.problems[f.first].stratum
+        }
+        rooms += f.count
+        if d > 0 {
+            let above = s.floors[floors[d - 1]]
+            assert f.first == above.first + above.count && f.count <= above.count && f.count + 1 >= above.count
+            assert lib.problems[f.first].stratum != lib.problems[above.first].stratum
+        }
+    }
+    for p in lib.problems {
+        assert p.id.starts_with("gcj/") == (p.chapter == BREWERY)
+    }
+    assert rooms > 0 && s.floors[floors[2]].first + s.floors[floors[2]].count == lib.problems.len()
+
+    // It waits for Red Hook alone, and passing a floor opens the one below.
+    for i in 0..4u64 {
+        let _ = s.clear(i)
+    }
+    assert s.floor_open(floors[0]) && !s.floor_open(floors[1])
+    for k in 0..4u64 {
+        let _ = s.clear(s.floors[floors[0]].machine(k).0)
+    }
+    assert s.floor_open(floors[1]) && !s.floor_open(floors[2])
 }

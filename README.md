@@ -25,6 +25,8 @@ once it is accepted.
 |---|---|
 | Cmd+M | Dungeon map |
 | Left / Right, Enter | Walk between rooms, enter one (map) |
+| Page Up / Page Down | Go ten problems back or on in a machine with many (map) |
+| Shift+Left / Shift+Right | Go to the machine before or after (map) |
 | Cmd+Enter, Cmd+. | Run local trials, stop them |
 | Cmd+S | Save now |
 | Cmd+F / Ctrl+F | Find in code (Cmd+G / F3 for next match, Ctrl+H / Cmd+Opt+F for replace) |
@@ -232,7 +234,7 @@ Run `npx convex dev` again after a change in `convex/`, and `tools/build_web.py`
 | `DAYTONA_RUNNER_IMAGE` | Convex | A Daytona snapshot with the compilers, such as one made from `sandbox/Dockerfile`. It has to run as root, or programs are refused. Without it they come from the image described in `convex/lib/sandbox.ts` |
 | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | `.env.local` | The deployment that the page talks to. They are built into the page, and without them it looks for a backend on `127.0.0.1` |
 
-To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 40 MB for
+To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 200 MB for
 any web server, over HTTPS or on localhost.
 
 The browser version cannot run programs offline, or read the interface to a screen reader.
@@ -288,12 +290,14 @@ For headless captures, run `./build/rippope --dev-capture X,Y,W,H --dev-comment 
 
 Problems come in packs, one folder each in `tools/packs`, and are known by ids such as `cses/1068`.
 `tools/build_pack.py` turns them into `pkg/content/packs_data.blood`; its first lines say what a pack holds. Each problem
-names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood` and
-`pkg/judge/codeforces.blood`.
+names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`,
+`pkg/judge/codeforces.blood` and `pkg/judge/codejam.blood`.
 
 Every problem has a rating on the Codeforces scale and topic tags. Those of Codeforces problems are the official ones, in
-`tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES has no ratings, so
-the ones in `tools/packs/cses/ratings.tsv` are estimates, and the game shows them with a `~`.
+`tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES and Code Jam have no
+ratings, so the ones in their `ratings.tsv` are estimates, and the game shows them with a `~`. For Code Jam,
+`tools/rate_codejam.py` makes them from two things: how many solved the whole problem and how strong the field of that round
+was, and what the reader who tagged the problem thought of it.
 
 The statements of Codeforces problems are in `tools/packs/codeforces/statements.json`, which `tools/fetch_statements.py`
 writes from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces). Its formulas are rewritten as plain
@@ -302,9 +306,23 @@ text, and pictures are left out. The hidden tests are in `tools/packs/codeforces
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only small tests were taken, so a slow solution can pass here and
 still time out on codeforces.com. CodeContests+ tests that known-right solutions fail were left out.
 
+The rooms of Hope Brewery are problems of Google Code Jam, Kick Start, Code Jam to I/O for Women and the farewell rounds, from
+2008 to 2023. `tools/packs/codejam/problems.json` has all 710 of them, which `tools/fetch_codejam.py` takes from the
+[archive](https://zibada.guru/gcj/) that outlived the contest's own site. The hidden tests in `tests.json` are small ones from
+the official data, which `tools/fetch_codejam_tests.py` gets, so a slow solution can pass here too. The topics
+and the line about each problem in `tags.tsv` were written for this game by language models that read its statement and analysis.
+`tools/build_pack.py --assemble-gcj` puts the pack together. Interactive problems, the few whose answers cannot
+be judged here, and eight that practice rounds took over from earlier ones get no room, but their tags and ratings are kept. Four problems have placeholders for official answers, and
+`tools/codejam_answers.py` solves those.
+
 `tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
 in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are
 made for this game too, and the answers come from the reference solutions in that file.
 
 The CSES Problem Set is by Antti Laaksonen and contributors, licensed under
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+The Code Jam problems are by Google. Its own [archive of them](https://github.com/google/coding-competitions-archive), which has the
+statements, analyses and test data of every round used here, is licensed under the
+[Apache License 2.0](tools/packs/codejam/LICENSE). The statements here were turned into plain text, and only a
+part of the tests was taken.

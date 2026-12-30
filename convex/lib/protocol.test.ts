@@ -9,6 +9,9 @@ import {
   parseJoinCode,
   parseProblemId,
   parseVaultKey,
+  runLimits,
+  watchdogMs,
+  type ProblemMeta,
 } from "./protocol";
 
 describe("protocol boundary parsers", () => {
@@ -41,6 +44,18 @@ describe("protocol boundary parsers", () => {
       },
     });
     expect(parseVaultKey("cases/cses/1068.json").ok).toBe(true);
+    expect(parseVaultKey("matches/k17abc/gcj/2022r1a-A.blood")).toEqual({
+      ok: true,
+      value: {
+        kind: "match_draft",
+        raw: "matches/k17abc/gcj/2022r1a-A.blood",
+        matchId: "k17abc",
+        pack: "gcj",
+        problem: "2022r1a-A",
+        ext: "blood",
+      },
+    });
+    expect(parseVaultKey("cases/gcj/ks2013_pr-A.json").ok).toBe(true);
 
     expect(parseVaultKey("").ok).toBe(false);
     expect(parseVaultKey("../etc/passwd").ok).toBe(false);
@@ -71,7 +86,43 @@ describe("protocol boundary parsers", () => {
       const meta = getProblemMeta(problemId)!;
       expect(meta.hasTrials && meta.rating >= LIMITS.matchProblemMinRating).toBe(true);
       expect(meta.rating).toBeLessThanOrEqual(LIMITS.matchProblemMaxRating);
+      // Printing the answers of the samples must not win.
+      expect(meta.hiddenCount).toBeGreaterThan(0);
     }
+    // Estimated ratings are good enough, as for CSES.
+    const packs = new Set(pool.map(({ problemId }) => problemId.split("/")[0]));
+    expect([...packs].sort()).toEqual(["cf", "cses", "gcj", "redhook"]);
+  });
+
+  it("lets a custom run have what the problem's own trials have, and no more than there is for others", () => {
+    const meta = (timeLimitMs: number, memoryLimitMb: number): ProblemMeta => ({
+      chapter: 0,
+      rating: 1200,
+      title: "",
+      hasTrials: true,
+      sampleCount: 1,
+      hiddenCount: 9,
+      timeLimitMs,
+      memoryLimitMb,
+    });
+    const slow = meta(15_000, 1024);
+    expect(runLimits("judge_official", slow, { limitMs: 1, memoryLimitMb: 1 })).toEqual({ limitMs: 15_000, memoryLimitMb: 1024 });
+    expect(runLimits("judge_custom", slow, { limitMs: 15_000, memoryLimitMb: 1024 })).toEqual({ limitMs: 15_000, memoryLimitMb: 1024 });
+    expect(runLimits("judge_custom", slow, { limitMs: 99_000, memoryLimitMb: 9000 })).toEqual({ limitMs: 15_000, memoryLimitMb: 1024 });
+    const quick = meta(1000, 256);
+    expect(runLimits("judge_custom", quick, {})).toEqual({ limitMs: 1000, memoryLimitMb: 512 });
+    expect(runLimits("judge_custom", quick, { limitMs: 99_000, memoryLimitMb: 9000 })).toEqual({ limitMs: 10_000, memoryLimitMb: 512 });
+    expect(runLimits("judge_custom", quick, { limitMs: 1, memoryLimitMb: 1 })).toEqual({ limitMs: 200, memoryLimitMb: 64 });
+    expect(runLimits("trace", slow, { limitMs: 15_000, memoryLimitMb: 512 })).toEqual({ limitMs: 10_000, memoryLimitMb: 512 });
+  });
+
+  it("gives up no run on a problem's trials while its tests may still take their time", () => {
+    for (const { problemId, meta } of listTrialProblems()) {
+      const tests = meta.sampleCount + meta.hiddenCount;
+      const needed = LIMITS.watchdogTimeoutMs + tests * meta.timeLimitMs;
+      expect(watchdogMs(meta.timeLimitMs, tests), problemId).toBe(needed);
+    }
+    expect(watchdogMs(15_000, LIMITS.maxCustomCases)).toBe(LIMITS.watchdogMaxMs);
   });
 
   it("normalizes and validates room join codes", () => {

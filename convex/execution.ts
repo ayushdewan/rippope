@@ -9,6 +9,7 @@ import {
   LANG_CAPABILITIES,
   LIMITS,
   parseProblemId,
+  runLimits,
   sha256Hex,
   utf8ByteLength,
   vClientOrigin,
@@ -18,6 +19,7 @@ import {
   vLangId,
   vStepEvent,
   vVerdict,
+  watchdogMs,
   type Diagnostic,
   type GradedCase,
   type Verdict,
@@ -156,16 +158,13 @@ export const startJob = mutation({
       }
     }
 
-    const limitMs =
+    const { limitMs, memoryLimitMb } = runLimits(args.kind, meta, args);
+    const tests =
       args.kind === "judge_official"
-        ? meta.timeLimitMs
-        : args.kind === "trace"
-          ? LIMITS.traceTimeoutMs
-          : Math.min(Math.max(args.limitMs ?? meta.timeLimitMs, LIMITS.minTimeLimitMs), LIMITS.maxCustomTimeLimitMs);
-    const memoryLimitMb =
-      args.kind === "judge_official"
-        ? meta.memoryLimitMb
-        : Math.min(Math.max(args.memoryLimitMb ?? LIMITS.defaultMemoryLimitMb, 64), LIMITS.defaultMemoryLimitMb);
+        ? meta.sampleCount + meta.hiddenCount
+        : args.kind === "judge_custom"
+          ? (args.customCases ?? []).length
+          : 1;
 
     const jobId = await ctx.db.insert("executionJobs", {
       ownerId,
@@ -199,7 +198,7 @@ export const startJob = mutation({
           jobId,
           phase: "queued",
           passed: 0,
-          total: meta.sampleCount + meta.hiddenCount,
+          total: tests,
           updatedAt: now,
         },
       });
@@ -217,7 +216,7 @@ export const startJob = mutation({
     }
 
     await ctx.scheduler.runAfter(0, internal.execution.provisionAndLaunch, { jobId });
-    await ctx.scheduler.runAfter(LIMITS.watchdogTimeoutMs, internal.execution.expireStaleJob, { jobId });
+    await ctx.scheduler.runAfter(watchdogMs(limitMs, tests), internal.execution.expireStaleJob, { jobId });
 
     return { jobId, clientRun: args.clientRun };
   },

@@ -142,27 +142,35 @@ priv fn draw_statement_bar(s: StatementScroll, pal: Palette, mut v: ui.View<Msg>
     }
 }
 
-/// One paragraph, or an item of a list with its mark standing out to the left.
-priv fn draw_para(look: Look, mut v: ui.View<Msg>, key: str, para: str, text_w: f32) {
+/// How far a list within a list stands in: its marks are below the text of the outer items.
+const INNER_LIST: f32 = 15.0
+
+/// One paragraph, a grid, or an item of a list `lead` points in, with its mark standing out to the left.
+priv fn draw_para(look: Look, mut v: ui.View<Msg>, key: str, para: str, text_w: f32, lead: f32 = 0.0) {
     let pal = look.pal
+    if is_preformatted(para) {
+        draw_fixed_text(look, mut v, key, para, text_w)
+        return
+    }
     let mark = list_mark(para)
     if mark == 0 {
         draw_math_text(mut v, key, para, text_w, TYPE_BODY, pal.text_primary, look.math_faces)
         return
     }
-    let indent: f32 = if mark > 4 { 24.0 } else { 15.0 }
+    let indent = mark_room(para)
     let mark_st = v.style(text_style(pal.text_secondary, TYPE_BODY, ui.FACE_REGULAR))
-    v.row(key, ui.Box { w: .Fill, h: .Hug }) { v =>
+    let row_st = v.style(ui.Style { pad: ui.Insets { left: lead, top: 0.0, right: 0.0, bottom: 0.0 } })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, style: row_st }) { v =>
         v.col("mark", ui.Box { w: .Fixed { pt: indent }, h: .Fixed { pt: std.f32.round(TYPE_BODY * look.math_faces.line) }, justify: .Center }) { v =>
             v.text("m", para[0..mark - 1], mark_st)
         }
-        draw_math_text(mut v, "item", para[mark..para.len()], text_w - indent, TYPE_BODY, pal.text_primary, look.math_faces)
+        draw_math_text(mut v, "item", para[mark..para.len()], text_w - lead - indent, TYPE_BODY, pal.text_primary, look.math_faces)
     }
 }
 
-/// How many bytes the mark of a list item takes with the space after it: "• " or "12. ". None for an ordinary paragraph.
+/// How many bytes the mark of a list item takes with the space after it: "• ", "– " or "12. ". None for an ordinary paragraph.
 fn list_mark(para: str) -> u64 {
-    if para.starts_with("• ") {
+    if para.starts_with("• ") || para.starts_with("– ") {
         return 4
     }
     let i: u64 = 0
@@ -170,6 +178,34 @@ fn list_mark(para: str) -> u64 {
         i += 1
     }
     if i > 0 && i + 1 < para.len() && (para.byte(i) == 46u8 || para.byte(i) == 41u8) && para.byte(i + 1) == 32u8 { i + 2 } else { 0 }
+}
+
+/// The space in points that the mark of a list item gets. Two digits need more of it.
+fn mark_room(item: str) -> f32 {
+    if item.byte(1) >= 48u8 && item.byte(1) <= 57u8 { 24.0 } else { 15.0 }
+}
+
+/// Whether item `i` is in a list within a list: "– " always is, and "1) " if it comes after an item with an outer mark.
+fn is_inner_item(paras: Vec<str>, i: u64) -> bool {
+    if paras[i].starts_with("– ") {
+        return true
+    }
+    let mark = list_mark(paras[i])
+    if mark == 0 || paras[i].byte(mark - 2) != 41u8 {
+        return false
+    }
+    let j = i
+    while j > 0 {
+        j -= 1
+        let before = list_mark(paras[j])
+        if before == 0 {
+            return false
+        }
+        if paras[j].starts_with("• ") || paras[j].byte(before - 2) == 46u8 {
+            return true
+        }
+    }
+    false
 }
 
 /// Paragraphs that are kept as one text.
@@ -204,7 +240,7 @@ priv fn draw_section(look: Look, mut v: ui.View<Msg>, key: str, heading: str, pa
                 } else {
                     v.col("p_${first}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { v =>
                         for j in first..i {
-                            draw_para(look, mut v, "i_${j}", paras[j], text_w)
+                            draw_para(look, mut v, "i_${j}", paras[j], text_w, if is_inner_item(paras, j) { INNER_LIST } else { 0.0 })
                         }
                     }
                 }
@@ -253,7 +289,7 @@ priv fn problem_stratum_pill(w: World, pal: Palette) -> (str, ui.Color) {
     }
     let hue = w.hue(p.chapter)
     if p.rating > 0 {
-        return ("${district} · CF ${p.rating}", hue)
+        return ("${district} · CF ${rating_text(w.lib, p)}", hue)
     }
     if !p.stratum.is_empty() {
         return ("${district} · ${p.stratum}", hue)
