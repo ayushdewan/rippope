@@ -6,7 +6,7 @@ exported geometry and a palette and writes a PNG. Blender is only needed to expo
 ## Drawing the pictures
 
     B="/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python"
-    $B tools/blender/export_ink.py -- build/ink/scenes london redhook amphitheatre    # once, and after a model has changed
+    $B tools/blender/export_ink.py -- build/ink/scenes        # all scenes, or name some: london redhook b02 ch01. Once, and after a model has changed
     uv run --with pillow tools/ink/draw.py                                            # all of them, by day and by night
     uv run --with pillow tools/ink/draw.py --large                                    # london_atlas again, twice as large
 
@@ -19,6 +19,8 @@ loads from `resources/props`: `<name>.webp` for day and `<name>_night.webp` for 
 | `london_atlas` | `london` | 2880x1800, opaque; 5760x3600 with `--large` |
 | `cutaway_arena` | `amphitheatre` | 2048x1600 |
 | `cutaway_shell`, `cutaway_z0`, `cutaway_b01`, `cutaway_lift` | `redhook`, one collection each | 2048x1600, 2052x720, 2052x675, 360x720 |
+| `cutaway_b02` to `cutaway_b10` | `b02` to `b10`, the other basements | 2052x675 |
+| `cutaway_ch01` to `cutaway_ch12` | `ch01` to `ch12`, the districts; Kew also needs `ch05_glass` | 2048x1600 |
 
 The largest took 35 seconds and 2 GB of memory on an M1 Pro. The same input gives the same picture, byte for byte.
 
@@ -32,7 +34,11 @@ draws a piece, `--step NAME` shows one step alone, and `--ask x,y` says which ob
     uv run --with pillow --with numpy tools/ink_check.py cutaway_z0 build/ink/pictures/cutaway_z0.webp
     uv run --with pillow --with numpy tools/ink_check.py cutaway_z0 build/ink/pictures/cutaway_z0.webp --night build/ink/pictures/cutaway_z0_night.webp
 
-The first says whether everything stands where the game expects it, the second whether day and night can fade into each other.
+The first says whether everything stands where the game expects it, the second whether day and night can fade into each other. Of the
+basements and districts the first turns down eleven. In most the cut-out differs: the pen is thinner than the old outlines, so small gaps such as
+those between Kew's glazing bars are open now, and in `b04` and `b10` it closes hairline slits. `b02` and `b05` have one tile of floor each that
+measures 2 to 3 pixels off and lines up by eye, and in `ch01` smoke touches the upper border, as it did before. No corner or side of a building
+is more than 0.8 pixels from its old place.
 
 ## How it works
 

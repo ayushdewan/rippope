@@ -37,40 +37,107 @@ REDHOOK = [*CUT, "--print", "_txt", "--house", "-6,-7.1,6,2.6,2.0", "--brick", "
 class Picture:
     scene: str
     options: list
-    # Rows that this scene has apart from the common palettes, in palettes/<rows>_day.tsv and _night.tsv.
-    rows: str = ""
+    # Rows that this scene has apart from the common palettes, in palettes/<rows>_day.tsv and _night.tsv. Of several, the later count.
+    rows: tuple = ()
     # More options for the same drawing at twice the size.
     large: list = field(default_factory=list)
+    # The same scene with solid panes, for a glasshouse: they are laid thinly where one looks through it at nothing.
+    glass: str = ""
 
 
 # --pen keeps the hand the same in all plates of Red Hook, which show it at different sizes. A floor is cut by the shell in front of
 # it; the lift is drawn alone and whole, because the game lays it over the shell.
 PICTURES = {
     "london_atlas": Picture("london", LONDON, large=["--size", 2, "--fine", 1]),
-    "cutaway_arena": Picture("amphitheatre", ARENA, "amphitheatre"),
-    "cutaway_shell": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Shell", "--pen", 1.25, "--empty", "-0.3,-2.0,-5.45,5.72", "--keep", "Shaft"], "redhook"),
-    "cutaway_z0": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Floor_Z0", "--hold", "RH_Shell", "--pen", 1.754], "redhook"),
-    "cutaway_b01": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Basement_Z1", "--hold", "RH_Shell", "--pen", 1.754], "redhook"),
-    "cutaway_lift": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_LiftCage", "--pen", 10], "redhook"),
+    "cutaway_arena": Picture("amphitheatre", ARENA, ("amphitheatre",)),
+    "cutaway_shell": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Shell", "--pen", 1.25, "--empty", "-0.3,-2.0,-5.45,5.72", "--keep", "Shaft"], ("redhook",)),
+    "cutaway_z0": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Floor_Z0", "--hold", "RH_Shell", "--pen", 1.754], ("redhook",)),
+    "cutaway_b01": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_Basement_Z1", "--hold", "RH_Shell", "--pen", 1.754], ("redhook",)),
+    "cutaway_lift": Picture("redhook", [*REDHOOK, "--clear", "--only", "RH_LiftCage", "--pen", 10], ("redhook",)),
+}
+
+
+def basement(tag, rows=(), **changed):
+    """One of the floors below b01, drawn like it but for the options in `changed`."""
+    options = [*REDHOOK, "--clear", "--only", "RH_Basement_Z1", "--hold", "RH_Shell", "--pen", 1.754]
+    # What is brick in the rest of the house is paint on some of their machines.
+    for name, value in {"brick": "Brick", **changed}.items():
+        options[options.index("--" + name) + 1] = value
+    return Picture(tag, options, ("redhook", *rows))
+
+
+# These have a row of gaslights of their own under the ceiling, lamp 5 of their scenes. With it the others may burn lower.
+GASLIT = {"indoor": "2,3,4,5", "room": "0.7,0.8"}
+
+
+PICTURES |= {
+    "cutaway_b02": basement("b02", rows=("b02",)),
+    "cutaway_b03": basement("b03", rows=("b03",)),
+    "cutaway_b04": basement("b04", rows=("b04",)),
+    "cutaway_b05": basement("b05", rows=("b05",), **GASLIT),
+    "cutaway_b06": basement("b06", rows=("b06",), brick="RedBrick", **GASLIT),
+    "cutaway_b07": basement("b07", **GASLIT),
+    "cutaway_b08": basement("b08", rows=("b08",), **GASLIT),
+    "cutaway_b09": basement("b09", rows=("b09",), **GASLIT),
+    "cutaway_b10": basement("b10", rows=("b10",), **GASLIT),
+}
+
+
+def district(plate, *more, rows=(), glass="", **changed):
+    """One of the twelve buildings of the other districts, which are as wide and as high as Red Hook."""
+    options = [*REDHOOK, "--clear", "--pen", 1.25, *more]
+    options[options.index("--shine") + 1] = "_dial"
+    for name, value in changed.items():
+        options[options.index("--" + name) + 1] = value
+    return Picture(plate, options, ("redhook", "districts", *rows), glass=glass)
+
+
+PICTURES |= {
+    "cutaway_ch01": district("ch01"),
+    "cutaway_ch02": district("ch02"),
+    "cutaway_ch03": district("ch03", rows=("ch03",), shine="_opal"),
+    "cutaway_ch04": district("ch04", rows=("ch04",)),
+    "cutaway_ch05": district("ch05", rows=("ch05",), glass="ch05_glass"),
+    "cutaway_ch06": district("ch06"),
+    "cutaway_ch07": district("ch07"),
+    "cutaway_ch08": district("ch08"),
+    "cutaway_ch09": district("ch09", rows=("ch09",)),
+    "cutaway_ch10": district("ch10"),
+    "cutaway_ch11": district("ch11", rows=("ch11",)),
+    "cutaway_ch12": district("ch12"),
 }
 
 
 def palette(treatment, rows, time):
-    return ",".join(str(HERE / "palettes" / f"{name}.tsv") for name in [treatment, *([f"{rows}_{time}"] if rows else [])])
+    return ",".join(str(HERE / "palettes" / f"{name}.tsv") for name in [treatment, *(f"{r}_{time}" for r in rows)])
+
+
+GLASS = 0.34  # how much of a pane is seen
 
 
 def draw(name, time, args, folder, more=()):
     """Draws one picture and returns it as a PNG."""
     p = PICTURES[name]
+    png = folder / (name + ("_night" if time == "night" else "") + ".png")
+    run(p, p.scene, name, time, args, png, more)
+    if p.glass:
+        panes = folder / "panes.png"
+        run(p, p.glass, name, time, args, panes, more)
+        near, far = Image.open(png), Image.open(panes)
+        far.putalpha(far.getchannel("A").point(lambda a: round(a * GLASS)))
+        far.alpha_composite(near)
+        far.save(png)
+    return png
+
+
+def run(p, scene, name, time, args, png, more):
     day = palette("inkwash", p.rows, "day")
     # A night picture takes the options of the day's, so that their lines fall on the same places.
     options = [*p.options, *(["--night", "--lamplit", day] if time == "night" and p.rows else ["--night"] if time == "night" else []), *more]
-    png = folder / (name + ("_night" if time == "night" else "") + ".png")
     colors = day if time == "day" else palette("inknight", p.rows, "night")
-    done = subprocess.run([str(v) for v in [args.program, args.scenes / p.scene, name, colors, png, *options]], capture_output=True, text=True)
+    done = subprocess.run([str(v) for v in [args.program, args.scenes / scene, name, colors, png, *options]], capture_output=True, text=True)
     if done.returncode or not png.exists():
         sys.exit(f"{name} by {time}: {done.stderr.strip().splitlines()[-1] if done.stderr.strip() else 'the program stopped'}")
-    return png
 
 
 def pack(png, webp):

@@ -1,12 +1,14 @@
 """Writes the finished city out of Blender as plain data for the ink-and-wash renderer in `tools/ink/`.
 
     B="/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python"
-    $B tools/blender/export_ink.py -- <out_dir> [london] [redhook] [amphitheatre]
+    $B tools/blender/export_ink.py -- <out_dir> [london] [redhook] [amphitheatre] [b02 .. b10] [ch01 .. ch12] [ch05_glass]
 
 Each scene gets its own folder in `out_dir`: `mesh.bin`, `parts.bin` and the tables `objects`, `materials`, `lights` and `views`.
 
 - `london` is read from `resources/3d/victorian_london.blend`, `redhook` (the plate `cutaway_full`) from `redhook_cutaway.blend`.
-- `amphitheatre` has no .blend. It is built by the same module that `render_districts.py` runs.
+- `b02` to `b10` are the basements of Red Hook, each alone inside the building of `redhook_cutaway.blend`. The modules that
+  `render_cutaway.py` runs build them, all of them on the floor right below the ground, where the game expects to find them.
+- `amphitheatre` and the districts `ch01` to `ch12` have no .blend. They are built by the same modules that `render_districts.py` runs.
 - Cameras, sizes and crops come from the render scripts, and the camera saved in a .blend must agree with them.
 
 Nothing is ever saved back: no .blend, no picture, no anchors.
@@ -14,10 +16,12 @@ Nothing is ever saved back: no .blend, no picture, no anchors.
 
 from __future__ import annotations
 
+import importlib
 import math
 import pathlib
 import sys
 from collections import Counter
+from functools import cache, partial
 
 sys.dont_write_bytecode = True
 
@@ -34,6 +38,9 @@ for folder in (THIS_DIR / "london", THIS_DIR):
 
 import coords  # noqa: E402
 import london_coords as lc  # noqa: E402
+import render_cutaway  # noqa: E402
+import render_districts  # noqa: E402
+from district_cutaways import DISTRICT_CUTAWAYS, cutaway_spec  # noqa: E402
 
 WELD = 2e-5          # points of one object closer than this become one; the shortest edge in the city is about 5e-5
 SMOOTH_BIT = 1 << 31
@@ -73,30 +80,126 @@ def plate_view(name: str):
     return f"cutaway_{name}", (w, h), (round(u * w), round(v * h), round(cw * w), round(ch * h))
 
 
-def load_redhook():
+def open_redhook() -> None:
     open_blend("redhook_cutaway.blend")
     check_camera(coords.CAM_LOCATION, coords.CAM_TARGET)
     data = bpy.context.scene.camera.data
     assert data.type == "ORTHO" and abs(data.ortho_scale - coords.CAM_ORTHO_SCALE) < 1e-5
+
+
+def load_redhook():
+    open_redhook()
     return [plate_view(n) for n in ("full", "shell", "z0", "lift", "b01")]
 
 
-def load_amphitheatre():
-    import engraving_style as es
-    from district_cutaways import cutaway_spec, duel_arena
+def load_basement(tag: str):
+    """The empty building with basement `tag` in it. What the building hides of a basement is cut off its picture, so it comes along."""
+    open_redhook()
+    for name in (coords.COLL_Z0, coords.COLL_LIFT, coords.COLL_Z1, coords.COLL_Z2):
+        for obj in list(bpy.data.collections[name].objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+    _, module, function = next(spec for spec in render_cutaway.BASEMENT_SPECS if spec[0] == tag)
+    render_cutaway.build_basement_into_collection(module, function, coords.COLL_Z1)
+    return [plate_view(tag)]
 
-    for obj in list(bpy.data.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
+
+@cache
+def set_letters_apart() -> None:
+    """Three builders melt their lettering into the mesh of whatever has its color. The pen writes letters, it does not draw them,
+    so they become objects of their own, with `_txt` in the name as in all other buildings."""
+    from district_cutaways import ch01_sorting_mills, ch03_big_ben, ch09_fleet_press
+    from victorian_kit import Kit
+
+    def apart(write):
+        def writing(kit, *args, **more):
+            if "weight" in more or write.__name__ == "lettering":
+                # Dark letters were cut fine there to leave room for an outline, which the pen does not give them.
+                more["weight"] = max(more.get("weight") or 0.0, min(0.007, more.get("size", 0.3) * 0.03))
+            kit._bms, kit.letters = getattr(kit, "letters", {}), kit._bms
+            write(kit, *args, **more)
+            kit._bms, kit.letters = kit.letters, kit._bms
+        return writing
+
+    for owner, name in ((ch01_sorting_mills, "_letters"), (ch03_big_ben, "_words"), (ch09_fleet_press.PlateKit, "lettering")):
+        setattr(owner, name, apart(getattr(owner, name)))
+    finish = Kit.finish
+
+    def finish_both(kit):
+        finish(kit)
+        if letters := getattr(kit, "letters", None):
+            prefix, kit.prefix, kit._bms, kit.letters = kit.prefix, f"{kit.prefix}_txt", letters, {}
+            finish(kit)
+            kit.prefix = prefix
+
+    Kit.finish = finish_both
+
+
+def set_dials_apart(collection) -> None:
+    """The faces of clocks above the eaves, which shine at night, become objects named `_dial`: round, flat pieces of white."""
+    for obj in list(collection.objects):
+        if not obj.name.endswith("_paper"):
+            continue
+        whole, dials = bmesh.new(), bmesh.new()
+        whole.from_mesh(obj.data)
+        left = set(whole.verts)
+        while left:
+            piece, open_ = set(), [left.pop()]
+            while open_:
+                vert = open_.pop()
+                piece.add(vert)
+                near = {e.other_vert(vert) for e in vert.link_edges} & left
+                left -= near
+                open_ += near
+            low, high = (Vector(f(v.co[i] for v in piece) for i in range(3)) for f in (min, max))
+            size = high - low
+            if low.z > coords.EAVES_Z and size.y < 0.06 and size.x > 0.25 and abs(size.x / size.z - 1) < 0.02:
+                copies = {v: dials.verts.new(v.co) for v in piece}
+                for face in {f for v in piece for f in v.link_faces}:
+                    dials.faces.new([copies[v] for v in face.verts])
+                bmesh.ops.delete(whole, geom=list(piece), context="VERTS")
+        if dials.verts:
+            whole.to_mesh(obj.data)
+            mesh = bpy.data.meshes.new(f"{obj.name}_dial")
+            dials.to_mesh(mesh)
+            mesh.materials.append(obj.data.materials[0])
+            collection.objects.link(bpy.data.objects.new(mesh.name, mesh))
+        whole.free()
+        dials.free()
+
+
+def load_district(plate: str):
+    set_letters_apart()
+    render_districts.clear_scene_safely()
     rig = coords.get_or_create_collection(coords.COLL_RIG, clear=True)
     coords.setup_cutaway_camera(rig)
-    es.setup_engraving_daylight(rig, is_cutaway=True)
-    _, slug, _ = cutaway_spec("arena")
-    duel_arena.build_district_cutaway(coords.get_or_create_collection(f"District_ARENA_{slug}", clear=True))
+    render_districts.es.setup_engraving_daylight(rig, is_cutaway=True)
+    module, slug, _ = cutaway_spec(plate)
+    building = coords.get_or_create_collection(f"District_{plate.upper()}_{slug}", clear=True)
+    importlib.import_module(f"district_cutaways.{module}").build_district_cutaway(building)
+    if plate != "arena":
+        set_dials_apart(building)
+    if plate == "ch05":
+        # The sign is written in the pale green of the girders. Without an outline that is hard to read, so it gets a row of its own.
+        letters = bpy.data.objects["Ch05_Shell_txt0"].data
+        letters.materials[0] = letters.materials[0].copy()
+        letters.materials[0].name = "CH05_sign"
     check_camera(coords.CAM_LOCATION, coords.CAM_TARGET)
-    return [plate_view("arena")]
+    return [plate_view(plate)]
 
 
-SCENES = {"london": load_london, "redhook": load_redhook, "amphitheatre": load_amphitheatre}
+def load_glass(plate: str):
+    """The same building with solid panes. The renderer leaves out a pane with nothing behind it, so `draw.py` takes them from here."""
+    views = load_district(plate)
+    for mat in bpy.data.materials:
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if mat.node_tree else None
+        if bsdf and bsdf.inputs["Alpha"].default_value < 0.5:
+            bsdf.inputs["Alpha"].default_value = 1.0
+    return views
+
+
+SCENES = {"london": load_london, "redhook": load_redhook, "amphitheatre": partial(load_district, "arena")}
+SCENES |= {spec[0]: partial(load_basement, spec[0]) for spec in render_cutaway.BASEMENT_SPECS if spec[0] != "b01"}
+SCENES |= {f"ch{c:02d}": partial(load_district, f"ch{c:02d}") for c in DISTRICT_CUTAWAYS} | {"ch05_glass": partial(load_glass, "ch05")}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -253,7 +356,9 @@ def material_row(mat):
 
 
 def light_rows():
-    for obj in bpy.context.scene.objects:
+    # The lamps of the rig first, whatever a room brings along, so that --indoor means the same rows in every scene.
+    rig = bpy.data.collections.get(coords.COLL_RIG)
+    for obj in sorted(bpy.context.scene.objects, key=lambda o: rig is None or o.name not in rig.objects):
         if obj.type != "LIGHT" or obj.hide_render:
             continue
         light = obj.data
