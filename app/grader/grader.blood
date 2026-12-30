@@ -1,6 +1,7 @@
 namespace grader
 
 struct GraderBox {
+    /// Holds only the problem that was asked for last. All of them together would take most of the 64 MiB that Convex gives an action.
     lib: content.Library,
     out: str,
 }
@@ -190,9 +191,16 @@ priv fn set_out(mut b: GraderBox, move text: str) -> u32 {
     std.bytes.of_str(b.out).len().to_u32()
 }
 
+/// Has `b.lib` hold the problem `id`, if there is one.
+priv fn turn_to(mut b: GraderBox, id: str) {
+    if b.lib.find(id) is .None {
+        b.lib = content.load_one(PROBLEMS_DATA, id)
+    }
+}
+
 @export("rippope_grader_init")
 pub fn init() -> u64 {
-    std.hot.box_new(GraderBox { lib: content.load(), out: "" })
+    std.hot.box_new(GraderBox { lib: content.load_one("", ""), out: "" })
 }
 
 @export("rippope_grader_read_out")
@@ -211,6 +219,7 @@ pub fn read_out(raw: u64, mut dst: [u8]) -> u32 {
 pub fn problem_inputs(raw: u64, problem_id: [u8]) -> u32 {
     let b = std.hot.box_take<GraderBox>(raw)
     let pid = std.text.from_utf8_lossy(problem_id)
+    turn_to(mut b, pid)
     let res = if b.lib.find(pid) is .Some(idx) {
         let p = b.lib.problems[idx]
         let inputs: Vec<str> = []
@@ -267,6 +276,7 @@ pub fn grade_case(raw: u64, req_bytes: [u8]) -> u32 {
     let decoded: Option<GradeCaseIn> = try { .Some(std.json.decode_bytes<GradeCaseIn>(req_bytes)?) } catch { std.json.Bad { .. } => .None }
     let out = if decoded is .Some(req) {
         if lang_by_id(req.lang) is .Some(l) {
+            turn_to(mut b, req.problem_id)
             let is_official = req.mode == "official"
             let found_case: Option<(u64, judge.TestCaseInput, judge.Checker, u64, u64)> = if is_official {
                 if b.lib.find(req.problem_id) is .Some(pidx) {

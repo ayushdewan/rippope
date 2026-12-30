@@ -169,6 +169,8 @@ def main():
             str(ROOT / "app" / "web" / "packs_web.blood"),
             "--meta",
             str(ROOT / "convex" / "lib" / "packs_meta.json"),
+            "--records",
+            str(ROOT / "app" / "grader" / "problems_data.blood"),
         ],
         cwd=ROOT,
         env=env,
