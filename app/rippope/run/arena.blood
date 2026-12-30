@@ -210,6 +210,40 @@ pub fn State.combat_age_ns(s: State, room: u64, now_ns: u64) -> u64 {
     0u64
 }
 
+/// Which frame of its clips the creature in `room` shows, for one that has had them since `since_ns`. If it is `still`, it
+/// only moves in a fight.
+pub fn State.foe_sample(s: State, room: u64, now_ns: u64, since_ns: u64, still: bool) -> rippope.FoeSample {
+    let b = s.beat(room, now_ns)
+    if b.phase is .Strike { verdict, .. } {
+        let each = strike_ns(b.total)
+        if foe_move(verdict, each) is .Some(m) {
+            if m.frame((b.t * each.to_f32()).to_u64()) is .Some(frame) {
+                return rippope.FoeSample { clip: m.clip, frame }
+            }
+        }
+    }
+    if b.phase is .Finale { won: true } {
+        let frame = (b.t * FINALE_NS.to_f32()).to_u64() / (rippope.FoeClip.Fall.frame_ms() * 1_000_000)
+        return rippope.FoeSample { clip: .Fall, frame: std.num.min(frame, rippope.FoeClip.Fall.frame_count() - 1) }
+    }
+    // A move ends in the first idle frame, so it goes on from there.
+    let from = std.num.max(s.foe_idle_ns, since_ns)
+    let frame = if still || now_ns < from { 0u64 } else { (now_ns - from) / (rippope.FoeClip.Idle.frame_ms() * 1_000_000) % rippope.FoeClip.Idle.frame_count() }
+    rippope.FoeSample { clip: .Idle, frame }
+}
+
+/// Notes when the creature in `room` is done with the move it is in.
+fn State.follow_foe(mut s: State, room: u64, now_ns: u64) {
+    let b = s.beat(room, now_ns)
+    let .Strike { verdict, .. } = b.phase else { return }
+    let each = strike_ns(b.total)
+    let .Some(m) = foe_move(verdict, each) else { return }
+    let at = (b.t * each.to_f32()).to_u64()
+    if at >= m.from_ns && b.t < 1.0 {
+        s.foe_idle_ns = now_ns - at + m.from_ns + m.took_ns
+    }
+}
+
 pub fn State.idle_clock_ns(s: State, room: u64, clock: u64) -> u64 {
     if s.exit_start_ns is .Some(started) && s.exit_room == room && (s.replay_ns == 0 || s.replay_room != room) {
         let scaled = (COMBAT_EXIT_NS.to_f32() * s.exit_from_u).to_u64()
@@ -249,13 +283,14 @@ priv fn State.last_strike_mood(s: State, room: u64) -> rippope.HeroMood {
     verdict_end_mood(last_verdict)
 }
 
+/// How long the hero had been in the fight when the first exchange began.
+priv fn State.spent_casting(s: State, room: u64) -> u64 {
+    if s.cast_start_ns is .Some(cs) && s.cast_room == room && s.replay_ns >= cs { s.replay_ns - cs } else { 0u64 }
+}
+
 priv fn State.enter_duration_ns(s: State, room: u64, b: Beat) -> u64 {
     if b.phase is .Strike { case_no: 0, .. } {
-        let spent: u64 = if s.cast_start_ns is .Some(cs) && s.cast_room == room && s.replay_ns >= cs {
-            s.replay_ns - cs
-        } else {
-            0u64
-        }
+        let spent = s.spent_casting(room)
         if spent < COMBAT_ENTER_NS {
             let each = strike_ns(b.total)
             let cap = spent + each * 38u64 / 100u64
@@ -315,11 +350,7 @@ priv fn State.frame_pose(s: State, world: rippope.World, look: rippope.Look, b: 
                 pose = apply_intro(pose, age.to_f32() / enter_ns.to_f32(), idle_clock)
             } else {
                 let rem_enter_ns: u64 = if case_no == 0 {
-                    let spent: u64 = if s.cast_start_ns is .Some(cs) && s.cast_room == world.room && s.replay_ns >= cs {
-                        s.replay_ns - cs
-                    } else {
-                        0u64
-                    }
+                    let spent = s.spent_casting(world.room)
                     if spent < enter_ns { enter_ns - spent } else { 0u64 }
                 } else {
                     0u64
@@ -364,6 +395,21 @@ priv fn State.frame_pose(s: State, world: rippope.World, look: rippope.Look, b: 
                     pose.hero_from_sample = .None
                     pose.hero_clip_blend = 1.0
                 }
+            }
+            // In ink and wash another picture is shown while he would be behind his spell. Nothing else depends on it.
+            if look.hero_art.is_inked && verdict != .JudgeError {
+                let is_after_hurt = s.prev_strike_mood(world.room, case_no) == .Hurt
+                let before: Before = if case_no == 0 { .Idling { spent: s.spent_casting(world.room) } } else if is_after_hurt { .Hurt } else { .Ready }
+                let (sample, seen) = inked_sample(look.hero_art.active, verdict, b.t, strike_ns(b.total), before)
+                pose.hero_sample = .Some(sample)
+                pose.hero_from_sample = if seen >= 1.0 {
+                    .None
+                } else if is_after_hurt {
+                    .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+                } else {
+                    .Some(idle_sample(idle_clock))
+                }
+                pose.hero_clip_blend = seen
             }
         },
         .Finale { won } => {
@@ -429,7 +475,7 @@ pub fn State.hero_anim_state(s: State, world: rippope.World, look: rippope.Look)
 pub fn State.hero_pose(s: State, world: rippope.World, look: rippope.Look) -> FramePose {
     let b = s.beat(world.room, look.now_ns)
     let solved = world.campaign.is_solved(world.room)
-    let seq = sequence_for(look.hero_art.active, b.phase, solved)
+    let seq = sequence_for(look.hero_art.active, b.phase, solved, look.hero_art.is_inked)
     s.frame_pose(world, look, b, seq, look.now_ns)
 }
 
@@ -455,7 +501,7 @@ priv fn pt(x: f32, y: f32) -> ui.canvas.Pt {
 }
 
 fn headline(s: State, world: rippope.World, look: rippope.Look, b: Beat) -> str {
-    let foe = rippope.foe_for(world, world.room).title()
+    let foe = rippope.foe_for(world, look.sprites, world.room).title
     match b.phase {
         .Casting => "Casting your code…",
         .Strike { case_no, verdict } => match verdict {
@@ -481,12 +527,18 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
     let hue = world.hue(world.problem().chapter)
     let hp = s.enemy_health(world, look)
     let solved = world.campaign.is_solved(world.room)
-    let seq = sequence_for(look.hero_art.active, b.phase, solved)
+    let seq = sequence_for(look.hero_art.active, b.phase, solved, look.hero_art.is_inked)
     let pose = s.frame_pose(world, look, b, seq, clock)
     let idle_clock = s.idle_clock_ns(world.room, clock)
-    let kind = rippope.foe_for(world, world.room)
+    let foe = if look.foe_art.on_stage is .Some(f) { f } else { rippope.foe_for(world, look.sprites, world.room) }
+    let act = s.foe_sample(world.room, look.now_ns, look.foe_art.since_ns, look.still)
+    pose = apply_foe_clips(pose, b, look.foe_art)
     let foe_x = FOE_X + pose.foe_dx
-    let side = (if kind.is_boss() { BOSS_SIDE } else { FOE_SIDE }) * pose.foe_scale
+    let side = (if foe.is_boss { BOSS_SIDE } else { FOE_SIDE }) * pose.foe_scale
+    // Once it is gone, there is a chest in the middle of its place.
+    if pose.foe_alive || b.phase != .Rest {
+        pose.foe_hit_dx = foe.hit_dx * side / FOE_SIDE
+    }
     let shell = v.style(ui.Style { bg: .Some(pal.bg_panel), clip_children: true })
 
     v.stack("arena", ui.Box { w: .Fixed { pt: ARENA_W }, h: .Fixed { pt: ARENA_H }, style: shell }) { v =>
@@ -500,8 +552,8 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
             m.shadow(0.0, 0.0, 1.12)
             if pose.foe_alive {
                 m.move_to(foe_x, STAGE_TOP + FLOOR_Y - 2.0)
-                m.shadow(0.0, 0.0, side * 0.0066)
-                m.glow(foe_x, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * pose.foe_opacity)
+                m.shadow(0.0, 0.0, side * 0.0066 * (if look.foe_art.can(.Fall) { pose.foe_opacity } else { 1.0 }))
+                m.glow(foe_x + pose.foe_hit_dx, STAGE_TOP + FOE_Y, side * 0.62, hue, 0.34 * pose.foe_opacity)
             } else if b.phase == .Rest {
                 m.glow(FOE_X, STAGE_TOP + FLOOR_Y - 32.0, 96.0, rippope.rgb(rippope.GOLD), 0.14)
             }
@@ -522,10 +574,10 @@ fn draw_arena(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View
         rippope.draw_flame(mut v, 0, look.props, TORCH_X, STAGE_TOP + TORCH_Y, 38.0, clock, 0.0)
         rippope.draw_flame(mut v, 1, look.props, ARENA_W - TORCH_X, STAGE_TOP + TORCH_Y, 38.0, clock, 0.4)
         if !pose.foe_alive && b.phase == .Rest {
-            rippope.draw_chest(mut v, 0, look.props, kind.is_boss(), FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.38)
+            rippope.draw_chest(mut v, 0, look.props, foe.is_boss, FOE_X, STAGE_TOP + FLOOR_Y + 1.0, 1.38)
         }
         if pose.foe_alive {
-            rippope.draw_foe(mut v, "foe_at", look.foe_art, kind, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
+            rippope.draw_foe(mut v, "foe_at", look.foe_art, act, foe_x, STAGE_TOP + FLOOR_Y + pose.foe_dy, side, pose.foe_opacity, clock, 0.1)
         }
         rippope.draw_hero_animated(
             mut v, "hero_at", look.hero_art,

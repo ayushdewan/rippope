@@ -408,7 +408,7 @@ priv fn paint_machine_card(s: State, world: rippope.World, card: MachineCard, ni
     for kind in c.machine_kinds(card.floor, card.machine) {
         kinds.push(spelled(kind))
     }
-    let name = machine_name(f.chapter, f.depth, card.machine)
+    let name = rippope.machine_name(f.chapter, f.depth, card.machine)
     if name.is_empty() {
         name = if kinds.is_empty() { "Machine ${card.machine + 1}" } else { capital(kinds[0]) }
     }

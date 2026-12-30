@@ -734,7 +734,7 @@ priv fn build_judge_arena_context(app: AppState) -> JudgeArenaContextJson {
     }
     JudgeArenaContextJson {
         hero_character: app.look.hero_art.active.title(),
-        foe_kind: .Some(foe_for(app.world, room).title()),
+        foe_kind: .Some(foe_for(app.world, app.look.sprites, room).title),
         arena_phase: arena_phase_label(beat.phase),
         arena_progress: beat.t,
         is_running,

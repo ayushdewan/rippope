@@ -90,15 +90,23 @@ priv fn baseline_rise(sh: ui.Window, face: u8) -> f32 needs { ui.WindowHost } {
     if sh.font_metrics(100.0, face) is .Some(m) { (m.ascent - m.descent) / 200.0 } else { 0.378 }
 }
 
-priv fn web_clip(prefix: str, clip: rippope.HeroClip, mut next: u32, mut fires: Set<u32>) -> Vec<ui.ImageId> needs { Page } {
-    let raw = pictures(rippope.hero_clip_names(prefix, clip), mut next, mut fires)
-    let ids: Vec<ui.ImageId> = []
-    for id in raw {
-        if !id.is_none() {
-            ids.push(id)
+/// The heroes' and creatures' pictures that the page can fetch. The app asks for them when it needs them.
+priv fn sprites() -> rippope.Wardrobe needs { Page } {
+    let there = rippope.Wardrobe.none()
+    let room: u64 = 1 << 16
+    while true {
+        let into = std.buf.filled<u8>(room, 0u8)
+        let n = Page.sprites(mut std.buf.slice_mut<u8>(mut into, 0, room))
+        if n > room {
+            room = n
+            continue
         }
+        for file in std.text.from_utf8_lossy(std.buf.slice<u8>(into, 0, n)).split("\n") {
+            there.list(file)
+        }
+        break
     }
-    ids
+    there
 }
 
 priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
@@ -116,25 +124,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     }
     let next: u32 = 0
     let fires: Set<u32> = Set.new()
-    let hero_banks: Vec<Vec<ui.ImageId>> = []
-    let hero_clips: Vec<rippope.HeroClips> = []
-    for h in rippope.ALL_HEROES {
-        let p = h.prefix()
-        hero_banks.push(pictures(rippope.hero_names(p), mut next, mut fires))
-        hero_clips.push(rippope.HeroClips {
-            idle: web_clip(p, .Idle, mut next, mut fires),
-            combat_enter: web_clip(p, .CombatEnter, mut next, mut fires),
-            combat: web_clip(p, .Combat, mut next, mut fires),
-            failure: web_clip(p, .Failure, mut next, mut fires),
-            celebrate: web_clip(p, .Celebrate, mut next, mut fires),
-        })
-    }
-    app.look.hero_art = rippope.HeroArt {
-        banks: move hero_banks,
-        clips: move hero_clips,
-        active: .Catherine,
-    }
-    app.look.foe_art = rippope.FoeArt { images: pictures(rippope.foe_names(), mut next, mut fires) }
+    app.look.sprites = sprites()
     let names = rippope.prop_names()
     let ids = pictures(names, mut next, mut fires)
     for i in 0..names.len() {
@@ -147,6 +137,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     app.look.now_ns = now_ns
     app.map.duels = true
     app.restore(kept())
+    app.set_stage()
     let _ = app.tell_time(Page.local_second().to_u64())
     app.run.deal(now_ns)
     let scene = ui.Scene.open<rippope.Msg>(512, w, h)

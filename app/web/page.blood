@@ -7,6 +7,9 @@ extern service Page {
     fn art(id: u32, name: [u8], burns: u32) -> u32 = "rippope_web_art"
     /// Whether the picture called `name` comes by day and by night, so that `fetch_art` has to ask for it.
     fn comes_by_night(name: [u8]) -> u32 = "rippope_web_comes_by_night"
+    /// Reads the files that the heroes' and creatures' pictures were made from, one to a line, and returns their length,
+    /// which can be more than fits in `out`. `fetch_art` takes their names without the ending.
+    fn sprites(mut out: [u8]) -> u64 = "rippope_web_sprites"
     /// Fetches picture `file`, to answer to `id`. How that went comes via `rippope_web_fetched`.
     fn fetch_art(id: u32, file: [u8]) = "rippope_web_fetch_art"
     /// Has picture `day` turn into `night` as far as `draw` says.

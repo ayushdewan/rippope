@@ -216,7 +216,7 @@ priv fn write_problem_bill(s: State, world: rippope.World, look: rippope.Look, f
     let rating = if p.rating > 0 { ("CF ${rippope.rating_text(world.lib, p)}", grade_ink(p.rating)) } else { ("Unrated", rippope.rgb(FADED)) }
     // Where it is, and what it is about
     let where_: Vec<str> = [if floor.depth == 0 { "Ground floor" } else { floor.lift_name() }]
-    let machine = machine_name(floor.chapter, floor.depth, floor.machine_of(idx))
+    let machine = rippope.machine_name(floor.chapter, floor.depth, floor.machine_of(idx))
     if !machine.is_empty() {
         where_.push(machine)
     }

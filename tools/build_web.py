@@ -26,6 +26,7 @@ from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "resources"
 OUT = ROOT / "build" / "web"
+# The sizes of sprites that are bare RGBA. Those that are WebP say it themselves.
 SPRITE, FOE = (260, 320), (288, 288)
 
 # macOS comes with these two. Everyone else gets them from here, under the SIL Open Font License.
@@ -114,11 +115,17 @@ def build_art():
     (ROOT / "build" / "sprites").mkdir(parents=True, exist_ok=True)
     workers = max(1, min(os.cpu_count() or 4, 8))
     with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-        names = list(pool.map(_encode_sprite, [str(p) for p in rgba_paths]))
-    for path in sorted((RESOURCES / "props").glob("*.webp")):
+        sprites = {name: f"{name}.rgba" for name in pool.map(_encode_sprite, [str(p) for p in rgba_paths])}
+    # As on the desktop, WebP comes before RGBA of the same name.
+    for path in sorted((RESOURCES / "sprites").glob("*.webp")):
         shutil.copy(path, OUT / "art")
-        names.append(path.stem)
-    (OUT / "art" / "index.json").write_text(json.dumps(names))
+        sprites[path.stem] = path.name
+    props = [path.stem for path in sorted((RESOURCES / "props").glob("*.webp"))]
+    for name in props:
+        shutil.copy(RESOURCES / "props" / f"{name}.webp", OUT / "art")
+    # The page loads the props at once, and the sprites when the app asks for them. Those are WebP here in any case, but the app
+    # wants to know what they were made from.
+    (OUT / "art" / "index.json").write_text(json.dumps({"props": props, "sprites": sorted(sprites.values())}))
 
 
 def hidden_sentinels():

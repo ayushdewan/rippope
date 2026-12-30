@@ -31,6 +31,8 @@ pub enum Anchor {
     HeroCenter,
     HeroHand,
     HeroStaff,
+    /// So far from the middle of the hero, in points.
+    OffHero { dx: f32, dy: f32 },
     FoeCenter,
     Between { frac: f32 },
 }
@@ -132,6 +134,8 @@ pub struct FramePose {
     pub hero_idle_frame0: bool,
     pub foe_dx: f32,
     pub foe_dy: f32,
+    /// How far right of where it stands the creature is hit.
+    pub foe_hit_dx: f32,
     pub foe_scale: f32,
     pub foe_opacity: f32,
     pub foe_alive: bool,
@@ -211,7 +215,52 @@ priv fn hero_tint(hero: rippope.HeroId) -> Tint {
     }
 }
 
-priv fn hero_emitter(hero: rippope.HeroId) -> Anchor {
+/// Where a hero's spell is during a blow in the frames drawn in ink and wash.
+priv struct Blow {
+    /// Where it gathers while the hero draws back.
+    gather: Anchor,
+    /// Where it leaves from, and when, as a share of the exchange.
+    leave: Anchor,
+    leave_at: f32,
+    /// Where the weak one leaves from that the creature shrugs off, at the start of `HeroClip.Failure`.
+    weak: Anchor,
+}
+
+/// Measured in frames 1 and 2, and 4 to 6, of the 16 of `HeroClip.Combat`.
+priv fn inked_blow(hero: rippope.HeroId) -> Blow {
+    match hero {
+        // The disc in her back hand. She throws it underhand. The weak spell comes from the book.
+        .Catherine => Blow { gather: .OffHero { dx: -46.0, dy: 6.0 }, leave: .OffHero { dx: 80.0, dy: 0.0 }, leave_at: 0.28, weak: .OffHero { dx: 50.0, dy: -44.0 } },
+        // His open hand, then the lantern of the staff that comes down over it.
+        .Perry => Blow { gather: .OffHero { dx: 52.0, dy: -41.0 }, leave: .OffHero { dx: 62.0, dy: -58.0 }, leave_at: 0.27, weak: .OffHero { dx: 42.0, dy: -66.0 } },
+        // The light in the head of the staff.
+        .Ruslan => Blow { gather: .OffHero { dx: 32.0, dy: -64.0 }, leave: .OffHero { dx: 72.0, dy: -40.0 }, leave_at: 0.27, weak: .OffHero { dx: 72.0, dy: -48.0 } },
+        // The orb, first behind his head. He throws it. The weak spell comes from the staff.
+        .Kit => Blow { gather: .OffHero { dx: -45.0, dy: -86.0 }, leave: .OffHero { dx: 59.0, dy: -45.0 }, leave_at: 0.33, weak: .OffHero { dx: 59.0, dy: -65.0 } },
+    }
+}
+
+/// Moves the effects at the hero's hand or staff to where `blow` has them. They end when they did, and what happens to
+/// the creature stays as it is.
+priv fn follow_blow(mut cues: Vec<Cue>, blow: Blow) {
+    for i in 0..cues.len() {
+        if cues[i] is .Fx { span, layer, fx, at, tint, count, seed } {
+            if at != .HeroHand && at != .HeroStaff {
+                continue
+            }
+            cues[i] = if fx == .ChargeRings || fx == .ShockRing {
+                .Fx { span, layer, fx, at: blow.gather, tint, count, seed }
+            } else {
+                .Fx { span: Span { t0: blow.leave_at, t1: span.t1 }, layer, fx, at: blow.leave, tint, count, seed }
+            }
+        }
+    }
+}
+
+priv fn hero_emitter(hero: rippope.HeroId, is_inked: bool) -> Anchor {
+    if is_inked {
+        return inked_blow(hero).leave
+    }
     match hero {
         .Catherine => .HeroHand,
         .Perry | .Ruslan | .Kit => .HeroStaff,
@@ -257,6 +306,70 @@ pub fn apply_intro(pose: FramePose, u: f32, idle_clock_ns: u64) -> FramePose {
     out
 }
 
+/// How long a hero in ink and wash has at least to draw back before a blow, and what comes before that if it is to be seen at all.
+const WIND_UP_NS: u64 = 90_000_000
+const LEAD_IN_NS: u64 = 50_000_000
+/// From when on he has to be in step in a first exchange that he loses, as a share of it. His weak spell is under way then,
+/// and he is not hit yet.
+const LOST_IN_STEP: f32 = 0.20
+
+/// What a hero comes from when an exchange begins.
+@derive(Copy)
+enum Before {
+    /// He stands about, or has been getting into the stance for `spent`.
+    Idling { spent: u64 },
+    /// The last exchange was his.
+    Ready,
+    /// The last exchange was not.
+    Hurt,
+}
+
+/// The frame for `t` of an exchange that begins in the stance.
+priv fn exchange_sample(verdict: judge.Verdict, t: f32) -> rippope.ClipSample {
+    if verdict == .Accepted {
+        sample_range(.Combat, 0, rippope.COMBAT_FRAMES - 1, t)
+    } else {
+        sample_range(.Failure, 0, rippope.FAILURE_MID_FRAME, clamp01(t / 0.88))
+    }
+}
+
+/// The frame of a hero in ink and wash for `t` of an exchange that lasts `each`, and how much of it is seen over the picture he
+/// comes from. He is in step with the effects from the moment his spell leaves: getting into the stance and getting up after a
+/// hit are hurried for that, and if there is no time for them, he strikes from where he is.
+fn inked_sample(hero: rippope.HeroId, verdict: judge.Verdict, t: f32, each: u64, before: Before) -> (rippope.ClipSample, f32) {
+    if before is .Hurt && verdict != .Accepted {
+        let mid = rippope.FAILURE_MID_FRAME
+        return (if t < 0.45 { sample_range(.Failure, mid, 5, t / 0.45) } else { sample_range(.Failure, 5, mid, (t - 0.45) / 0.55) }, 1.0)
+    }
+    let in_step = if verdict == .Accepted { inked_blow(hero).leave_at } else { LOST_IN_STEP }
+    let wanted = match before {
+        .Idling { spent } => if spent < COMBAT_ENTER_NS { COMBAT_ENTER_NS - spent } else { 0u64 },
+        .Ready => 0u64,
+        .Hurt => each * 28 / 100,
+    }
+    if wanted == 0 {
+        return (exchange_sample(verdict, t), 1.0)
+    }
+    let room = (in_step * each.to_f32()).to_u64()
+    let lead_ns = std.num.min(wanted, if room > WIND_UP_NS { room - WIND_UP_NS } else { 0u64 })
+    if lead_ns < wanted && lead_ns < LEAD_IN_NS {
+        lead_ns = 0
+    }
+    let lead = lead_ns.to_f32() / each.to_f32()
+    if t < lead {
+        return match before {
+            .Idling { spent } => {
+                let k = (spent.to_f32() + wanted.to_f32() * t / lead) / COMBAT_ENTER_NS.to_f32()
+                (sample_range(.CombatEnter, 0, rippope.COMBAT_ENTER_FRAMES - 1, k), if spent == 0 { clamp01(k / 0.22) } else { 1.0 })
+            },
+            _ => (sample_range(.Failure, rippope.FAILURE_MID_FRAME, 0, t / lead), 1.0),
+        }
+    }
+    let u = if t < in_step { in_step * (t - lead) / (in_step - lead) } else { t }
+    let is_cut = lead_ns == 0 && !(before is .Idling { spent } && spent > 0)
+    (exchange_sample(verdict, u), if is_cut { clamp01(t / in_step) } else { 1.0 })
+}
+
 pub fn apply_combat_exit(pose: FramePose, u: f32, from_u: f32, from_hurt: bool = false) -> FramePose {
     let k = clamp01(u)
     let out = pose
@@ -285,12 +398,13 @@ pub fn apply_combat_exit(pose: FramePose, u: f32, from_u: f32, from_hurt: bool =
 priv fn anchor_pt(a: Anchor, pose: FramePose) -> ui.canvas.Pt {
     let hx = HERO_X + pose.hero_dx
     let hy = STAGE_TOP + HERO_Y + pose.hero_dy
-    let fx = FOE_X + pose.foe_dx
+    let fx = FOE_X + pose.foe_dx + pose.foe_hit_dx
     let fy = STAGE_TOP + FOE_Y + pose.foe_dy
     match a {
         .HeroCenter => pt(hx, hy),
         .HeroHand => pt(hx + 50.0, hy - 6.0),
         .HeroStaff => pt(hx + 50.0, hy - 48.0),
+        .OffHero { dx, dy } => pt(hx + dx, hy + dy),
         .FoeCenter => pt(fx, fy),
         .Between { frac } => pt(lerp(hx + 50.0, fx - 21.0, frac), lerp(hy - 18.0, fy, frac)),
     }
@@ -313,6 +427,7 @@ pub fn eval(seq: Sequence, t: f32, clock: u64, foe_alive_default: bool) -> Frame
         hero_idle_frame0: false,
         foe_dx: 0.0,
         foe_dy: 0.0,
+        foe_hit_dx: 0.0,
         foe_scale: 1.0,
         foe_opacity: 1.0,
         foe_alive: foe_alive_default,
@@ -683,10 +798,70 @@ pub fn strike_impact(verdict: judge.Verdict) -> (f32, Impact) {
     }
 }
 
+/// A clip of the creature within the exchange for one test.
+@derive(Copy, Eq, Show)
+pub struct FoeMove {
+    pub clip: rippope.FoeClip,
+    /// When it starts, counted from the start of the exchange, and how long it takes.
+    pub from_ns: u64,
+    pub took_ns: u64,
+}
+
+/// The frame on show `at` nanoseconds into the exchange, if the clip is on then.
+fn FoeMove.frame(m: FoeMove, at: u64) -> Option<u64> {
+    if at < m.from_ns || at >= m.from_ns + m.took_ns { .None } else { .Some((at - m.from_ns) * m.clip.frame_count() / m.took_ns) }
+}
+
+/// What the creature does in an exchange of `each` nanoseconds: it is hit when the hero's blow lands, and when a test fails
+/// its own blow lands at that moment. A clip that does not fit runs faster.
+pub fn foe_move(verdict: judge.Verdict, each: u64) -> Option<FoeMove> {
+    let impact = (strike_impact(verdict).0 * each.to_f32()).to_u64()
+    match verdict {
+        .Accepted => .Some(FoeMove { clip: .Hit, from_ns: impact, took_ns: std.num.min(rippope.FoeClip.Hit.length_ns(), each - impact) }),
+        // Nothing ran, so there is nothing to strike at.
+        .CompileError | .JudgeError => .None,
+        _ => {
+            let whole = rippope.FoeClip.Strike.length_ns()
+            let windup = whole * rippope.FOE_CONTACT / rippope.FoeClip.Strike.frame_count()
+            // As much of its usual speed as leaves room before the blow and after it.
+            let before = impact.to_f32() / windup.to_f32()
+            let after = (each - impact).to_f32() / (whole - windup).to_f32()
+            let k = std.num.min(1.0, std.num.min(before, after))
+            .Some(FoeMove { clip: .Strike, from_ns: impact - std.num.min((windup.to_f32() * k).to_u64(), impact), took_ns: (whole.to_f32() * k).to_u64() })
+        },
+    }
+}
+
+/// When a beaten creature with a clip for it begins to fade, and when it is gone, as shares of the finale. It lies still in between.
+const FALLEN_FADE_START: f32 = 0.62
+const FALLEN_GONE: f32 = 0.82
+
+/// Leaves to the creature's clips what they show, so that it is not done twice: the shaking when it is hit, the swelling
+/// when it strikes, and the shrinking when it is beaten. Where it stands stays as in the sequence.
+fn apply_foe_clips(pose: FramePose, b: Beat, art: rippope.FoeArt) -> FramePose {
+    let out = pose
+    match b.phase {
+        .Strike { verdict, .. } => if verdict == .Accepted {
+            if art.can(.Hit) {
+                out.foe_dx = 0.0
+            }
+        } else if art.can(.Strike) {
+            out.foe_scale = 1.0
+        },
+        .Finale { won: true } => if art.can(.Fall) {
+            out.foe_scale = 1.0
+            out.foe_opacity = clamp01((FALLEN_GONE - b.t) / (FALLEN_GONE - FALLEN_FADE_START))
+            out.foe_alive = b.t < FALLEN_GONE
+        },
+        _ => {},
+    }
+    out
+}
+
 const FINALE_IN_END: f32 = 0.11
 const FINALE_OUT_START: f32 = 0.86
 
-priv fn pass_sequence(hero: rippope.HeroId, case_no: u64) -> Sequence {
+priv fn pass_sequence(hero: rippope.HeroId, case_no: u64, is_inked: bool) -> Sequence {
     let tint = hero_tint(hero)
     let cues: Vec<Cue> = []
     cues.push(.Pose { span: Span { t0: 0.0, t1: 1.0 }, mood: .Casting })
@@ -730,13 +905,16 @@ priv fn pass_sequence(hero: rippope.HeroId, case_no: u64) -> Sequence {
             cues.push(.Fx { span: Span { t0: 0.48, t1: 0.98 }, layer: .Front, fx: .ImpactParticles, at: .FoeCenter, tint, count: 14, seed: case_no })
         },
     }
+    if is_inked {
+        follow_blow(mut cues, inked_blow(hero))
+    }
     cues.push(.FoeMove { span: Span { t0: 0.50, t1: 0.96 }, dx: 6.0, dy: 0.0, ease: .Shake })
     cues.push(.Glow { span: Span { t0: 0.44, t1: 0.88 }, at: .FoeCenter, radius: 96.0, tint, strength: 0.55 })
     Sequence { cues: move cues, impact_at: 0.50, impact: .Hit }
 }
 
-priv fn failure_sequence(hero: rippope.HeroId, verdict: judge.Verdict, case_no: u64) -> Sequence {
-    let emitter = hero_emitter(hero)
+priv fn failure_sequence(hero: rippope.HeroId, verdict: judge.Verdict, case_no: u64, is_inked: bool) -> Sequence {
+    let emitter = if is_inked { inked_blow(hero).weak } else { hero_emitter(hero, false) }
     let tint = hero_tint(hero)
     let (impact_at, impact) = strike_impact(verdict)
     let cues: Vec<Cue> = []
@@ -808,7 +986,7 @@ priv fn failure_sequence(hero: rippope.HeroId, verdict: judge.Verdict, case_no: 
 }
 
 /// Builds the animation sequence for any arena phase and hero.
-pub fn sequence_for(hero: rippope.HeroId, phase: Phase, solved: bool) -> Sequence {
+pub fn sequence_for(hero: rippope.HeroId, phase: Phase, solved: bool, is_inked: bool = false) -> Sequence {
     let tint = hero_tint(hero)
     match phase {
         .Rest => {
@@ -822,15 +1000,15 @@ pub fn sequence_for(hero: rippope.HeroId, phase: Phase, solved: bool) -> Sequenc
             cues: [
                 .Pose { span: Span { t0: 0.0, t1: 1.0 }, mood: .Casting },
                 .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Behind, fx: .ChargeRings, at: .HeroCenter, tint, count: 3, seed: 0 },
-                .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Front, fx: .ArcStream, at: hero_emitter(hero), tint, count: 3, seed: 0 },
+                .Fx { span: Span { t0: 0.0, t1: 1.0 }, layer: .Front, fx: .ArcStream, at: hero_emitter(hero, is_inked), tint, count: 3, seed: 0 },
             ],
             impact_at: 0.5,
             impact: .Hit,
         },
         .Strike { case_no, verdict } => if verdict == .Accepted {
-            pass_sequence(hero, case_no)
+            pass_sequence(hero, case_no, is_inked)
         } else {
-            failure_sequence(hero, verdict, case_no)
+            failure_sequence(hero, verdict, case_no, is_inked)
         },
         .Finale { won } => if won {
             Sequence {

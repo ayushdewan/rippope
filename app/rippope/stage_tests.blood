@@ -1,0 +1,391 @@
+/// Who stands on the arena's stage: the creature of the room's machine, and the hero of the language in use.
+namespace rippope
+
+const LOOM: str = "Jacquard Loom"
+
+/// A list of designs of the tests' own, so that new art changes nothing here.
+priv fn designs() -> Vec<FoeDesign> {
+    [
+        FoeDesign { machine: LOOM, file: "t_loom", title: "Test Loom", boss_file: "", boss_title: "", hit_dx: 12.5 },
+        FoeDesign { machine: "Difference Engine", file: "t_engine", title: "Test Engine", boss_file: "t_engine_boss", boss_title: "Test Engine", hit_dx: 0.0 },
+        FoeDesign { machine: "Dobby Loom", file: "t_dobby", title: "Test Dobby", boss_file: "", boss_title: "", hit_dx: 0.0 },
+    ]
+}
+
+/// A host with pictures of these creatures.
+priv fn with_pictures(files: Vec<str>) -> Wardrobe {
+    let out = Wardrobe.none()
+    for file in files {
+        let _ = out.there.insert("foe_${file}")
+    }
+    out
+}
+
+priv fn machine_at(w: World, idx: u64) -> str {
+    let f = w.campaign.floors[w.campaign.floor_of(idx)]
+    machine_name(f.chapter, f.depth, f.machine_of(idx))
+}
+
+priv fn is_last(w: World, idx: u64) -> bool {
+    let f = w.campaign.floors[w.campaign.floor_of(idx)]
+    idx + 1 == f.first + f.count
+}
+
+/// The first room of a machine called `machine`, the last one of its floor if `last`.
+priv fn room_of(w: World, machine: str, last: bool) -> Option<u64> {
+    for idx in 0..w.lib.problems.len() {
+        if machine_at(w, idx) == machine && is_last(w, idx) == last {
+            return .Some(idx)
+        }
+    }
+    .None
+}
+
+test "a room is guarded by the creature of its machine, and by nobody new until there is a picture of them" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let w = app.world
+    let all = with_pictures(["t_loom", "t_engine", "t_engine_boss", "t_dobby"])
+    let new: u64 = 0
+    for idx in 0..w.lib.problems.len() {
+        let foe = foe_among(designs()[..], w, all, idx)
+        let old = foe_among([], w, all, idx)
+        let machine = machine_at(w, idx)
+        assert foe.is_boss == is_last(w, idx) && old.is_boss == foe.is_boss && !old.is_inked
+        if machine == LOOM {
+            assert foe.file == "foe_t_loom" && foe.title == "Test Loom" && foe.is_inked && foe.hit_dx == 12.5
+        } else if machine == "Difference Engine" {
+            assert foe.file == (if foe.is_boss { "foe_t_engine_boss" } else { "foe_t_engine" }) && foe.title == "Test Engine"
+        } else if machine == "Dobby Loom" {
+            assert foe.file == "foe_t_dobby"
+        } else {
+            assert foe == old
+        }
+        new += if foe.is_inked { 1u64 } else { 0u64 }
+        // Without pictures the list changes nothing.
+        assert foe_among(designs()[..], w, Wardrobe.none(), idx) == old
+    }
+    assert new > 10
+}
+
+test "the last room of a floor gets the machine's own picture if there is none for bosses" {
+    let w = AppState.new(ui.FACE_MONO, 9.0).world
+    // The Dobby Loom stands last on the ground floor of Red Hook.
+    let .Some(dobby) = room_of(w, "Dobby Loom", true) else { assert false; return }
+    let foe = foe_among(designs()[..], w, with_pictures(["t_dobby"]), dobby)
+    assert foe == Foe { file: "foe_t_dobby", title: "Test Dobby", is_boss: true, is_inked: true, hit_dx: 0.0 }
+    // A picture for bosses that is on the list but not on the disk is no loss.
+    let listed: Vec<FoeDesign> = [FoeDesign { machine: "Dobby Loom", file: "t_dobby", title: "Test Dobby", boss_file: "t_dobby_boss", boss_title: "Test King", hit_dx: 0.0 }]
+    assert foe_among(listed[..], w, with_pictures(["t_dobby"]), dobby) == foe
+    assert foe_among(listed[..], w, with_pictures(["t_dobby", "t_dobby_boss"]), dobby) == Foe { file: "foe_t_dobby_boss", title: "Test King", is_boss: true, is_inked: true, hit_dx: 0.0 }
+}
+
+test "every creature on the list belongs to a machine that exists, and has a name and files of its own" {
+    let left: Set<str> = []
+    for name in MACHINE_NAMES {
+        let _ = left.insert(name.clone())
+    }
+    let old = old_foe_files()
+    for d in FOE_DESIGNS {
+        // It is a machine, and is on the list once: only the first of two would ever be seen.
+        assert left.remove(d.machine)
+        assert !d.title.is_empty() && !d.title.starts_with("The ")
+        assert !d.boss_title.is_empty() && !d.boss_title.starts_with("The ")
+        assert !d.file.is_empty()
+        assert !old.contains("foe_${d.file}") && !old.contains("foe_${d.boss_file}")
+    }
+}
+
+/// An id of its own for every picture, and what the app asked for since the last time.
+priv struct Shelf {
+    next: u32,
+    /// The pictures that are in memory.
+    up: Map<u32, str>,
+    asked: Vec<str>,
+}
+
+/// Does what the app asks for its art, except that nothing that was asked for comes before `deliver`.
+priv fn Shelf.serve(mut shelf: Shelf, mut app: AppState) {
+    for e in move app.take_effects() {
+        match move e {
+            .FetchArt { file } => shelf.asked.push(move file),
+            .ForgetArt { id } => assert shelf.up.remove(id.raw).is_some(),
+            _ => {},
+        }
+    }
+}
+
+/// Brings the first `n` of the pictures that were asked for, or says that those in `lost` cannot be had.
+priv fn Shelf.deliver(mut shelf: Shelf, mut app: AppState, n: u64, lost: Vec<str> = []) {
+    let asked = move std.mem.replace(mut shelf.asked, [])
+    for i in 0..asked.len() {
+        if i >= n {
+            shelf.asked.push(asked[i].clone())
+        } else if lost.contains(asked[i]) {
+            app.painted(asked[i], .None)
+        } else {
+            shelf.next += 1
+            shelf.up.insert(shelf.next, asked[i].clone())
+            app.painted(asked[i], .Some(ui.ImageId { raw: shelf.next }))
+        }
+    }
+    shelf.serve(mut app)
+}
+
+/// An app whose host has the sprites of every hero, with `hero_for` of the first language on stage.
+priv fn staged() -> (AppState, Shelf) {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    for h in ALL_HEROES {
+        for name in hero_files(h) {
+            let _ = app.look.sprites.there.insert(name.clone())
+        }
+    }
+    let shelf = Shelf { next: 0, up: Map.new<u32, str>(), asked: [] }
+    app.set_stage()
+    shelf.serve(mut app)
+    shelf.deliver(mut app, 1000)
+    (move app, move shelf)
+}
+
+/// Whether every pose and frame of `h` is up and it is really theirs.
+priv fn is_dressed(app: AppState, shelf: Shelf, h: HeroId) -> bool {
+    let art = app.look.hero_art
+    if art.active != h {
+        return false
+    }
+    for pose in 0..4u64 {
+        if shelf.up.lookup(art.banks[h.index()][pose].raw) != .Some(hero_names(h.prefix())[pose].clone()) {
+            return false
+        }
+    }
+    for clip in ALL_CLIPS {
+        let names = hero_clip_names(h.prefix(), clip)
+        for i in 0..names.len() {
+            let .Some(id) = art.pick_clip_frame(clip, i) else { return false }
+            if shelf.up.lookup(id.raw) != .Some(names[i].clone()) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+test "only the hero of the language is loaded, and the one before stays until the next one is ready" {
+    let (app, shelf) = staged()
+    assert is_dressed(app, shelf, .Catherine) && shelf.up.len() == hero_files(.Catherine).len() && shelf.asked.is_empty()
+
+    app.use_language(.Python)
+    shelf.serve(mut app)
+    assert shelf.asked == hero_files(.Perry) && app.look.sprites.is_waiting()
+    // The loop looks for answers often enough, even with nothing on the move.
+    assert app.ms_until_frame(false, app.look.now_ns) <= 4
+    while shelf.asked.len() > 0 {
+        assert is_dressed(app, shelf, .Catherine)
+        shelf.deliver(mut app, 7)
+        let _ = app.advance(app.look.now_ns + 16_000_000)
+        shelf.serve(mut app)
+    }
+    assert is_dressed(app, shelf, .Perry) && shelf.up.len() == hero_files(.Perry).len() && !app.look.sprites.is_waiting()
+}
+
+/// How often the hosts' loop draws in ten seconds in which nothing happens, a creature with all of its moves on stage or not.
+priv fn frames_at_rest(moves: bool, floating: bool) -> u64 {
+    let (app, shelf, _, room, _) = with_creature(moves)
+    go(mut app, mut shelf, room)
+    shelf.deliver(mut app, 1000)
+    assert app.look.foe_art.can(.Idle) == moves
+    app.edit.focused = false
+    if !floating {
+        app.on(Msg.Prefs { msg: .Flip { which: .FloatingCards } }, mut ui.Cmds.new<Msg>())
+    }
+    let now = app.look.now_ns
+    // Everything that moves by itself comes to rest first.
+    for _ in 0u64..1000 {
+        now += 16_000_000
+        let _ = app.advance(now)
+        let _ = app.take_effects()
+    }
+    let frames: u64 = 0
+    let end = now + 10_000_000_000
+    while now < end {
+        now += app.ms_until_frame(false, now) * 1_000_000
+        frames += if app.advance(now) { 1u64 } else { 0u64 }
+        let _ = app.take_effects()
+    }
+    frames
+}
+
+test "an idling creature does not make the arena draw more often, and nothing at all is drawn when all stands still" {
+    assert frames_at_rest(true, true) == frames_at_rest(false, true)
+    assert frames_at_rest(true, false) == 0 && frames_at_rest(false, false) == 0
+}
+
+test "only a hero whose blow is there in WebP counts as one in ink and wash" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let shelf = Shelf { next: 0, up: Map.new<u32, str>(), asked: [] }
+    for hero in [HeroId.Perry, .Ruslan, .Catherine] {
+        for name in hero_files(hero) {
+            // One frame of Ruslan's blow is still an old one, and Catherine's all are.
+            app.look.sprites.list(if hero == .Perry || (hero == .Ruslan && name != "ruslan_combat_07") { "${name}.webp" } else { "${name}.rgba" })
+        }
+    }
+    app.look.sprites.list("README.md.txt")
+    assert app.look.sprites.there.len() == 3 * hero_files(.Perry).len()
+    let langs: [(lang.Language, HeroId); 4] = [(.Python, .Perry), (.Rust, .Ruslan), (.Cpp, .Catherine), (.Python, .Perry)]
+    for (l, hero) in langs {
+        app.use_language(l)
+        shelf.serve(mut app)
+        shelf.deliver(mut app, 1000)
+        assert is_dressed(app, shelf, hero) && app.look.hero_art.is_inked == (hero == .Perry)
+    }
+}
+
+test "a host that is asked for a few pictures at a time brings whoever is wanted next all the sooner" {
+    let (app, shelf) = staged()
+    app.look.sprites.at_once = 10
+    app.use_language(.Python)
+    shelf.serve(mut app)
+    assert shelf.asked == hero_files(.Perry)[0..10].to_vec()
+    app.use_language(.Rust)
+    shelf.serve(mut app)
+    assert shelf.asked.len() == 10
+    // Only what was on its way still comes for Perry.
+    shelf.deliver(mut app, 10)
+    assert shelf.asked == hero_files(.Ruslan)[0..10].to_vec()
+    while shelf.asked.len() > 0 {
+        assert shelf.asked.len() <= 10 && is_dressed(app, shelf, .Catherine)
+        shelf.deliver(mut app, 3)
+    }
+    assert is_dressed(app, shelf, .Ruslan) && shelf.up.len() == hero_files(.Ruslan).len()
+}
+
+test "changing the language again and again ends with the right hero and nobody else in memory" {
+    let (app, shelf) = staged()
+    app.use_language(.Python)
+    shelf.serve(mut app)
+    shelf.deliver(mut app, 30)
+    app.use_language(.Rust)
+    app.use_language(.Blood)
+    shelf.serve(mut app)
+    while shelf.asked.len() > 0 {
+        // Perry is not wanted any more and is never seen, whatever of his still comes.
+        assert is_dressed(app, shelf, .Catherine)
+        shelf.deliver(mut app, 30)
+    }
+    assert is_dressed(app, shelf, .Kit) && shelf.up.len() == hero_files(.Kit).len()
+
+    // There and back: the first hero never left.
+    app.use_language(.Rust)
+    shelf.serve(mut app)
+    shelf.deliver(mut app, 10)
+    app.use_language(.Blood)
+    shelf.serve(mut app)
+    assert is_dressed(app, shelf, .Kit)
+    shelf.deliver(mut app, 1000)
+    assert is_dressed(app, shelf, .Kit) && shelf.up.len() == hero_files(.Kit).len() && shelf.asked.is_empty()
+}
+
+test "frames that cannot be had are skipped, and a hero without any pictures comes on at once" {
+    let (app, shelf) = staged()
+    app.use_language(.Python)
+    shelf.serve(mut app)
+    shelf.deliver(mut app, 1000, ["perry_idle_03", "perry_tier1_hurt"])
+    let art = app.look.hero_art
+    assert art.active == .Perry && art.clips[HeroId.Perry.index()].idle.len() == IDLE_FRAMES - 1 && art.clips[HeroId.Perry.index()].combat.len() == COMBAT_FRAMES
+    assert art.pick(.Hurt) == art.pick(.Idle) && shelf.up.len() == hero_files(.Perry).len() - 2
+
+    let bare = AppState.new(ui.FACE_MONO, 9.0)
+    bare.use_language(.Rust)
+    assert bare.look.hero_art.active == .Ruslan && !bare.look.sprites.is_waiting()
+}
+
+/// An app in a room without a creature of its machine's own, whose host has the nine and all that `files` names, and the
+/// room and the picture of the first creature on the list.
+priv fn with_creature(moves: bool) -> (AppState, Shelf, u64, u64, str) {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    let file = "foe_${FOE_DESIGNS[0].file}"
+    let there = old_foe_files()
+    there.push(file.clone())
+    if moves {
+        for name in foe_moves(file) {
+            there.push(name.clone())
+        }
+    }
+    for name in there {
+        let _ = app.look.sprites.there.insert(name.clone())
+    }
+    let (plain, room): (u64, u64) = (0, 0)
+    while foe_for(app.world, app.look.sprites, plain).is_inked {
+        plain += 1
+    }
+    while !foe_for(app.world, app.look.sprites, room).is_inked {
+        room += 1
+    }
+    let shelf = Shelf { next: 0, up: Map.new<u32, str>(), asked: [] }
+    go(mut app, mut shelf, plain)
+    shelf.deliver(mut app, 1000)
+    assert shelf.up.len() == 9
+    (move app, move shelf, plain, room, move file)
+}
+
+/// Enters a room and lets the host hear of it.
+priv fn go(mut app: AppState, mut shelf: Shelf, room: u64) {
+    app.enter(room)
+    let _ = app.advance(app.look.now_ns + 16_000_000)
+    shelf.serve(mut app)
+}
+
+priv fn on_stage(app: AppState) -> str {
+    if app.look.foe_art.on_stage is .Some(f) { f.file.clone() } else { "" }
+}
+
+test "a machine's creature is fetched for its room and let go after, and a lost one leaves the room to an older one" {
+    let (app, shelf, plain, room, file) = with_creature(false)
+    let before = on_stage(app)
+    go(mut app, mut shelf, room)
+    assert shelf.asked == [file.clone()] && foe_for(app.world, app.look.sprites, room).file == file
+    // The stage is not empty until it comes.
+    assert on_stage(app) == before && !app.look.foe_art.still.is_none()
+    shelf.deliver(mut app, 1000)
+    assert shelf.up.len() == 10 && on_stage(app) == file && !app.look.foe_art.can(.Idle)
+    go(mut app, mut shelf, plain)
+    assert shelf.up.len() == 9 && shelf.asked.is_empty() && on_stage(app) == before
+
+    go(mut app, mut shelf, room)
+    shelf.deliver(mut app, 1000, [file.clone()])
+    assert on_stage(app) == foe_for(app.world, app.look.sprites, room).file && on_stage(app) != file
+    assert shelf.up.len() == 9 && shelf.asked.is_empty()
+}
+
+test "the still stands in until every frame of the creature's clips is there, and they go when the room changes" {
+    let (app, shelf, plain, room, file) = with_creature(true)
+    go(mut app, mut shelf, room)
+    assert shelf.asked.len() == 63 && shelf.asked[0] == file
+    shelf.deliver(mut app, 1)
+    assert on_stage(app) == file && !app.look.foe_art.can(.Idle)
+    shelf.deliver(mut app, 61)
+    assert !app.look.foe_art.can(.Idle)
+    shelf.deliver(mut app, 1)
+    for clip in ALL_FOE_CLIPS {
+        assert app.look.foe_art.can(clip)
+        let names = foe_clip_names(file, clip)
+        for i in 0..names.len() {
+            assert shelf.up.lookup(app.look.foe_art.clips[clip.index()][i].raw) == .Some(names[i].clone())
+        }
+    }
+    assert app.look.foe_art.since_ns == app.look.now_ns
+    go(mut app, mut shelf, plain)
+    assert shelf.up.len() == 9 && !app.look.foe_art.can(.Idle)
+
+    // Out again before all is there: what still comes is let go at once.
+    go(mut app, mut shelf, room)
+    shelf.deliver(mut app, 20)
+    go(mut app, mut shelf, plain)
+    shelf.deliver(mut app, 1000)
+    assert shelf.up.len() == 9 && shelf.asked.is_empty()
+
+    // Without one frame its clip is left out, and the others stay.
+    go(mut app, mut shelf, room)
+    shelf.deliver(mut app, 1000, ["${file}_hit_03"])
+    assert app.look.foe_art.can(.Idle) && app.look.foe_art.can(.Strike) && !app.look.foe_art.can(.Hit)
+}
+

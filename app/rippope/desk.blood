@@ -15,6 +15,11 @@ struct Painting {
     picture: Option<image.Image>,
 }
 
+/// How many sprites are unpacked at once. That leaves cores for the program that is being judged.
+const SPRITES_AT_ONCE: u64 = 4
+/// How long a turn of the loop may spend on taking them in.
+const SPRITES_NS: u64 = 3_000_000
+
 /// The workers' queues, and the one for their answers.
 pub struct Desk {
     priv judge: std.sync.Channel<judge.Request>,
@@ -25,6 +30,9 @@ pub struct Desk {
     priv art: std.sync.Channel<str>,
     /// Holds one, so that no more than that waits in memory.
     priv paintings: std.sync.Channel<Painting>,
+    /// The same for heroes and creatures, who come in many small pictures.
+    priv sprite_art: std.sync.Channel<str>,
+    priv sprites: std.sync.Channel<Painting>,
     priv stop_judge: judge.Stop,
     priv stop_trace: judge.Stop,
 }
@@ -35,6 +43,7 @@ pub fn Desk.open() -> Desk {
         keep: std.sync.Channel.unbounded<vault.Parcel>(), dev_notes: std.sync.Channel.unbounded<SaveJob>(),
         answers: std.sync.Channel.unbounded<Answer>(),
         art: std.sync.Channel.unbounded<str>(), paintings: std.sync.Channel.new<Painting>(1),
+        sprite_art: std.sync.Channel.unbounded<str>(), sprites: std.sync.Channel.new<Painting>(SPRITES_AT_ONCE),
         stop_judge: judge.Stop.new(), stop_trace: judge.Stop.new(),
     }
 }
@@ -91,22 +100,54 @@ pub fn dev_note_worker(d: Desk, root_dir: str) needs { std.sys.Fs } {
 pub fn art_worker(d: Desk, folders: Vec<str>) needs { std.sys.Fs } {
     while true {
         let file = try { d.art.recv()? } catch { std.sync.ChannelClosed { .. } => return }
-        let picture = unpack_prop(read_prop(folders, file))
+        let picture = unpack_art(read_art(folders, file))
         if !d.paintings.send(Painting { file: move file, picture: move picture }).is_ok() {
             return
         }
     }
 }
 
-/// Hands the app one picture that is ready, if there is any: sending more to the GPU at once would hold up a frame.
-pub fn Desk.take_painting(d: Desk, mut app: AppState, mut r: render.Renderer) -> bool needs { render.Draw } {
-    match d.paintings.try_recv() {
-        .Ok(p) => {
-            app.painted(p.file, upload_prop(mut r, p.file, p.picture))
-            true
-        },
-        .Err(_) => false,
+/// The same for heroes and creatures, several at once.
+pub fn sprite_worker(d: Desk, folders: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+    while true {
+        let names: Vec<str> = [try { d.sprite_art.recv()? } catch { std.sync.ChannelClosed { .. } => return }]
+        while names.len() < SPRITES_AT_ONCE {
+            match d.sprite_art.try_recv() {
+                .Ok(name) => names.push(move name),
+                .Err(_) => break,
+            }
+        }
+        let files: Vec<Vec<u8>> = []
+        for name in names {
+            files.push(read_art(folders, name))
+        }
+        let pictures = std.tasks.par_map_dynamic(files, 1, unpack_art)
+        for i in 0..names.len() {
+            let picture = move std.mem.replace(mut pictures[i], .None)
+            if !d.sprites.send(Painting { file: names[i].clone(), picture: move picture }).is_ok() {
+                return
+            }
+        }
     }
+}
+
+/// Hands the app what is ready. Of the large pictures that is one, because sending more to the GPU at once would hold up a
+/// frame, and of the sprites as many as there is time for. Returns whether there was anything.
+pub fn Desk.take_paintings(d: Desk, mut app: AppState, mut r: render.Renderer) -> bool needs { render.Draw, std.sys.Clock } {
+    let any = false
+    if d.paintings.try_recv() is .Ok(p) {
+        app.painted(p.file, upload_art(mut r, p.file, p.picture))
+        any = true
+    }
+    let until = std.sys.Clock.now() + SPRITES_NS
+    while std.sys.Clock.now() < until {
+        match d.sprites.try_recv() {
+            .Ok(p) => app.painted(p.file, upload_art(mut r, p.file, p.picture)),
+            .Err(_) => break,
+        }
+        any = true
+    }
+    any
 }
 
 pub fn Desk.send_dev_note(d: Desk, move job: SaveJob) -> bool {
@@ -128,10 +169,12 @@ pub fn Desk.finish(d: Desk) {
     std.sync.Channel.close(d.answers)
     std.sync.Channel.close(d.art)
     std.sync.Channel.close(d.paintings)
+    std.sync.Channel.close(d.sprite_art)
+    std.sync.Channel.close(d.sprites)
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { judge: a, trace: b, keep: c, dev_notes: dn, answers: e, art: f, paintings: g, stop_judge: _, stop_trace: _ } = move d
+    let Desk { judge: a, trace: b, keep: c, dev_notes: dn, answers: e, art: f, paintings: g, sprite_art: h, sprites: i, stop_judge: _, stop_trace: _ } = move d
     std.sync.Channel.release(move a)
     std.sync.Channel.release(move b)
     std.sync.Channel.release(move c)
@@ -139,6 +182,8 @@ pub fn Desk.release(move d: Desk) {
     std.sync.Channel.release(move e)
     std.sync.Channel.release(move f)
     std.sync.Channel.release(move g)
+    std.sync.Channel.release(move h)
+    std.sync.Channel.release(move i)
 }
 
 /// Tells the app what the workers have to say. Returns whether there was anything.
@@ -207,7 +252,7 @@ pub fn perform_desktop(mut app: AppState, mut sh: ui.Window, mut r: render.Rende
                 }
             },
             .FetchArt { file } => {
-                let _ = d.art.try_send(move file)
+                let _ = if app.look.sprites.awaits(file) { d.sprite_art.try_send(move file) } else { d.art.try_send(move file) }
             },
             .BlendArt { day, night } => r.blend(day, night),
             .ForgetArt { id } => r.forget(id),

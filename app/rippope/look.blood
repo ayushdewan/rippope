@@ -26,6 +26,7 @@ pub fn World.hue(w: World, chapter: u64) -> ui.Color {
 /// Art, faces, colors and the moment being drawn.
 pub struct Look {
     pub pal: Palette,
+    pub sprites: Wardrobe,
     pub hero_art: HeroArt,
     pub foe_art: FoeArt,
     pub props: PropArt,
@@ -49,7 +50,7 @@ pub struct Look {
 
 pub fn Look.new(code_face: u8, char_w: f32) -> Look {
     Look {
-        pal: palette_for(.LanternVault), hero_art: HeroArt.none(), foe_art: FoeArt.none(), props: PropArt.none(),
+        pal: palette_for(.LanternVault), sprites: Wardrobe.none(), hero_art: HeroArt.none(), foe_art: FoeArt.none(), props: PropArt.none(),
         code_face, output_face: code_face, math_faces: MathFaces {}, paper_faces: MathFaces {}, char_w, now_ns: 0, night: 0.0, still: false, covered: false, dev: false,
     }
 }

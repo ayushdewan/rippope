@@ -415,7 +415,7 @@ test "every machine has a name of its own on its floor, and none is called after
     for f in c.floors {
         let names: Vec<str> = []
         for k in 0..f.machine_count() {
-            let name = machine_name(f.chapter, f.depth, k)
+            let name = rippope.machine_name(f.chapter, f.depth, k)
             assert !name.is_empty() && !names.contains(name)
             let (first, count) = f.machine(k)
             for idx in first..first + count {
@@ -424,8 +424,8 @@ test "every machine has a name of its own on its floor, and none is called after
             names.push(name)
         }
     }
-    assert machine_name(0, 1, 0) == "Edge-Runner Mill" && machine_name(12, 2, 7) == "Plate Chest"
-    assert machine_name(0, 11, 0) == "" && machine_name(4, 3, 0) == "" && machine_name(13, 0, 0) == ""
+    assert rippope.machine_name(0, 1, 0) == "Edge-Runner Mill" && rippope.machine_name(12, 2, 7) == "Plate Chest"
+    assert rippope.machine_name(0, 11, 0) == "" && rippope.machine_name(4, 3, 0) == "" && rippope.machine_name(13, 0, 0) == ""
 }
 
 test "machines count from left to right, and the back row comes first" {

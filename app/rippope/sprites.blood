@@ -1,5 +1,5 @@
-/// Painted hero sprites, one bank per hero, baked to raw RGBA by `tools/build_sprites.py`.
-/// Without them the vector hero in `hero.blood` stands in.
+/// Painted hero sprites, one bank per hero, baked to raw RGBA by `tools/build_sprites.py`, or drawn in ink and wash as
+/// WebP. Only the hero on stage has theirs loaded. Without them the vector hero in `hero.blood` stands in.
 namespace rippope
 
 /// Playable mage roster mapped one-to-one from active programming languages.
@@ -50,7 +50,7 @@ pub fn hero_for(l: lang.Language) -> HeroId {
     }
 }
 
-/// Canvas shared by every sprite, in texels. The feet rest `SPRITE_FOOT` above the bottom edge and
+/// Canvas shared by every sprite, in texels, unless it is a multiple of this. The feet rest `SPRITE_FOOT` above the bottom edge and
 /// are centered horizontally, so swapping poses never moves the hero.
 pub const SPRITE_W: u64 = 260
 pub const SPRITE_H: u64 = 320
@@ -126,11 +126,14 @@ pub fn HeroClips.empty() -> HeroClips {
     HeroClips { idle: [], combat_enter: [], combat: [], failure: [], celebrate: [] }
 }
 
-/// Uploaded images indexed by `HeroId`, then pose. Poses without art stay empty.
+/// Uploaded images indexed by `HeroId`, then pose. Poses without art stay empty, and so do the heroes who are not on stage.
 pub struct HeroArt {
     pub banks: Vec<Vec<ui.ImageId>>,
     pub clips: Vec<HeroClips>,
+    /// Who is on stage. After a change of language that is still the hero before, until the next one is ready.
     pub active: HeroId,
+    /// They have the blow that was drawn in ink and wash, which `run/anim.blood` has effects for.
+    pub is_inked: bool,
 }
 
 pub fn HeroArt.none() -> HeroArt {
@@ -144,7 +147,7 @@ pub fn HeroArt.none() -> HeroArt {
         banks.push(move bank)
         clips.push(HeroClips.empty())
     }
-    HeroArt { banks: move banks, clips: move clips, active: .Catherine }
+    HeroArt { banks: move banks, clips: move clips, active: .Catherine, is_inked: false }
 }
 
 priv fn pose_index(mood: HeroMood) -> u64 {
@@ -256,64 +259,43 @@ pub fn hero_clip_names(prefix: str, clip: HeroClip) -> Vec<str> {
     names
 }
 
-/// File names of the looping idle animation frames for a hero.
-pub fn hero_idle_names(prefix: str = "") -> Vec<str> {
-    hero_clip_names(prefix, .Idle)
+/// File names of all sprites of a hero.
+pub fn hero_files(h: HeroId) -> Vec<str> {
+    let names = hero_names(h.prefix())
+    for clip in ALL_CLIPS {
+        for name in hero_clip_names(h.prefix(), clip) {
+            names.push(name.clone())
+        }
+    }
+    names
 }
 
-priv fn upload_hero_bank(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
+/// The frames of a clip that are up. Those that are missing are skipped.
+priv fn clip_from(sprites: Wardrobe, h: HeroId, clip: HeroClip) -> Vec<ui.ImageId> {
     let out: Vec<ui.ImageId> = []
-    for _ in 0..4u64 {
-        out.push(ui.ImageId.none())
-    }
-    let names = hero_names(prefix)
-    for i in 0..names.len() {
-        let bytes = try {
-            std.sys.Fs.read("resources/sprites/${names[i]}.rgba")?
-        } catch {
-            std.sys.IoError { .. } => continue,
-        }
-        if bytes.len() == SPRITE_W * SPRITE_H * 4 {
-            out[i] = r.upload(bytes.view_of(), SPRITE_W, SPRITE_H)
+    for name in hero_clip_names(h.prefix(), clip) {
+        let id = sprites.picture(name)
+        if !id.is_none() {
+            out.push(id)
         }
     }
     out
 }
 
-priv fn upload_clip(mut sh: ui.Window, mut r: render.Renderer, prefix: str, clip: HeroClip) -> Vec<ui.ImageId> needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    let out: Vec<ui.ImageId> = []
-    for name in hero_clip_names(prefix, clip) {
-        let bytes = try {
-            std.sys.Fs.read("resources/sprites/${name}.rgba")?
-        } catch {
-            std.sys.IoError { .. } => continue,
-        }
-        if bytes.len() == SPRITE_W * SPRITE_H * 4 {
-            out.push(r.upload(bytes.view_of(), SPRITE_W, SPRITE_H))
-        }
+/// Has hero `h` take the stage from whoever is there.
+fn HeroArt.put_up(mut a: HeroArt, h: HeroId, sprites: Wardrobe) {
+    a = HeroArt.none()
+    a.active = h
+    a.is_inked = sprites.is_webp(hero_clip_names(h.prefix(), .Combat))
+    let i = h.index()
+    let names = hero_names(h.prefix())
+    for pose in 0..names.len() {
+        a.banks[i][pose] = sprites.picture(names[pose])
     }
-    out
-}
-
-priv fn upload_hero_clips(mut sh: ui.Window, mut r: render.Renderer, prefix: str) -> HeroClips needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    HeroClips {
-        idle: upload_clip(mut sh, mut r, prefix, .Idle),
-        combat_enter: upload_clip(mut sh, mut r, prefix, .CombatEnter),
-        combat: upload_clip(mut sh, mut r, prefix, .Combat),
-        failure: upload_clip(mut sh, mut r, prefix, .Failure),
-        celebrate: upload_clip(mut sh, mut r, prefix, .Celebrate),
+    a.clips[i] = HeroClips {
+        idle: clip_from(sprites, h, .Idle), combat_enter: clip_from(sprites, h, .CombatEnter), combat: clip_from(sprites, h, .Combat),
+        failure: clip_from(sprites, h, .Failure), celebrate: clip_from(sprites, h, .Celebrate),
     }
-}
-
-/// Uploads whatever sprites exist under `resources/sprites`.
-pub fn load_hero_art(mut sh: ui.Window, mut r: render.Renderer) -> HeroArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    let banks: Vec<Vec<ui.ImageId>> = []
-    let clips: Vec<HeroClips> = []
-    for h in ALL_HEROES {
-        banks.push(upload_hero_bank(mut sh, mut r, h.prefix()))
-        clips.push(upload_hero_clips(mut sh, mut r, h.prefix()))
-    }
-    HeroArt { banks: move banks, clips: move clips, active: .Catherine }
 }
 
 /// Width of a sprite drawn `height` points tall.

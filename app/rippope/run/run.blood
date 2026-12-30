@@ -32,6 +32,8 @@ pub struct State {
     pub report_kind: Vec<TrialKind>,
     /// When the replay began, or began again after waiting for a test.
     pub replay_ns: u64,
+    /// When the creature was last done with a move and began to idle again.
+    pub foe_idle_ns: u64,
     /// Room the replay belongs to, so it never plays somewhere else.
     pub replay_room: u64,
     pub cast_start_ns: Option<u64>,
@@ -109,7 +111,7 @@ pub fn State.new(rooms: u64) -> State {
         report_kind.push(.Official)
     }
     State {
-        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0,
+        run: 0, busy: .None, reports: move reports, report_kind: move report_kind, replay_ns: 0, foe_idle_ns: 0, replay_room: 0, cast_start_ns: .None, cast_room: 0,
         exit_start_ns: .None, exit_room: 0, exit_from_u: 1.0, exit_from_hurt: false, won: false, strikes_heard: 0, numbers_heard: 0,
         finale_due: false, verdict: "", card_hover: .None, picked_card: .None, turned_row: .None, dealt_ns: 0,
         composer_open: false, custom_in: rippope.TextBox.new(), custom_out: rippope.TextBox.new(),
@@ -441,6 +443,7 @@ pub fn State.step(mut s: State, w: rippope.World, char_w: f32, now_ns: u64, mut 
             }
         }
     }
+    s.follow_foe(w.room, now_ns)
     let b = s.beat(w.room, now_ns)
     if b.phase is .Strike { case_no, verdict } {
         let (impact_at, impact) = strike_impact(verdict)

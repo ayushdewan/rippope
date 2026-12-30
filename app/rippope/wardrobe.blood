@@ -1,0 +1,136 @@
+/// The pictures of whoever stands on the arena's stage: the hero of the language in use and the creature of the open room.
+/// Only theirs are in memory. Whoever comes next gets ready in the background, and those who are there stay until then.
+namespace rippope
+
+pub struct Wardrobe {
+    /// The sprites that the host has, by file name.
+    pub there: Set<str>,
+    /// Those of them that are WebP. The first heroes were bare RGBA, so this tells the ones in ink and wash from them.
+    priv webp: Set<str>,
+    /// How many to ask for at once. Whoever is wanted next would have to wait until the host is through with them.
+    pub at_once: u64,
+    priv up: Map<str, ui.ImageId>,
+    /// What was asked for and has not come yet.
+    priv due: Set<str>,
+    /// Everybody has all of their pictures.
+    priv is_settled: bool,
+}
+
+pub fn Wardrobe.none() -> Wardrobe {
+    Wardrobe { there: Set.new<str>(), webp: Set.new<str>(), at_once: std.u64.MAX, up: Map.new<str, ui.ImageId>(), due: Set.new<str>(), is_settled: false }
+}
+
+/// Notes that the host has a sprite in `file`, such as `perry_idle_00.webp`.
+pub fn Wardrobe.list(mut w: Wardrobe, file: str) {
+    let parts = file.split(".")
+    if parts.len() != 2 {
+        return
+    }
+    let _ = w.there.insert(parts[0].clone())
+    if parts[1] == "webp" {
+        let _ = w.webp.insert(parts[0].clone())
+    }
+}
+
+/// Whether all of `files` are there as WebP.
+fn Wardrobe.is_webp(w: Wardrobe, files: Vec<str>) -> bool {
+    for file in files {
+        if !w.there.contains(file) || !w.webp.contains(file) {
+            return false
+        }
+    }
+    true
+}
+
+/// Whether anything is on its way.
+pub fn Wardrobe.is_waiting(w: Wardrobe) -> bool {
+    w.due.len() > 0
+}
+
+/// Picture `file` if it is up.
+fn Wardrobe.picture(w: Wardrobe, file: str) -> ui.ImageId {
+    w.up.lookup(file) ?? ui.ImageId.none()
+}
+
+/// Whether picture `file` was asked for and has not come yet.
+pub fn Wardrobe.awaits(w: Wardrobe, file: str) -> bool {
+    w.due.contains(file)
+}
+
+/// Asks for those of `files` that are not up. Returns whether all have come that can be had.
+priv fn Wardrobe.want(mut w: Wardrobe, files: Vec<str>, mut out: Outbox) -> bool {
+    let all = true
+    for file in files {
+        if !w.there.contains(file) || w.up.contains(file) {
+            continue
+        }
+        all = false
+        if w.due.len() < w.at_once && w.due.insert(file.clone()) {
+            out.ask(.FetchArt { file: file.clone() })
+        }
+    }
+    all
+}
+
+/// Lets go of every picture that is not of one of these `files`.
+priv fn Wardrobe.keep(mut w: Wardrobe, files: Set<str>, mut out: Outbox) {
+    let over: Vec<str> = []
+    w.up.for_each() { file, _ =>
+        if !files.contains(file) {
+            over.push(file.clone())
+        }
+    }
+    for file in over {
+        if w.up.remove(file) is .Some(id) {
+            out.ask(.ForgetArt { id })
+        }
+    }
+}
+
+/// Takes in a picture that was asked for, or that it cannot be had. Returns whether it is one of these.
+fn Wardrobe.take_in(mut w: Wardrobe, file: str, id: Option<ui.ImageId>) -> bool {
+    if !w.due.remove(file) {
+        return false
+    }
+    if id is .Some(id) {
+        w.up.insert(file.clone(), id)
+    } else {
+        let _ = w.there.remove(file)
+    }
+    w.is_settled = false
+    true
+}
+
+/// Has the hero of the language in use and the creature of the open room come on stage, or get ready for it.
+pub fn AppState.set_stage(mut s: AppState) {
+    let hero = hero_for(s.edit.ed.lang)
+    if s.look.sprites.there.len() == 0 {
+        // Without any pictures nobody has to get ready.
+        s.look.hero_art.active = hero
+        return
+    }
+    let foe = foe_for(s.world, s.look.sprites, s.world.room)
+    if s.look.sprites.is_settled && hero == s.look.hero_art.active && s.look.foe_art.is_on_stage(foe) {
+        return
+    }
+    // What is seen first is asked for first.
+    let has_still = s.look.sprites.want([foe.file.clone()], mut s.out)
+    let has_hero = s.look.sprites.want(hero_files(hero), mut s.out)
+    let has_moves = s.look.sprites.want(foe_moves(foe.file), mut s.out)
+    let has_nine = s.look.sprites.want(old_foe_files(), mut s.out)
+    if has_hero {
+        s.look.hero_art.put_up(hero, s.look.sprites)
+    }
+    if has_still {
+        s.look.foe_art.put_up(foe, has_moves, s.look.sprites, s.look.now_ns)
+    }
+    let kept: Set<str> = []
+    let on_stage = if s.look.foe_art.on_stage is .Some(f) { f.file.clone() } else { "" }
+    for files in [hero_files(hero), hero_files(s.look.hero_art.active), old_foe_files(), [foe.file.clone(), on_stage.clone()], foe_moves(foe.file), foe_moves(on_stage)] {
+        for file in files {
+            let _ = kept.insert(file.clone())
+        }
+    }
+    s.look.sprites.keep(kept, mut s.out)
+    s.look.sprites.is_settled = has_still && has_hero && has_moves && has_nine
+}

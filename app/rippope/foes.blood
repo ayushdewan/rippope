@@ -1,13 +1,44 @@
-/// The painted creatures that guard uncleared rooms, baked by `tools/build_sprites.py`.
+/// The creatures that guard uncleared rooms. A machine can have one of its own, listed in `foe_designs.blood`. The rooms of
+/// the others are shared out among nine older ones, baked by `tools/build_sprites.py`.
 /// Without the art a vector ink blot stands in.
 namespace rippope
 
-/// Side of a creature's square canvas in texels; its feet rest `FOE_FOOT` above the bottom edge.
-const FOE_PX: u64 = 288
-const FOE_FOOT: f32 = 4.0
+/// How far above the bottom edge of its square canvas a creature's feet rest, as a share of its side.
+const FOE_FOOT: f32 = 4.0 / 288.0
+/// The side of that canvas in texels in the files of the nine that are bare RGBA.
+const OLD_FOE_PX: u64 = 288
 
+/// Who guards a room.
+@derive(Eq, Show)
+pub struct Foe {
+    /// The name of its picture.
+    pub file: str,
+    /// In-world name, used after "The".
+    pub title: str,
+    /// It holds the last room of a floor and stands there larger.
+    pub is_boss: bool,
+    /// It was made for the machine of the room, in ink and wash.
+    pub is_inked: bool,
+    /// How far right of the middle of its picture blows land, in points at its normal size.
+    pub hit_dx: f32,
+}
+
+/// The creature of every machine that is called `machine`.
+pub struct FoeDesign {
+    pub machine: str,
+    /// Its picture is `foe_<file>`.
+    pub file: str,
+    pub title: str,
+    /// Who holds the last room of a floor instead. If `boss_file` is empty, the same creature does, only larger.
+    pub boss_file: str,
+    pub boss_title: str,
+    /// See `Foe.hit_dx`. It goes with `file`.
+    pub hit_dx: f32,
+}
+
+/// The nine that guard the rooms of machines without a creature of their own.
 @derive(Copy, Eq, Show)
-pub enum FoeKind {
+priv enum FoeKind {
     Inkling,
     Beetle,
     Serpent,
@@ -22,26 +53,7 @@ pub enum FoeKind {
 
 const FOE_KINDS: [FoeKind; 9] = [.Inkling, .Beetle, .Serpent, .Spider, .Golem, .Mimic, .Tyrant, .Knight, .Drake]
 
-priv fn FoeKind.index(k: FoeKind) -> u64 {
-    match k {
-        .Inkling => 0,
-        .Beetle => 1,
-        .Serpent => 2,
-        .Spider => 3,
-        .Golem => 4,
-        .Mimic => 5,
-        .Tyrant => 6,
-        .Knight => 7,
-        .Drake => 8,
-    }
-}
-
-pub fn FoeKind.is_boss(k: FoeKind) -> bool {
-    k.index() >= 6
-}
-
-/// In-world name, used after "The".
-pub fn FoeKind.title(k: FoeKind) -> str {
+priv fn FoeKind.title(k: FoeKind) -> str {
     match k {
         .Inkling => "Inkling",
         .Beetle => "Brace Beetle",
@@ -79,9 +91,8 @@ priv fn FoeKind.named(name: str) -> FoeKind {
     .Inkling
 }
 
-/// Who guards problem `idx`.
-pub fn foe_for(w: World, idx: u64) -> FoeKind {
-    let floor = w.campaign.floor_of(idx)
+/// Which of the nine guards problem `idx`.
+priv fn old_foe(w: World, floor: u64, idx: u64) -> FoeKind {
     let f = w.campaign.floors[floor]
     let room = idx - f.first
     if room + 1 == f.count {
@@ -91,21 +102,33 @@ pub fn foe_for(w: World, idx: u64) -> FoeKind {
     FoeKind.named(natives[if room % 3 == 1 { natives.len() - 1 } else { 0 }])
 }
 
-/// Uploaded creatures, indexed by kind. Missing ones stay empty.
-pub struct FoeArt {
-    pub images: Vec<ui.ImageId>,
+/// Who guards problem `idx`: the creature of its machine if the host has a picture of it, else one of the nine.
+pub fn foe_for(w: World, sprites: Wardrobe, idx: u64) -> Foe {
+    foe_among(FOE_DESIGNS[..], w, sprites, idx)
 }
 
-pub fn FoeArt.none() -> FoeArt {
-    let images: Vec<ui.ImageId> = []
-    for _ in 0..FOE_KINDS.len() {
-        images.push(ui.ImageId.none())
+fn foe_among(designs: [FoeDesign], w: World, sprites: Wardrobe, idx: u64) -> Foe {
+    let floor = w.campaign.floor_of(idx)
+    let f = w.campaign.floors[floor]
+    let is_boss = idx + 1 == f.first + f.count
+    let machine = machine_name(f.chapter, f.depth, f.machine_of(idx))
+    for d in designs {
+        if d.machine != machine {
+            continue
+        }
+        if is_boss && !d.boss_file.is_empty() && sprites.there.contains("foe_${d.boss_file}") {
+            return Foe { file: "foe_${d.boss_file}", title: d.boss_title.clone(), is_boss, is_inked: true, hit_dx: 0.0 }
+        }
+        if sprites.there.contains("foe_${d.file}") {
+            return Foe { file: "foe_${d.file}", title: d.title.clone(), is_boss, is_inked: true, hit_dx: d.hit_dx }
+        }
     }
-    FoeArt { images: move images }
+    let kind = old_foe(w, floor, idx)
+    Foe { file: "foe_${kind.file()}", title: kind.title(), is_boss, is_inked: false, hit_dx: 0.0 }
 }
 
-/// File names of the creatures, in the order of `FoeArt.images`.
-pub fn foe_names() -> Vec<str> {
+/// File names of the nine. They are up all the time.
+fn old_foe_files() -> Vec<str> {
     let names: Vec<str> = []
     for kind in FOE_KINDS {
         names.push("foe_${kind.file()}")
@@ -113,29 +136,142 @@ pub fn foe_names() -> Vec<str> {
     names
 }
 
-pub fn load_foe_art(mut sh: ui.Window, mut r: render.Renderer) -> FoeArt needs { ui.WindowHost, render.Draw, std.sys.Fs } {
-    let art = FoeArt.none()
-    let names = foe_names()
-    for i in 0..names.len() {
-        let bytes = try {
-            std.sys.Fs.read("resources/sprites/${names[i]}.rgba")?
-        } catch {
-            std.sys.IoError { .. } => continue,
-        }
-        if bytes.len() == FOE_PX * FOE_PX * 4 {
-            art.images[i] = r.upload(bytes.view_of(), FOE_PX, FOE_PX)
-        }
-    }
-    art
+/// What a creature that was drawn for its machine can do. `Hit`, `Strike` and `Fall` begin in the pose of the first
+/// `Idle` frame, and the first two end there again.
+@derive(Copy, Eq, Show)
+pub enum FoeClip {
+    Idle,
+    /// The hero's blow lands.
+    Hit,
+    /// It attacks. The blow lands with frame `FOE_CONTACT`.
+    Strike,
+    /// It is beaten.
+    Fall,
 }
 
-/// Draws a creature standing at `(x, foot)` inside a full-size overlay, in a `side` point square.
-pub fn draw_foe(mut v: ui.View<Msg>, key: str, art: FoeArt, kind: FoeKind, x: f32, foot: f32, side: f32, opacity: f32, now_ns: u64, phase: f32) {
-    let image = art.images[kind.index()]
-    let breath = wave(now_ns, 2600, phase) * 0.016
+pub const ALL_FOE_CLIPS: [FoeClip; 4] = [.Idle, .Hit, .Strike, .Fall]
+pub const FOE_CONTACT: u64 = 7
+
+pub fn FoeClip.frame_count(c: FoeClip) -> u64 {
+    match c {
+        .Idle => 24,
+        .Hit => 8,
+        .Strike => 14,
+        .Fall => 16,
+    }
+}
+
+pub fn FoeClip.frame_ms(c: FoeClip) -> u64 {
+    match c {
+        .Idle => 80,
+        .Hit | .Strike => 50,
+        .Fall => 60,
+    }
+}
+
+/// How long it takes in all, in nanoseconds.
+pub fn FoeClip.length_ns(c: FoeClip) -> u64 {
+    c.frame_count() * c.frame_ms() * 1_000_000
+}
+
+fn FoeClip.index(c: FoeClip) -> u64 {
+    match c {
+        .Idle => 0,
+        .Hit => 1,
+        .Strike => 2,
+        .Fall => 3,
+    }
+}
+
+priv fn FoeClip.slug(c: FoeClip) -> str {
+    match c {
+        .Idle => "idle",
+        .Hit => "hit",
+        .Strike => "strike",
+        .Fall => "fall",
+    }
+}
+
+/// File names of the frames of one clip of the creature in picture `file`.
+pub fn foe_clip_names(file: str, clip: FoeClip) -> Vec<str> {
+    let names: Vec<str> = []
+    for i in 0..clip.frame_count() {
+        names.push("${file}_${clip.slug()}_${if i < 10 { "0" } else { "" }}${i}")
+    }
+    names
+}
+
+/// The same for all its clips.
+fn foe_moves(file: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for clip in ALL_FOE_CLIPS {
+        for name in foe_clip_names(file, clip) {
+            names.push(name.clone())
+        }
+    }
+    names
+}
+
+@derive(Copy, Eq, Show)
+pub struct FoeSample {
+    pub clip: FoeClip,
+    pub frame: u64,
+}
+
+/// The pictures of the creature on stage.
+pub struct FoeArt {
+    /// Who that is. In a room just entered it is still the one before, until the next one is ready.
+    pub on_stage: Option<Foe>,
+    pub still: ui.ImageId,
+    /// By clip, then frame. A clip that is not whole is left out.
+    pub clips: Vec<Vec<ui.ImageId>>,
+    /// Since when it has them.
+    pub since_ns: u64,
+}
+
+pub fn FoeArt.none() -> FoeArt {
+    FoeArt { on_stage: .None, still: ui.ImageId.none(), clips: [], since_ns: 0 }
+}
+
+/// Whether the creature can be shown doing `clip`. One that cannot idle does nothing else either.
+pub fn FoeArt.can(art: FoeArt, clip: FoeClip) -> bool {
+    art.clips.len() == ALL_FOE_CLIPS.len() && !art.clips[clip.index()].is_empty() && !art.clips[FoeClip.Idle.index()].is_empty()
+}
+
+pub fn FoeArt.is_on_stage(art: FoeArt, foe: Foe) -> bool {
+    if art.on_stage is .Some(f) { f == foe } else { false }
+}
+
+/// Has `foe` take the stage from whoever is there, with its clips if they have all come.
+fn FoeArt.put_up(mut art: FoeArt, foe: Foe, has_moves: bool, sprites: Wardrobe, now_ns: u64) {
+    if !art.is_on_stage(foe) {
+        art = FoeArt { on_stage: .Some(foe.clone()), still: sprites.picture(foe.file), clips: [], since_ns: 0 }
+    }
+    if !has_moves || !art.clips.is_empty() {
+        return
+    }
+    for clip in ALL_FOE_CLIPS {
+        let frames: Vec<ui.ImageId> = []
+        for name in foe_clip_names(foe.file, clip) {
+            let id = sprites.picture(name)
+            if !id.is_none() {
+                frames.push(id)
+            }
+        }
+        art.clips.push(if frames.len() == clip.frame_count() { move frames } else { [] })
+    }
+    art.since_ns = now_ns
+}
+
+/// Draws the creature on stage standing at `(x, foot)` inside a full-size overlay, in a `side` point square. Without a
+/// frame for `sample` it stands still and breathes.
+pub fn draw_foe(mut v: ui.View<Msg>, key: str, art: FoeArt, sample: FoeSample, x: f32, foot: f32, side: f32, opacity: f32, now_ns: u64, phase: f32) {
+    let moves = art.can(sample.clip)
+    let image = if moves { art.clips[sample.clip.index()][sample.frame] } else { art.still }
+    let breath = if moves { 0.0 } else { wave(now_ns, 2600, phase) * 0.016 }
     let h = side * (1.0 + breath)
     let w = side * (1.0 - breath * 0.35)
-    let top = foot - h * (1.0 - FOE_FOOT / FOE_PX.to_f32())
+    let top = foot - h * (1.0 - FOE_FOOT)
     let faded = v.style(ui.Style { opacity })
     v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - w * 0.5, top, right: 0.0, bottom: 0.0 } }) { v =>
         let size = ui.Size { w, h }

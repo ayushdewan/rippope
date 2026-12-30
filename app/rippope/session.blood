@@ -12,7 +12,7 @@ pub fn AppState.ms_until_frame(s: AppState, wants_frame: bool, now_ns: u64) -> u
         s.dev.ms_until_blink(now_ns)
     } else if s.dev.is_frozen() {
         250u64
-    } else if s.is_moving() {
+    } else if s.is_moving() || s.look.sprites.is_waiting() {
         4u64
     } else if s.view == .Map || !s.look.still {
         // Torches, creatures and test cards drift at about 30 fps.
@@ -51,7 +51,7 @@ pub fn AppState.advance(mut s: AppState, now_ns: u64) -> bool {
     if s.view == .Debug {
         s.debug.step(now_ns, mut s.out)
     }
-    s.look.hero_art.active = hero_for(s.edit.ed.lang)
+    s.set_stage()
     let blinked = s.edit.blink(now_ns, s.view == .Editor) || s.run.blink(now_ns, s.view == .Editor) || s.debug.input.blink(now_ns, s.view == .Debug)
     s.save_due(false)
     was_moving || sparks || blinked || s.is_moving() || !s.out.effects.is_empty()
@@ -83,6 +83,10 @@ fn AppState.light_city(mut s: AppState) -> bool {
 
 /// The host's answer to `Effect.FetchArt`: the picture, or nothing if there is none to be had.
 pub fn AppState.painted(mut s: AppState, file: str, id: Option<ui.ImageId>) {
+    if s.look.sprites.take_in(file, id) {
+        s.set_stage()
+        return
+    }
     s.look.props.take_in(file, id)
     let _ = s.light_city()
 }

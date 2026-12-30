@@ -150,40 +150,66 @@ pub fn PropArt.has(art: PropArt, name: str) -> bool {
 }
 
 /// How many pictures are unpacked at once: enough to keep every core busy without holding them all in memory.
-const PROP_BATCH: u64 = 8
+const ART_BATCH: u64 = 8
 
-fn unpack_prop(file: Vec<u8>) -> Option<image.Image> {
+fn unpack_art(file: Vec<u8>) -> Option<image.Image> {
+    // Bare RGBA does not say how large it is.
+    for (w, h) in [(SPRITE_W, SPRITE_H), (OLD_FOE_PX, OLD_FOE_PX)] {
+        if file.len() == w * h * 4 && !(file[0] == 'R' && file[1] == 'I' && file[2] == 'F' && file[3] == 'F') {
+            return .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: file.clone() })
+        }
+    }
     try { .Some(image.decode(file, image.Caps.default())?) } catch { _ => .None }
 }
 
-/// Where pictures are looked for, in turn: the folder that `RIPPOPE_ART` names, for trying out other art, then the game's own.
-pub fn prop_folders() -> Vec<str> needs { std.sys.Env } {
-    let own = "resources/props"
-    if std.sys.Env.var("RIPPOPE_ART") is .Some(other) { [move other, own] } else { [own] }
+/// Where pictures of any kind are looked for, in turn: the folders that `RIPPOPE_ART` names, with `:` between them, for
+/// trying out other art, then the game's own.
+pub fn art_folders() -> Vec<str> needs { std.sys.Env } {
+    let folders: Vec<str> = []
+    if std.sys.Env.var("RIPPOPE_ART") is .Some(others) {
+        for folder in others.split(":") {
+            if !folder.is_empty() {
+                folders.push(folder.clone())
+            }
+        }
+    }
+    folders.push("resources/props")
+    folders.push("resources/sprites")
+    folders
 }
 
+/// What a picture can be packed as: WebP, or bare RGBA from `tools/build_sprites.py`.
+const ART_KINDS: [str; 2] = ["webp", "rgba"]
+
 /// The file of picture `name`, empty if there is none.
-fn read_prop(folders: Vec<str>, name: str) -> Vec<u8> needs { std.sys.Fs } {
+fn read_art(folders: Vec<str>, name: str) -> Vec<u8> needs { std.sys.Fs } {
     for folder in folders {
-        let file = try { std.sys.Fs.read("${folder}/${name}.webp")? } catch { _ => [] }
-        if !file.is_empty() {
-            return file
+        for kind in ART_KINDS {
+            let file = try { std.sys.Fs.read("${folder}/${name}.${kind}")? } catch { _ => [] }
+            if !file.is_empty() {
+                return file
+            }
         }
     }
     []
 }
 
-priv fn has_prop(folders: Vec<str>, name: str) -> bool needs { std.sys.Fs } {
+/// The files of all pictures there are.
+fn art_files(folders: Vec<str>) -> Set<str> needs { std.sys.Fs } {
+    let there: Set<str> = Set.new<str>()
     for folder in folders {
-        if try { std.sys.Fs.exists("${folder}/${name}.webp")? } catch { std.sys.IoError { .. } => false } {
-            return true
+        for entry in try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => [] } {
+            let parts = entry.name.split(".")
+            if parts.len() == 2 && (parts[1] == ART_KINDS[0] || parts[1] == ART_KINDS[1]) {
+                let _ = there.insert(entry.name.clone())
+            }
         }
     }
-    false
+    there
 }
 
 /// Hands a picture to the renderer.
-fn upload_prop(mut r: render.Renderer, name: str, picture: Option<image.Image>) -> Option<ui.ImageId> needs { render.Draw } {
+fn upload_art(mut r: render.Renderer, name: str, picture: Option<image.Image>) -> Option<ui.ImageId> needs { render.Draw } {
     let .Some(picture) = picture else { return .None }
     let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
     if picture.pixels.len() != w * h * 4 {
@@ -195,12 +221,13 @@ fn upload_prop(mut r: render.Renderer, name: str, picture: Option<image.Image>) 
 /// Everything that looks the same at any hour. What comes by day and by night is only noted, for `settle_art`.
 pub fn load_prop_art(mut r: render.Renderer) -> PropArt needs { render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let art = PropArt.none()
-    let folders = prop_folders()
+    let folders = art_folders()
+    let there = art_files(folders)
     let names: Vec<str> = []
     for name in prop_names() {
-        if has_prop(folders, night_file(name)) { art.add_pair(name) } else { names.push(name.clone()) }
+        if there.contains("${night_file(name)}.webp") { art.add_pair(name) } else { names.push(name.clone()) }
     }
-    for (name, id) in upload_props(folders, names, mut r) {
+    for (name, id) in upload_all(folders, names, mut r) {
         if id is .Some(id) {
             art.images.insert(name.clone(), id)
         }
@@ -210,9 +237,10 @@ pub fn load_prop_art(mut r: render.Renderer) -> PropArt needs { render.Draw, std
 
 /// Does all that the app asks for its art right here, for when nobody is typing yet: at launch and for screenshots.
 pub fn settle_art(mut app: AppState, mut r: render.Renderer) needs { render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
-    let folders = prop_folders()
+    let folders = art_folders()
     while true {
         let _ = app.light_city()
+        app.set_stage()
         let files: Vec<str> = []
         let rest: Vec<Effect> = []
         for e in move std.mem.replace(mut app.out.effects, []) {
@@ -228,25 +256,25 @@ pub fn settle_art(mut app: AppState, mut r: render.Renderer) needs { render.Draw
             r.turned = app.dusk()
             return
         }
-        for (file, id) in upload_props(folders, files, mut r) {
-            app.look.props.take_in(file, id)
+        for (file, id) in upload_all(folders, files, mut r) {
+            app.painted(file, id)
         }
     }
 }
 
 /// Reads, unpacks and uploads pictures, several at once. Those that cannot be had have no id.
-priv fn upload_props(folders: Vec<str>, names: Vec<str>, mut r: render.Renderer) -> Vec<(str, Option<ui.ImageId>)> needs { render.Draw, std.sys.Fs, std.tasks.Tasks } {
+priv fn upload_all(folders: Vec<str>, names: Vec<str>, mut r: render.Renderer) -> Vec<(str, Option<ui.ImageId>)> needs { render.Draw, std.sys.Fs, std.tasks.Tasks } {
     let out: Vec<(str, Option<ui.ImageId>)> = []
     let next: u64 = 0
     while next < names.len() {
-        let end = if next + PROP_BATCH < names.len() { next + PROP_BATCH } else { names.len() }
+        let end = if next + ART_BATCH < names.len() { next + ART_BATCH } else { names.len() }
         let files: Vec<Vec<u8>> = []
         for i in next..end {
-            files.push(read_prop(folders, names[i]))
+            files.push(read_art(folders, names[i]))
         }
-        let pictures = std.tasks.par_map_dynamic(files, 1, unpack_prop)
+        let pictures = std.tasks.par_map_dynamic(files, 1, unpack_art)
         for i in next..end {
-            out.push((names[i].clone(), upload_prop(mut r, names[i], pictures[i - next])))
+            out.push((names[i].clone(), upload_art(mut r, names[i], pictures[i - next])))
         }
         next = end
     }

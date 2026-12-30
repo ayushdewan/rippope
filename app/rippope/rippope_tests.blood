@@ -804,9 +804,9 @@ test "a boss holds the last room of every floor and nowhere else" {
     let met: Set<str> = []
     for f in app.world.campaign.floors {
         for idx in f.first..f.first + f.count {
-            let kind = foe_for(app.world, idx)
-            assert kind.is_boss() == (idx + 1 == f.first + f.count)
-            let _ = met.insert(kind.title())
+            let foe = foe_for(app.world, app.look.sprites, idx)
+            assert foe.is_boss == (idx + 1 == f.first + f.count)
+            let _ = met.insert(foe.title.clone())
         }
     }
     assert met.len() == 9

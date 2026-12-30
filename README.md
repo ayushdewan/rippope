@@ -96,6 +96,12 @@ Nine creatures guard the rooms: six kinds spread across the realms and three bos
 the last room of each floor. Their art (`foe_*.webp`) shares the same hand-painted cel style, and the
 same script cuts it out and bakes it.
 
+A machine can have a creature of its own: the machine itself, come alive, in ink and watercolour like the city in
+`tools/ink`. `tools/ink/foes/foes.tsv` says who lives where, and `tools/foe_table.py` turns it into
+`app/rippope/foe_designs.blood`. A machine whose creature has no pictures yet keeps one of the nine. These creatures and
+the heroes drawn to match are in `tools/ink/battle` and show with `RIPPOPE_ART`. Only the hero of the language in use and
+the creature of the open room are kept in memory (`app/rippope/wardrobe.blood`).
+
 The rooms, bridges, braziers, chests and backdrops were painted the same way, with the heroes and creatures as
 style references. The rooms and the bridge were painted over blockouts of the map's isometric grid, so they
 line up with it. `tools/build_props.py` (needs Pillow and numpy) bakes `resources/props/src/*.webp` into
@@ -150,7 +156,8 @@ Everything that touches the outside world leaves `AppState` as an `Effect` in `O
 The hour is an input like any other: hosts read the local clock and pass it in with `AppState.tell_time`, and
 `app/rippope/daylight.blood` turns it into how much of the night shows. A picture with a `<name>_night.webp` next to it
 changes with the hour. The app asks for the other version with `FetchArt`, gets it through `AppState.painted`, mixes the
-two with `BlendArt` and lets go of the old one with `ForgetArt`. Setting `RIPPOPE_ART` to a folder tries out other art, file by file.
+two with `BlendArt` and lets go of the old one with `ForgetArt`. Setting `RIPPOPE_ART` to a folder, or to
+several with `:` between them, tries out other art, file by file.
 
 | Layer | Where it lives | Role |
 |---|---|---|

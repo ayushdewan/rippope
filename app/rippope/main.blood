@@ -146,15 +146,17 @@ priv fn local_second(start: Option<u64>, since: u64) -> u64 needs { std.sys.Cloc
     now.time.hour.to_u64() * 3600 + now.time.minute.to_u64() * 60 + now.time.second.to_u64()
 }
 
-/// The app with its fonts and art. The art that depends on the hour comes with `settle_art`.
+/// The app with its fonts and art. The art that depends on the hour, the language or the room comes with `settle_art`.
 priv fn open_app(mut sh: ui.Window, mut r: render.Renderer) -> AppState needs { ui.WindowHost, render.Draw, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let (face, output_face, char_w) = setup_fonts(mut sh)
     let app = AppState.new(face, char_w)
     app.look.output_face = output_face
     app.look.math_faces = setup_math_faces(mut sh)
     app.look.paper_faces = MathFaces { prose: FACE_LABEL, line: 1.28, prose_rise: baseline_rise(sh, FACE_LABEL), ..app.look.math_faces }
-    app.look.hero_art = load_hero_art(mut sh, mut r)
-    app.look.foe_art = load_foe_art(mut sh, mut r)
+    art_files(art_folders()).for_each() { file =>
+        app.look.sprites.list(file)
+    }
+    app.look.sprites.at_once = 4 * SPRITES_AT_ONCE
     app.look.props = load_prop_art(mut r)
     app
 }
@@ -250,11 +252,16 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     }
 
     let problem = find_arg_value(args, "--problem") ?? (if mode == .Editor { "1068" } else { "" })
-    if app.world.lib.find("cses/${problem}") is .Some(idx) {
+    if app.world.lib.find(problem) is .Some(idx) {
+        app.enter(idx)
+    } else if app.world.lib.find("cses/${problem}") is .Some(idx) {
         app.enter(idx)
     } else if app.world.lib.find("cf/${problem}") is .Some(idx) {
         app.enter(idx)
+    } else if !problem.is_empty() {
+        std.sys.Stdio.eprintln("no such problem: ${problem}")
     }
+    settle_art(mut app, mut r)
 
     match mode {
         .Editor => {
@@ -377,6 +384,7 @@ priv fn run_headless_screenshot(out_path: str, mode: ScreenshotMode) -> u8 needs
     // How long after the last action to take the picture; by default everything has settled.
     let wait: u64 = if mode == .Juice || mode == .Map { 0 } else { 8000 }
     let _ = app.advance(app.look.now_ns + (std.num.parse_u64(find_arg_value(args, "--at") ?? "") ?? wait) * 1_000_000u64)
+    settle_art(mut app, mut r)
 
     let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
 
@@ -445,7 +453,7 @@ priv fn machine_of(app: AppState, idx: u64) -> u64 {
 
 /// Plays the comma-separated `steps`, letting all but the last settle, and saves the listed `frames` of the last one
 /// (at 60 a second) next to `out_path`, as `name-012.png`.
-priv fn play_map(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, mut w: ui.Scene<Msg>, steps: str, frames: str, width: f32, out_path: str) -> bool needs { ui.WindowHost, render.Draw, std.sys.Stdio } {
+priv fn play_map(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, mut w: ui.Scene<Msg>, steps: str, frames: str, width: f32, out_path: str) -> bool needs { ui.WindowHost, render.Draw, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let all = steps.split(",")
     let clock: u64 = 20
     let stem = if out_path.ends_with(".png") { out_path[0..out_path.len() - 4] } else { out_path }
@@ -465,6 +473,7 @@ priv fn play_map(mut app: AppState, mut sh: ui.Window, mut r: render.Renderer, m
         for frame in 0..last + 1 {
             clock += 1
             let _ = app.advance(app.look.now_ns + 16_666_667u64)
+            settle_art(mut app, mut r)
             w.invalidate()
             w.input(mut app, ui.Input.Tick { now_ns: clock * 16_666_667u64 })
             let _ = w.step_host(app, mut sh)
@@ -611,6 +620,7 @@ priv fn run_dev_capture(rect_spec: str) -> u8 needs { ui.WindowHost, render.Draw
     }
 
     let _ = app.advance(app.look.now_ns + 8_000_000_000u64)
+    settle_art(mut app, mut r)
     let w = ui.Scene.open<Msg>(512, width, WINDOW_H)
     let _ = w.step_host(app, mut sh)
     if view_arg == "editor" || view_arg == "editor-cf" {
@@ -698,7 +708,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
     w.input(mut app, ui.Input.Focus { id: editor_viewport_id() })
 
     let env = judge.Env.capture()
-    let folders = prop_folders()
+    let folders = art_folders()
     let desk = Desk.open()
     let frozen_frame: Option<FrozenFrame> = .None
     scope {
@@ -708,6 +718,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         let keeping = fork { keep_worker(desk, kept_in) }
         let dev_notes = fork { dev_note_worker(desk, feedback_root) }
         let painting = fork { art_worker(desk, folders) }
+        let dressing = fork { sprite_worker(desk, folders) }
 
         // `--smoke` types its text into the open problem and quits by itself.
         let smoke = find_clean_arg(args, "--smoke")
@@ -743,7 +754,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
             let relit = app.tell_time(local_second(time_from, opened))
             let moved = app.advance(std.sys.Clock.now())
             let answered = if app.dev.is_frozen() { false } else { desk.take_answers(mut app) }
-            let hung = if app.dev.is_frozen() { false } else { desk.take_painting(mut app, mut r) }
+            let hung = if app.dev.is_frozen() { false } else { desk.take_paintings(mut app, mut r) }
             let asked = perform_desktop(mut app, mut sh, mut r, mut sound, desk, mut frozen_frame)
             r.turned = app.dusk()
             if !app.dev.is_frozen() && frozen_frame.is_some() {
@@ -810,6 +821,7 @@ pub fn run_interactive() -> u8 needs { ui.WindowHost, render.Draw, std.sys.Stdio
         judging.join_ok()
         tracing.join_ok()
         painting.join_ok()
+        dressing.join_ok()
     }
     desk.release()
     r.close()

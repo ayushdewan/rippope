@@ -591,3 +591,249 @@ test "leaving the room to map, debugger, or another room stops combat execution 
     }
     assert stopped4
 }
+
+/// Pictures for all clips of a creature, or for idling alone.
+priv fn fake_foe_art(all: bool) -> rippope.FoeArt {
+    let art = rippope.FoeArt.none()
+    art.still = ui.ImageId { raw: 900u32 }
+    for clip in rippope.ALL_FOE_CLIPS {
+        let frames: Vec<ui.ImageId> = []
+        for i in 0..(if all || clip == .Idle { clip.frame_count() } else { 0 }) {
+            frames.push(ui.ImageId { raw: 1000u32 + clip.frame_ms().to_u32() * 100 + i.to_u32() })
+        }
+        art.clips.push(move frames)
+    }
+    art
+}
+
+test "a creature's move fits into any exchange and its blow lands on the beat" {
+    let verdicts: [judge.Verdict; 5] = [.Accepted, .WrongAnswer, .TimeLimitExceeded, .MemoryLimitExceeded, .RuntimeError]
+    for cases in 1..60u64 {
+        let each = strike_ns(cases)
+        for v in verdicts {
+            let .Some(m) = foe_move(v, each) else { assert false; return }
+            let impact = (strike_impact(v).0 * each.to_f32()).to_u64()
+            // A nanosecond or two get lost in rounding.
+            assert m.from_ns + m.took_ns <= each + 100 && m.took_ns <= m.clip.length_ns()
+            let landed = if v == .Accepted { 0u64 } else { rippope.FOE_CONTACT }
+            assert m.frame(impact + 1_000) == .Some(landed) && m.clip == (if v == .Accepted { rippope.FoeClip.Hit } else { .Strike })
+            assert m.frame(m.from_ns) == .Some(0) && m.frame(m.from_ns + m.took_ns - 1) == .Some(m.clip.frame_count() - 1)
+            assert m.frame(m.from_ns + m.took_ns).is_none()
+        }
+    }
+    // With few tests there is time for all of it.
+    for v in verdicts {
+        let .Some(m) = foe_move(v, strike_ns(1)) else { assert false; return }
+        assert m.took_ns == m.clip.length_ns()
+    }
+    assert foe_move(.CompileError, strike_ns(0)).is_none() && foe_move(.JudgeError, strike_ns(0)).is_none()
+}
+
+test "a creature idles, is hit, strikes and falls without a jump in between" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let room = app.world.room
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    rippope.conclude(mut app, report(app, [.Accepted, .WrongAnswer, .Accepted]))
+    let tick = 4_000_000u64
+    let now = start
+    let before = app.run.foe_sample(room, now, 0, false)
+    let seen: Vec<rippope.FoeClip> = [before.clip]
+    while app.run.beat(room, now).phase != .Rest {
+        now += tick
+        let _ = app.advance(now)
+        let s = app.run.foe_sample(room, now, 0, false)
+        assert s.frame < s.clip.frame_count()
+        if s.clip != before.clip {
+            seen.push(s.clip)
+            // Every move starts at its beginning, and is over when it ends.
+            assert s.frame == 0
+            assert before.clip == .Idle || before.frame == before.clip.frame_count() - 1
+        } else if s.clip != .Idle {
+            assert s.frame == before.frame || s.frame == before.frame + 1
+        } else {
+            assert s.frame == before.frame || s.frame == (before.frame + 1) % s.clip.frame_count()
+        }
+        before = s
+    }
+    assert seen == [rippope.FoeClip.Idle, .Hit, .Idle, .Strike, .Idle, .Hit, .Idle]
+
+    // Won: it falls once and stays down.
+    rippope.conclude(mut app, report(app, [.Accepted]))
+    let won_at = now + strike_ns(1)
+    assert app.run.foe_sample(room, won_at + 1_000_000, 0, false) == rippope.FoeSample { clip: .Fall, frame: 0 }
+    assert app.run.foe_sample(room, won_at + 500_000_000, 0, false) == rippope.FoeSample { clip: .Fall, frame: 8 }
+    assert app.run.foe_sample(room, won_at + 1_700_000_000, 0, false) == rippope.FoeSample { clip: .Fall, frame: 15 }
+}
+
+test "an idle creature goes on while the next test is waited for, and stands still when nothing may move" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    let room = app.world.room
+    app.look.now_ns = 1_000_000_000
+    app.run_code()
+    let run = app.run.run
+    app.judged(run, .Built { ms: 1 })
+    app.judged(run, .Tested { result: report(app, [.Accepted]).cases[0].clone() })
+    let frames: Set<u64> = []
+    for i in 0..500u64 {
+        let now = 1_000_000_000 + i * 16_000_000
+        let _ = app.advance(now)
+        let s = app.run.foe_sample(room, now, 0, false)
+        if app.run.beat(room, now).phase == .Casting && s.clip == .Idle {
+            let _ = frames.insert(s.frame)
+        }
+        let still = app.run.foe_sample(room, now, 0, true)
+        assert still.clip == s.clip && (still.clip != .Idle || still.frame == 0)
+    }
+    assert frames.len() == rippope.FoeClip.Idle.frame_count()
+    // Its clips have just come: it goes on from the pose of the still.
+    let fresh = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    assert fresh.run.foe_sample(room, 5_000_000_000, 5_000_000_000, false).frame == 0
+    assert fresh.run.foe_sample(room, 5_090_000_000, 5_000_000_000, false).frame == 1
+}
+
+test "clips take over the shaking, swelling and shrinking, and without them all of that stays" {
+    let hit = Beat { phase: .Strike { case_no: 0, verdict: .Accepted }, t: 0.6, landed: 1, total: 1 }
+    let struck = Beat { phase: .Strike { case_no: 0, verdict: .WrongAnswer }, t: 0.6, landed: 0, total: 1 }
+    let beats: [Beat; 4] = [hit, struck, Beat { phase: .Finale { won: true }, t: 0.2, landed: 1, total: 1 }, Beat { phase: .Finale { won: true }, t: 0.7, landed: 1, total: 1 }]
+    for b in beats {
+        let old = eval(sequence_for(.Perry, b.phase, false), b.t, 725_000_000u64, true)
+        for art in [rippope.FoeArt.none(), fake_foe_art(false)] {
+            let same = apply_foe_clips(old, b, art)
+            assert same.foe_dx == old.foe_dx && same.foe_scale == old.foe_scale && same.foe_opacity == old.foe_opacity && same.foe_alive == old.foe_alive
+        }
+        let new = apply_foe_clips(old, b, fake_foe_art(true))
+        assert new.foe_scale == 1.0 && new.hero_dx == old.hero_dx
+        match b.phase {
+            .Strike { verdict, .. } => assert new.foe_dx == (if verdict == .Accepted { 0.0 } else { old.foe_dx }) && new.foe_opacity == 1.0,
+            _ => assert new.foe_alive && (if b.t < 0.5 { new.foe_opacity == 1.0 } else { new.foe_opacity > 0.0 && new.foe_opacity < 1.0 }),
+        }
+    }
+    let over = Beat { phase: .Finale { won: true }, t: 0.9, landed: 1, total: 1 }
+    assert !apply_foe_clips(eval(sequence_for(.Perry, over.phase, false), 0.9, 0, true), over, fake_foe_art(true)).foe_alive
+}
+
+test "the effects of a blow follow the frames in ink and wash, and nothing else about the fight does" {
+    let verdicts: [judge.Verdict; 6] = [.Accepted, .WrongAnswer, .TimeLimitExceeded, .MemoryLimitExceeded, .RuntimeError, .CompileError]
+    for hero in rippope.ALL_HEROES {
+        for verdict in verdicts {
+            let phase = Phase.Strike { case_no: 0, verdict }
+            let old = sequence_for(hero, phase, false)
+            let new = sequence_for(hero, phase, false, true)
+            assert new.impact_at == old.impact_at && new.impact == old.impact && new.cues.len() == old.cues.len()
+            let moved: u64 = 0
+            for i in 0..old.cues.len() {
+                if old.cues[i] is .Fx { span: was, layer: old_layer, fx: old_fx, at: from, tint: old_tint, count: old_count, seed: old_seed } {
+                    let .Fx { span, layer, fx, at, tint, count, seed } = new.cues[i] else { assert false; return }
+                    assert fx == old_fx && layer == old_layer && tint == old_tint && count == old_count && seed == old_seed && span.t1 == was.t1
+                    let is_heros = from == .HeroHand || from == .HeroStaff
+                    assert is_heros || (at == from && span.t0 == was.t0)
+                    assert !(at == .HeroHand || at == .HeroStaff)
+                    moved += if is_heros { 1u64 } else { 0u64 }
+                    // Even the last to leave has crossed the hall when the blow lands: the slowest needs nine tenths of its time.
+                    if verdict == .Accepted && is_heros && fx != .ChargeRings && fx != .ShockRing && fx != .ParticleTrail && fx != .ChakraVolley {
+                        let needs: f32 = if fx == .StaffBeam { 1.0 / 2.2 } else { 1.0 / 1.12 }
+                        assert span.t0 + (span.t1 - span.t0) * needs <= new.impact_at + 0.015
+                    }
+                }
+            }
+            assert verdict != .Accepted || moved >= 3
+            // Hero and creature move as before.
+            for step in 0..21u64 {
+                let t = step.to_f32() / 20.0
+                let (a, b) = (eval(old, t, 700_000_000u64, true), eval(new, t, 700_000_000u64, true))
+                assert a.hero_dx == b.hero_dx && a.hero_dy == b.hero_dy && a.hero_mood == b.hero_mood && a.foe_dx == b.foe_dx && a.foe_scale == b.foe_scale
+            }
+        }
+    }
+}
+
+test "in ink and wash the hero strikes when his spell leaves, whatever comes before the blow" {
+    let verdicts: [judge.Verdict; 6] = [.Accepted, .WrongAnswer, .TimeLimitExceeded, .MemoryLimitExceeded, .RuntimeError, .CompileError]
+    let befores: [Before; 7] = [
+        .Idling { spent: 0 }, .Idling { spent: 90_000_000 }, .Idling { spent: 355_000_000 }, .Idling { spent: 360_000_000 },
+        .Idling { spent: 5_000_000_000 }, .Ready, .Hurt,
+    ]
+    for hero in rippope.ALL_HEROES {
+        for verdict in verdicts {
+            let in_step = if verdict == .Accepted { inked_blow(hero).leave_at } else { LOST_IN_STEP }
+            let blow = exchange_sample(verdict, 0.0).clip
+            for before in befores {
+                if before is .Hurt && verdict != .Accepted {
+                    continue
+                }
+                let lead: rippope.HeroClip = if before is .Hurt { .Failure } else { .CombatEnter }
+                for each in [160_000_000u64, 327_272_727, 600_000_000, 850_000_000] {
+                    let last: Option<rippope.ClipSample> = .None
+                    let (leads, steps): (u64, u64) = (0, 400)
+                    for i in 0..steps {
+                        let t = i.to_f32() / steps.to_f32()
+                        let (now, seen) = inked_sample(hero, verdict, t, each, before)
+                        if t >= in_step {
+                            assert now == exchange_sample(verdict, t) && seen == 1.0
+                        }
+                        // Nothing jumps back, and the blow begins with its first frame.
+                        if last is .Some(l) && l.clip != now.clip {
+                            assert l.clip == lead && now.clip == blow && now.frame <= 1
+                        } else if last is .Some(l) {
+                            assert if now.clip == .Failure && before is .Hurt { now.frame <= l.frame } else { now.frame >= l.frame }
+                        }
+                        leads += if now.clip == lead { 1u64 } else { 0u64 }
+                        last = .Some(now)
+                    }
+                    // What comes before is seen when there is time for it. The shortest exchanges leave none.
+                    let has_time = in_step * each.to_f32() >= (WIND_UP_NS + LEAD_IN_NS).to_f32()
+                    match before {
+                        .Idling { spent } => { assert spent == 355_000_000 || (leads > 0) == (has_time && spent < COMBAT_ENTER_NS) },
+                        .Ready => { assert leads == 0 },
+                        .Hurt => { assert (leads > 0) == has_time },
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "in ink and wash only the picture of the hero differs in a fight, and every blow is in step" {
+    for cases in [1u64, 3, 40] {
+        for fails_every in [1u64, 2, 100] {
+            let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+            app.look.hero_art = fake_hero_art(.Kit)
+            let start = 1_000_000_000u64
+            app.look.now_ns = start
+            let all: Vec<judge.Verdict> = []
+            for i in 0..cases {
+                all.push(if i % fails_every == fails_every - 1 { .WrongAnswer } else { .Accepted })
+            }
+            rippope.conclude(mut app, report(app, all))
+            let blows: u64 = 0
+            for i in 0..600u64 {
+                app.look.now_ns = start + i * 4_000_000
+                let b = app.run.beat(app.world.room, app.look.now_ns)
+                app.look.hero_art.is_inked = false
+                let old = app.run.hero_pose(app.world, app.look)
+                app.look.hero_art.is_inked = true
+                let new = app.run.hero_pose(app.world, app.look)
+                assert new.hero_state == old.hero_state && new.hero_mood == old.hero_mood && new.hero_dx == old.hero_dx && new.hero_dy == old.hero_dy
+                assert new.hero_sx == old.hero_sx && new.hero_sy == old.hero_sy && new.foe_dx == old.foe_dx && new.foe_opacity == old.foe_opacity
+                if b.phase is .Strike { verdict, .. } {
+                    if verdict == .Accepted && b.t >= inked_blow(.Kit).leave_at {
+                        assert new.hero_sample == .Some(exchange_sample(.Accepted, b.t)) && new.hero_clip_blend == 1.0
+                        blows += 1
+                    }
+                } else {
+                    assert new.hero_sample == old.hero_sample && new.hero_from_sample == old.hero_from_sample && new.hero_clip_blend == old.hero_clip_blend
+                }
+            }
+            assert (blows > 0) == (fails_every > 1)
+        }
+    }
+}
+
+test "what lands on a creature lands where it is hit, and everything else stays" {
+    let pose = eval(sequence_for(.Perry, .Strike { case_no: 0, verdict: .Accepted }, false), 0.6, 0, true)
+    let (foe, hero, between) = (anchor_pt(.FoeCenter, pose), anchor_pt(.HeroCenter, pose), anchor_pt(.Between { frac: 0.5 }, pose))
+    pose.foe_hit_dx = 40.0
+    assert anchor_pt(.FoeCenter, pose).x == foe.x + 40.0 && anchor_pt(.FoeCenter, pose).y == foe.y
+    assert anchor_pt(.HeroCenter, pose).x == hero.x && anchor_pt(.Between { frac: 0.5 }, pose).x == between.x + 20.0
+}

@@ -36,6 +36,8 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, on
     let rafId = 0;
     // Pictures that come by day and by night, and the fetches of those that the app asked for.
     let pairs = new Set();
+    // The files that the heroes' and creatures' pictures were made from. The app fetches those pictures when it needs them.
+    let sprites = '';
     const fetching = new Set();
     let size = { w: 0, h: 0, scale: 1, zoom: 1 };
     const text = new Text();
@@ -51,6 +53,12 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, on
     const now = () => BigInt(Math.round(performance.now() * 1e6)) + 1n;
     const bytes = (at, n) => new Uint8Array(app.memory.buffer, at >>> 0, n >>> 0);
     const read = (at, n) => utf8.decode(bytes(at, n));
+    // Copies `value` out if there is room for it, and returns how long it is.
+    const give = (value, out, room) => {
+        const from = bytesOf(value);
+        if (from.length <= room) bytes(out, from.length).set(from);
+        return BigInt(from.length);
+    };
     const words = (at, n) => new Uint32Array(app.memory.buffer, at >>> 0, n >>> 0);
 
     function withWasm(fn) {
@@ -117,6 +125,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, on
         rippope_web_shaders: (...at) => renderer.setShaders(...[0, 2, 4, 6].map((i) => read(at[i], at[i + 1]))),
         rippope_web_art: (id, at, n) => renderer.nameArt(id, read(at, n)),
         rippope_web_comes_by_night: (at, n) => (pairs.has(read(at, n)) ? 1 : 0),
+        rippope_web_sprites: (out, room) => give(sprites, out, room),
         rippope_web_fetch_art: (id, at, n) => {
             const job = fetchArt(id, read(at, n)).finally(() => fetching.delete(job));
             fetching.add(job);
@@ -132,9 +141,7 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, on
             const key = read(at, n);
             const kept = bridge.load(key);
             if (kept === null) return NOTHING_KEPT;
-            const from = bytesOf(kept);
-            if (from.length <= room) bytes(out, from.length).set(from);
-            return BigInt(from.length);
+            return give(kept, out, room);
         },
         rippope_web_save: (at, n, from, length, rev) => {
             bridge.save(read(at, n), read(from, length), Number(rev));
@@ -321,7 +328,9 @@ export function mountRippopeHost({ canvas, keys, word, bridge, isOverlayOpen, on
     }
 
     async function loadArt() {
-        const names = await (await fetch('art/index.json')).json();
+        const index = await (await fetch('art/index.json')).json();
+        sprites = index.sprites.join('\n');
+        const names = index.props;
         const nights = names.filter((name) => name.endsWith('_night'));
         pairs = new Set(nights.map((name) => name.slice(0, -'_night'.length)));
         // The app fetches those itself, once it knows the hour and what the player prefers.
