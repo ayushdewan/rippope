@@ -13,12 +13,21 @@ const sandbox = vi.hoisted(() => ({
   daytona: {},
 }));
 vi.mock("./lib/sandbox", () => sandbox);
+vi.mock("./lib/runLimits", () => ({ spendRunTx: async () => {} }));
+vi.mock("@convex-dev/auth/server", () => ({ getAuthUserId: async () => "users:0" }));
 vi.mock("./lib/grader", () => ({
   getGrader: async () => ({
     getProblemInputs: () => ({ inputs: [] }),
     parseBuild: (b: { ok: boolean; log: string; ms: number }) => ({ ok: b.ok, log: b.log, compileMs: b.ms, diagnostics: [] }),
-    gradeCase: ({ caseIndex }: { caseIndex: number }) => ({
-      result: { index: caseIndex, verdict: "Accepted", runtimeMs: 5, cpuMs: 4, peakKb: 100 },
+    gradeCase: ({ caseIndex, run }: { caseIndex: number; run: { timedOut: boolean; elapsedMs: number; cpuMs: number } }) => ({
+      result: {
+        index: caseIndex,
+        verdict: run.timedOut ? "TimeLimitExceeded" : "Accepted",
+        // As the real one does: without a time it takes the limit.
+        runtimeMs: run.elapsedMs || 1000,
+        cpuMs: run.cpuMs,
+        peakKb: 100,
+      },
       diagnostics: [],
     }),
   }),
@@ -55,6 +64,7 @@ function backend(kind: "judge_official" | "trace" = "judge_official") {
     insert,
     get: async (id: string) => structuredClone(await get(id)),
     patch: async (id: string, fields: object) => void Object.assign((await get(id))!, fields),
+    system: { get: async () => ({ state: { kind: "pending" } }) },
     query: (table: string) => ({
       withIndex: (_: string, range: (q: unknown) => unknown) => {
         const wanted: [string, unknown][] = [];
@@ -69,7 +79,10 @@ function backend(kind: "judge_official" | "trace" = "judge_official") {
   const ctx = {
     db,
     storage: { store: vi.fn(async () => "file"), delete: vi.fn(async () => {}) },
-    scheduler: { runAfter: async (_: number, ref: FunctionReference<"action", "internal">) => void scheduled.push(getFunctionName(ref)) },
+    scheduler: {
+      runAfter: async (_: number, ref: FunctionReference<"action", "internal">) => void scheduled.push(getFunctionName(ref)),
+      cancel: vi.fn(async () => {}),
+    },
     runQuery: (ref: FunctionReference<"query", "internal">, args: object) => call(getFunctionName(ref).split(":")[1], args),
     runMutation: (ref: FunctionReference<"mutation", "internal">, args: object) => call(getFunctionName(ref).split(":")[1], args),
   };
@@ -83,7 +96,11 @@ function backend(kind: "judge_official" | "trace" = "judge_official") {
     source: "int main() {}", limitMs: 1000, memoryLimitMb: 512, status: "queued", eventsReadBytes: 0, lastSeq: -1, cancelRequested: false,
     createdAt: 1, expiresAt: 2,
   });
-  void insert("matches", { status: "active", visibility: "private", format: "race", targetScore: 1, problems: [{ problemId: PROBLEM, points: 1 }] });
+  void insert("users", { isAnonymous: false });
+  void insert("matches", {
+    status: "active", visibility: "private", format: "race", targetScore: 1, problems: [{ problemId: PROBLEM, points: 1 }],
+    allowedLangs: ["cpp"], allowCustomRuns: true, allowDebugger: true,
+  });
   for (const seat of [0, 1]) {
     void insert("matchParticipants", { matchId: "matches:0", userId: `users:${seat}`, seat, score: 0, solvedCount: 0, attempts: 0 });
   }
@@ -92,7 +109,14 @@ function backend(kind: "judge_official" | "trace" = "judge_official") {
     all,
     scheduled,
     deleted: ctx.storage.delete,
+    timerStopped: ctx.scheduler.cancel,
     job: () => all("executionJobs")[0],
+    /** What the rival sees of the player whose run this is, as `startJob` and the tests so far left it. */
+    shows: (phase: string, passed: number, jobId = "executionJobs:0") =>
+      void Object.assign(all("matchParticipants")[0], {
+        liveProgress: { problemId: PROBLEM, lang: "cpp", jobId, phase, passed, total: TESTS, updatedAt: 1 },
+      }),
+    shown: () => all("matchParticipants")[0].liveProgress,
     said: () => all("executionSteps").map((s) => (s.event as { kind: string }).kind),
   };
 }
@@ -161,6 +185,24 @@ describe("a run in time", () => {
     expect(said.at(-1)).toBe("All tests of a run together may take 120 seconds, and this run used them up.");
   });
 
+  it("shows no time for the tests that were not run, and the slowest of the others as its own", async () => {
+    const b = backend();
+    await b.call("provisionAndLaunch");
+    const cut = { timedOut: true, overBudget: true };
+    finds([BUILT, ...PASSED.map((ev) => {
+      if (ev.kind !== "ran" || ev.caseIndex < TESTS - 2) return ev;
+      return ev.caseIndex === TESTS - 2 ? { ...ev, ...cut, elapsedMs: 3, cpuMs: 2 } : { ...ev, ...cut, elapsedMs: 0, cpuMs: 0 };
+    })]);
+    await b.call("pollAndGrade", { attempt: 0 });
+
+    const times = b.all("executionSteps").flatMap((s) => {
+      const event = s.event as { kind: string; result?: { runtimeMs: number } };
+      return event.kind === "tested" ? [event.result!.runtimeMs] : [];
+    });
+    expect(times).toEqual([...Array(TESTS - 2).fill(5), 3, 0]);
+    expect(b.all("submissions")).toMatchObject([{ verdict: "TimeLimitExceeded", passed: TESTS - 2, total: TESTS, maxWallMs: 5 }]);
+  });
+
   it("stays completed if its sandbox cannot be deleted", async () => {
     const b = backend();
     await b.call("provisionAndLaunch");
@@ -213,6 +255,59 @@ describe("a run that was given up", () => {
     expect(b.all("matchParticipants").map((p) => [p.score, p.attempts])).toEqual([[0, 0], [0, 0]]);
   });
 
+  it("is over for the rival too, and leaves the duel going", async () => {
+    const b = backend();
+    b.shows("running", 2);
+    await b.call("expireStaleJob");
+
+    expect(b.shown()).toMatchObject({ phase: "done", verdict: "JudgeError", passed: 2, total: TESTS });
+    expect(b.all("matches")[0].status).toBe("active");
+  });
+
+  it("ends a duel whose time is up and that waited only for it", async () => {
+    const b = backend();
+    Object.assign(b.all("matches")[0], { status: "settling", endsAt: 5, scheduledTimerId: "timer" });
+    Object.assign(b.all("matchParticipants")[1], { score: 1, solvedCount: 1 });
+    b.shows("running", 2);
+    await b.call("expireStaleJob");
+
+    expect(b.shown()).toMatchObject({ phase: "done" });
+    expect(b.all("matches")[0]).toMatchObject({ status: "finished", finishReason: "timeout", winnerId: "users:1" });
+    expect(b.timerStopped).toHaveBeenCalledWith("timer");
+  });
+
+  it("leaves a duel waiting for the run of the other player", async () => {
+    const b = backend();
+    Object.assign(b.all("matches")[0], { status: "settling", endsAt: 5 });
+    b.all("executionJobs").push({ ...b.job(), _id: "executionJobs:1", ownerId: "users:1" });
+    await b.call("expireStaleJob");
+
+    expect(b.all("matches")[0].status).toBe("settling");
+  });
+
+  it("does not touch what the rival sees if it had ended before, or if a newer run is on", async () => {
+    const ended = backend();
+    ended.job().status = "completed";
+    ended.shows("done", TESTS);
+    await ended.call("expireStaleJob");
+    expect(ended.shown()).toMatchObject({ phase: "done", passed: TESTS });
+    expect(ended.said()).toEqual([]);
+
+    const newer = backend();
+    newer.shows("running", 1, "executionJobs:1");
+    await newer.call("expireStaleJob");
+    expect(newer.shown()).toMatchObject({ phase: "running", jobId: "executionJobs:1" });
+  });
+
+  it("needs no duel", async () => {
+    const b = backend();
+    delete b.job().matchId;
+    await b.call("expireStaleJob");
+
+    expect(b.job().status).toBe("failed");
+    expect(b.all("matchParticipants").every((p) => p.liveProgress === undefined)).toBe(true);
+  });
+
   it("keeps no files of a debugger run that nobody would delete", async () => {
     const b = backend("trace");
     await b.call("provisionAndLaunch");
@@ -226,5 +321,54 @@ describe("a run that was given up", () => {
     expect(b.said()).toEqual(["trouble"]);
     expect(b.all("traceArtifacts")).toEqual([]);
     expect(b.deleted).toHaveBeenCalledWith("file");
+  });
+});
+
+describe("a run that its player calls off", () => {
+  it("is gone for the rival, who sees the player writing again", async () => {
+    const b = backend();
+    b.shows("running", 2);
+    await b.call("cancelJob");
+
+    expect(b.job().status).toBe("cancelled");
+    expect(b.shown()).toBeUndefined();
+    expect(b.all("matches")[0].status).toBe("active");
+  });
+
+  const START = { clientRun: 2, matchId: "matches:0", problemId: PROBLEM, lang: "cpp", source: "int main() {}" };
+
+  it("is gone for the rival too if a run of the player's own tests takes its place", async () => {
+    const b = backend();
+    b.shows("running", 2);
+    await b.call("startJob", { ...START, kind: "judge_custom", customCases: [{ label: "Mine", input: "1", expected: "1" }] });
+
+    expect(b.all("executionJobs").map((j) => j.status)).toEqual(["cancelled", "queued"]);
+    expect(b.shown()).toBeUndefined();
+  });
+
+  it("makes way for the next one, which the rival sees from its start", async () => {
+    const b = backend();
+    b.shows("running", 2);
+    await b.call("startJob", { ...START, kind: "judge_official" });
+
+    expect(b.all("executionJobs").map((j) => j.status)).toEqual(["cancelled", "queued"]);
+    expect(b.shown()).toMatchObject({ phase: "queued", passed: 0, total: TESTS, jobId: "executionJobs:1" });
+  });
+
+  it("was none for the rival if it was a run of the player's own tests", async () => {
+    const b = backend();
+    b.job().kind = "judge_custom";
+    b.shows("done", 2, "executionJobs:7");
+    await b.call("cancelJob");
+
+    expect(b.shown()).toMatchObject({ phase: "done", passed: 2 });
+  });
+
+  it("does not take a newer run with it", async () => {
+    const b = backend();
+    b.shows("queued", 0, "executionJobs:1");
+    await b.call("cancelJob");
+
+    expect(b.shown()).toMatchObject({ phase: "queued", jobId: "executionJobs:1" });
   });
 });

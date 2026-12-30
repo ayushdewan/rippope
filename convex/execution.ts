@@ -25,7 +25,7 @@ import {
 } from "./lib/protocol";
 import { getGrader } from "./lib/grader";
 import { cancelJobTx } from "./lib/jobs";
-import { settleMatchSubmissionTx, updateMatchLiveProgressTx } from "./lib/matchSettlement";
+import { settleMatchSubmissionTx, updateMatchLiveProgressTx, withdrawMatchRunTx } from "./lib/matchSettlement";
 import {
   createAndLaunchSandbox,
   daytona,
@@ -148,6 +148,7 @@ export const startJob = mutation({
           .collect();
         for (const old of prev) {
           await cancelJobTx(ctx, old, "You started another run, which took the place of this one.");
+          await withdrawMatchRunTx(ctx, old);
         }
       }
     }
@@ -227,6 +228,7 @@ export const cancelJob = mutation({
     if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") return;
 
     await cancelJobTx(ctx, job);
+    await withdrawMatchRunTx(ctx, job);
   },
 });
 
@@ -746,7 +748,10 @@ export const pollAndGrade = internalAction({
                   },
                 },
           );
-          const graded: GradedCase = ev.overBudget ? { ...g.result, stderr: OVER_BUDGET } : g.result;
+          // The grader takes a time of 0 for one that nobody measured and puts the limit there. A test that was not run took none.
+          const graded: GradedCase = ev.overBudget
+            ? { ...g.result, stderr: OVER_BUDGET, runtimeMs: ev.elapsedMs }
+            : g.result;
           const caseDiags: Diagnostic[] = outputTruncated ? [] : g.diagnostics;
 
           if (compileDiags.length === 0 && caseDiags.length > 0) {
@@ -961,14 +966,13 @@ export const expireStaleJob = internalMutation({
     const job = await ctx.db.get(jobId);
     if (!job || (job.status !== "queued" && job.status !== "running")) return;
 
+    const now = Date.now();
     const seq = job.lastSeq + 1;
-    await ctx.db.insert("executionSteps", {
-      jobId,
-      seq,
-      event: { kind: "trouble", message: "Cloud execution timed out before finishing." },
-      createdAt: Date.now(),
-    });
+    const event = { kind: "trouble" as const, message: "Cloud execution timed out before finishing." };
+    await ctx.db.insert("executionSteps", { jobId, seq, event, createdAt: now });
     await ctx.db.patch(jobId, { status: "failed", lastSeq: seq });
+    // As for every run that fails: the rival sees that it is over, and a duel that waited only for it ends.
+    await updateMatchLiveProgressTx(ctx, { job, event, now });
     if (job.sandboxId) {
       await ctx.scheduler.runAfter(0, internal.execution.teardownSandbox, {
         sandboxId: job.sandboxId,

@@ -224,6 +224,19 @@ export async function updateMatchLiveProgressTx(
   }
 }
 
+/** Takes a run that its player called off out of what the rival sees, who otherwise would see it run until the next one. */
+export async function withdrawMatchRunTx(ctx: MutationCtx, job: Doc<"executionJobs">): Promise<void> {
+  if (!job.matchId || job.kind !== "judge_official") return;
+
+  const participant = await ctx.db
+    .query("matchParticipants")
+    .withIndex("by_match_user", (q) => q.eq("matchId", job.matchId!).eq("userId", job.ownerId))
+    .unique();
+  if (participant?.liveProgress?.jobId === job._id) {
+    await ctx.db.patch(participant._id, { liveProgress: undefined });
+  }
+}
+
 export async function settleMatchSubmissionTx(
   ctx: MutationCtx,
   args: {
