@@ -41,6 +41,9 @@ palette (`STUFFS`) and the drawing.
   and throw no shadow on the rest.
 - hit and strike begin and end in the pose of idle 0, fall begins there. `room=(left, top, right)` keeps dots of 576 free around that pose.
 
+- Colors that only one creature has go into its entry as `stuffs=dict(name=stuff(wash, ink, ..))`. A variant that differs only in color is the
+  same creature with other `stuffs`, see `wraith_white` in wraith.py. Every name also has to stand in `MODULES` in bestiary.py.
+- The app moves a creature half the way to the hero when it strikes, so its weapon has to reach the left edge of the sheet in strike 07.
 - End a `lathe` profile on a wide flat disc at a small radius that something covers, not at 0: the slivers around the middle can get small circles.
 
 ## Drawing

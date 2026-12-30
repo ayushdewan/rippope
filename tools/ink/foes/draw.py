@@ -11,7 +11,8 @@ quick and rough pictures and --out DIR to say where they go.
 
 A creature is a function of its pose, in a file of its own; see bestiary.py for the list. It is built anew for every frame, and `ink --figure`
 paints it, with every stroke fixed to where it is on the creature at rest. STUFFS below is the palette, one for all of them, so that a brass
-wheel is the same brass everywhere.
+wheel is the same brass everywhere. What only one creature is made of stands under `stuffs` in its entry of FOES, made with `stuff` from kit.py;
+a variant that differs only in color is the same creature with other `stuffs`.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import bestiary  # noqa: E402
+from kit import stuff  # noqa: E402
 
 ROOT = HERE.parents[2]
 BUILD = ROOT / "build" / "ink"
@@ -39,10 +41,6 @@ SIDE, FOOT = 576, 8
 MOVING, MOVING_FOOT = 432, 6
 # Frames of every clip and how long one is shown, in milliseconds.
 CLIPS = {"idle": (24, 80), "hit": (8, 50), "strike": (14, 50), "fall": (16, 60)}
-
-
-def stuff(wash, ink, strong=1.0, hatch=0.55, line=1.0, glow=False):
-    return dict(wash=wash, ink=ink, strong=strong, hatch=hatch, line=line, glow=glow)
 
 
 # The hall that a creature is judged in.
@@ -99,17 +97,17 @@ SHEET = """@paper 236 219 184 26 18 22
 HAND = ["--figure", "--clear", "--no-leaves", "--print", "Foe_print", "--fine", 4, "--pen", 8.6, "--open", 1.05, "--bold", 1.12, "--vary", 0.5, "--sun", "-0.62,-0.62,0.62"]
 
 
-def palette(path):
+def palette(path, stuffs):
     rows = ["material\twash_r\twash_g\twash_b\tink_r\tink_g\tink_b\tstrength\thatch\tline"]
     rows += ["\t".join(r.split() + ["1", "0", "1"]) for r in SHEET.splitlines()]
-    for n, s in STUFFS.items():
+    for n, s in stuffs.items():
         rows.append("\t".join(map(str, (n, *s["wash"], *s["ink"], s["strong"], s["hatch"], s["line"]))))
     path.write_text("\n".join(rows) + "\n")
 
 
 def entry(name):
     """What a creature's file says of it, with what is usual filled in."""
-    return {"clips": {}, "yaw": 30.0, "raised": 8.0, "room": (5, 5, 5), "hand": [], "boss": False, **bestiary.creature(name)}
+    return {"clips": {}, "yaw": 30.0, "raised": 8.0, "room": (5, 5, 5), "hand": [], "boss": False, "stuffs": {}, **bestiary.creature(name)}
 
 
 def pose(it, clip, i):
@@ -136,8 +134,9 @@ def draw(name, program, folder, draft=False, clip="idle", frame=0, side=SIDE, qu
     rest = it["make"](**pose(it, "idle", 0))
     now = rest if (clip, frame) == ("idle", 0) else it["make"](**pose(it, clip, frame))
     at = folder / f"{name}_{clip}_{frame:02d}_{side}"
-    now.write(at, STUFFS, yaw=it["yaw"], raised=it["raised"], room=it["room"], zoom=it.get("zoom"), px=side, foot=FOOT, rest=rest)
-    palette(at / "palette.tsv")
+    stuffs = {**STUFFS, **it["stuffs"]}
+    now.write(at, stuffs, yaw=it["yaw"], raised=it["raised"], room=it["room"], zoom=it.get("zoom"), px=side, foot=FOOT, rest=rest)
+    palette(at / "palette.tsv", stuffs)
     # The hand keeps its size on the creature, however large the sheet.
     hand = args_of([*HAND, *it["hand"], *(["--fine", 2] if draft else [])])
     done = subprocess.run([*(queue or []), str(program), str(at), "foe", str(at / "palette.tsv"), str(at / "out.png"), *hand], capture_output=True, text=True)

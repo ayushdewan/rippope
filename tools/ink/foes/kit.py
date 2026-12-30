@@ -20,6 +20,11 @@ SMOOTH = 1 << 31
 TAU = 2 * math.pi
 
 
+def stuff(wash, ink, strong=1.0, hatch=0.55, line=1.0, glow=False):
+    """What something is made of: the wash and the pen (sRGB), how strong the wash is, how much is hatched, and the weight of lines."""
+    return dict(wash=wash, ink=ink, strong=strong, hatch=hatch, line=line, glow=glow)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Points and frames
 # ---------------------------------------------------------------------------------------------------------------------

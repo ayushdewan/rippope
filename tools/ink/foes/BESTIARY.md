@@ -2,6 +2,10 @@
 
 The city has 376 machines on 47 floors. They have 354 different names and hold 1,608 problems, 408 of them in Red Hook. Six designs came first. This plan adds 30, of which the Grandfather is made in his `flatbed` variant, so 36 bodies cover everything. Of the 354 names, 299 fit well, 47 fairly and 8 loosely.
 
+**Drawn since:** Dye Wraith (with *white* and *indigo*), Stevedore, Book Moth, Mangle Toad, Kiln Hermit, Heap Mole and Old Turner, numbers 1 to 4 and 6 to 8
+below. Where a variant is not drawn yet, `foes.tsv` names the plain body, or a color that comes closest. That covers 178 of the 376 machines, 49 of
+them in Red Hook, and 743 problems. The Spinning Jenny is next; until then the loom stands in for her in the Warping Mill, the first room of all.
+
 What shaped the plan:
 
 - **The six alone are not enough.** They cover 211 problems, and only 54 of the 408 in Red Hook. The lens is almost absent there.
