@@ -1,49 +1,61 @@
 # rippope
 
-A native macOS code editor disguised as a dungeon crawler. You play Ca++erine, a Victorian
-foundry artificer (or Perry Thornberg, a Victorian gaslamp alchemist, in Python), and every room is a problem from the [CSES Problem Set](https://cses.fi/problemset/).
+A code editor for competitive programming, disguised as a game in Victorian London. The city is a map of 2,264 problems, and
+each of them belongs to a machine in one of its buildings. When you run your solution in C++, Python, Rust or
+[Blood](https://github.com/anomalyco/blood), your hero fights that machine, one blow for each test. It is a native macOS app, written in
+Blood, and also runs [in a browser](#in-a-browser), where two players can duel over the same problem.
 
-![rippope demo: dungeon map, local judge battle on Sum of Two Values, and visual factory debugger](docs/media/demo.webp)
+![From a machine in the Red Hook Textile Factory into its room, where a Rust solution is typed and run, and Ruslan beats the Millstone Snail](docs/media/demo.webp)
 
-*Isometric dungeon map, live local judging with battle cards on CSES 1640 (Sum of Two Values), and the visual factory debugger stepping through the same C++20 solution ([MP4 version](docs/media/demo.mp4)).*
+*From the map into a room: CSES 1068 (Weird Algorithm) solved in Rust. The last part is enlarged.*
 
-## The dungeon
+## The city
 
-![Lanternroot Cellars dungeon map showing cleared treasure rooms, sealed doors, and Ca++erine in Permutations](docs/media/dungeon-map.webp)
+![The map of London by day, with labels on the Hope Brewery, Big Ben Clockworks, the Thames Citadel and the other buildings](docs/media/city.webp)
 
-- 400 rooms in 18 realms, one realm per CSES chapter, split into floors of up to eight rooms.
-- Rooms follow the chapter's order. A room opens when either of the two before it is cleared.
-- The stairs down unseal once three quarters of a floor is cleared.
-- Each realm waits for the topic it builds on, for example trees after graphs.
+There are 14 buildings, drawn in ink and wash by day and by night. Auto in the preferences follows your clock: day lasts from 7:00
+to 19:00. A building is cut open to show its floors, with a lift beside them and eight machines on each. A machine
+holds a handful of problems of about the same difficulty, up to 28 in the brewery. Problems get harder from floor to floor, except that the
+basements of Red Hook go by topic. Nothing is locked.
 
-203 rooms have local trials that run with Cmd+Enter, including the whole opening realm. Problems with
-several correct answers are verified by a checker, and both the time and the memory limit are enforced. The trials are small, so a slow solution can pass
-here and still time out on cses.fi. For the other rooms, submit on cses.fi and mark the room cleared
-once it is accepted.
+![The Red Hook Textile Factory cut open: the lift on the left, and a card for every machine with its topics and ratings](docs/media/building.webp)
+
+| Problems | From | Where |
+|---|---|---|
+| 8 | Written for this game | Ground floor of the Red Hook Textile Factory: first steps in a language |
+| 400 | [CSES Problem Set](https://cses.fi/problemset/) | The ten basements below it |
+| 1,200 | [Codeforces](https://codeforces.com/problemset) | Twelve buildings, most with a topic each, such as dynamic programming in Big Ben Clockworks. The Thames Citadel has the hardest of every kind |
+| 656 | Google Code Jam and Kick Start | Hope Brewery |
+
+All rooms but 197 of CSES have tests that run with Cmd+Enter. Problems with several correct answers are verified by a checker, and
+both the time and the memory limit are enforced. Most tests are small, so outside the [twenty rooms with a large one](#test-cards) a slow solution
+can pass here and still time out on the problem's own site. For the 197, submit on cses.fi and mark the room cleared once it is accepted.
 
 | Key | Action |
 |---|---|
-| Cmd+M | Dungeon map |
-| Left / Right, Enter | Walk between rooms, enter one (map) |
+| Cmd+M | Open or close the map |
+| 1, 2 | The building, all of London (map) |
+| Up / Down | Take the lift a floor up or down (map) |
+| Left / Right, Enter | Go to the problem before or after, enter its room (map) |
 | Page Up / Page Down | Go ten problems back or on in a machine with many (map) |
 | Shift+Left / Shift+Right | Go to the machine before or after (map) |
-| Cmd+Enter, Cmd+. | Run local trials, stop them |
+| Cmd+Enter, Cmd+. | Run the tests, stop them |
 | Cmd+S | Save now |
 | Cmd+F / Ctrl+F | Find in code (Cmd+G / F3 for next match, Ctrl+H / Cmd+Opt+F for replace) |
 | Ctrl+Space | Trigger inline symbol completion and docs |
 | Cmd+Shift+D | Open or close the debugger |
 | Cmd+Shift+F | Format code |
-| Cmd+, | Preferences: language, code colors, sound, card motion, line numbers |
+| Cmd+, | Preferences: language, code colors, city light, sound, card motion, line numbers, code assist |
 
 ## Test cards
 
-![Wrong Answer test cards showing per-token green matches, red crosses, cracked gems, and the battle arena](docs/media/test-cards.webp)
+![A solution that is right but too slow: nine gems of the last row are green, the tenth is red, and its card says when it was stopped](docs/media/test-cards.webp)
 
-Tests are playing cards. Samples lie face up; hidden tests are a fanned hand, face down. A run scores
+Tests are playing cards. Samples lie face up; hidden tests are small cards in the rail above them, face down. A run scores
 them one at a time in step with the arena: matching numbers turn green, the rest get a red cross, and
 each hidden card turns over. Hidden answers are scored the same way with their numbers smudged, and long
-ones show only their beginning. Cards turn over as their tests finish, so a slow test holds up only itself. The rail above the cards holds a gem for every test, which lights when its
-card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
+ones show only their beginning. Cards turn over as their tests finish, so a slow test holds up only itself. The rail holds a gem for every
+test, ten at a time, which lights when its card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
 that holds the cards still, which also lets the app idle.
 
 Twenty rooms end with a large test, which a program that is right but slow cannot finish in time. It runs last, and only if
@@ -55,7 +67,7 @@ than the one the limits were set on gives up to four times as much. A program th
 
 ## Debugger
 
-![Visual factory debugger stepping through Sum of Two Values with dials, an array conveyor, a map rack, moving parcels, and watched variables](docs/media/debugger.webp)
+![The debugger at the last step of Loom Greeting: the input, the output, and the text "Ada" on a conveyor](docs/media/debugger.webp)
 
 Debug runs the code in the editor on a sample and replays it as a factory. It never judges the code or
 clears a room. Every variable is a machine: numbers sit on dials, arrays and queues ride conveyors, stacks
@@ -67,6 +79,7 @@ variables that index an array, and a bright frame shows what the next line will 
 |---|---|
 | Space | Play or pause |
 | Left / Right | Step back or forward |
+| F10, F11, Shift+F11 | Step over, into or out of a call |
 | Home / End | First or last step |
 | Click a machine | Watch its variable, or stop watching it |
 | Click a line of code | Run on to the next time it is reached |
@@ -80,43 +93,24 @@ nothing. Python is traced by the interpreter. C++, Rust, and Blood are rewritten
 `resources/debug/` to add a recording call to each statement; none need special permissions.
 Large preallocated arrays and vectors (such as `MAXN` buffers) are fine: only the slots your program uses count toward the 511-element limit (at 512 elements the factory jams while keeping earlier steps playable), scattered use is shown as index → value, and `sort` comparators are not stepped into.
 
-## Ca++erine, Perry Thornberg, and the arena
+## Heroes and creatures
 
-![Perry Thornberg in Python 3 Warden gear fighting the Loop Serpent on CSES 1193 Labyrinth](docs/media/arena-perry.webp)
+![Ca++erine against the Hop Goblin, Perry Thornberg against the Millstone Snail, Ruslan against the Mash Hippo, and Kit Langton against the Night Porter](docs/media/arena.webp)
 
-The arena under the trials replays each run as one exchange per test case. Ca++erine's gear (and
-Perry Thornberg's in Python) follows the structure of the code in the editor: loops and their
-nesting, branches, functions, recursion, containers and library algorithms. Comments, strings and
-length alone count for nothing.
+The arena under the tests replays each run as one exchange per test. The language decides who fights: Ca++erine for C++,
+Perry Thornberg for Python, Ruslan for Rust and Kit Langton for Blood. Against them stands the machine that the problem belongs to, come alive.
+There are 400 machines and 137 drawings of creatures, so some share one. In the last room of a floor the creature is larger, and on some floors
+a boss of its own.
 
-| Power | Gear |
-|---|---|
-| 0 | Scribe |
-| 10 | Runeblade |
-| 24 | Warden |
-| 42 | Archmage |
+The city, the arena and everyone in it are drawn by `tools/ink`, a renderer in Blood that turns 3D models and paintings into pen lines and thin washes; its
+[README](tools/ink/README.md) explains how. The city is modelled in Blender by the scripts in `tools/blender`. The heroes are paintings, generated with
+Higgsfield and kept in `resources/sprites/src`, that `tools/ink/heroes` cuts into layers and inks. The creatures are modelled in Python in `tools/ink/foes`.
+`tools/ink/foes/foes.tsv` says who lives where, and `tools/foe_table.py` turns it into `app/rippope/foe_designs.blood`.
 
-Their sprites were generated with Higgsfield. `tools/build_sprites.py` (needs Pillow) bakes
-`resources/sprites/src/*.png` (Ca++erine) and `resources/sprites/src/perry/*.png` (Perry Thornberg)
-into the files the game loads, named `tierN_{idle,cast,victory,hurt}` and `perry_tierN_*`.
-A missing pose falls back to that tier's idle.
-
-Nine creatures guard the rooms: six kinds spread across the realms and three bosses, one of which holds
-the last room of each floor. Their art (`foe_*.webp`) shares the same hand-painted cel style, and the
-same script cuts it out and bakes it.
-
-A machine can have a creature of its own: the machine itself, come alive, in ink and watercolour like the city in
-`tools/ink`. `tools/ink/foes/foes.tsv` says who lives where, and `tools/foe_table.py` turns it into
-`app/rippope/foe_designs.blood`. A machine whose creature has no pictures yet keeps one of the nine. These creatures and
-the heroes drawn to match are in `tools/ink/battle`, the city by day and by night in `tools/ink/final`. The game looks there
-first, and in `resources` for what is not drawn that way yet. Only the hero of the language in use and
-the creature of the open room are kept in memory (`app/rippope/wardrobe.blood`).
-
-The rooms, bridges, braziers, chests and backdrops were painted the same way, with the heroes and creatures as
-style references. The rooms and the bridge were painted over blockouts of the map's isometric grid, so they
-line up with it. `tools/build_props.py` (needs Pillow and numpy) bakes `resources/props/src/*.webp` into
-`resources/props`: it cuts the bridge into slabs, puts the fires out for sealed rooms and bends the painted
-flame into a loop. Run it with `--blockouts DIR` to get the blockouts for new art.
+The finished pictures are in `tools/ink/final` (the city) and `tools/ink/battle` (the arena). The game looks there first, and then in
+`resources`, which has the signs on the map and older art that steps in where a drawing is missing. `tools/build_sprites.py` and
+`tools/build_props.py` baked the older heroes, creatures and scenery. Only the hero of the language in use, the creature of the open
+room and nine older creatures are kept in memory (`app/rippope/wardrobe.blood`).
 
 Headings and buttons are set in [Grenze](https://github.com/Omnibus-Type/Grenze) (SIL Open Font License,
 see `resources/fonts/Grenze-OFL.txt`), and math in the browser in STIX Two (the same license, see
@@ -132,6 +126,7 @@ The desktop app keeps everything in `~/.config/rippope` as plain files, named by
 |---|---|
 | `drafts/cses/1068.cpp` | The newest code, passing or not |
 | `solutions/cses/1068.cpp` | Code that passed, which the right-hand panel can load back. Marking a room cleared by hand keeps its code too |
+| `cases/cses/1068.json` | Tests you added yourself |
 | `progress.txt` | Cleared rooms, best times and preferences |
 | `backup/` | `progress.txt` as it was at the last launch, and as an older version left it |
 
@@ -182,7 +177,9 @@ Where common changes go:
 
 - A new feature is a folder under `app/rippope/` and wiring in `app.blood`.
 - An on/off preference is an entry in `app/rippope/prefs/prefs.blood` plus the callers that read it.
-- A new language is a spec in `pkg/lang/specs.blood`, plus a tracer in `pkg/judge` if the debugger supports it.
+- A new language is a spec in `pkg/lang/specs.blood`, a hero in `app/rippope/sprites.blood`, and a tracer in `pkg/judge` if the debugger supports it. The
+  browser version needs it in `LANG_CAPABILITIES` in `convex/lib/protocol.ts` too.
+- Another creature for a machine is a line in `tools/ink/foes/foes.tsv`.
 
 ## Drawing
 
@@ -195,17 +192,19 @@ A surface says what it is made of with `render.made_of(color, .Stone)`; the pale
 most of them. The material travels in the last thousandths of the color's alpha, because `ui` has no field for it.
 
 bgpu has no Metal back end yet, so it runs on Vulkan through [MoltenVK](https://github.com/KhronosGroup/MoltenVK).
-`vendor/bgpu` is a copy with two small changes, listed in its README.
+`vendor/bgpu` is a copy with three small changes, listed in its README.
 
 ## In a browser
 
-It is the same app: `app/web` compiles it to WebAssembly, and `web/src` gives it a page, with accounts and
-[duels against other players](docs/duel_arena.md). bgpu cannot draw in a browser yet, so `web/src/engine/renderer.js`
+It is the same app: `app/web` compiles it to WebAssembly, and `web/src` gives it a page, with accounts and duels. A click on the
+Duelling Amphitheatre on the map finds a rival; both get the same problem, and the first to pass every test wins.
+[docs/duel_arena.md](docs/duel_arena.md) says how that works. bgpu cannot draw in a browser yet, so `web/src/engine/renderer.js`
 repeats the passes of `pkg/render/renderer.blood` on the browser's WebGPU with the same shaders. Change one and the other
 has to follow; the same goes for the text rules in `web/src/engine/text.js` and `host_mac.m`.
 
 The backend in `convex/` runs on [Convex](https://convex.dev). It keeps the accounts, saves and duels, and has programs
-built and run in [Daytona](https://www.daytona.io) sandboxes, all four languages and the debugger included.
+built and run in [Daytona](https://www.daytona.io) sandboxes, all four languages and the debugger included. The backend
+compares the answers with the same code as the desktop app, `pkg/judge`, which `app/grader` compiles to WebAssembly.
 
 ### What leaves the browser
 
@@ -254,14 +253,15 @@ The browser version cannot run programs offline, or read the interface to a scre
 
 ## Building
 
-Needs the [Blood](https://github.com/anomalyco/blood) 0.0.19 toolchain and Xcode.
+Needs the [Blood](https://github.com/anomalyco/blood) 0.0.19 toolchain and Xcode. Your solutions are built and run with the `clang++`, `python3`,
+`rustc` and `blood` on your computer.
 
 ```bash
 tools/fetch_moltenvk.sh
 blood pkg fetch
 blood build app/rippope -o build/rippope
 ./build/rippope
-blood test
+tools/check.py tests
 ```
 
 `tools/check.py` runs everything that has to hold: types, tests, both builds, the backend, and which part of the code may use
@@ -281,7 +281,7 @@ export PATH="/usr/bin:$PATH" SDKROOT="$(xcrun --show-sdk-path)"
 
 Launch with `--dev` to capture annotated screen regions while playing. Pass `--dev-dir PATH` to change the output folder from `build/feedback`.
 
-1. Press Cmd+Shift+I or click **Inspect** in the top bar from the editor, dungeon map, debugger, or open **Preferences**.
+1. Press Cmd+Shift+I or click **Inspect** in the top bar from the editor, map, debugger, or open **Preferences**.
 2. Drag across the area you want to inspect.
 3. Type a comment and press Cmd+Enter, or click **Save**. Press Escape to reselect or cancel.
 
@@ -302,7 +302,7 @@ For headless captures, run `./build/rippope --dev-capture X,Y,W,H --dev-comment 
 ## Problems
 
 Problems come in packs, one folder each in `tools/packs`, and are known by ids such as `cses/1068`.
-`tools/build_pack.py` turns them into `pkg/content/packs_data.blood`; its first lines say what a pack holds. Each problem
+`tools/build_pack.py` turns them into `packs_data.blood` and `trials_data.blood` in `pkg/content`; its first lines say what a pack holds. Each problem
 names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`,
 `pkg/judge/codeforces.blood` and `pkg/judge/codejam.blood`.
 
