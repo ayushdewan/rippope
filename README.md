@@ -234,6 +234,10 @@ Run `npx convex dev` again after a change in `convex/`, and `tools/build_web.py`
 | `DAYTONA_RUNNER_IMAGE` | Convex | A Daytona snapshot with the compilers, such as one made from `sandbox/Dockerfile`. It has to run as root, or programs are refused. Without it they come from the image described in `convex/lib/sandbox.ts` |
 | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | `.env.local` | The deployment that the page talks to. They are built into the page, and without them it looks for a backend on `127.0.0.1` |
 
+An account can start 5 runs a minute and 300 a day, and all accounts together 1,000 a day. That last number is what keeps
+the bill of Daytona down, as anyone can make another account. They are all in `LIMITS` in `convex/lib/protocol.ts`.
+Days begin at midnight UTC. Raising a daily limit that has been reached only helps from the next one on.
+
 To host the page, run `npm run build:web` with those two addresses set. `build/web` is then a static site of about 420 MB for
 any web server, over HTTPS or on localhost.
 

@@ -2,9 +2,14 @@ import { v, type Infer } from "convex/values";
 import packsMeta from "./packs_meta.json";
 
 export const LIMITS = {
-  anonRunsPerMin: 10,
-  linkedRunsPerMin: 40,
-  matchRunsPerMin: 12,
+  // For everyone alike, in duels and out of them, the debugger included.
+  runsPerMin: 5,
+  // What a day may cost. A run takes its sandbox about 10 seconds and never more than `watchdogMaxMs`, 10 minutes, which at
+  // the prices of 2026 ($0.067 an hour) makes 1,000 runs $0.20 as a rule and $11 at the very worst. An account costs nothing
+  // to make, so it is the limit for the whole app that keeps the bill down; the others keep one player from using it all.
+  anonRunsPerDay: 50,
+  linkedRunsPerDay: 300,
+  appRunsPerDay: 1_000,
   matchSubmitCooldownMs: 3_000,
   matchDefaultDuelMs: 15 * 60 * 1000,
   matchDefaultLockoutMs: 30 * 60 * 1000,

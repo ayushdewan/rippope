@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { components, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { env, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import {
@@ -35,12 +34,7 @@ import {
   readSandboxFileBytes,
   readSandboxFileText,
 } from "./lib/sandbox";
-
-const rateLimiter = new RateLimiter(components.rateLimiter, {
-  anonRun: { kind: "token bucket", rate: LIMITS.anonRunsPerMin, period: MINUTE, capacity: LIMITS.anonRunsPerMin },
-  linkedRun: { kind: "token bucket", rate: LIMITS.linkedRunsPerMin, period: MINUTE, capacity: LIMITS.linkedRunsPerMin },
-  matchRun: { kind: "token bucket", rate: LIMITS.matchRunsPerMin, period: MINUTE, capacity: LIMITS.matchRunsPerMin },
-});
+import { spendRunTx } from "./lib/runLimits";
 
 export const startJob = mutation({
   args: {
@@ -133,14 +127,7 @@ export const startJob = mutation({
       }
     }
 
-    await rateLimiter.limit(
-      ctx,
-      args.matchId ? "matchRun" : isAnonymous ? "anonRun" : "linkedRun",
-      {
-        key: ownerId,
-        throws: true,
-      },
-    );
+    await spendRunTx(ctx, { ownerId, isAnonymous });
 
     const sameKinds: Array<"judge_official" | "judge_custom" | "trace"> =
       args.kind === "trace" ? ["trace"] : ["judge_official", "judge_custom"];
