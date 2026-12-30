@@ -78,6 +78,14 @@ test "all four heroes use ranged or short-hop attacks instead of melee lunges" {
     }
 }
 
+test "the health bar goes when the hero has won, and only then" {
+    let shown: [Phase; 4] = [.Casting, .Strike { case_no: 0, verdict: .Accepted }, .Strike { case_no: 3, verdict: .WrongAnswer }, .Finale { won: false }]
+    for phase in shown {
+        assert phase.shows_health()
+    }
+    assert !Phase.Finale { won: true }.shows_health() && !Phase.Rest.shows_health()
+}
+
 test "each failure verdict drives distinct motion, impact, headline, and planted-foe rules" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
     assert headline(app.run, app.world, app.look, Beat { phase: .Rest, t: 0.0, landed: 0, total: 0 }) == ""
