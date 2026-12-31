@@ -16,9 +16,9 @@ Produces:
   - `resources/3d/cutaway_anchors.json`    (exact orthographic UV anchors + `slot_dv`)
   - `resources/3d/redhook_cutaway.blend`
 
-Run headless via Blender CLI:
+Run headless via Blender CLI, from the root of the repository:
     /Applications/Blender.app/Contents/MacOS/Blender --background \
-        --python /Users/ayushdewan/Documents/Projects/rippope-3d-map/tools/blender/render_cutaway.py
+        --python tools/blender/render_cutaway.py
 
 Optional environment variables:
     RH_SAMPLES=40          Cycles samples per plate (default: 40)
@@ -34,6 +34,7 @@ import importlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -49,7 +50,8 @@ OUT_3D_DIR = REPO_ROOT / "resources" / "3d"
 OUT_PROPS_DIR = REPO_ROOT / "resources" / "props"
 TMP_PNG_DIR = OUT_3D_DIR / "_renders_tmp"
 POSTPASS_SCRIPT = THIS_DIR / "engraving_postpass.py"
-UV_BIN = "/Users/ayushdewan/.local/bin/uv"
+# Blender does not get the shell's PATH when it is started from the Finder.
+UV_BIN = shutil.which("uv") or str(pathlib.Path.home() / ".local" / "bin" / "uv")
 
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))

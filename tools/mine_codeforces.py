@@ -10,7 +10,7 @@ rating tiers, and writes 12 balanced shards:
   tools/packs/codeforces/shards/shard_01.json .. shard_12.json
 
 Usage:
-  /Users/ayushdewan/.local/bin/uv run --with pyarrow --with requests \
+  uv run --with pyarrow --with requests \
       python3 tools/mine_codeforces.py
 """
 from __future__ import annotations

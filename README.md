@@ -113,8 +113,8 @@ The finished pictures are in `tools/ink/final` (the city) and `tools/ink/battle`
 room and nine older creatures are kept in memory (`app/rippope/wardrobe.blood`).
 
 Headings and buttons are set in [Grenze](https://github.com/Omnibus-Type/Grenze) (SIL Open Font License,
-see `resources/fonts/Grenze-OFL.txt`), and math in the browser in STIX Two (the same license, see
-`web/fonts/STIXTwo-OFL.txt`). Themes change the code colors only; the rest of the interface
+see `resources/fonts/Grenze-OFL.txt`), code in [Fira Code](https://github.com/tonsky/FiraCode) and math in the browser in
+STIX Two (both under the same license, see `resources/fonts/FiraCode-OFL.txt` and `web/fonts/STIXTwo-OFL.txt`). Themes change the code colors only; the rest of the interface
 keeps the game's palette, defined in `app/rippope/theme.blood`.
 
 ## Saving

@@ -1,5 +1,6 @@
-/// Test cases as playing cards: samples lie face up on parchment, hidden tests are a fanned hand of
-/// card backs. They bob and lean toward the pointer, and score one by one in step with the arena.
+/// Test cases as playing cards: samples lie face up on parchment, hidden tests are miniature card backs
+/// in the sockets of the scoring rail above them. All of them sway, those that lie face up lean toward the
+/// pointer, and they score one by one in step with the arena.
 ///
 /// The toolkit cannot rotate nodes, so each card is a mesh and its words are painted along its tilt.
 namespace rippope.run
@@ -893,7 +894,7 @@ pub fn draw_smudged(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
     }
 }
 
-/// Face-up card for one hidden test, laid under the hand.
+/// Face-up card for one hidden test, laid out before the samples.
 priv fn draw_hidden_detail(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64) {
     let .Some(r) = s.case_result(world.room, i) else { return }
     let wells: Vec<Well> = []
@@ -924,7 +925,7 @@ priv fn draw_hidden_detail(mut v: ui.View<rippope.Msg>, s: State, world: rippope
     draw_card(mut v, s, world, look, i, r.label, "${r.verdict.short_code()}  ${r.runtime_ms} ms", wells, .Some(r.verdict == .Accepted), s.case_progress(world.room, look.now_ns, i))
 }
 
-/// The face-up cards: any hidden test opened from the hand, then the samples.
+/// The face-up cards: any hidden test opened from the rail, then the samples.
 pub fn draw_table(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look) {
     if s.open_hidden(world, look) is .Some(i) {
         draw_hidden_detail(mut v, s, world, look, i)

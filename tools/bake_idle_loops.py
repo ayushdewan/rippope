@@ -147,7 +147,7 @@ def bake_hero_idle(name: str, prefix: str, preview_dir: pathlib.Path | None = No
 
 
 def main():
-    preview_dir = pathlib.Path("/Users/ayushdewan/.gemini/antigravity/brain/c4bc1f07-968e-4ce0-b95e-ae34b4290de7/scratch/preview")
+    preview_dir = ROOT / "build" / "idle_preview"
     preview_dir.mkdir(parents=True, exist_ok=True)
     for name, prefix in HEROES:
         bake_hero_idle(name, prefix, preview_dir)

@@ -2,9 +2,9 @@
 camera projection, and post-pass pipeline for the Full-Bleed Engraved Victorian
 London City Panorama.
 
-Run headless via Blender CLI:
+Run headless via Blender CLI, from the root of the repository:
     /Applications/Blender.app/Contents/MacOS/Blender --background \
-        --python /Users/ayushdewan/Documents/Projects/rippope-3d-map/tools/blender/render_london.py
+        --python tools/blender/render_london.py
 
 Optional environment variables:
     LDN_SAMPLES=48         Cycles render samples (default: 48; use 24 for quick lookdev)
@@ -41,7 +41,8 @@ OUT_3D_DIR = REPO_ROOT / "resources" / "3d"
 OUT_PROPS_DIR = REPO_ROOT / "resources" / "props"
 TMP_PNG_DIR = OUT_3D_DIR / "_renders_london_tmp"
 POSTPASS_SCRIPT = THIS_DIR / "engraving_postpass.py"
-UV_BIN = "/Users/ayushdewan/.local/bin/uv"
+# Blender does not get the shell's PATH when it is started from the Finder.
+UV_BIN = shutil.which("uv") or str(pathlib.Path.home() / ".local" / "bin" / "uv")
 
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))

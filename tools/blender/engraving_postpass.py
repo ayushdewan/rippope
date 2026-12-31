@@ -1,7 +1,7 @@
 """Standalone Hand-Colored Copperplate Engraving Post-Pass.
 
 Usage:
-    /Users/ayushdewan/.local/bin/uv run --with pillow --with numpy \
+    uv run --with pillow --with numpy \
         tools/blender/engraving_postpass.py <in.png> <out.png> <mode> [scale]
 
 `scale` widens the hatching, ripples and paper lines, which are measured in pixels, for renders larger than

@@ -91,7 +91,8 @@ def build_fonts():
     save_font(TTFont(io.BytesIO(stix("STIXTwoMath"))), "STIXTwoMath", codes)
     italic = instancer.instantiateVariableFont(TTFont(io.BytesIO(stix("STIXTwoTextItalic"))), {"wght": 400})
     save_font(italic, "STIXTwoTextItalic", codes)
-    shutil.copy(fonts / "Grenze-OFL.txt", OUT / "fonts")
+    for name in ("FiraCode", "Grenze"):
+        shutil.copy(fonts / f"{name}-OFL.txt", OUT / "fonts")
     (OUT / "fonts" / "STIXTwo-OFL.txt").write_bytes(stix("OFL"))
 
 
