@@ -330,7 +330,9 @@ Every problem has a rating on the Codeforces scale and topic tags. Those of Code
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES and Code Jam have no
 ratings, so the ones in their `ratings.tsv` are estimates, and the game shows them with a `~`. For Code Jam,
 `tools/rate_codejam.py` makes them from two things: how many solved the whole problem and how strong the field of that round
-was, and what the reader who tagged the problem thought of it.
+was, and what the reader who tagged the problem thought of it. For CSES, Claude Opus 5.6 rated every problem twice from its
+statement alone, without its name, by placing it among Codeforces problems of known rating, and the mean counts. On 60 Codeforces
+problems rated the same way it was off by 55 on average, though it may have known some of them.
 
 The statements of Codeforces problems are in `tools/packs/codeforces/statements.json`, which `tools/fetch_statements.py`
 writes from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces). Its formulas are rewritten as plain
