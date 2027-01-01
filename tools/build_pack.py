@@ -538,8 +538,16 @@ def assemble_hacker_cup():
         "name": "HC",
         "site": "Meta Hacker Cup",
         "address": "https://www.facebook.com/codingcompetitions/hacker-cup",
-        "target_chapter": 13,
-        "chapters": [],
+        "chapters": [
+            {
+                "title": "Meta Hacker Cup",
+                "realm": "Loving Cup Pottery",
+                "hue": "#D2876B",
+                "foes": ["golem", "beetle"],
+                "after_chapter": 0,
+                "lore": "A loving cup has two ears, so that a second hand can hold it: fifteen years of Meta Hacker Cup, thrown, fired and gilded.",
+            }
+        ],
     }
     (folder / "pack.json").write_text(json.dumps(pack_json, ensure_ascii=False, indent=2) + "\n")
     (folder / "index.tsv").write_text("\n".join(["# chapter\tid\ttime limit ms\tmemory limit MB\ttitle", *index]) + "\n")
@@ -768,6 +776,7 @@ def main():
             i += 1
         elif args[i] == "--assemble-gcj":
             assemble_codejam()
+            i += 1
         elif args[i] == "--assemble-hc":
             assemble_hacker_cup()
             i += 1

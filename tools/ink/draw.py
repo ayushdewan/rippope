@@ -84,7 +84,7 @@ PICTURES |= {
 
 
 def district(plate, *more, rows=(), glass="", **changed):
-    """One of the thirteen buildings of the other districts, which are as wide and as high as Red Hook."""
+    """One of the fourteen buildings of the other districts, which are as wide and as high as Red Hook."""
     options = [*REDHOOK, "--clear", "--pen", 1.25, *more]
     options[options.index("--shine") + 1] = "_dial"
     for name, value in changed.items():
@@ -106,6 +106,7 @@ PICTURES |= {
     "cutaway_ch11": district("ch11", rows=("ch11",)),
     "cutaway_ch12": district("ch12"),
     "cutaway_ch13": district("ch13", rows=("ch13",)),
+    "cutaway_ch14": district("ch14", rows=("ch14",)),
 }
 
 

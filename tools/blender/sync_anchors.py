@@ -39,7 +39,7 @@ def replace_arms(text, function, field_values):
 def main():
     doc = json.loads((ROOT / "resources/3d/london_anchors.json").read_text())
     by_chapter = {d["chapter"]: d for d in doc["districts"]}
-    assert sorted(by_chapter) == sorted(lc.MAP_DISTRICTS) == list(range(14))
+    assert sorted(by_chapter) == sorted(lc.MAP_DISTRICTS) == list(range(15))
     uv = lambda key: {ci: {"u": f"{d[key][0]:.5f}", "v": f"{d[key][1]:.5f}"} for ci, d in by_chapter.items()}
     out = {}
 

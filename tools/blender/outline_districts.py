@@ -22,9 +22,9 @@ W, H = lc.RES_X, lc.RES_Y
 OWNERS = [
     ("RH_Mini_", [0]), ("CM_Mills_", [1]), ("LDN_Shutterglass_", [2]), ("CM_BigBen_", [3]), ("LDN_Railworks_", [4]),
     ("Cons_", [5]), ("Vaults_", [6]), ("ObsMint_", [7, 8]), ("LDN_Press_", [9]), ("LDN_Telegraph_", [10]),
-    ("LDN_FA_Foundry_", [11]), ("LDN_FA_Citadel_", [12]), ("Arena_", [14]), ("ArenaFine_", [14]),
+    ("LDN_FA_Foundry_", [11]), ("LDN_FA_Citadel_", [12]), ("Arena_", [15]), ("ArenaFine_", [15]),
 ]
-ARENA = 14       # no district, but outlined like one; `ARENA_OUTLINE` in `app/rippope/map/amphitheatre.blood`
+ARENA = 15       # no district, but outlined like one; `ARENA_OUTLINE` in `app/rippope/map/amphitheatre.blood`
 CLOSE = 7        # gaps up to about twice this many pixels are closed
 CLOSE_MORE = {4: 13, 10: 17}   # the station's forecourt behind the Mint's chimneys, the telegraph's lattice mast
 SMOOTH = 3       # spikes and corners smaller than this go
@@ -32,12 +32,15 @@ SPIKES = {10}    # the telegraph keeps the tip of its mast
 SLACK = 1.5      # how far a simplified outline may stray, in pixels
 
 
-def brewery_place():
-    """Where the buildings of the Hope Brewery stand: west, east, south and north of them. It is part of the city's fabric, whose
-    objects each hold one material of the whole city, so what is seen there is told apart by its place."""
+def works_places():
+    """Where the buildings of the Hope Brewery and the Loving Cup Pottery stand: west, east, south and north of them. They are part of
+    the city's fabric, whose objects each hold one material of the whole city, so what is seen there is told apart by its place."""
     from london.city_fabric import QUARTERS
-    _, west, south, wide, deep = next(q for q in QUARTERS if q[0].__name__ == "brewery")
-    return west, west + wide, south + deep - 1.40, south + deep + 0.05  # the kilns are at the front, the yard before them is left out
+    out = {}
+    for name, chapter in (("brewery", lc.BREWERY), ("pottery", lc.POTTERY)):
+        _, west, south, wide, deep = next(q for q in QUARTERS if q[0].__name__ == name)
+        out[chapter] = west, west + wide, south + deep - 1.40, south + deep + 0.05  # the yard before the kilns is left out
+    return out
 
 
 def look():
@@ -56,7 +59,7 @@ def look():
             if o.name.startswith(prefix):
                 owner[o.name] = chapters
 
-    west, east, south, north = brewery_place()
+    places = works_places()
 
     cam = bpy.data.objects["LDN_EngravingCam"]
     eye = cam.matrix_world.translation.copy()
@@ -72,8 +75,10 @@ def look():
             if hit and obj.name in owner:
                 chapters = owner[obj.name]
                 seen[py, px] = chapters[0] if len(chapters) == 1 else min(chapters, key=lambda c: (at.x - lc.DISTRICTS[c].x) ** 2 + (at.y - lc.DISTRICTS[c].y) ** 2)
-            elif hit and obj.name.startswith("Fab_") and west < at.x < east and south < at.y < north and at.z > lc.GROUND_Z + 0.03:
-                seen[py, px] = lc.BREWERY
+            elif hit and obj.name.startswith("Fab_") and at.z > lc.GROUND_Z + 0.03:
+                for chapter, (west, east, south, north) in places.items():
+                    if west < at.x < east and south < at.y < north:
+                        seen[py, px] = chapter
     return seen
 
 

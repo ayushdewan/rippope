@@ -11,7 +11,7 @@ Renders, each with transparent RGBA at two pixels a point:
   - `bill_sheet`, `bill_top`   the playbill in the corner: its paper down to the bottom edge, which the app cuts off at
                    the top, and its top edge with the clip that holds it
   - `ticket`       what one clicks on it to go in
-  - `badge_00` to `badge_13`   the emblem of each district
+  - `badge_00` to `badge_14`   the emblem of each district
 
 Everything is laid out in points of the app from the top left corner of its picture (`Piece`), so the numbers here are
 the ones that `app/rippope/map/signs.blood` places floors, needle and writing by. 100 points are one unit, which
@@ -390,7 +390,7 @@ def ticket():
 
 
 # ---- the emblems of the districts -------------------------------------------------------------------------------------
-FIELDS = ("indigo", "moss", "plum", "indigo", "teal", "cream", "mahogany", "indigo", "moss", "teal", "plum", "slateblue", "madder", "#849E43")
+FIELDS = ("indigo", "moss", "plum", "indigo", "teal", "cream", "mahogany", "indigo", "moss", "teal", "plum", "slateblue", "madder", "#849E43", "terracotta")
 
 
 def star(p, mat, x, y, r, d0, d1):
@@ -528,9 +528,16 @@ def badge(i):
         p.flat("coal", [(20.6, 37.0), (20.6, 29.6), (22.0, 27.0), (c, 26.0), (26.0, 27.0), (27.4, 29.6), (27.4, 37.0)], 5, 5.4)
         p.rod("coal", [(c, 20.0, 3), (c, 8.6, 3)], 0.8)
         p.flat("weld", [(24.6, 8.4), (33.0, 11.0), (24.6, 13.8)], 2, 4)
-    else:  # A cask of the brewery with a hop on it
+    elif i == 13:  # A cask of the brewery with a hop on it
         cask(p, c, 9.6, 38.6, 8.9, 12.9, 1)
         hop(p, c, 14.8, 12.8, 19.4, 6)
+    else:  # The pottery's loving cup, one ear for each of two hands
+        for s in (-1, 1):
+            p.disc("weld", c + s * 10.6, 20.4, 6.0, 1, 3)
+            p.disc(FIELDS[i], c + s * 11.0, 20.4, 3.3, 3, 3.3)
+        p.flat("cream", [(13.6, 12.6), (34.4, 12.6), (32.6, 23.6), (28.6, 29.2), (25.9, 31.0), (25.9, 34.0), (31.4, 36.6), (31.4, 39.4), (16.6, 39.4), (16.6, 36.6), (22.1, 34.0), (22.1, 31.0), (19.4, 29.2), (15.4, 23.6)], 3.5, 7)
+        p.flat("indigo", [(14.3, 17.4), (33.7, 17.4), (32.9, 22.4), (15.1, 22.4)], 7, 7.3, printed=True)
+        p.box("weld", 12.4, 10.4, 35.6, 14.0, 3.5, 8)
     return p
 
 

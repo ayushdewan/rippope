@@ -15,7 +15,10 @@ const PLATE_H: f32 = 37.0
 const PLATE_LIFT: f32 = 14.0
 /// The district whose plate goes under its building: over the Kew Conservatory it would crowd the amphitheatre's.
 const PLATE_BELOW: u64 = 5
-/// The district whose building is so small that the plate of the one before it would hide it: the Hope Brewery.
+/// How often the plates are laid out again while one of them finds no room. In the smallest windows it takes about ten.
+const PLATE_TRIES: u64 = 10
+/// The first of the districts whose buildings are so small that the plates of those before them would hide them: the Hope Brewery
+/// and, after it, the Loving Cup Pottery.
 const PLATE_SPARED: u64 = 13
 /// The district's emblem on the left of a plate, and the cleft end on the right.
 const PLATE_AROUND: f32 = 54.0
@@ -37,6 +40,7 @@ pub fn district_topic(chapter: u64) -> str {
         11 => "Geometry, games",
         12 => "Hardest of every kind",
         13 => "Code Jam, Kick Start",
+        14 => "Meta Hacker Cup",
         _ => "",
     }
 }
@@ -130,19 +134,21 @@ priv fn plate_spots(x: f32, y: f32, wide: f32) -> Vec<PlateSpot> {
     out
 }
 
-/// What the other plates leave free of the Hope Brewery: its tower with the name on it, so that it can be seen and pointed at.
-fn brewery_sight(seen: ui.Rect) -> ui.Rect {
-    let (x, y) = london_plate_xy(seen, PLATE_SPARED)
+/// What the other plates leave free of district `chapter`, one from `PLATE_SPARED` on: the brewery's tower with the name on
+/// it or the tallest of the pottery's kilns, so that it can be seen and pointed at.
+fn small_sight(seen: ui.Rect, chapter: u64) -> ui.Rect {
+    let (x, y) = london_plate_xy(seen, chapter)
     ui.Rect { x: x - seen.w * 0.0145, y: y - 6.0, w: seen.w * 0.029, h: 6.0 + seen.h * 0.045 }
 }
 
 /// Lays the plates out over the city seen at `seen`, each as wide as `wide` says for its district, or as `slim` says where
-/// there is no room for that. None overlaps another or a panel. One is left out only where there is no room for it at all.
+/// there is no room for that, and under its building where neither fits over it. None overlaps another or a panel. One is
+/// left out only where there is no room for it at all.
 pub fn district_plates(wide: Vec<f32>, slim: Vec<f32>, seen: ui.Rect, panels: Vec<ui.Rect>, w: f32, h: f32) -> Vec<DistrictPlate> {
     let ahead: Vec<u64> = []
     let (best, left_out) = plates_in_turn(ahead, wide, slim, seen, panels, w, h)
     // Whoever found no room chooses sooner the next time.
-    for _ in 0..4u64 {
+    for _ in 0..PLATE_TRIES {
         if left_out.is_empty() {
             break
         }
@@ -188,8 +194,10 @@ priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui
             continue
         }
         let shut = taken.clone()
-        if ci != PLATE_SPARED && wide.len() > PLATE_SPARED {
-            shut.push(brewery_sight(seen))
+        for small in PLATE_SPARED..std.num.max(wide.len(), PLATE_SPARED) {
+            if ci != small {
+                shut.push(small_sight(seen, small))
+            }
         }
         let spot: Option<ui.Rect> = if ci == PLATE_BELOW { spot_below(ci, wide[ci], seen, shut, w, h) } else { .None }
         if spot.is_none() {
@@ -197,6 +205,13 @@ priv fn plates_in_turn(ahead: Vec<u64>, wide: Vec<f32>, slim: Vec<f32>, seen: ui
         }
         if spot.is_none() {
             spot = best_spot(x, y, slim[ci], shut, w, h)
+        }
+        if spot.is_none() && !ahead.is_empty() {
+            // The city is too crowded for all of them over their buildings.
+            spot = spot_below(ci, wide[ci], seen, shut, w, h)
+            if spot.is_none() {
+                spot = spot_below(ci, slim[ci], seen, shut, w, h)
+            }
         }
         if spot is .Some(at) {
             taken.push(at)

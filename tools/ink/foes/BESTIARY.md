@@ -3,7 +3,7 @@
 The city has 376 machines on 47 floors. They have 354 different names and hold 1,608 problems, 408 of them in Red Hook. Six designs came first. This plan adds 30, of which the Grandfather is made in his `flatbed` variant, so 36 bodies cover everything. Of the 354 names, 299 fit well, 47 fairly and 8 loosely.
 
 **All 30 are drawn**, with the 62 variants that section 3 says to make first, the 17 bosses of section 4 and the 23 pictures of the Hope Brewery. Every
-one of the 400 machines, the brewery's 24 included, has a creature in ink, so the nine old ones only step in where a picture is missing. 129 of the 287 names that
+one of the 424 machines, the 24 each of the brewery and the pottery included, has a creature in ink, so the nine old ones only step in where a picture is missing. 129 of the 287 names that
 want a variant have it. For the others `foes.tsv` names the plain body or the variant that comes closest, and 16 of the 47 floors still show one picture in
 two rooms, 15 of them because this plan gives both rooms the same one. `foes_plan.tsv` says for every machine which picture it should have in the end.
 Next are the other variants of section 3, and *web* of the Mangle Toad, who should hold the last room of Fleet Street 2.
@@ -966,3 +966,36 @@ is its boss: the floor's grandest creature comes back, larger. Sparge Arms gets 
   shaggy with frost, icicles for tusks, frosted coils along the flank. `quill_excise` (p): mahogany, with saccharometers and glass tubes for quills, a till that locks.
 - `crab_lager` (p): the shell is a stone arch full of casks and blue ice. `arum_stave` (p): splayed pale staves for a collar, the cresset's fire for a spike, an adze for a leaf. `wheel_bottle` (p):
   green bottles for legs, and the strike pops the corks. `tortoise_cask` (p): a cask on its side for a shell, chains and hot steam, the cask's head for a face.
+
+## 7. Loving Cup Pottery
+
+The fourteenth district, on three floors of eight. Nothing was drawn for it: every machine borrows a picture that is there, under a title of its own, and the eight of
+a floor have eight different ones. The Bottom Knocker was a real trade, the man who beat out the bottoms of saggars. The last problem of a floor is its boss: the
+Handle Bench gets the Invisible Handlers, the Coal Tram the Great Bottle Oven, the Loving Cup the Elephant in the China Shop.
+
+| Floor | Machine | Creature | File |
+|---|---|---|---|
+| 1 | Clay Blunger | Slip Wraith | wraith_white |
+| 1 | Filter Press | Clay Squeezer | press_yeast |
+| 1 | Pug Mill | Pug Toad | mangle_malt |
+| 1 | Throwing Wheel | Kick Wheel | wheel |
+| 1 | Wedging Bench | Wedging Ram | tup |
+| 1 | Jigger Wheel | Plate Turner | turner_plate |
+| 1 | Slip Moulds | Mould Tortoise | tortoise |
+| 1 | Handle Bench | Invisible Handler | hand |
+| 2 | Drying Stove | Stove Bloom | arum_stave |
+| 2 | Biscuit Oven | Bottle Hermit | crab_cone |
+| 2 | Glost Oven | Glost Worm | wraith_worm |
+| 2 | Saggar Bungs | Saggar Serpent | drain_rings |
+| 2 | Saggar Bench | Bottom Knocker | tup_anvil |
+| 2 | Glaze Tub | Glaze Diver | diver_lime |
+| 2 | Heat Gauge | Heat Marshal | clock_dial |
+| 2 | Coal Tram | Coal Heaver | mole |
+| 3 | Transfer Press | Transfer Toad | mangle |
+| 3 | Muffle Kiln | Enamel Hermit | crab_kiln |
+| 3 | Gilding Wheel | Gilding Dancer | dancer_ring |
+| 3 | Plate Dresser | China Cabinet | cabinet |
+| 3 | Burnishing Bench | Gold Miser | balance_gold |
+| 3 | Enamel Palettes | Brush Hedgehog | quill |
+| 3 | Straw Crate | Crate Stevedore | stevedore_crates |
+| 3 | Loving Cup | Upturned Cup | bell |

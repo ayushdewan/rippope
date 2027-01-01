@@ -13,7 +13,7 @@ Blood, and also runs [in a browser](#in-a-browser), where two players can duel o
 
 ![The map of London by day, with labels on the Hope Brewery, Big Ben Clockworks, the Thames Citadel and the other buildings](docs/media/city.webp)
 
-There are 14 buildings, drawn in ink and wash by day and by night. Auto in the preferences follows your clock: day lasts from 7:00
+There are 15 buildings, drawn in ink and wash by day and by night. Auto in the preferences follows your clock: day lasts from 7:00
 to 19:00. A building is cut open to show its floors, with a lift beside them and eight machines on each. A machine
 holds a handful of problems of about the same difficulty, up to 28 in the brewery. Problems get harder from floor to floor, except that the
 basements of Red Hook go by topic. Nothing is locked.
@@ -26,7 +26,7 @@ basements of Red Hook go by topic. Nothing is locked.
 | 400 | [CSES Problem Set](https://cses.fi/problemset/) | The ten basements below it |
 | 1,200 | [Codeforces](https://codeforces.com/problemset) | Twelve buildings, most with a topic each, such as dynamic programming in Big Ben Clockworks. The Thames Citadel has the hardest of every kind |
 | 656 | Google Code Jam and Kick Start | Hope Brewery |
-| 339 | [Meta Hacker Cup](https://www.facebook.com/codingcompetitions/hacker-cup) | Hope Brewery, with Code Jam and Kick Start |
+| 339 | [Meta Hacker Cup](https://www.facebook.com/codingcompetitions/hacker-cup) | Loving Cup Pottery |
 
 All rooms but 197 of CSES have tests that run with Cmd+Enter. Problems with several correct answers are verified by a checker, and
 both the time and the memory limit are enforced. Most tests are small, so outside the [twenty rooms with a large one](#test-cards) a slow solution
@@ -102,7 +102,7 @@ Large preallocated arrays and vectors (such as `MAXN` buffers) are fine: only th
 
 The arena under the tests replays each run as one exchange per test. The language decides who fights: Ca++erine for C++,
 Perry Thornberg for Python, Ruslan for Rust and Kit Langton for Blood. Against them stands the machine that the problem belongs to, come alive.
-There are 400 machines and 137 drawings of creatures, so some share one. In the last room of a floor the creature is larger, and on some floors
+There are 424 machines and 137 drawings of creatures, so some share one. In the last room of a floor the creature is larger, and on some floors
 a boss of its own.
 
 The city, the arena and everyone in it are drawn by `tools/ink`, a renderer in Blood that turns 3D models and paintings into pen lines and thin washes; its
@@ -318,7 +318,8 @@ Every problem has a rating on the Codeforces scale and topic tags. Those of Code
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES, Code Jam and Meta Hacker Cup have no
 ratings, so the ones in their `ratings.tsv` are estimates, and the game shows them with a `~`. For Code Jam,
 `tools/rate_codejam.py` makes them from two things: how many solved the whole problem and how strong the field of that round
-was, and what the reader who tagged the problem thought of it.
+was, and what the reader who tagged the problem thought of it. For Meta Hacker Cup, `tools/rate_hackercup.py` has only the round
+and the problem's place and points in it to go by, so those are the roughest.
 
 The statements of Codeforces problems are in `tools/packs/codeforces/statements.json`, which `tools/fetch_statements.py`
 writes from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces). Its formulas are rewritten as plain
@@ -328,7 +329,7 @@ text, and pictures are left out. The hidden tests are in `tools/packs/codeforces
 still time out on codeforces.com. CodeContests+ tests that known-right solutions fail were left out.
 
 The rooms of Hope Brewery are problems of Google Code Jam, Kick Start, Code Jam to I/O for Women and the farewell rounds, from
-2008 to 2023, and of Meta Hacker Cup, from 2011 to 2025. `tools/packs/codejam/problems.json` has all 710 of them, which `tools/fetch_codejam.py` takes from the
+2008 to 2023. `tools/packs/codejam/problems.json` has all 710 of them, which `tools/fetch_codejam.py` takes from the
 [archive](https://zibada.guru/gcj/) that outlived the contest's own site. The hidden tests in `tests.json` are small ones from
 the official data, which `tools/fetch_codejam_tests.py` gets, so a slow solution can pass here too. The topics
 and the line about each problem in `tags.tsv` were written for this game by language models that read its statement and analysis.
@@ -336,12 +337,12 @@ and the line about each problem in `tags.tsv` were written for this game by lang
 be judged here, and eight that practice rounds took over from earlier ones get no room, but their tags and ratings are kept. Four problems have placeholders for official answers, and
 `tools/codejam_answers.py` solves those.
 
-The 339 Meta Hacker Cup problems are the qualification or practice round and every later round of each year from 2011 to
-2025. `tools/fetch_hackercup.py` takes their statements, limits and samples from the official archive, and
-`tools/packs/hacker_cup/problems.json` keeps them. Their tags and briefs were derived from the statements for this game.
-`tools/build_pack.py --assemble-hc` puts the pack together, in Hope Brewery after Code Jam, with ratings above Code Jam's so
-the shared building's three floors stay in order. Float answers use the game's close checkers; other special judges keep
-their sample answer, as their rule is not implemented here.
+The rooms of Loving Cup Pottery are the 339 Meta Hacker Cup problems: the qualification or practice round and every
+later round of each year from 2011 to 2025. `tools/fetch_hackercup.py` takes their statements, limits and samples from
+the official archive, and `tools/packs/hacker_cup/problems.json` keeps them. Their tags and briefs were derived from
+the statements for this game. `tools/build_pack.py --assemble-hc` puts the pack together. The only tests are the
+samples. Float answers use the game's close checkers; other special judges keep their sample answer, as their rule is
+not implemented here.
 
 `tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
 in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are

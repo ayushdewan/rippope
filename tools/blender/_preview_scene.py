@@ -42,7 +42,7 @@ if plate == "london":
     es.setup_engraving_world()
     es.setup_engraving_daylight(rig, is_cutaway=False)
     if district:
-        x, y, top = lc.ARENA if district == "14" else (lambda s: (s.x, s.y, s.beacon_z))(lc.DISTRICTS[int(district)])
+        x, y, top = lc.ARENA if district == "15" else (lambda s: (s.x, s.y, s.beacon_z))(lc.MAP_DISTRICTS[int(district)])
         u, v = lc.project_world_to_uv(x, y, top * 0.45)
         crop(u - 0.13, u + 0.13, v - 0.17, v + 0.14)
 else:

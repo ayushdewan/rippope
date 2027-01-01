@@ -1,6 +1,6 @@
-"""Master Blender 5.3.1 Orthographic Renderer for all 12 Victorian London District Cutaways.
+"""Master Blender 5.3.1 Orthographic Renderer for all 14 Victorian London District Cutaways.
 
-Renders `resources/props/cutaway_ch01.webp` .. `resources/props/cutaway_ch12.webp`,
+Renders `resources/props/cutaway_ch01.webp` .. `resources/props/cutaway_ch14.webp`,
 and `cutaway_arena.webp`, the duelling amphitheatre, with its `resources/3d/arena_anchors.json`
 (transparent RGBA, 36 samples + Freestyle sepia ink `1.25px` + `engraving_postpass.py cutaway_alpha`)
 using the exact same orthographic camera (`coords.setup_cutaway_camera`) as Red Hook so
@@ -12,7 +12,7 @@ Run headless via Blender CLI, from the root of the repository:
 
 Optional environment variables:
     DIST_SAMPLES=36         Cycles render samples per district (default: 36)
-    DIST_CHAPTERS=1,2,arena Comma-separated subset of 1..12 and `arena` to render (default: all of them)
+    DIST_CHAPTERS=1,2,arena Comma-separated subset of 1..14 and `arena` to render (default: all of them)
 
 CRITICAL RULE: Never calls `bpy.ops.wm.read_factory_settings()`.
 """

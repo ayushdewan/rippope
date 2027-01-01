@@ -13,7 +13,7 @@ All coordinates are in Blender 5.3.1 meters (right-handed, Z up):
       * The River Thames is ~3.8 m wide and crosses the middle of the plate at
         `v in [0.49, 0.62]`, busy with shipping. Keep everything within 2.5 m south
         of the south bank LOW (< 0.55 m) so it never hides the water.
-      * ALL 13 `DISTRICTS` `(x, y, beacon_z)` project inside
+      * ALL `MAP_DISTRICTS` `(x, y, beacon_z)` project inside
         `u in [0.18, 0.83], v in [0.22, 0.67]` (clear of the left HUD rail) with
         >= 99 px separation at 1600x1000.
 
@@ -180,10 +180,13 @@ DISTRICTS: Dict[int, DistrictSpec] = {
 # landmark that the city keeps clear of, so it stays out of `DISTRICTS`: with it there, the city would be laid out anew.
 # Its place is the middle of the brewhouse tower and the ridge of the lantern on it.
 BREWERY = 13
+# Loving Cup Pottery, the fourteenth, likewise: `pottery` in `london/city_fabric.py`. Its place is the tallest of its bottle kilns.
+POTTERY = 14
 # Every district of the map: what has an anchor, an outline and a plate in the app.
 MAP_DISTRICTS: Dict[int, DistrictSpec] = {
     **DISTRICTS,
     BREWERY: DistrictSpec(-10.75, 7.63, 1.30, 2.02, COLL_FABRIC, "Hope Brewery", "#9DBB4A"),
+    POTTERY: DistrictSpec(-2.95, 7.56, 1.10, 1.50, COLL_FABRIC, "Loving Cup Pottery", "#D2876B"),
 }
 
 # Tight exclusion radii around each hero landmark so city_fabric.py can pack
@@ -224,6 +227,7 @@ PROGRESSION_ROADS: List[Tuple[int, int]] = [
     (3, 9),   # Big Ben Clockworks -> Fleet Street Press
     (3, 12),  # Big Ben Clockworks -> The Thames Citadel
     (0, 13),  # Red Hook -> Hope Brewery
+    (0, 14),  # Red Hook -> Loving Cup Pottery
 ]
 
 # ---------------------------------------------------------------------------

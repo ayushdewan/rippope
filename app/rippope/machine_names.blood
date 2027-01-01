@@ -3,7 +3,7 @@ namespace rippope
 
 /// Eight to a floor: the back row from left to right, then the front row. First the floors of Red Hook, then the three of
 /// every other building. The pictures are built in `tools/blender`, which says what stands where.
-const MACHINE_NAMES: [str; 400] = [
+const MACHINE_NAMES: [str; 424] = [
     // Red Hook, Syntax Looms
     "Warping Mill", "Sizing Frame", "Jacquard Loom", "Carpet Loom", "Baling Table", "Inspection Table", "Power Loom", "Dobby Loom",
     // B1
@@ -104,6 +104,12 @@ const MACHINE_NAMES: [str; 400] = [
     "Brewing Copper", "Hop Back", "Wort Cooler", "Fermenting Vat", "Yeast Press", "Skimming Trough", "Ice Machine", "Excise Desk",
     // Z=-2
     "Porter Tun", "Lager Vault", "Brewery Engine", "Cooper's Block", "Racking Cocks", "Bottling Wheel", "Corking Machine", "Cask Washer",
+    // Loving Cup Pottery, Z=0
+    "Clay Blunger", "Filter Press", "Pug Mill", "Throwing Wheel", "Wedging Bench", "Jigger Wheel", "Slip Moulds", "Handle Bench",
+    // Z=-1
+    "Drying Stove", "Biscuit Oven", "Glost Oven", "Saggar Bungs", "Saggar Bench", "Glaze Tub", "Heat Gauge", "Coal Tram",
+    // Z=-2
+    "Transfer Press", "Muffle Kiln", "Gilding Wheel", "Plate Dresser", "Burnishing Bench", "Enamel Palettes", "Straw Crate", "Loving Cup",
 ]
 
 /// The name of machine `k` on the floor `depth` floors down in a building, or nothing if there is no picture of that floor.
@@ -113,5 +119,5 @@ pub fn machine_name(chapter: u64, depth: u64, k: u64) -> str {
         return ""
     }
     let row = if chapter == 0 { depth } else { 11 + (chapter - 1) * 3 + depth }
-    if row * 8 + k < 400 { MACHINE_NAMES[row * 8 + k].clone() } else { "" }
+    if row * 8 + k < 424 { MACHINE_NAMES[row * 8 + k].clone() } else { "" }
 }

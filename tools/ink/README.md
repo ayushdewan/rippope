@@ -21,7 +21,7 @@ Blender pictures, because `tools/ink_check.py` compares with them.
 | `cutaway_arena` | `amphitheatre` | 2048x1600 |
 | `cutaway_shell`, `cutaway_z0`, `cutaway_b01`, `cutaway_lift` | `redhook`, one collection each | 2048x1600, 2052x720, 2052x675, 360x720 |
 | `cutaway_b02` to `cutaway_b10` | `b02` to `b10`, the other basements | 2052x675 |
-| `cutaway_ch01` to `cutaway_ch13` | `ch01` to `ch13`, the districts; Kew also needs `ch05_glass` | 2048x1600 |
+| `cutaway_ch01` to `cutaway_ch14` | `ch01` to `ch14`, the districts; Kew also needs `ch05_glass` | 2048x1600 |
 
 The largest took 35 seconds and 2 GB of memory on an M1 Pro. The same input gives the same picture, byte for byte.
 
@@ -39,7 +39,7 @@ The first says whether everything stands where the game expects it, the second w
 basements and districts the first turns down eleven. In most the cut-out differs: the pen is thinner than the old outlines, so small gaps such as
 those between Kew's glazing bars are open now, and in `b04` and `b10` it closes hairline slits. `b02` and `b05` have one tile of floor each that
 measures 2 to 3 pixels off and lines up by eye, and in `ch01` smoke touches the upper border, as it did before. No corner or side of a building
-is more than 0.8 pixels from its old place. Hope Brewery, `ch13`, passes both.
+is more than 0.8 pixels from its old place. Hope Brewery, `ch13`, and Loving Cup Pottery, `ch14`, pass both.
 
 ## How it works
 

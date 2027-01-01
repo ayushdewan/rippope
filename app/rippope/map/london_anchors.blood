@@ -51,31 +51,31 @@ pub fn london_uv_to_xy(plate: ui.Rect, u: f32, v: f32) -> (f32, f32) {
     (plate.x + u * plate.w, plate.y + v * plate.h)
 }
 
-/// Projected `(u, v)` beacon anchor for Victorian London district `chapter` (`0..13`).
+/// Projected `(u, v)` beacon anchor for Victorian London district `chapter` (`0..14`).
 pub fn london_plate_uv(chapter: u64) -> (f32, f32) {
     let a = london_district_anchor(chapter)
     (a.u, a.v)
 }
 
-/// Maps district `chapter` (`0..13`) directly into canvas-local `(x, y)` points inside `plate`.
+/// Maps district `chapter` (`0..14`) directly into canvas-local `(x, y)` points inside `plate`.
 pub fn london_plate_xy(plate: ui.Rect, chapter: u64) -> (f32, f32) {
     let (u, v) = london_plate_uv(chapter)
     london_uv_to_xy(plate, u, v)
 }
 
-/// Projected street-level `(u, v)` plinth base anchor for Victorian London district `chapter` (`0..13`).
+/// Projected street-level `(u, v)` plinth base anchor for Victorian London district `chapter` (`0..14`).
 pub fn london_plate_base_uv(chapter: u64) -> (f32, f32) {
     let a = london_district_base_anchor(chapter)
     (a.u, a.v)
 }
 
-/// Maps district `chapter`'s street-level base (`0..13`) into canvas-local `(x, y)` inside `plate`.
+/// Maps district `chapter`'s street-level base (`0..14`) into canvas-local `(x, y)` inside `plate`.
 pub fn london_plate_base_xy(plate: ui.Rect, chapter: u64) -> (f32, f32) {
     let (u, v) = london_plate_base_uv(chapter)
     london_uv_to_xy(plate, u, v)
 }
 
-/// Difficulty / rating band badge text for Victorian London district `chapter` (`0..13`).
+/// Difficulty / rating band badge text for Victorian London district `chapter` (`0..14`).
 pub fn london_district_rating_band(chapter: u64) -> str {
     match chapter {
         0 => "Syntax + CSES 400",
@@ -92,11 +92,12 @@ pub fn london_district_rating_band(chapter: u64) -> str {
         11 => "CF 1200–2500",
         12 => "CF 2000–2800",
         13 => "CF ~800–3500",
+        14 => "CF ~800–3500",
         _ => "CF 800–2800",
     }
 }
 
-/// One-sentence Victorian lore blurb for London district `chapter` (`0..13`).
+/// One-sentence Victorian lore blurb for London district `chapter` (`0..14`).
 pub fn london_district_lore(chapter: u64) -> str {
     match chapter {
         0 => "Gaslit Jacquard looms clatter on the sunlit mill floor above ten subterranean dungeon basements sealing all four hundred CSES trials.",
@@ -113,6 +114,7 @@ pub fn london_district_lore(chapter: u64) -> str {
         11 => "Slag-lit blast furnaces cast convex iron hulls and forge Sprague-Grundy stratagems for two-player duels on the foundry floor.",
         12 => "A dark-stone gothic fortress crowning the eastern Thames headland where only grandmaster syntheses of every craft withstand the beacon's trial.",
         13 => "Malt, hops and patience: Hope Brewery ferments sixteen years of Code Jam rounds from small beer to imperial stout.",
+        14 => "A loving cup has two ears, so that a second hand can hold it: fifteen years of Meta Hacker Cup, thrown, fired and gilded.",
         _ => "A fog-draped Victorian London district awaiting cartographic survey.",
     }
 }
@@ -132,7 +134,8 @@ priv fn london_district_anchor(chapter: u64) -> AnchorUV {
         10 => AnchorUV { u: 0.32029, v: 0.22733 },
         11 => AnchorUV { u: 0.72065, v: 0.65989 },
         12 => AnchorUV { u: 0.83012, v: 0.29393 },
-        _ => AnchorUV { u: 0.18713, v: 0.23652 },
+        13 => AnchorUV { u: 0.18713, v: 0.23652 },
+        _ => AnchorUV { u: 0.42098, v: 0.27243 },
     }
 }
 
@@ -151,6 +154,7 @@ priv fn london_district_base_anchor(chapter: u64) -> AnchorUV {
         10 => AnchorUV { u: 0.32626, v: 0.34836 },
         11 => AnchorUV { u: 0.71033, v: 0.80994 },
         12 => AnchorUV { u: 0.81440, v: 0.46410 },
-        _ => AnchorUV { u: 0.19441, v: 0.32105 },
+        13 => AnchorUV { u: 0.19441, v: 0.32105 },
+        _ => AnchorUV { u: 0.42233, v: 0.33414 },
     }
 }
