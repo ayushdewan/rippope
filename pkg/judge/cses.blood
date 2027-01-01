@@ -1,0 +1,1552 @@
+/// Checkers for CSES problems where more than one output is correct. `tools/packs/cses/checkers.tsv` says which problem uses
+/// which. Tests hold a few hundred numbers, so each rule is checked in the plainest way.
+namespace judge
+
+/// Rows of `width` words in any order, after a count of them if `counted`. `both_ways` lets the two words of a row change places.
+priv fn same_rows(e: Reader, o: Reader, width: u64, counted: bool, both_ways: bool) -> bool {
+    let from: u64 = if counted { 1 } else { 0 }
+    if e.words.len() != o.words.len() || (counted && e.words[0] != o.words[0]) {
+        return false
+    }
+    rows_of(e, from, width, both_ways) == rows_of(o, from, width, both_ways)
+}
+
+priv fn rows_of(r: Reader, from: u64, width: u64, both_ways: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = from
+    while i + width <= r.words.len() {
+        if width == 1 {
+            out.push(r.words[i].clone())
+        } else if both_ways && r.words[i + 1] < r.words[i] {
+            out.push("${r.words[i + 1]} ${r.words[i]}")
+        } else {
+            out.push("${r.words[i]} ${r.words[i + 1]}")
+        }
+        i += width
+    }
+    out.sort()
+    out
+}
+
+/// Whether the letters of `part` are in `whole` in this order, with gaps or without.
+priv fn is_scattered_in(part: str, whole: str) -> bool {
+    let k: u64 = 0
+    for i in 0..whole.len() {
+        if k < part.len() && whole.byte(i) == part.byte(k) {
+            k += 1
+        }
+    }
+    k == part.len()
+}
+
+/// At how many places `part` begins in `whole`.
+priv fn places(part: str, whole: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i + part.len() <= whole.len() {
+        if whole[i..i + part.len()] == part {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+priv fn only_letters(s: str, low: u8, high: u8) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) < low || s.byte(i) > high {
+            return false
+        }
+    }
+    true
+}
+
+/// A shortest string of A, C, G and T that is not scattered in the given one.
+priv fn missing_dna(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let whole = i.word()
+    let s = o.word()
+    if !o.is_done() || s.len() != e.word().len() {
+        return false
+    }
+    for k in 0..s.len() {
+        let b = s.byte(k)
+        if b != 65u8 && b != 67u8 && b != 71u8 && b != 84u8 {
+            return false
+        }
+    }
+    !is_scattered_in(s, whole)
+}
+
+priv fn longest_palindrome(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let whole = i.word()
+    let s = o.word()
+    if !o.is_done() || s.len() != e.word().len() {
+        return false
+    }
+    for k in 0..s.len() {
+        if s.byte(k) != s.byte(s.len() - 1 - k) {
+            return false
+        }
+    }
+    places(s, whole) > 0
+}
+
+priv fn repeated_part(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let whole = i.word()
+    let s = o.word()
+    o.is_done() && s.len() == e.word().len() && places(s, whole) >= 2
+}
+
+/// Out of the maze within n·m steps, always sooner than any monster can be there.
+priv fn monster_escape(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let grid = i.list(n)
+    if i.is_bad || o.word() != "YES" {
+        return false
+    }
+    let far = n * m + 1
+    let soonest: Vec<u64> = []
+    let queue: Vec<u64> = []
+    let at: u64 = 0
+    for r in 0..n {
+        for c in 0..m {
+            let b = grid[r].byte(c)
+            soonest.push(if b == 77u8 { 0 } else { far })
+            if b == 77u8 {
+                queue.push(r * m + c)
+            } else if b == 65u8 {
+                at = r * m + c
+            }
+        }
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let u = queue[head]
+        head += 1
+        for way in [68u8, 76u8, 82u8, 85u8] {
+            if next_square(u, way, n, m) is .Some(v) {
+                if grid[v / m].byte(v % m) != 35u8 && soonest[v] == far {
+                    soonest[v] = soonest[u] + 1
+                    queue.push(v)
+                }
+            }
+        }
+    }
+    let steps = o.size(n * m)
+    let path = if steps == 0 { "" } else { o.word() }
+    if !o.is_done() || path.len() != steps {
+        return false
+    }
+    for k in 0..steps {
+        let .Some(v) = next_square(at, path.byte(k), n, m) else { return false }
+        if grid[v / m].byte(v % m) == 35u8 || soonest[v] <= k + 1 {
+            return false
+        }
+        at = v
+    }
+    at / m == 0 || at / m == n - 1 || at % m == 0 || at % m == m - 1
+}
+
+/// The square one step from `at` in an n × m grid. `way` is U, D, L or R.
+priv fn next_square(at: u64, way: u8, n: u64, m: u64) -> Option<u64> {
+    let r = at / m
+    let c = at % m
+    if way == 85u8 && r > 0 {
+        .Some(at - m)
+    } else if way == 68u8 && r + 1 < n {
+        .Some(at + m)
+    } else if way == 76u8 && c > 0 {
+        .Some(at - 1)
+    } else if way == 82u8 && c + 1 < m {
+        .Some(at + 1)
+    } else {
+        .None
+    }
+}
+
+/// A round trip through different nodes whose lengths add up to less than nothing.
+priv fn negative_cycle(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let edges: Vec<(u64, u64, i64)> = []
+    for _ in 0..m {
+        let a = i.pick(n)
+        let b = i.pick(n)
+        edges.push((a, b, i.int()))
+    }
+    if o.word() != "YES" || o.words.len() < 3 {
+        return false
+    }
+    let steps = o.words.len() - 2
+    let first = o.pick(n)
+    let seen = flags(n)
+    let at = first
+    let sum: i64 = 0
+    for _ in 0..steps {
+        let next = o.pick(n)
+        if o.is_bad || seen[next] {
+            return false
+        }
+        seen[next] = true
+        let best: Option<i64> = .None
+        for (a, b, c) in edges {
+            if a == at && b == next && c < (best ?? FAR) {
+                best = .Some(c)
+            }
+        }
+        let .Some(c) = best else { return false }
+        sum += c
+        at = next
+    }
+    at == first && sum < 0
+}
+
+/// Where each edge goes, by where it comes from.
+priv fn onward(n: u64, edges: Vec<(u64, u64)>) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for _ in 0..n {
+        out.push([])
+    }
+    for (a, b) in edges {
+        out[a].push(b)
+    }
+    out
+}
+
+/// How many steps each node is from `from`, or n if there is no way.
+priv fn steps_from(near: Vec<Vec<u64>>, from: u64) -> Vec<u64> {
+    let n = near.len()
+    let out: Vec<u64> = []
+    for _ in 0..n {
+        out.push(n)
+    }
+    out[from] = 0
+    let queue: Vec<u64> = [from]
+    let head: u64 = 0
+    while head < queue.len() {
+        let u = queue[head]
+        head += 1
+        for v in near[u] {
+            if out[v] == n {
+                out[v] = out[u] + 1
+                queue.push(v)
+            }
+        }
+    }
+    out
+}
+
+/// Whether every node can be reached from `from`.
+priv fn reaches_all(near: Vec<Vec<u64>>, from: u64) -> bool {
+    for d in steps_from(near, from) {
+        if d == near.len() {
+            return false
+        }
+    }
+    true
+}
+
+priv fn backward(edges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for (a, b) in edges {
+        out.push((b, a))
+    }
+    out
+}
+
+/// Whether one can get from every node to every other.
+priv fn all_linked(n: u64, edges: Vec<(u64, u64)>) -> bool {
+    reaches_all(onward(n, edges), 0) && reaches_all(onward(n, backward(edges)), 0)
+}
+
+/// A one-way route from 1 to n with as many stops as possible.
+priv fn longest_route(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let near = onward(n, i.pairs(m, n))
+    let k = o.size(n)
+    if k == 0 || k != e.size() {
+        return false
+    }
+    let stops = o.picks(k, n)
+    if !o.is_done() || stops[0] != 0 || stops[k - 1] != n - 1 {
+        return false
+    }
+    for j in 1..k {
+        if !near[stops[j - 1]].contains(stops[j]) {
+            return false
+        }
+    }
+    true
+}
+
+/// YES, or NO and two cities without a way from the first to the second.
+priv fn cut_off(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let near = onward(n, i.pairs(m, n))
+    let says = o.word()
+    if says != e.word() {
+        return false
+    }
+    if says == "YES" {
+        return o.is_done()
+    }
+    let a = o.pick(n)
+    let b = o.pick(n)
+    o.is_done() && steps_from(near, a)[b] == n
+}
+
+/// The same groups as in the stored answer, under any labels of 1..k.
+priv fn kingdoms(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let k = e.size()
+    if o.size() != k || o.is_bad {
+        return false
+    }
+    let called: Vec<u64> = []
+    for _ in 0..k {
+        called.push(k)
+    }
+    let taken = flags(k)
+    for _ in 0..n {
+        let want = e.pick(k)
+        let got = o.pick(k)
+        if o.is_bad {
+            return false
+        }
+        if called[want] == k && !taken[got] {
+            called[want] = got
+            taken[got] = true
+        }
+        if called[want] != got {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+/// A plus or a minus for each topping, so that everyone gets one wish.
+priv fn pizza(mut i: Reader, o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let signs = std.text.join(o.words, "")
+    if signs.len() != m {
+        return false
+    }
+    for k in 0..m {
+        if signs.byte(k) != 43u8 && signs.byte(k) != 45u8 {
+            return false
+        }
+    }
+    for _ in 0..n {
+        let glad = false
+        for _ in 0..2u64 {
+            let wish = i.word()
+            let x = i.pick(m)
+            glad = glad || signs.byte(x) == wish.byte(0)
+        }
+        if !glad {
+            return false
+        }
+    }
+    true
+}
+
+/// As few new flights as possible that make all cities reachable from each other.
+priv fn new_flights(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let edges = i.pairs(m, n)
+    let k = o.size()
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    for edge in o.pairs(k, n) {
+        edges.push(edge)
+    }
+    o.is_done() && all_linked(n, edges)
+}
+
+priv fn apart_by(a: i64, b: i64) -> i64 {
+    if a > b { a - b } else { b - a }
+}
+
+/// The numbers 1 to 64 on a board, a knight's move from one to the next.
+priv fn knights_tour(mut i: Reader, mut o: Reader) -> bool {
+    let x = i.pick(8)
+    let y = i.pick(8)
+    let order = o.picks(64, 64)
+    if !o.is_done() || order[y * 8 + x] != 0 {
+        return false
+    }
+    let place = zeros(64)
+    for k in 0..64u64 {
+        place[order[k]] = k.to_i64()
+    }
+    for k in 1..64u64 {
+        let down = apart_by(place[k] / 8, place[k - 1] / 8)
+        let along = apart_by(place[k] % 8, place[k - 1] % 8)
+        if down * along != 2 {
+            return false
+        }
+    }
+    true
+}
+
+/// A walk from 1 to `last` that uses every edge exactly once.
+priv fn every_edge_once(mut i: Reader, mut o: Reader, one_way: bool, to_last: bool) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let edges = i.pairs(m, n)
+    let used = flags(m)
+    let at = o.pick(n)
+    if at != 0 {
+        return false
+    }
+    for _ in 0..m {
+        let next = o.pick(n)
+        let found = false
+        for k in 0..m {
+            let (a, b) = edges[k]
+            if !found && !used[k] && ((a == at && b == next) || (!one_way && a == next && b == at)) {
+                used[k] = true
+                found = true
+            }
+        }
+        if o.is_bad || !found {
+            return false
+        }
+        at = next
+    }
+    o.is_done() && at == (if to_last { n - 1 } else { 0 })
+}
+
+/// A shortest string of bits with every string of n bits in it.
+priv fn every_bit_string(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size(20)
+    let s = o.word()
+    let all: u64 = 1
+    for _ in 0..n {
+        all *= 2
+    }
+    if !o.is_done() || s.len() != all + n - 1 || !only_letters(s, 48u8, 49u8) {
+        return false
+    }
+    let seen = flags(all)
+    let now: u64 = 0
+    for k in 0..s.len() {
+        now = (now * 2 + (s.byte(k) - 48u8).to_u64()) % all
+        if k + 1 >= n {
+            if seen[now] {
+                return false
+            }
+            seen[now] = true
+        }
+    }
+    true
+}
+
+/// As few streets as possible that cut 1 off from n when they are closed.
+priv fn closed_streets(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let edges = i.pairs(m, n)
+    let k = o.size(m)
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    let closed = flags(m)
+    for (a, b) in o.pairs(k, n) {
+        let found = false
+        for j in 0..m {
+            if !found && !closed[j] && (edges[j] == (a, b) || edges[j] == (b, a)) {
+                closed[j] = true
+                found = true
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    let open: Vec<(u64, u64)> = []
+    for j in 0..m {
+        if !closed[j] {
+            open.push(edges[j])
+        }
+    }
+    o.is_done() && steps_from(neighbors(n, open), 0)[n - 1] == n
+}
+
+/// As many pairs as possible, all of them wanted and nobody in two.
+priv fn dance_pairs(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let k = i.size()
+    let wanted: Vec<(u64, u64)> = []
+    for _ in 0..k {
+        let a = i.pick(n)
+        wanted.push((a, i.pick(m)))
+    }
+    let r = o.size()
+    if r != e.size() || o.is_bad {
+        return false
+    }
+    let boys = flags(n)
+    let girls = flags(m)
+    for _ in 0..r {
+        let a = o.pick(n)
+        let b = o.pick(m)
+        if o.is_bad || boys[a] || girls[b] || !wanted.contains((a, b)) {
+            return false
+        }
+        boys[a] = true
+        girls[b] = true
+    }
+    o.is_done()
+}
+
+/// Games between different players, no two of them twice, and as many for each as wanted.
+priv fn chess_games(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let left = i.ints(n)
+    let k = o.size()
+    if o.is_bad || o.words.len() != 1 + k * 2 {
+        return false
+    }
+    let seen = Set.new<u64>()
+    for (a, b) in o.pairs(k, n) {
+        if a == b || !seen.insert(std.num.min(a, b) * n + std.num.max(a, b)) {
+            return false
+        }
+        left[a] -= 1
+        left[b] -= 1
+    }
+    o.is_done() && left == zeros(n)
+}
+
+/// Rounds of swaps, as few as possible, in each of which a place takes part once at most.
+priv fn swap_rounds(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let xs = i.ints(n)
+    let rounds = o.size(n)
+    if rounds != e.size() || o.is_bad {
+        return false
+    }
+    for _ in 0..rounds {
+        let busy = flags(n)
+        for (a, b) in o.pairs(o.size(n), n) {
+            if a == b || busy[a] || busy[b] {
+                return false
+            }
+            busy[a] = true
+            busy[b] = true
+            let x = xs[a]
+            xs[a] = xs[b]
+            xs[b] = x
+        }
+    }
+    o.is_done() && counts_up(xs)
+}
+
+/// Whether `xs` is 1, 2, 3 and so on.
+priv fn counts_up(xs: Vec<i64>) -> bool {
+    for k in 0..xs.len() {
+        if xs[k] != k.to_i64() + 1 {
+            return false
+        }
+    }
+    true
+}
+
+/// As few new connections as possible, after which no single one is needed.
+priv fn spare_links(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let edges = i.pairs(n - 1, n)
+    let k = o.size()
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    for (a, b) in o.pairs(k, n) {
+        if a == b {
+            return false
+        }
+        edges.push((a, b))
+    }
+    if !o.is_done() {
+        return false
+    }
+    for gone in 0..edges.len() {
+        let left: Vec<(u64, u64)> = []
+        for j in 0..edges.len() {
+            if j != gone {
+                left.push(edges[j])
+            }
+        }
+        if !reaches_all(neighbors(n, left), 0) {
+            return false
+        }
+    }
+    true
+}
+
+/// As few rows and columns as possible that have all the coins.
+priv fn coin_lines(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let grid = i.list(n)
+    let k = o.size()
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    let rows = flags(n)
+    let cols = flags(n)
+    for _ in 0..k {
+        let kind = o.within(1, 2)
+        let x = o.pick(n)
+        if kind == 1 { rows[x] = true } else { cols[x] = true }
+    }
+    for r in 0..n {
+        for c in 0..n {
+            if grid[r].byte(c) == 111u8 && !rows[r] && !cols[c] {
+                return false
+            }
+        }
+    }
+    o.is_done()
+}
+
+/// Days from room 1 to room n, each teleporter used once at most. The stored answer starts with the number of days, or with the
+/// number of coins they cost if the days are given.
+priv fn daily_routes(mut i: Reader, mut e: Reader, mut o: Reader, paid: bool) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let days = if paid { i.size() } else { e.size() }
+    let edges = i.pairs(m, n)
+    let used = flags(m)
+    let cost: u64 = 0
+    let said = o.size()
+    if o.is_bad || said != (if paid { e.size() } else { days }) {
+        return false
+    }
+    for _ in 0..days {
+        let len = o.size(m + 1)
+        let at = o.pick(n)
+        if o.is_bad || len == 0 || at != 0 {
+            return false
+        }
+        for _ in 1..len {
+            let next = o.pick(n)
+            let found = false
+            for k in 0..m {
+                if !found && !used[k] && edges[k] == (at, next) {
+                    used[k] = true
+                    found = true
+                }
+            }
+            if o.is_bad || !found {
+                return false
+            }
+            at = next
+            cost += 1
+        }
+        if at != n - 1 {
+            return false
+        }
+    }
+    o.is_done() && (!paid || cost == said)
+}
+
+/// As many offices as possible, no two closer than d.
+priv fn offices(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let d = i.size()
+    let near = neighbors(n, i.pairs(n - 1, n))
+    let k = o.size(n)
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    let chosen = o.picks(k, n)
+    if !o.is_done() {
+        return false
+    }
+    for a in chosen {
+        let steps = steps_from(near, a)
+        for b in chosen {
+            if a != b && steps[b] < d {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// A number for each edge that is the same in both directions, in order.
+priv fn undirected(n: u64, edges: Vec<(u64, u64)>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for (a, b) in edges {
+        out.push(std.num.min(a, b) * n + std.num.max(a, b))
+    }
+    out.sort()
+    out
+}
+
+/// Every edge of the graph once, each in one of its two directions.
+priv fn directed(n: u64, edges: Vec<(u64, u64)>, mut o: Reader) -> Option<Vec<(u64, u64)>> {
+    let out = o.pairs(edges.len(), n)
+    if !o.is_done() {
+        return .None
+    }
+    if undirected(n, edges) == undirected(n, out) { .Some(out) } else { .None }
+}
+
+priv fn no_way_round(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let .Some(edges) = directed(n, i.pairs(m, n), mut o) else { return false }
+    // Nodes without an edge into them go first, again and again.
+    let into = zeros(n)
+    for (_, b) in edges {
+        into[b] += 1
+    }
+    let near = onward(n, edges)
+    let queue: Vec<u64> = []
+    for v in 0..n {
+        if into[v] == 0 {
+            queue.push(v)
+        }
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let u = queue[head]
+        head += 1
+        for v in near[u] {
+            into[v] -= 1
+            if into[v] == 0 {
+                queue.push(v)
+            }
+        }
+    }
+    queue.len() == n
+}
+
+priv fn strongly_directed(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let .Some(edges) = directed(n, i.pairs(m, n), mut o) else { return false }
+    all_linked(n, edges)
+}
+
+priv fn evenly_directed(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let .Some(edges) = directed(n, i.pairs(m, n), mut o) else { return false }
+    let odd = flags(n)
+    for (a, _) in edges {
+        odd[a] = !odd[a]
+    }
+    !odd.contains(true)
+}
+
+/// At most n turned stretches that put the list in order.
+priv fn turned_stretches(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let xs = i.ints(n)
+    let k = o.size(n)
+    for (a, b) in o.pairs(k, n) {
+        if o.is_bad || a > b {
+            return false
+        }
+        let l = a
+        let r = b
+        while l < r {
+            let x = xs[l]
+            xs[l] = xs[r]
+            xs[r] = x
+            l += 1
+            r -= 1
+        }
+    }
+    o.is_done() && counts_up(xs)
+}
+
+/// One task for everybody at the lowest cost.
+priv fn cheapest_tasks(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let costs = i.ints(n * n)
+    let best = e.int()
+    if o.int() != best {
+        return false
+    }
+    let who = flags(n)
+    let what = flags(n)
+    let sum: i64 = 0
+    for (a, b) in o.pairs(n, n) {
+        if who[a] || what[b] {
+            return false
+        }
+        who[a] = true
+        what[b] = true
+        sum += costs[a * n + b]
+    }
+    o.is_done() && sum == best
+}
+
+/// How many pairs of `xs` are in the wrong order.
+priv fn wrong_pairs(xs: Vec<u64>) -> i64 {
+    let n: i64 = 0
+    for a in 0..xs.len() {
+        for b in a + 1..xs.len() {
+            if xs[a] > xs[b] {
+                n += 1
+            }
+        }
+    }
+    n
+}
+
+priv fn given_inversions(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let k = i.int()
+    let xs = o.picks(n, n)
+    o.is_done() && wrong_pairs(xs) == k
+}
+
+/// The most numbers of `xs` that go up from left to right, or down.
+priv fn longest_slope(xs: Vec<u64>, up: bool) -> u64 {
+    let best: Vec<u64> = []
+    let most: u64 = 0
+    for a in 0..xs.len() {
+        let len: u64 = 1
+        for b in 0..a {
+            if (xs[b] < xs[a]) == up && best[b] + 1 > len {
+                len = best[b] + 1
+            }
+        }
+        best.push(len)
+        most = std.num.max(most, len)
+    }
+    most
+}
+
+priv fn tame_permutations(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    for _ in 0..i.size() {
+        let n = i.size()
+        let k = i.size()
+        if e.at < e.words.len() && e.words[e.at] == "IMPOSSIBLE" {
+            if e.word() != o.word() {
+                return false
+            }
+        } else {
+            let _ = e.list(n)
+            let xs = o.picks(n, n)
+            if o.is_bad || std.num.max(longest_slope(xs, true), longest_slope(xs, false)) != k {
+                return false
+            }
+        }
+    }
+    o.is_done()
+}
+
+/// A stack for each number. Whatever is next in order leaves its stack as soon as it is on top.
+priv fn two_stacks(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let xs = i.ints(n)
+    let stacks: Vec<Vec<i64>> = [[], []]
+    let next: i64 = 1
+    for x in xs {
+        stacks[o.pick(2)].push(x)
+        let moved = true
+        while moved {
+            moved = false
+            for s in 0..2u64 {
+                if !stacks[s].is_empty() && stacks[s][stacks[s].len() - 1] == next {
+                    let _ = stacks[s].pop() ?? 0
+                    next += 1
+                    moved = true
+                }
+            }
+        }
+    }
+    o.is_done() && next == n.to_i64() + 1
+}
+
+/// Positive numbers whose sums in pairs are the given ones.
+priv fn pair_sums(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let sums = i.ints(n * (n - 1) / 2)
+    let xs = o.ints(n)
+    if !o.is_done() {
+        return false
+    }
+    let got: Vec<i64> = []
+    for a in 0..n {
+        if xs[a] < 1 {
+            return false
+        }
+        for b in a + 1..n {
+            got.push(xs[a] + xs[b])
+        }
+    }
+    sums.sort()
+    got.sort()
+    sums == got
+}
+
+/// For every grid, a path from one square to the other through all of them.
+priv fn full_grid_walks(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    for _ in 0..i.size() {
+        let n = i.size()
+        let m = i.size()
+        let from = i.pick(n) * m + i.pick(m)
+        let to = i.pick(n) * m + i.pick(m)
+        let says = e.word()
+        if o.word() != says {
+            return false
+        }
+        if says == "YES" {
+            let _ = e.word()
+            let path = o.word()
+            if path.len() + 1 != n * m {
+                return false
+            }
+            let seen = flags(n * m)
+            let at = from
+            seen[at] = true
+            for k in 0..path.len() {
+                let .Some(v) = next_square(at, path.byte(k), n, m) else { return false }
+                if seen[v] {
+                    return false
+                }
+                seen[v] = true
+                at = v
+            }
+            if at != to {
+                return false
+            }
+        }
+    }
+    o.is_done()
+}
+
+/// For every grid, letters that form pieces of three squares around a corner.
+priv fn corner_pieces(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    for _ in 0..i.size() {
+        let n = i.size()
+        let m = i.size()
+        let says = e.word()
+        if o.word() != says {
+            return false
+        }
+        if says == "YES" {
+            let _ = e.list(n)
+            let rows = o.list(n)
+            if o.is_bad {
+                return false
+            }
+            for row in rows {
+                if row.len() != m || !only_letters(row, 65u8, 90u8) {
+                    return false
+                }
+            }
+            // A square in the middle of a piece has two neighbors with its letter, one beside it and one above or below. The
+            // others have one, whose neighbors are two.
+            let along: Vec<u64> = []
+            let down: Vec<u64> = []
+            for at in 0..n * m {
+                let (h, v) = (alike(rows, at, true, n, m), alike(rows, at, false, n, m))
+                if h > 1 || v > 1 || h + v == 0 {
+                    return false
+                }
+                along.push(h)
+                down.push(v)
+            }
+            for at in 0..n * m {
+                if along[at] + down[at] == 1 {
+                    for way in [68u8, 76u8, 82u8, 85u8] {
+                        if next_square(at, way, n, m) is .Some(v) {
+                            if rows[v / m].byte(v % m) == rows[at / m].byte(at % m) && along[v] + down[v] != 2 {
+                                return false
+                            }
+                        }
+                    }
+                } else {
+                    for way in [68u8, 76u8, 82u8, 85u8] {
+                        if next_square(at, way, n, m) is .Some(v) {
+                            if rows[v / m].byte(v % m) == rows[at / m].byte(at % m) && along[v] + down[v] != 1 {
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    o.is_done()
+}
+
+/// How many squares beside `at`, or above and below it, have its letter.
+priv fn alike(rows: Vec<str>, at: u64, sideways: bool, n: u64, m: u64) -> u64 {
+    let out: u64 = 0
+    for way in (if sideways { [76u8, 82u8] } else { [68u8, 85u8] }) {
+        if next_square(at, way, n, m) is .Some(v) {
+            if rows[v / m].byte(v % m) == rows[at / m].byte(at % m) {
+                out += 1
+            }
+        }
+    }
+    out
+}
+
+/// Moves of two letters side by side into the two empty boxes, until every A is before every B.
+priv fn letter_pairs(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let now = i.word()
+    let k = o.size(1000)
+    for _ in 0..k {
+        let next = o.word()
+        if next.len() != n * 2 {
+            return false
+        }
+        let hole: u64 = 0
+        while now.byte(hole) != 46u8 {
+            hole += 1
+        }
+        let gone: u64 = 0
+        while gone < next.len() && next.byte(gone) != 46u8 {
+            gone += 1
+        }
+        if gone + 1 >= next.len() || (gone < hole + 2 && hole < gone + 2) {
+            return false
+        }
+        for j in 0..next.len() {
+            let want = if j == gone || j == gone + 1 {
+                46u8
+            } else if j == hole || j == hole + 1 {
+                now.byte(gone + j - hole)
+            } else {
+                now.byte(j)
+            }
+            if next.byte(j) != want {
+                return false
+            }
+        }
+        now = next
+    }
+    let is_b = false
+    for j in 0..now.len() {
+        if now.byte(j) == 65u8 && is_b {
+            return false
+        }
+        is_b = is_b || now.byte(j) == 66u8
+    }
+    o.is_done()
+}
+
+/// A shortest string of bits with exactly n different subsequences.
+priv fn counted_subsequences(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let s = o.word()
+    if !o.is_done() || s.len() != e.word().len() || !only_letters(s, 48u8, 49u8) {
+        return false
+    }
+    // Those that end in 0 and those that end in 1.
+    let ends: Vec<u64> = [0, 0]
+    for k in 0..s.len() {
+        ends[(s.byte(k) - 48u8).to_u64()] = std.num.min(ends[0] + ends[1] + 1, 1_000_000_000)
+    }
+    ends[0] + ends[1] == n
+}
+
+/// As many crosses in each row and column as asked for.
+priv fn crossed_squares(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let rows = i.ints(n)
+    let cols = i.ints(n)
+    for r in 0..n {
+        let row = o.word()
+        if row.len() != n {
+            return false
+        }
+        for c in 0..n {
+            if row.byte(c) == 88u8 {
+                rows[r] -= 1
+                cols[c] -= 1
+            } else if row.byte(c) != 46u8 {
+                return false
+            }
+        }
+    }
+    o.is_done() && rows == zeros(n) && cols == zeros(n)
+}
+
+priv fn solved_equations(mut i: Reader, mut o: Reader) -> bool {
+    let p: i64 = 1_000_000_007
+    let n = i.size()
+    let m = i.size()
+    let xs: Vec<i64> = []
+    for _ in 0..m {
+        xs.push(o.within(0, p - 1))
+    }
+    if !o.is_done() {
+        return false
+    }
+    for _ in 0..n {
+        let sum: i64 = 0
+        for x in xs {
+            sum = (sum + i.int() * x) % p
+        }
+        if sum != i.int() {
+            return false
+        }
+    }
+    true
+}
+
+/// Two numbers at a time make way for their difference, down to a single 0.
+priv fn differences(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let xs = i.ints(n)
+    for _ in 1..n {
+        let a = o.int()
+        let b = o.int()
+        if !take(mut xs, a) || !take(mut xs, b) {
+            return false
+        }
+        xs.push(apart_by(a, b))
+    }
+    o.is_done() && xs == [0]
+}
+
+/// Takes one `x` out of `xs`. False if there is none.
+priv fn take(mut xs: Vec<i64>, x: i64) -> bool {
+    for k in 0..xs.len() {
+        if xs[k] == x {
+            xs[k] = xs[xs.len() - 1]
+            let _ = xs.pop() ?? 0
+            return true
+        }
+    }
+    false
+}
+
+/// A string whose ends come in the given order.
+priv fn string_of_suffixes(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let order = i.picks(n, n)
+    let s = o.word()
+    if !o.is_done() || s.len() != n || !only_letters(s, 97u8, 122u8) {
+        return false
+    }
+    let rank = zeros(n + 1)
+    for k in 0..n {
+        rank[order[k]] = k.to_i64() + 1
+    }
+    for k in 1..n {
+        let a = order[k - 1]
+        let b = order[k]
+        if s.byte(a) > s.byte(b) || (s.byte(a) == s.byte(b) && rank[a + 1] > rank[b + 1]) {
+            return false
+        }
+    }
+    true
+}
+
+/// Numbers whose stretches add up to what is asked.
+priv fn stretch_sums(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    if o.word() != "YES" {
+        return false
+    }
+    let sums: Vec<i64> = [0]
+    for k in 0..n {
+        sums.push(sums[k] + o.within(-1_000_000_000_000_000, 1_000_000_000_000_000))
+    }
+    for _ in 0..m {
+        let l = i.pick(n)
+        let r = i.pick(n)
+        if sums[r + 1] - sums[l] != i.int() {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+/// As few colors as possible, two for the ends of each edge.
+priv fn fewest_colors(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let edges = i.pairs(m, n)
+    let k = o.size(n)
+    if k != e.size() || o.is_bad {
+        return false
+    }
+    let colors: Vec<u64> = []
+    for _ in 0..n {
+        colors.push(o.pick(k))
+    }
+    for (a, b) in edges {
+        if colors[a] == colors[b] {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+/// Another of the letters A, B and C in every cell, and never the same in two neighbors.
+priv fn three_letters(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let old = i.list(n)
+    let new = o.list(n)
+    if !o.is_done() {
+        return false
+    }
+    for r in 0..n {
+        if new[r].len() != m || !only_letters(new[r], 65u8, 67u8) {
+            return false
+        }
+        for c in 0..m {
+            let b = new[r].byte(c)
+            if b == old[r].byte(c) || (c > 0 && new[r].byte(c - 1) == b) || (r > 0 && new[r - 1].byte(c) == b) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Two one-way paths that share out all the nodes.
+priv fn two_paths(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let m = i.size()
+    let near = onward(n, i.pairs(m, n))
+    if o.word() != "YES" {
+        return false
+    }
+    let seen = flags(n)
+    let count: u64 = 0
+    for _ in 0..2u64 {
+        let k = o.size(n)
+        let last: Option<u64> = .None
+        for _ in 0..k {
+            let v = o.pick(n)
+            if o.is_bad || seen[v] {
+                return false
+            }
+            if last is .Some(u) {
+                if !near[u].contains(v) {
+                    return false
+                }
+            }
+            seen[v] = true
+            count += 1
+            last = .Some(v)
+        }
+    }
+    o.is_done() && count == n
+}
+
+/// A permutation that differs from both given ones everywhere.
+priv fn third_permutation(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let a = i.picks(n, n)
+    let b = i.picks(n, n)
+    let c = o.picks(n, n)
+    for k in 0..n {
+        if c[k] == a[k] || c[k] == b[k] {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+priv fn prime_sums(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let a = o.picks(n, n)
+    let b = o.picks(n, n)
+    for k in 0..n {
+        let sum = a[k] + b[k] + 2
+        let d: u64 = 2
+        while d * d <= sum {
+            if sum % d == 0 {
+                return false
+            }
+            d += 1
+        }
+    }
+    o.is_done()
+}
+
+/// Each of 1..n in n squares, and different sums in all rows and columns.
+priv fn different_sums(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let count = zeros(n)
+    let sums = zeros(n * 2)
+    for r in 0..n {
+        for c in 0..n {
+            let v = o.pick(n)
+            count[v] += 1
+            sums[r] += v.to_i64() + 1
+            sums[n + c] += v.to_i64() + 1
+        }
+    }
+    let seen = Set.new<i64>()
+    for s in sums {
+        if !seen.insert(s) {
+            return false
+        }
+    }
+    for x in count {
+        if x != n.to_i64() {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+/// Two parts of the set, neither of them empty, with the same sum.
+priv fn equal_subsets(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let xs = i.ints(n)
+    let sums: Vec<i64> = [0, 0]
+    for part in 0..2u64 {
+        let k = o.size(n)
+        if k == 0 {
+            return false
+        }
+        for _ in 0..k {
+            let x = o.int()
+            if !take(mut xs, x) {
+                return false
+            }
+            sums[part] += x
+        }
+    }
+    o.is_done() && sums[0] == sums[1]
+}
+
+/// A node around which no part of the tree has more than half of all nodes.
+priv fn centroid(mut i: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let edges = i.pairs(n - 1, n)
+    let middle = o.pick(n)
+    if !o.is_done() {
+        return false
+    }
+    let parts = groups(n)
+    for (a, b) in edges {
+        if a != middle && b != middle {
+            let _ = parts.join(a, b)
+        }
+    }
+    let sizes = zeros(n)
+    for v in 0..n {
+        if v != middle {
+            sizes[parts.head(v)] += 1
+        }
+    }
+    for s in sizes {
+        if s > (n / 2).to_i64() {
+            return false
+        }
+    }
+    true
+}
+
+/// Four numbers for each given one, whose squares add up to it.
+priv fn four_squares(mut i: Reader, mut o: Reader) -> bool {
+    let tests = i.size()
+    for _ in 0..tests {
+        let rest = i.int()
+        for _ in 0..4u64 {
+            let x = o.int()
+            if x < 0 || x > 100000 {
+                return false
+            }
+            rest -= x * x
+        }
+        if rest != 0 {
+            return false
+        }
+    }
+    o.is_done()
+}
+
+/// The lengths of two beginnings whose numbers have the highest average, or one within a millionth of it.
+priv fn best_average(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let a = i.ints(n)
+    let b = i.ints(n)
+    let p = e.pick(n)
+    let q = e.pick(n)
+    let best = average_of(a, b, p, q)
+    let p2 = o.pick(n)
+    let q2 = o.pick(n)
+    let got = average_of(a, b, p2, q2)
+    // The numbers are 1 or more, and so is an average of them.
+    o.is_done() && best - got <= best * 0.000001
+}
+
+/// The average of the first `p` + 1 numbers of `a` and the first `q` + 1 of `b`.
+priv fn average_of(a: Vec<i64>, b: Vec<i64>, p: u64, q: u64) -> f64 {
+    let sum: i64 = 0
+    for k in 0..p + 1 {
+        sum += a[k]
+    }
+    for k in 0..q + 1 {
+        sum += b[k]
+    }
+    sum.to_f64() / (p + q + 2).to_f64()
+}
+
+/// The most coins, and squares that have them, with the wanted number of squares in each row and column.
+priv fn richest_squares(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let n = i.size()
+    let rows = i.ints(n)
+    let cols = i.ints(n)
+    let left = o.int()
+    if left != e.int() {
+        return false
+    }
+    for r in 0..n {
+        let row = o.word()
+        if row.len() != n {
+            return false
+        }
+        for c in 0..n {
+            let coins = i.int()
+            if row.byte(c) == 88u8 {
+                rows[r] -= 1
+                cols[c] -= 1
+                left -= coins
+            } else if row.byte(c) != 46u8 {
+                return false
+            }
+        }
+    }
+    o.is_done() && left == 0 && rows == zeros(n) && cols == zeros(n)
+}
+
+/// Moves that leave the wanted water in container A. The least water moved is given, the number of moves is free.
+priv fn water_moves(mut i: Reader, mut e: Reader, mut o: Reader) -> bool {
+    let room = i.ints(2)
+    let want = i.int()
+    let _ = e.int()
+    let least = e.int()
+    let left = o.int()
+    if o.int() != least {
+        return false
+    }
+    let has: Vec<i64> = [0, 0]
+    let moved: i64 = 0
+    while left > 0 && !o.is_bad {
+        let what = o.word()
+        let from = container(o.word())
+        if from > 1 {
+            return false
+        }
+        let water = match what {
+            "FILL" => room[from] - has[from],
+            "EMPTY" => has[from],
+            "MOVE" => {
+                let to = container(o.word())
+                if to > 1 || to == from {
+                    return false
+                }
+                let space = room[to] - has[to]
+                let poured = if has[from] < space { has[from] } else { space }
+                has[to] += poured
+                poured
+            }
+            _ => 0,
+        }
+        if water < 1 {
+            return false
+        }
+        if what == "FILL" { has[from] += water } else { has[from] -= water }
+        moved += water
+        left -= 1
+    }
+    o.is_done() && left == 0 && moved == least && has[0] == want
+}
+
+/// 0 for container A, 1 for B, 2 for any other word.
+priv fn container(name: str) -> u64 {
+    match name {
+        "A" => 0,
+        "B" => 1,
+        _ => 2,
+    }
+}
+
+/// Whether `actual` is right by the rules of a CSES problem, or nothing if `checker` is not one of these.
+fn check_cses(checker: Checker, input: str, expected: str, actual: str) -> Option<bool> {
+    let i = reader(input)
+    let e = reader(expected)
+    let o = reader(actual)
+    // "NO" and "IMPOSSIBLE" end an answer only where they stand alone, as other words can come after them.
+    let hopeless = e.words.len() == 1 && (e.words[0] == "NO" || e.words[0] == "IMPOSSIBLE" || e.words[0] == "-1")
+    let right = match checker {
+        .CsesTreeEdges => same_rows(e, o, 2, false, true),
+        .CsesRoads => same_rows(e, o, 2, true, true),
+        .CsesCities => same_rows(e, o, 1, true, false),
+        .CsesPoints => same_rows(e, o, 2, true, false),
+        .CsesMissingDna => missing_dna(mut i, mut e, mut o),
+        .CsesLongestPalindrome => longest_palindrome(mut i, mut e, mut o),
+        .CsesRepeatedPart => if hopeless { e.words == o.words } else { repeated_part(mut i, mut e, mut o) },
+        .CsesMonsterEscape => if hopeless { e.words == o.words } else { monster_escape(mut i, mut o) },
+        .CsesNegativeCycle => if hopeless { e.words == o.words } else { negative_cycle(mut i, mut o) },
+        .CsesLongestRoute => if hopeless { e.words == o.words } else { longest_route(mut i, mut e, mut o) },
+        .CsesCutOff => cut_off(mut i, mut e, mut o),
+        .CsesKingdoms => kingdoms(mut i, mut e, mut o),
+        .CsesPizza => if hopeless { e.words == o.words } else { pizza(mut i, o) },
+        .CsesNewFlights => new_flights(mut i, mut e, mut o),
+        .CsesKnightsTour => knights_tour(mut i, mut o),
+        .CsesMailRound => if hopeless { e.words == o.words } else { every_edge_once(mut i, mut o, false, false) },
+        .CsesTeleporters => if hopeless { e.words == o.words } else { every_edge_once(mut i, mut o, true, true) },
+        .CsesEveryBitString => every_bit_string(mut i, mut o),
+        .CsesClosedStreets => closed_streets(mut i, mut e, mut o),
+        .CsesDancePairs => dance_pairs(mut i, mut e, mut o),
+        .CsesChessGames => if hopeless { e.words == o.words } else { chess_games(mut i, mut o) },
+        .CsesSwapRounds => swap_rounds(mut i, mut e, mut o),
+        .CsesSpareLinks => spare_links(mut i, mut e, mut o),
+        .CsesCoinLines => coin_lines(mut i, mut e, mut o),
+        .CsesDailyRoutes => daily_routes(mut i, mut e, mut o, false),
+        .CsesPaidRoutes => if hopeless { e.words == o.words } else { daily_routes(mut i, mut e, mut o, true) },
+        .CsesOffices => offices(mut i, mut e, mut o),
+        .CsesNoWayRound => no_way_round(mut i, mut o),
+        .CsesStronglyDirected => if hopeless { e.words == o.words } else { strongly_directed(mut i, mut o) },
+        .CsesEvenlyDirected => if hopeless { e.words == o.words } else { evenly_directed(mut i, mut o) },
+        .CsesTurnedStretches => turned_stretches(mut i, mut o),
+        .CsesCheapestTasks => cheapest_tasks(mut i, mut e, mut o),
+        .CsesGivenInversions => given_inversions(mut i, mut o),
+        .CsesTamePermutations => tame_permutations(mut i, mut e, mut o),
+        .CsesTwoStacks => if hopeless { e.words == o.words } else { two_stacks(mut i, mut o) },
+        .CsesPairSums => pair_sums(mut i, mut o),
+        .CsesFullGridWalks => full_grid_walks(mut i, mut e, mut o),
+        .CsesCornerPieces => corner_pieces(mut i, mut e, mut o),
+        .CsesLetterPairs => if hopeless { e.words == o.words } else { letter_pairs(mut i, mut o) },
+        .CsesCountedSubsequences => counted_subsequences(mut i, mut e, mut o),
+        .CsesCrossedSquares => if hopeless { e.words == o.words } else { crossed_squares(mut i, mut o) },
+        .CsesSolvedEquations => if hopeless { e.words == o.words } else { solved_equations(mut i, mut o) },
+        .CsesDifferences => if hopeless { e.words == o.words } else { differences(mut i, mut o) },
+        .CsesStringOfSuffixes => if hopeless { e.words == o.words } else { string_of_suffixes(mut i, mut o) },
+        .CsesStretchSums => if hopeless { e.words == o.words } else { stretch_sums(mut i, mut o) },
+        .CsesFewestColors => fewest_colors(mut i, mut e, mut o),
+        .CsesThreeLetters => if hopeless { e.words == o.words } else { three_letters(mut i, mut o) },
+        .CsesTwoPaths => if hopeless { e.words == o.words } else { two_paths(mut i, mut o) },
+        .CsesThirdPermutation => if hopeless { e.words == o.words } else { third_permutation(mut i, mut o) },
+        .CsesPrimeSums => if hopeless { e.words == o.words } else { prime_sums(mut i, mut o) },
+        .CsesDifferentSums => if hopeless { e.words == o.words } else { different_sums(mut i, mut o) },
+        .CsesEqualSubsets => if hopeless { e.words == o.words } else { equal_subsets(mut i, mut o) },
+        .CsesCentroid => centroid(mut i, mut o),
+        .CsesFourSquares => four_squares(mut i, mut o),
+        .CsesBestAverage => best_average(mut i, mut e, mut o),
+        .CsesRichestSquares => if hopeless { e.words == o.words } else { richest_squares(mut i, mut e, mut o) },
+        .CsesWaterMoves => if hopeless { e.words == o.words } else { water_moves(mut i, mut e, mut o) },
+        _ => return .None,
+    }
+    .Some(right)
+}

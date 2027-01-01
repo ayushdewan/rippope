@@ -76,6 +76,60 @@ test "a large test has its own limit and says that the program is right but too 
     assert r.cases[2].stderr == "Right so far, but too slow: stopped after 2.5 s with 200,000 numbers."
 }
 
+/// What comes of a run whose large test took `ms`, in a language whose reference solution takes 200 ms, or 1200 ms in Python.
+priv fn timed(l: lang.Language, ms: u64, out: str = "9 8 7") -> judge.Report {
+    let req = with_large()
+    req.lang = l
+    req.cases[2].large = .Some(judge.Large {
+        file: "a.zst", sha256: "", bytes: 0, limit_ms: 1000, size: "200,000 numbers", par: judge.Par { cpp: 200, python: 1200 },
+    })
+    let g = judge.Grader.new(req)
+    let _ = g.built(true, "", 5)
+    let _ = g.tested(run("3 10 5"))
+    let _ = g.tested(run("1"))
+    let last = run(out)
+    last.elapsed_ms = ms
+    let _ = g.tested(last)
+    report(g.finish())
+}
+
+test "a pass has a score, held against the same language, and a failure has none" {
+    // As fast as the reference, give or take a little.
+    assert timed(.Cpp, 90).score == .Some(100) && timed(.Cpp, 250).score == .Some(100)
+    // Twice that is half of the way to the limit, which is four times as much.
+    assert timed(.Cpp, 500).score == .Some(75) && timed(.Cpp, 999).score == .Some(50)
+    // The same time is a slow C++ program, but a fast one in Python.
+    assert timed(.Python, 999).score == .Some(100)
+    let middle = timed(.Cpp, 300).score ?? 0
+    assert middle > 75 && middle < 100
+    // Rust has no reference here, and a run without a large test measures nothing.
+    assert timed(.Rust, 90).overall == .Accepted && timed(.Rust, 90).score.is_none()
+    assert graded([run("3 10 5"), run("1")]).score.is_none()
+    // All or nothing: fast and wrong is still wrong.
+    let wrong = timed(.Cpp, 90, "9 8 6")
+    assert wrong.overall == .WrongAnswer && wrong.score.is_none()
+}
+
+test "a language whose reference solution needs longer gets more time for a large test" {
+    let big = judge.Large { file: "", sha256: "", bytes: 0, limit_ms: 1000, size: "", par: judge.Par { cpp: 200, python: 1200, rust: 410 } }
+    assert big.limit_for(.Cpp) == 1000 && big.limit_for(.Blood) == 1000
+    assert big.limit_for(.Python) == 3000 && big.limit_for(.Rust) == 1500
+}
+
+test "a large test takes any right answer where there are several" {
+    let req = with_large()
+    req.checker = judge.Checker.named("cses_cities") ?? .Exact
+    req.cases[2].expected = "2\n1\n2"
+    for (out, right) in [("2\n2\n1", true), ("2\n1\n2", true), ("2\n1\n3", false)] {
+        let g = judge.Grader.new(req.clone())
+        let _ = g.built(true, "", 5)
+        let _ = g.tested(run("3 10 5"))
+        let _ = g.tested(run("1"))
+        let _ = g.tested(run(out))
+        assert (report(g.finish()).overall == .Accepted) == right
+    }
+}
+
 test "a large test is spared once another has failed, and then has no result" {
     let g = judge.Grader.new(with_large())
     let _ = g.built(true, "", 5)

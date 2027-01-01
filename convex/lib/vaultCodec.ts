@@ -6,6 +6,8 @@ export interface ParsedProgress {
   readonly version: number;
   readonly solved: string[];
   readonly bestMs: Map<string, number>;
+  /** Best scores, from 50 to 100. Files from before there were scores have none. */
+  readonly bestScore: Map<string, number>;
   readonly totalKeystrokes: number;
   readonly bestWpm: number;
   readonly bestStreak: number;
@@ -16,6 +18,40 @@ export interface ParsedProgress {
 export type ProgressParseResult =
   | { readonly ok: true; readonly data: ParsedProgress }
   | { readonly ok: false; readonly reason: "malformed" | "version_too_new"; readonly version?: number };
+
+type Better = (a: number, b: number) => number;
+
+/** Numbers by problem, as in "cses/1068:12,cses/1083:7". */
+function readNumbers(raw: string | undefined, better: Better): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const pair of (raw ?? "").split(",")) {
+    const p = pair.trim();
+    const colon = p.lastIndexOf(":");
+    if (colon <= 0) continue;
+    const id = p.slice(0, colon).trim();
+    const n = Number.parseInt(p.slice(colon + 1).trim(), 10);
+    if (!id || !Number.isFinite(n) || n < 0) continue;
+    const prev = out.get(id);
+    out.set(id, prev === undefined ? n : better(prev, n));
+  }
+  return out;
+}
+
+function writeNumbers(all: Map<string, number>): string {
+  return Array.from(all.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([id, n]) => `${id}:${n}`)
+    .join(",");
+}
+
+function mergeNumbers(a: Map<string, number>, b: Map<string, number>, better: Better): Map<string, number> {
+  const out = new Map(a);
+  for (const [id, n] of b) {
+    const prev = out.get(id);
+    out.set(id, prev === undefined ? n : better(prev, n));
+  }
+  return out;
+}
 
 export function decodeProgress(raw: string): ProgressParseResult {
   const fields = new Map<string, string>();
@@ -68,20 +104,8 @@ export function decodeProgress(raw: string): ProgressParseResult {
     }
   }
 
-  const bestMs = new Map<string, number>();
-  const bestRaw = fields.get("best_ms") ?? "";
-  for (const pair of bestRaw.split(",")) {
-    const p = pair.trim();
-    if (!p) continue;
-    const colon = p.lastIndexOf(":");
-    if (colon <= 0) continue;
-    const id = p.slice(0, colon).trim();
-    const ms = Number.parseInt(p.slice(colon + 1).trim(), 10);
-    if (id && Number.isFinite(ms) && ms >= 0) {
-      const prev = bestMs.get(id);
-      if (prev === undefined || ms < prev) bestMs.set(id, ms);
-    }
-  }
+  const bestMs = readNumbers(fields.get("best_ms"), Math.min);
+  const bestScore = readNumbers(fields.get("best_score"), Math.max);
 
   const parseUint = (k: string): number => {
     const n = Number.parseInt(fields.get(k) ?? "0", 10);
@@ -94,6 +118,7 @@ export function decodeProgress(raw: string): ProgressParseResult {
       version,
       solved,
       bestMs,
+      bestScore,
       totalKeystrokes: parseUint("total_keystrokes"),
       bestWpm: parseUint("best_wpm"),
       bestStreak: parseUint("best_streak"),
@@ -110,10 +135,8 @@ export function encodeProgress(data: ParsedProgress): string {
   outFields.set("best_wpm", String(data.bestWpm));
   outFields.set("best_streak", String(data.bestStreak));
   outFields.set("solved", data.solved.join(","));
-  const bestPairs = Array.from(data.bestMs.entries())
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([id, ms]) => `${id}:${ms}`);
-  outFields.set("best_ms", bestPairs.join(","));
+  outFields.set("best_ms", writeNumbers(data.bestMs));
+  if (data.bestScore.size > 0) outFields.set("best_score", writeNumbers(data.bestScore));
 
   const seen = new Set<string>();
   const lines: string[] = [];
@@ -130,6 +153,7 @@ export function encodeProgress(data: ParsedProgress): string {
     "best_streak",
     "solved",
     "best_ms",
+    "best_score",
   ];
   for (const key of [...preferredOrder, ...data.fieldOrder, ...outFields.keys()]) {
     if (seen.has(key)) continue;
@@ -172,13 +196,8 @@ export function mergeProgressSave(
     }
   }
 
-  const bestMs = new Map(base.data.bestMs);
-  for (const [id, ms] of inc.data.bestMs) {
-    const prev = bestMs.get(id);
-    if (prev === undefined || ms < prev) {
-      bestMs.set(id, ms);
-    }
-  }
+  const bestMs = mergeNumbers(base.data.bestMs, inc.data.bestMs, Math.min);
+  const bestScore = mergeNumbers(base.data.bestScore, inc.data.bestScore, Math.max);
 
   const fields = new Map(base.data.fields);
   const fieldOrder = [...base.data.fieldOrder];
@@ -203,6 +222,7 @@ export function mergeProgressSave(
       version: Math.max(base.data.version, inc.data.version, SAVE_VERSION),
       solved,
       bestMs,
+      bestScore,
       totalKeystrokes,
       bestWpm: Math.max(base.data.bestWpm, inc.data.bestWpm),
       bestStreak: Math.max(base.data.bestStreak, inc.data.bestStreak),

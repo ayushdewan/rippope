@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds pkg/content/packs_data.blood and trials_data.blood, the problems the game has, from the folders in tools/packs.
+"""Builds pkg/content/packs_data.blood, trials_data.blood and cses_trials_data.blood, the problems the game has, from the folders in tools/packs.
 
 usage: tools/build_pack.py                         build from what is here
        tools/build_pack.py --assemble-cf           merge tools/packs/codeforces/curated/curated_*.json, then build
@@ -19,8 +19,9 @@ A pack is a folder with:
   ratings.tsv   estimated ratings, where the site has none (codejam and hacker_cup, used by --assemble-gcj and --assemble-hc)
                 and tags with them (cses, by way of tools/reorganize_redhook.py)
   official.tsv  the site's own ratings and tags (codeforces, used by --assemble-cf)
-  statements.json  the full statements (codeforces, from tools/fetch_statements.py, used by --assemble-cf)
-  checkers.tsv  which checker judges a problem (codeforces and codejam, used when they are assembled)
+  statements.json  the full statements (codeforces, from tools/fetch_statements.py, used by --assemble-cf; cses, written for this game
+                from the official ones, with the official examples as samples)
+  checkers.tsv  which checker judges a problem (cses; codeforces and codejam, used when they are assembled)
   problems.json every problem of the site with its statement, limits and samples (codejam and hacker_cup, used by the
                 assemblers)
   tags.tsv      tags and a brief for each problem (codejam, used by --assemble-gcj; hacker_cup, used by --assemble-hc)
@@ -46,8 +47,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKS = ROOT / "tools" / "packs"
 OUT = ROOT / "pkg" / "content" / "packs_data.blood"
 TRIALS_OUT = ROOT / "pkg" / "content" / "trials_data.blood"
+CSES_TRIALS_OUT = ROOT / "pkg" / "content" / "cses_trials_data.blood"
+# Blood 0.0.19 refuses a source file from a little under 8 MiB on, with "inconsistent access input" and no word about its size.
+MOST_SOURCE = 8_000_000
 
 PACK_ORDER = ["redhook", "cses", "codeforces", "codejam", "hacker_cup"]
+# The packs, by the id in their pack.json, that get a second file for the page. They are the last ones, so the order stays.
+CONTEST_PACKS = ("gcj", "hc")
 ROOMS_PER_FLOOR = 8
 FLOORS_PER_BUILDING = 3
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
@@ -587,6 +593,10 @@ def build(folder, examples):
     trials = {str(k): v for k, v in module.answers().items()} if module else {}
     checkers = {str(k): v for k, v in module.CHECKERS.items()} if module else {}
     bad = module.check(examples) if module and examples else 0
+    # The full statements, if the pack has them and nothing else has put them in written.json.
+    whole = json.loads((folder / "statements.json").read_text()) if folder.name == "cses" else {}
+    if whole:
+        checkers |= {pid: row[0] for pid, row in table(folder / "checkers.tsv").items()}
 
     rows = []
     for line in (folder / "index.tsv").read_text().splitlines():
@@ -624,6 +634,13 @@ def build(folder, examples):
         elif pid in trials:
             given, wanted, tests = trials[pid]
             problem |= {"input": given.replace("10^9", "10⁹"), "output": wanted.replace("10^9", "10⁹"), "samples": 1, "tests": tests}
+        if pid in whole:
+            # The official examples are the samples, and all tests made for this game are hidden.
+            text = whole[pid]
+            shown = {given.strip() for given, _ in text["samples"]}
+            made = [t[:2] for t in problem.get("tests", []) if t[0].strip() not in shown]
+            problem |= {k: text[k] for k in ("story", "input", "output", "limits", "notes")}
+            problem |= {"samples": len(text["samples"]), "tests": text["samples"] + made}
         if pid in strata_meta:
             meta = strata_meta[pid]
             if meta.get("stratum"):
@@ -637,6 +654,8 @@ def build(folder, examples):
     tests = sum(len(p.get("tests", [])) for p in problems)
     print(f"{pack['id']}: {len(problems)} problems, {sum('tests' in p for p in problems)} with {tests} tests, {bad} mismatches")
     out = {**{k: pack[k] for k in ("id", "name", "site", "address")}, "chapters": chapters, "problems": problems}
+    if pack.get("credit"):
+        out["credit"] = pack["credit"]
     if merge_cses_into_redhook:
         out["target_chapter"] = 0
     elif pack.get("target_chapter") is not None:
@@ -651,12 +670,23 @@ def ordered_pack_folders():
     return folders
 
 
+def stop_if_too_big(path):
+    if (size := path.stat().st_size) > MOST_SOURCE:
+        sys.exit(f"{path} has {size} bytes, more than the {MOST_SOURCE} that Blood is sure to read: split it, as the tests of CSES are from the others.")
+
+
+def of_cses(of, yes):
+    """The entries of `of`, by problem, that are from CSES, or the others."""
+    return {k: v for k, v in of.items() if k.startswith("cses/") == yes}
+
+
 def write_const(path, name, says, data, namespace="content", tool="build_pack.py"):
     """Writes `data` as JSON into a string constant."""
     # A raw string ends at `"#`, which mazes are full of.
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
     path.write_text(f'/// Generated by tools/{tool}: {says}\nnamespace {namespace}\n\npub const {name}: str = r#"{text}"#\n')
     print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}: {path.stat().st_size // 1024} KB")
+    stop_if_too_big(path)
 
 
 def hidden_trials(packs):
@@ -684,7 +714,8 @@ def build_all(examples):
 def write_packs_data(examples):
     packs, trials, bad = build_all(examples)
     write_const(OUT, "PACKS_DATA", "every pack in tools/packs, as JSON. See `content.PackData`.", packs)
-    write_const(TRIALS_OUT, "TRIALS_DATA", "hidden tests from each pack's tests.json, by problem, as JSON.", trials)
+    write_const(TRIALS_OUT, "TRIALS_DATA", "hidden tests from each pack's tests.json but that of CSES, by problem, as JSON.", of_cses(trials, False))
+    write_const(CSES_TRIALS_OUT, "CSES_TRIALS_DATA", "hidden tests from the tests.json of CSES, by problem, as JSON.", of_cses(trials, True))
     print(f"{sum(map(len, trials.values()))} more hidden tests for {len(trials)} problems")
     stop_if_too_much()
     return bad
@@ -728,17 +759,32 @@ def redact_packs(packs):
     return out
 
 
+def write_web_packs(path, packs):
+    """Writes the packs for the page, and those of CONTEST_PACKS into a file beside it, as all together are more than MOST_SOURCE."""
+    packs = redact_packs(packs)
+    contests = [pack for pack in packs if pack["id"] in CONTEST_PACKS]
+    others = packs[:len(packs) - len(contests)]
+    if others + contests != packs:
+        sys.exit(f"the packs {', '.join(CONTEST_PACKS)} have to be the last in PACK_ORDER")
+    says = "with hidden tests redacted (--redact-hidden)."
+    write_const(path, "PACKS_DATA_WEB", f"web packs but for {' and '.join(CONTEST_PACKS)}, {says}", others, "web")
+    write_const(path.with_name(f"contest_{path.name}"), "CONTEST_PACKS_DATA_WEB", f"the web packs {' and '.join(CONTEST_PACKS)}, {says}", contests, "web")
+
+
 def write_records(path, packs):
-    """Writes what the grader needs of every problem, each in a record of its own. See `content.load_one`."""
-    records = []
+    """Writes what the grader needs of every problem, each in a record of its own, and those of CSES into a file beside it. See `content.load_one`."""
+    records = {}
     for pack in packs:
         for p in pack["problems"]:
             kept = {k: p[k] for k in ("id", "ms", "mb", "checker", "samples", "tests") if p.get(k)}
             text = json.dumps({**kept, "chapter": 0, "title": ""}, ensure_ascii=False, separators=(",", ":")).replace("#", "\\u0023")
-            records.append(f"{pack['id']}/{p['id']} {len(text.encode())}\n{text}")
-    path.write_text("/// Generated by tools/build_pack.py: the tests of every problem, for `content.load_one`.\nnamespace grader\n\n"
-                    f'pub const PROBLEMS_DATA: str = r#"{"".join(records)}"#\n')
-    print(f"records {path}: {len(records)} problems, {path.stat().st_size // 1024} KB")
+            records[f"{pack['id']}/{p['id']}"] = f"{pack['id']}/{p['id']} {len(text.encode())}\n{text}"
+    for to, name, whose, some in ((path, "PROBLEMS_DATA", "every problem but those of CSES", of_cses(records, False)),
+                                  (path.with_name(f"cses_{path.name}"), "CSES_PROBLEMS_DATA", "every problem of CSES", of_cses(records, True))):
+        to.write_text(f"/// Generated by tools/build_pack.py: the tests of {whose}, for `content.load_one`.\nnamespace grader\n\n"
+                      f'pub const {name}: str = r#"{"".join(some.values())}"#\n')
+        print(f"records {to}: {len(some)} problems, {to.stat().st_size // 1024} KB")
+        stop_if_too_big(to)
 
 
 def pack_meta(packs):
@@ -801,7 +847,7 @@ def main():
     whole = with_trials(packs, trials)
     if redact_out is not None:
         redact_out.parent.mkdir(parents=True, exist_ok=True)
-        write_const(redact_out, "PACKS_DATA_WEB", "web packs with hidden tests redacted (--redact-hidden).", redact_packs(whole), "web")
+        write_web_packs(redact_out, whole)
     if meta_out is not None:
         meta_out.parent.mkdir(parents=True, exist_ok=True)
         meta_out.write_text(json.dumps(pack_meta(whole), indent=2) + "\n")

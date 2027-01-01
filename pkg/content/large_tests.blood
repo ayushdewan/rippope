@@ -3,7 +3,7 @@ namespace content
 test "every large test on the list belongs to a problem, comes last there and can stop a slow solution" {
     let plain = load()
     let lib = load()
-    assert lib.add_large(LARGE_DATA) == .Some(20)
+    assert lib.add_large(LARGE_DATA) == .Some(173)
     let found: u64 = 0
     for i in 0..lib.problems.len() {
         let p = lib.problems[i]
@@ -19,12 +19,30 @@ test "every large test on the list belongs to a problem, comes last there and ca
         let last = cases[before.len()]
         let .Some(big) = last.large else { assert false; return }
         found += 1
-        // Whoever compares a large answer does it word by word.
-        assert p.checker == .Exact && last.is_hidden && last.label == "Large #${cases.len()}"
+        assert last.is_hidden && last.label == "Large #${cases.len()}"
         assert big.file == "${p.id}.zst" && big.sha256.len() == 64 && big.bytes > 0 && big.bytes <= 8_000_000
-        assert big.limit_ms >= 1000 && big.limit_ms <= 15_000 && !big.size.is_empty()
+        assert big.limit_ms >= 650 && big.limit_ms <= 15_000 && !big.size.is_empty()
+        // There is something to hold a score against, and good programs in every language have time to spare.
+        for l in lang.ALL {
+            assert big.par.of(l) > 0 && big.limit_for(l) >= big.par.of(l) * 5 / 2
+            // Only Python may take longer. The slow programs that have to fail are in C++.
+            assert l == .Python || big.limit_for(l) == big.limit_ms
+        }
     }
-    assert found == 20
+    assert found == 173
+}
+
+test "a language gets more time for every test only where good programs in it need longer" {
+    let lib = load_json(r#"[{"id":"a","name":"A","site":"","address":"","chapters":[{"title":"","realm":"","hue":0,"foes":[]}],"problems":[{"id":"1","title":"T","chapter":0,"ms":1000,"mb":64,"tests":[["1","1"]],"samples":1}]}]"#)
+    assert lib.problems[0].limit_for(.Python) == 1000 && !lib.problems[0].has_points(.Python)
+    let entry = r#"[{"id":"a/1","file":"a/1.zst","sha256":"","bytes":1,"packed":1,"ms":700,"size":"9 numbers","par":{"cpp":200,"python":1700,"rust":9,"blood":9}}]"#
+    assert lib.add_large(entry) == .Some(1)
+    let p = lib.problems[0]
+    // The large test can have a shorter limit than the others.
+    assert p.limit_for(.Cpp) == 1000 && p.limit_for(.Rust) == 1000 && p.limit_for(.Python) == 4500
+    assert p.has_points(.Cpp) && p.has_points(.Python) && !p.has_points(.Plain)
+    let .Some(big) = p.hidden_cases[0].large else { assert false; return }
+    assert big.limit_for(.Cpp) == 700 && big.limit_for(.Python) == 4500
 }
 
 test "a list of large tests that makes no sense adds nothing" {

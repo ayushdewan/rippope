@@ -40,6 +40,11 @@ fn there_ms(ns: u64, slowness: f64) -> u64 {
     (ns.to_f64() / slowness / 1_000_000.0).to_u64()
 }
 
+/// The slowness that a finished program's time is divided by. Less than `SURELY` may be chance.
+fn surely_slow(slowness: f64) -> f64 {
+    if slowness < SURELY { 1.0 } else { slowness }
+}
+
 /// How long a program may take in all, if it may work for `limit_ns`.
 fn patience_ns(limit_ns: u64) -> u64 {
     std.num.max(limit_ns * PATIENCE, PATIENCE_NS)

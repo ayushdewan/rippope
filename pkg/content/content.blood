@@ -8,6 +8,26 @@ pub struct Pack {
     /// The site's name, as people say it.
     pub site: str,
     priv address: str,
+    /// Who made the problems and on what terms they may be passed on. Nothing where the pack says nothing.
+    pub credit: Option<Credit>,
+}
+
+/// Whose work a pack is.
+@derive(std.Json)
+pub struct Credit {
+    /// The people, by what they did, such as "Main developers" and their names.
+    pub people: Vec<CreditedPeople>,
+    /// The license by its short name, and where its text is.
+    pub license: str,
+    pub license_url: str,
+    /// What was changed. The license asks for that.
+    pub changes: str,
+}
+
+@derive(std.Json)
+pub struct CreditedPeople {
+    pub part: str,
+    pub names: Vec<str>,
 }
 
 /// A run of problems that belong together, and how the dungeon presents it.
@@ -44,6 +64,8 @@ pub struct Problem {
     pub input_desc: str,
     pub output_desc: str,
     pub constraints: Vec<Limit>,
+    /// Why the samples have the answers they have.
+    pub sample_notes: Vec<str>,
     pub checker: judge.Checker,
     pub samples: Vec<judge.TestCaseInput>,
     pub hidden_cases: Vec<judge.TestCaseInput>,
@@ -73,6 +95,7 @@ struct PackData {
     address: str,
     chapters: Vec<ChapterData>,
     problems: Vec<ProblemData>,
+    credit: Option<Credit> = .None,
     /// When set, problems in this pack join existing global chapter `target_chapter + d.chapter`.
     target_chapter: Option<u64> = .None,
 }
@@ -102,6 +125,7 @@ struct ProblemData {
     output: str = "",
     /// Pairs of a rule and a note.
     limits: Vec<Vec<str>> = [],
+    notes: Vec<str> = [],
     /// A name that `judge.Checker` knows, or nothing.
     checker: str = "",
     /// How many of the tests are shown.
@@ -117,18 +141,28 @@ struct ProblemData {
 /// Reads every pack that comes with the app.
 pub fn load() -> Library {
     // The data is part of the program, and a test reads it all.
-    load_json(PACKS_DATA, TRIALS_DATA)
+    load_json(PACKS_DATA, [TRIALS_DATA, CSES_TRIALS_DATA])
 }
 
-/// Reads packs from a caller-supplied JSON string (such as redacted web packs), and `trials` as `read` does.
-pub fn load_json(json: str, trials: str = "{}") -> Library {
-    read(json, trials) ?? Library { packs: [], chapters: [], problems: [] }
+/// Reads packs from a caller-supplied JSON string (such as redacted web packs), and `trials` and `more_packs` as `read` does.
+pub fn load_json(json: str, trials: Vec<str> = [], more_packs: Vec<str> = []) -> Library {
+    read(json, trials, more_packs) ?? Library { packs: [], chapters: [], problems: [] }
 }
 
-/// Reads packs from JSON, and `trials`, which holds more hidden tests by problem. Nothing if any of it makes no sense.
-fn read(json: str, trials: str = "{}") -> Option<Library> {
+/// Reads packs from JSON, and `trials`, each of which holds more hidden tests by problem. The packs in `more_packs` come after the others,
+/// as one source file cannot hold them all for the page. Nothing if any of it makes no sense.
+fn read(json: str, trials: Vec<str> = [], more_packs: Vec<str> = []) -> Option<Library> {
     let packs: Vec<PackData> = try { std.json.decode<Vec<PackData>>(json)? } catch { _ => return .None }
-    let more: Map<str, Vec<Vec<str>>> = try { std.json.decode<Map<str, Vec<Vec<str>>>>(trials)? } catch { _ => return .None }
+    for text in more_packs {
+        let others: Vec<PackData> = try { std.json.decode<Vec<PackData>>(text)? } catch { _ => return .None }
+        for p in others {
+            packs.push(p.clone())
+        }
+    }
+    let more: Vec<Map<str, Vec<Vec<str>>>> = []
+    for text in trials {
+        more.push(try { std.json.decode<Map<str, Vec<Vec<str>>>>(text)? } catch { _ => return .None })
+    }
     let lib = Library { packs: [], chapters: [], problems: [] }
     for p in packs {
         let first = lib.chapters.len()
@@ -156,7 +190,7 @@ fn read(json: str, trials: str = "{}") -> Option<Library> {
             let problem = Problem {
                 id: "${p.id}/${d.id}", number: d.id.clone(), pack: lib.packs.len(), chapter: global_chapter, title: d.title.clone(),
                 time_limit_ms: d.ms, memory_limit_mb: d.mb, summary: d.brief.clone(), statement_paras: d.story.clone(),
-                input_desc: d.input.clone(), output_desc: d.output.clone(), constraints: [], checker,
+                input_desc: d.input.clone(), output_desc: d.output.clone(), constraints: [], sample_notes: d.notes.clone(), checker,
                 samples: [], hidden_cases: [], starters: d.starters.entries(),
                 rating: d.rating, tags: d.tags.clone(), stratum: d.stratum.clone(),
             }
@@ -169,17 +203,42 @@ fn read(json: str, trials: str = "{}") -> Option<Library> {
                 let case = judge.TestCaseInput { label: move label, input: d.tests[i][0].clone(), expected: d.tests[i][1].clone(), is_hidden }
                 if is_hidden { problem.hidden_cases.push(move case) } else { problem.samples.push(move case) }
             }
-            if more.remove(problem.id) is .Some(tests) {
-                for t in tests {
-                    let label = "Hidden #${problem.samples.len() + problem.hidden_cases.len() + 1}"
-                    problem.hidden_cases.push(judge.TestCaseInput { label: move label, input: t[0].clone(), expected: t[1].clone(), is_hidden: true })
+            for k in 0..more.len() {
+                if more[k].remove(problem.id) is .Some(tests) {
+                    for t in tests {
+                        let label = "Hidden #${problem.samples.len() + problem.hidden_cases.len() + 1}"
+                        problem.hidden_cases.push(judge.TestCaseInput { label: move label, input: t[0].clone(), expected: t[1].clone(), is_hidden: true })
+                    }
                 }
             }
             lib.problems.push(move problem)
         }
-        lib.packs.push(Pack { id: p.id.clone(), name: p.name.clone(), site: p.site.clone(), address: p.address.clone() })
+        lib.packs.push(Pack { id: p.id.clone(), name: p.name.clone(), site: p.site.clone(), address: p.address.clone(), credit: p.credit.clone() })
     }
     .Some(move lib)
+}
+
+/// The time limit of this problem in a language: the official one, unless good programs in that language need longer for the large
+/// test. Then every test gets that much, as their small tests can take long too.
+pub fn Problem.limit_for(p: Problem, l: lang.Language) -> u64 {
+    let n = p.hidden_cases.len()
+    if n > 0 {
+        if p.hidden_cases[n - 1].large is .Some(big) {
+            return std.num.max(p.time_limit_ms, big.limit_for(l))
+        }
+    }
+    p.time_limit_ms
+}
+
+/// Whether a program in this language can get points for its speed, which takes a large test and a good solution to hold it against.
+pub fn Problem.has_points(p: Problem, l: lang.Language) -> bool {
+    let n = p.hidden_cases.len()
+    if n > 0 {
+        if p.hidden_cases[n - 1].large is .Some(big) {
+            return big.par.of(l) > 0
+        }
+    }
+    false
 }
 
 pub fn Problem.has_trials(p: Problem) -> bool {

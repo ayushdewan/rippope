@@ -113,7 +113,7 @@ priv fn start(w: f32, h: f32, now_ns: u64) -> Session needs { Hosts } {
     Page.shaders(std.bytes.of_str(render.SCENE), std.bytes.of_str(render.ROCK), std.bytes.of_str(render.BLUR), std.bytes.of_str(render.FINISH))
     let sh = ui.Window.open(w, h, "rippope", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 0.0, min_h_pt: 0.0 })
     let char_w = sh.measure_text("MMMMMMMMMM", rippope.CODE_FONT_SIZE, ui.FACE_USER, "") / 10.0
-    let app = rippope.AppState.new_with(content.load_json(PACKS_DATA_WEB), ui.FACE_USER, char_w)
+    let app = rippope.AppState.new_with(content.load_json(PACKS_DATA_WEB, [], [CONTEST_PACKS_DATA_WEB]), ui.FACE_USER, char_w)
     app.look.output_face = rippope.FACE_OUTPUT
     app.look.math_faces = rippope.MathFaces {
         upright: rippope.FACE_MATH, italic: rippope.FACE_MATH_ITALIC, scale: rippope.MATH_SCALE,

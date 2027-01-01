@@ -28,9 +28,10 @@ basements of Red Hook go by topic. Nothing is locked.
 | 656 | Google Code Jam and Kick Start | Hope Brewery |
 | 339 | [Meta Hacker Cup](https://www.facebook.com/codingcompetitions/hacker-cup) | Loving Cup Pottery |
 
-All rooms but 197 of CSES have tests that run with Cmd+Enter. Problems with several correct answers are verified by a checker, and
-both the time and the memory limit are enforced. Most tests are small, so outside the [twenty rooms with a large one](#test-cards) a slow solution
-can pass here and still time out on the problem's own site. For the 197, submit on cses.fi and mark the room cleared once it is accepted.
+All rooms but six have tests that run with Cmd+Enter. Problems with several correct answers are verified by a checker, and
+both the time and the memory limit are enforced. Most tests are small, so outside the [173 rooms with a large one](#test-cards)
+a slow solution can pass here and still time out on the problem's own site. The six are interactive problems of CSES, in which a program
+talks to a judge: submit those on cses.fi and mark the room cleared once it is accepted.
 
 | Key | Action |
 |---|---|
@@ -59,12 +60,22 @@ ones show only their beginning. Cards turn over as their tests finish, so a slow
 test, ten at a time, which lights when its card passes and cracks when it fails. After the fight, click a hidden card to see its details. Preferences has a switch
 that holds the cards still, which also lets the app idle.
 
-Twenty rooms end with a large test, which a program that is right but slow cannot finish in time. It runs last, and only if
-all others pass. Then its card says so, as in "Right so far, but too slow: stopped after 2 s with 200,000 numbers." Only the
-desktop app has these tests; duels are judged without them.
+In 173 rooms, 153 of them from CSES, the last test is a large one, which a program that is right but slow cannot finish in time.
+It runs only if all others pass. If it is too slow, its card says so, as in "Right so far, but too slow: stopped after 2 s with
+200,000 numbers." Only the desktop app has these tests; duels are judged without them.
 
-On the desktop a program's time is the time the processor works for it, so a busy computer does no harm, and a slower computer
-than the one the limits were set on gives up to four times as much. A program that only waits is stopped as well.
+A room is cleared by passing every test but the large one, which decides about the points. Whoever fails it clears the room
+without any, and the card of the large test says how fast a good solution is. Whoever passes it gets a score for speed, from 50 to
+100 points. It compares the program with a good solution **in the same language**: up to a quarter slower than that is 100 points,
+just inside the time limit is 50, and in between every doubling of the time costs the same. The card of the large test says how
+the score came about, and the room keeps the best one. Rooms without a large test have no score, because their tests take a few
+milliseconds and say nothing about speed. Where a good solution in a language needs more than 40% of the time limit, which happens
+with Python, that language gets a longer limit in that room: two and a half times what the good solution takes.
+
+On the desktop a program's time is the time the processor works for it, so a busy computer does little harm, and a slower computer
+than the one the limits were set on gives up to four times as much. The score allows for a slower computer in the same way. A very
+busy one can still cost a program that writes line by line some points, but the best score stays. A program that only waits is
+stopped as well.
 
 ## Debugger
 
@@ -130,7 +141,7 @@ The desktop app keeps everything in `~/.config/rippope` as plain files, named by
 | `drafts/cses/1068.cpp` | The newest code, passing or not |
 | `solutions/cses/1068.cpp` | Code that passed, which the right-hand panel can load back. Marking a room cleared by hand keeps its code too |
 | `cases/cses/1068.json` | Tests you added yourself |
-| `progress.txt` | Cleared rooms, best times and preferences |
+| `progress.txt` | Cleared rooms, best times, best scores and preferences |
 | `backup/` | `progress.txt` as it was at the last launch, and as an older version left it |
 
 Code is saved a moment after you stop typing, when you switch rooms and when you quit. The button above the code
@@ -305,20 +316,24 @@ For headless captures, run `./build/rippope --dev-capture X,Y,W,H --dev-comment 
 ## Problems
 
 Problems come in packs, one folder each in `tools/packs`, and are known by ids such as `cses/1068`.
-`tools/build_pack.py` turns them into `packs_data.blood` and `trials_data.blood` in `pkg/content`; its first lines say what a pack holds. Each problem
+`tools/build_pack.py` turns them into `packs_data.blood`, `trials_data.blood` and `cses_trials_data.blood` in `pkg/content`; its first lines say what a pack holds. Each problem
 names the checker that judges it, if more than one answer is right. The checkers are in `pkg/judge/checkers.blood`,
-`pkg/judge/codeforces.blood` and `pkg/judge/codejam.blood`.
+`pkg/judge/codeforces.blood`, `pkg/judge/codejam.blood` and `pkg/judge/cses.blood`.
 
-Large tests are made by the scripts in `tools/large`, a folder for each. `tools/build_large.py` runs them, has two right
-solutions agree on the answers and packs each test into a file in `resources/large`, with a list of sizes, hashes and limits
-in `pkg/content/large_data.blood`. Files and list are in git, so building the app needs none of this. `tools/prove_large.py`
+Large tests are made by the scripts in `tools/large`, a folder for each. `tools/build_large.py` runs them, has the right
+solutions in C++, Python and Rust agree on the answers and packs each test into a file in `resources/large`, with a list of sizes,
+hashes, limits and the times of those solutions in `pkg/content/large_data.blood`. Those times are what scores are held against, and
+`tools/build_large.py --par` measures them. Blood has the time of the Rust solution where it has none of its own, as the two are
+equally fast. Files and list are in git, so building the app needs none of this. `tools/prove_large.py`
 has the game judge the right and the slow solutions. All test data together may take 100 MB; the build stops if it takes more.
 
 Every problem has a rating on the Codeforces scale and topic tags. Those of Codeforces problems are the official ones, in
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES, Code Jam and Meta Hacker Cup have no
 ratings, so the ones in their `ratings.tsv` are estimates, and the game shows them with a `~`. For Code Jam,
 `tools/rate_codejam.py` makes them from two things: how many solved the whole problem and how strong the field of that round
-was, and what the reader who tagged the problem thought of it. For Meta Hacker Cup, `tools/rate_hackercup.py` has no solve counts, so it goes
+was, and what the reader who tagged the problem thought of it. For CSES, Claude Opus 5.6 rated every problem twice from its
+statement alone, without its name, by placing it among Codeforces problems of known rating, and the mean counts. On 60 Codeforces
+problems rated the same way it was off by 55 on average, though it may have known some of them. For Meta Hacker Cup, `tools/rate_hackercup.py` has no solve counts, so it goes
 mostly by readers: language models that worked out each problem without knowing its round. They were measured on Codeforces
 problems put among the others, and after a correction were 110 points off on average. The round and the problem's place and points in it count for the rest.
 
@@ -345,12 +360,24 @@ their ratings, and `readers.tsv` has what each reader made of each problem. The 
 statements. `tools/build_pack.py --assemble-hc` puts the pack together. The only tests are the samples. Float answers
 use the game's close checkers; other special judges keep their sample answer, as their rule is not implemented here.
 
-`tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
-in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are
-made for this game too, and the answers come from the reference solutions in that file.
+`tools/build_pack.py --fetch cses` gets the public task index of CSES again (IDs, titles, chapters and limits). The statements in
+`tools/packs/cses/statements.json` are the official ones, rewritten for this game by language models so that a room can be solved without
+opening another page: terms are explained, pictures put into words, and the samples, which are the official examples, worked through. The
+hidden tests in `tests.json` are made for this game too. Two programs that solve the problem in different ways agree on
+4,601 of their 4,970 answers; the other tests are too large for the simpler program, and the two were compared on small random inputs instead. Each
+problem has at least three plausible wrong programs that its tests catch. More tests come from `trials.py`, whose reference solutions
+answer them. Then another agent, which had not seen any of this, solved each room from its text alone, with the game as the judge.
 
-The CSES Problem Set is by Antti Laaksonen and contributors, licensed under
-[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+### Problem attribution
+
+The [CSES Problem Set](https://cses.fi/problemset/) is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+[Its authors](https://cses.fi/about) are:
+
+- Main developers: Antti Laaksonen, Roope Salmi and Topi Talvitie
+- Other contributors: Matias Lahti, Henrik Lievonen and Mikko Sysikaski
+
+The changed statements and the tests in `tools/packs/cses` are under the same license, which rules out commercial use
+([notice](tools/packs/cses/LICENSE.md)). Every CSES room names the authors, the license and the changes below its statement.
 
 The Code Jam problems are by Google. Its own [archive of them](https://github.com/google/coding-competitions-archive), which has the
 statements, analyses and test data of every round used here, is licensed under the

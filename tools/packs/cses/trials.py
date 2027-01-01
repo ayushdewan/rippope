@@ -581,7 +581,7 @@ def _(r):
 
 # ---------------------------------------------------------------- Graphs
 UG = "n and m, then m lines with the two ends of each connection."
-@trial(1666, UG, "How many roads to add, then each road.", L((5, 2), (1, 2), (4, 5)), L((1, 0)), L((3, 2), (1, 2), (2, 3)), L((40, 22), *edges(40, 22)))
+@trial(1666, UG, "How many roads to add, then each road.", L((5, 2), (1, 2), (4, 5)), L((2, 1), (1, 2)), L((3, 2), (1, 2), (2, 3)), L((40, 22), *edges(40, 22)))
 def _(r):
     n, m = r.l(2); g = adj(n, r.p(m)); seen = set(); heads = []
     for v in range(1, n + 1):
@@ -598,11 +598,11 @@ def route(g, s, t):
     o = [t]
     while par[o[-1]]: o.append(par[o[-1]])
     return o[::-1]
-@trial(1667, UG, "The number of computers and the route, or IMPOSSIBLE.", L((5, 5), (1, 2), (2, 3), (3, 5), (1, 4), (4, 5)), L((2, 0)), L((40, 60), *edges(40, 60)))
+@trial(1667, UG, "The number of computers and the route, or IMPOSSIBLE.", L((5, 5), (1, 2), (2, 3), (3, 5), (1, 4), (4, 5)), L((3, 1), (1, 2)), L((40, 60), *edges(40, 60)))
 def _(r): n, m = r.l(2); o = route(adj(n, r.p(m)), 1, n); return L(len(o), o) if o else "IMPOSSIBLE"
 
 bip = [(a, b) for a, b in edges(30, 90) if (a + b) % 2]
-@trial(1668, UG, "A team, 1 or 2, for each pupil, or IMPOSSIBLE.", L((4, 3), (1, 2), (2, 3), (1, 4)), L((3, 3), (1, 2), (2, 3), (1, 3)), L((1, 0)), L((30, len(bip)), *bip))
+@trial(1668, UG, "A team, 1 or 2, for each pupil, or IMPOSSIBLE.", L((4, 3), (1, 2), (2, 3), (1, 4)), L((3, 3), (1, 2), (2, 3), (1, 3)), L((2, 1), (1, 2)), L((30, len(bip)), *bip))
 def _(r):
     n, m = r.l(2); es = r.p(m); g = adj(n, es); c = {}
     for v in range(1, n + 1):
@@ -626,7 +626,7 @@ def _(r):
         if o: return L(len(o) + 1, [a] + o)
     return "IMPOSSIBLE"
 
-@trial(1679, DG + " Course a comes before b.", "A valid order, or IMPOSSIBLE.", L((5, 4), (1, 3), (2, 3), (3, 5), (4, 5)), L((2, 2), (1, 2), (2, 1)), L((3, 0)), L((40, 70), *edges(40, 70, 0, True)))
+@trial(1679, DG + " Course a comes before b.", "A valid order, or IMPOSSIBLE.", L((5, 4), (1, 3), (2, 3), (3, 5), (4, 5)), L((2, 2), (1, 2), (2, 1)), L((3, 1), (2, 1)), L((40, 70), *edges(40, 70, 0, True)))
 def _(r):
     n, m = r.l(2); g = adj(n, r.p(m), True); deg = Counter(v for u in g for v in u); q = deque(v for v in range(1, n + 1) if not deg[v]); o = []
     while q:
@@ -678,7 +678,7 @@ def _(r):
             for v, c in g[u]: heapq.heappush(h, (x + c, v))
     return J(o)
 
-@trial(1681, DG + " There are no cycles.", "The number of routes modulo 10^9+7.", L((4, 5), (1, 2), (1, 3), (2, 4), (3, 4), (1, 4)), L((2, 0)), L((30, 200), *edges(30, 200, 0, True)))
+@trial(1681, DG + " There are no cycles.", "The number of routes modulo 10^9+7.", L((4, 5), (1, 2), (1, 3), (2, 4), (3, 4), (1, 4)), L((3, 1), (1, 2)), L((30, 200), *edges(30, 200, 0, True)))
 def _(r):
     n, m = r.l(2); g = adj(n, r.p(m), True)
     @lru_cache(None)
@@ -719,7 +719,7 @@ def dsu(n):
         return x
     def u(a, b): a, b = f(a), f(b); p[a] = b; return a != b
     return f, u
-@trial(1675, "n and m, then m roads with a, b and the repair cost c.", "The lowest total cost, or IMPOSSIBLE.", L((4, 5), (1, 2, 4), (2, 3, 1), (1, 3, 2), (3, 4, 7), (2, 4, 6)), L((3, 1), (1, 2, 5)), L((1, 0)), L((30, 90), *[(*e, R.randint(1, 10**9)) for e in edges(30, 90)]))
+@trial(1675, "n and m, then m roads with a, b and the repair cost c.", "The lowest total cost, or IMPOSSIBLE.", L((4, 5), (1, 2, 4), (2, 3, 1), (1, 3, 2), (3, 4, 7), (2, 4, 6)), L((3, 1), (1, 2, 5)), L((2, 1), (1, 2, 3)), L((30, 90), *[(*e, R.randint(1, 10**9)) for e in edges(30, 90)]))
 def _(r):
     n, m = r.l(2); f, u = dsu(n); used = [c for c, a, b in sorted((c, a, b) for a, b, c in r.p(m, 3)) if u(a, b)]
     return sum(used) if len(used) == n - 1 else "IMPOSSIBLE"
@@ -730,7 +730,7 @@ def _(r):
     for a, b in r.p(m): u(a, b); c = Counter(map(f, range(1, n + 1))); o.append((len(c), max(c.values())))
     return L(*o)
 
-@trial(1686, "n and m, then the coins in each room, then m one-way tunnels.", "The most coins.", L((4, 4), (3, 5, 1, 9), (1, 2), (2, 1), (1, 3), (3, 4)), L((1, 0), (7,)), L((25, 45), A(25, 1, 10**9), *[e[:2] for e in edges(25, 45, 1)]))
+@trial(1686, "n and m, then the coins in each room, then m one-way tunnels.", "The most coins.", L((4, 4), (3, 5, 1, 9), (1, 2), (2, 1), (1, 3), (3, 4)), L((2, 1), (7, 7), (2, 1)), L((25, 45), A(25, 1, 10**9), *[e[:2] for e in edges(25, 45, 1)]))
 def _(r):
     n, m = r.l(2); k = [0] + r.l(n); g = adj(n, r.p(m), True); reach = [set()] + [set(bfs(g, v)) for v in range(1, n + 1)]
     @lru_cache(None)
@@ -975,7 +975,7 @@ def _(r):
         others = others * (k + 1) % (P - 1); c = c * (k + 1) % P
     return J((c, s, p))
 
-@trial(2185, "n and k, then k primes.", "How many of 1..n are divisible.", L((30, 2), (3, 7)), L((1, 1), (2,)), L((10**18, 8), (2, 3, 5, 7, 11, 13, 17, 19)))
+@trial(2185, "n and k, then k primes.", "How many of 1..n are divisible.", L((30, 2), (3, 7)), L((2, 1), (2,)), L((10**18, 8), (2, 3, 5, 7, 11, 13, 17, 19)))
 def _(r): n, k = r.l(2); a = r.l(k); return sum((-1) ** (m + 1) * (n // reduce(lambda x, y: x * y, s)) for m in range(1, k + 1) for s in itertools.combinations(a, m))
 
 @trial(2417, ARR + ".", "The number of coprime pairs.", L(5, (4, 9, 6, 5, 8)), L(1, (1,)), L(90, A(90, 1, 10**6)))

@@ -99,12 +99,13 @@ pub struct Finished {
     pub kind: TrialKind,
     pub source: str,
     pub overall: judge.Verdict,
+    /// Whether every test passed that has to. The large one need not: it only decides about the points.
+    pub cleared: bool,
     pub passed: u64,
     pub total: u64,
     pub max_ms: u64,
+    pub score: Option<u64>,
     pub diagnostics: Vec<lang.Diagnostic>,
-    /// What to say if only the large test was not passed in time, or nothing.
-    pub too_slow: str,
 }
 
 pub fn State.new(rooms: u64) -> State {
@@ -318,7 +319,7 @@ pub fn State.start(mut s: State, room: u64, p: content.Problem, l: lang.Language
     out.say("Compiling & running ${l.label()} against ${total} ${what}${if total == 1 { "test" } else { "tests" }}…")
     out.play(.JudgeStart, 0.65, 1.0)
     out.ask(.Judge { req: judge.Request {
-        run: s.run, problem_idx: room, problem_id: p.id.clone(), is_official: kind == .Official, lang: l, source: source.clone(), time_limit_ms: p.time_limit_ms, memory_limit_mb: p.memory_limit_mb,
+        run: s.run, problem_idx: room, problem_id: p.id.clone(), is_official: kind == .Official, lang: l, source: source.clone(), time_limit_ms: p.limit_for(l), memory_limit_mb: p.memory_limit_mb,
         checker: p.checker, cases: move cases,
     } })
 }
@@ -417,16 +418,17 @@ pub fn State.follow(mut s: State, run: u64, move e: judge.Event, now_ns: u64) ->
         },
         .Done { report } => {
             let ran = report.cases.len()
-            let too_slow = if b.ends_large && ran == report.total && report.cases[ran - 1].verdict == .TimeLimitExceeded { report.cases[ran - 1].stderr.clone() } else { "" }
+            // A large test only runs once all others have passed, so if it has a result, it alone can have failed.
+            let cleared = report.overall == .Accepted || (b.ends_large && ran > 0 && ran == report.total && report.passed + 1 == ran && report.cases[ran - 1].verdict != .Accepted)
             let done = Finished {
-                room, lang: b.lang, kind: b.kind, source: b.source.clone(), overall: report.overall, passed: report.passed, total: report.total,
-                max_ms: report.max_runtime_ms, diagnostics: report.diagnostics.clone(), too_slow: move too_slow,
+                room, lang: b.lang, kind: b.kind, source: b.source.clone(), overall: report.overall, cleared, passed: report.passed, total: report.total,
+                max_ms: report.max_runtime_ms, score: report.score, diagnostics: report.diagnostics.clone(),
             }
             let had_any = if s.reports[room] is .Some(rep) { !rep.cases.is_empty() } else { false }
             if !had_any {
                 s.begin_replay(room, now_ns)
             }
-            s.won = report.overall == .Accepted
+            s.won = cleared
             s.finale_due = true
             s.reports[room] = .Some(move report)
             s.busy = .None

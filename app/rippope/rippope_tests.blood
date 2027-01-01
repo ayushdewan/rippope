@@ -313,6 +313,18 @@ test "limits carry their units" {
     assert format_time_limit(1500) == "1.5 s"
 }
 
+test "a word that is wider than its column is cut where a line ends" {
+    let ten: Vec<f32> = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+    // Two fit behind what is there already, then four on each line.
+    assert word_cuts(ten, 25.0, 40.0) == [2, 6]
+    assert word_cuts(ten, 40.0, 40.0) == [4, 8]
+    // Nothing fits any more, so all of it goes to the next line.
+    assert word_cuts([10.0, 10.0], 5.0, 40.0) == [0]
+    assert word_cuts([10.0, 10.0], 20.0, 40.0).is_empty()
+    // A column narrower than a character still ends.
+    assert word_cuts([10.0, 10.0, 10.0], 5.0, 5.0) == [1, 2]
+}
+
 test "math in sentences is told apart from words" {
     // Variables, scripts, ranges and operators.
     assert math_outline("n integers x₁, x₂, …, xₙ.") == "_n_ integers _x_~1, _x_~2, …, _x_~n."
@@ -712,6 +724,12 @@ test "wave4_hand_hit_respects_parted_neighbors_and_top_z_focus_card" {
         let app = AppState.new(ui.FACE_MONO, 9.0)
         app.look.now_ns = 1_000_000_000u64
         let .Some(room) = app.world.lib.find("cses/1623") else { assert false; return }
+        // One shown card and four hidden ones, however many tests the room has.
+        app.world.lib.problems[room].samples = [judge.TestCaseInput { label: "Sample #1", input: "4\n6 1 9 5\n", expected: "1\n", is_hidden: false }]
+        app.world.lib.problems[room].hidden_cases = []
+        for k in 2..6u64 {
+            app.world.lib.problems[room].hidden_cases.push(judge.TestCaseInput { label: "Hidden #${k}", input: "2\n7 7\n", expected: "0\n", is_hidden: true })
+        }
         app.enter(room)
         app.edit.open("#include <iostream>\nint main() { int n; std::cin >> n; std::cout << (n == 4 ? 1 : 999) << '\\n'; }\n", .Cpp)
         app.run_code()

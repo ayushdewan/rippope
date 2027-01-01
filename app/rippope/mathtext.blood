@@ -442,7 +442,38 @@ priv fn run_font(faces: MathFaces, ink: Ink, level: Level, size: f32) -> ui.Font
     ui.Font { size_pt: if level == .Base { pt } else { pt * SCRIPT_SCALE }, face, explicit_face: true }
 }
 
-/// Draws `text` wrapped to `width`, at `size` points with a fixed line height.
+/// Where a word has to be cut that is wider than a line, so that its first part fits into `room` and every other into `width`. `chars` are the
+/// widths of its characters.
+pub fn word_cuts(chars: Vec<f32>, room: f32, width: f32) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let left = room
+    for i in 0..chars.len() {
+        // A character stays where it is if it has a whole line to itself.
+        if chars[i] > left && left < width {
+            out.push(i)
+            left = width
+        }
+        left -= chars[i]
+    }
+    out
+}
+
+/// Adds `text`, a part of the run `r`, to what is placed.
+priv fn place_run(mut placed: Vec<PlacedRun>, r: MathRun, text: str, x: f32, w: f32, line: u64, space: f32) {
+    // Neighboring prose words share one run, so the system font spaces them itself.
+    if r.ink == .Prose && !placed.is_empty() {
+        let last = placed.len() - 1
+        let gap = x - placed[last].x - placed[last].w
+        if placed[last].ink == .Prose && placed[last].line == line && gap > space * 0.5 {
+            placed[last].text = "${placed[last].text} ${text}"
+            placed[last].w = x + w - placed[last].x
+            return
+        }
+    }
+    placed.push(PlacedRun { text: text.clone(), ink: r.ink, level: r.level, x, w, line })
+}
+
+/// Draws `text` wrapped to `width`, at `size` points with a fixed line height. A word that is wider than that goes on in the next line.
 pub fn draw_math_text(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, color: ui.Color, faces: MathFaces) {
     let words = math_words(text)
     let space = v.measure_text(" ", run_font(faces, .Prose, .Base, size))
@@ -479,21 +510,31 @@ pub fn draw_math_text(mut v: ui.View<Msg>, key: str, text: str, width: f32, size
         }
         for r in words[i].runs {
             x += r.lead * size
-            let w = v.measure_text(r.text, run_font(faces, r.ink, r.level, size))
-            // Neighboring prose words share one run, so the system font spaces them itself.
-            let joined = false
-            if r.ink == .Prose && !placed.is_empty() {
-                let last = placed.len() - 1
-                let gap = x - placed[last].x - placed[last].w
-                if placed[last].ink == .Prose && placed[last].line == line && gap > space * 0.5 {
-                    placed[last].text = "${placed[last].text} ${r.text}"
-                    placed[last].w = x + w - placed[last].x
-                    joined = true
+            let font = run_font(faces, r.ink, r.level, size)
+            let from: u64 = 0
+            if widths[i] > width {
+                // No line has room for all of this word.
+                let xs = symbols(r.text)
+                let chars: Vec<f32> = []
+                for k in 0..xs.len() {
+                    let end = if k + 1 < xs.len() { xs[k + 1].at } else { r.text.len() }
+                    chars.push(v.measure_text(r.text[xs[k].at..end], font))
+                }
+                for cut in word_cuts(chars, width - x, width) {
+                    let at = xs[cut].at
+                    if at > from {
+                        let part = r.text[from..at].clone()
+                        let w = v.measure_text(part, font)
+                        place_run(mut placed, r, part, x, w, line, space)
+                    }
+                    from = at
+                    x = 0.0
+                    line += 1
                 }
             }
-            if !joined {
-                placed.push(PlacedRun { text: r.text.clone(), ink: r.ink, level: r.level, x, w, line })
-            }
+            let part = r.text[from..r.text.len()].clone()
+            let w = v.measure_text(part, font)
+            place_run(mut placed, r, part, x, w, line, space)
             x += w
         }
     }

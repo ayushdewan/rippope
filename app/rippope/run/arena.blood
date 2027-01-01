@@ -422,8 +422,17 @@ priv fn State.frame_pose(s: State, world: rippope.World, look: rippope.Look, b: 
             if won {
                 pose.hero_state = .Celebrate
                 let cur = sample_range(.Celebrate, 0u64, rippope.CELEBRATE_FRAMES - 1, b.t)
+                // The large test may have hit him last, and the fight is won all the same.
+                let was_hurt = s.waiting_after_hurt(world.room)
+                if was_hurt && b.t <= FINALE_IN_END {
+                    pose.hero_from = .Some(.Hurt)
+                }
                 if b.t < 0.06 {
-                    pose.hero_from_sample = .Some(rippope.ClipSample { clip: .Combat, frame: rippope.COMBAT_FRAMES - 1 })
+                    pose.hero_from_sample = .Some(if was_hurt {
+                        rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME }
+                    } else {
+                        rippope.ClipSample { clip: .Combat, frame: rippope.COMBAT_FRAMES - 1 }
+                    })
                     pose.hero_sample = .Some(cur)
                     pose.hero_clip_blend = clamp01(b.t / 0.06)
                 } else if b.t >= FINALE_OUT_START {

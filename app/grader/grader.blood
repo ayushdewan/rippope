@@ -194,7 +194,7 @@ priv fn set_out(mut b: GraderBox, move text: str) -> u32 {
 /// Has `b.lib` hold the problem `id`, if there is one.
 priv fn turn_to(mut b: GraderBox, id: str) {
     if b.lib.find(id) is .None {
-        b.lib = content.load_one(PROBLEMS_DATA, id)
+        b.lib = content.load_one(if id.starts_with("cses/") { CSES_PROBLEMS_DATA } else { PROBLEMS_DATA }, id)
     }
 }
 

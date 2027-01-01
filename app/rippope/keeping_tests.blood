@@ -195,7 +195,83 @@ test "custom test cases survive reopen, round-trip on disk, and damaged files st
     }
 }
 
-test "a room solved before it got a large test stays solved, even if the next run is too slow for it" {
+test "the score of a pass is told, shown and kept, and a worse one does not replace it" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    let report = judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: .Accepted, compile_ms: 1, max_runtime_ms: 7, passed: 4, total: 4, compile_stderr: "", diagnostics: [], cases: [],
+        score: .Some(87),
+    }
+    conclude(mut app, report.clone())
+    // The verdict is told at the end of the fight.
+    let _ = app.advance(app.look.now_ns + 600_000_000_000u64)
+    assert app.out.banner.contains("cleared with 87 points")
+    let worse = move report
+    worse.score = .Some(60)
+    conclude(mut app, worse)
+    assert app.world.campaign.best_score(0) == .Some(87)
+    let later = reopened(mut app)
+    assert later.world.campaign.best_score(0) == .Some(87)
+}
+
+test "a room is cleared without the large test, whatever went wrong there, but gets no points and no best time" {
+    let verdicts: [judge.Verdict; 5] = [.TimeLimitExceeded, .MemoryLimitExceeded, .WrongAnswer, .RuntimeError, .JudgeError]
+    for verdict in verdicts {
+        let app = AppState.new(ui.FACE_MONO, 9.0)
+        app.look.now_ns = 1_000_000_000u64
+        enlarge(mut app)
+        app.edit.replace("slow")
+        conclude(mut app, missed_large(app, verdict))
+        assert app.run.won && app.world.campaign.is_solved(0)
+        let _ = app.advance(app.look.now_ns + 600_000_000_000u64)
+        assert app.out.banner.starts_with("✓ Victory! ") && app.out.banner.contains(" cleared without points")
+        assert app.solution(0, .Cpp) == .Some("slow")
+        let later = reopened(mut app)
+        assert later.world.campaign.is_solved(0) && later.world.campaign.best_score(0).is_none() && later.world.campaign.best_ms(0).is_none()
+    }
+}
+
+test "a run that fails the large test leaves the better one before it alone" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    enlarge(mut app)
+    app.edit.replace("fast")
+    let good = missed_large(app, .Accepted)
+    good.passed = 5
+    good.max_runtime_ms = 150
+    good.score = .Some(87)
+    conclude(mut app, good)
+    app.edit.replace("slow")
+    conclude(mut app, missed_large(app, .TimeLimitExceeded))
+    assert app.solution(0, .Cpp) == .Some("fast")
+    assert app.world.campaign.best_score(0) == .Some(87) && app.world.campaign.best_ms(0) == .Some(150)
+}
+
+test "a room is not cleared while another test than the large one fails" {
+    let app = AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    enlarge(mut app)
+    // The large test is not run then.
+    let wrong = missed_large(app, .WrongAnswer)
+    let _ = wrong.cases.pop()?
+    wrong.cases[3].verdict = .WrongAnswer
+    wrong.passed = 3
+    conclude(mut app, wrong)
+    assert !app.run.won && !app.world.campaign.is_solved(0)
+    // Nor is it if the program does not even compile.
+    let broken = missed_large(app, .CompileError)
+    broken.cases = []
+    broken.passed = 0
+    conclude(mut app, broken)
+    assert !app.run.won && !app.world.campaign.is_solved(0)
+    // Without a large test the last one counts like any other.
+    let plain = AppState.new(ui.FACE_MONO, 9.0)
+    plain.look.now_ns = 1_000_000_000u64
+    conclude(mut plain, missed_large(plain, .TimeLimitExceeded))
+    assert !plain.run.won && !plain.world.campaign.is_solved(0)
+}
+
+test "a room solved before it got a large test stays solved, even if the next run fails" {
     let app = AppState.new(ui.FACE_MONO, 9.0)
     app.look.now_ns = 1_000_000_000u64
     let report = judge.Report {

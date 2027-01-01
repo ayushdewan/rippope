@@ -8,10 +8,12 @@ interface WebPack {
   readonly problems: ReadonlyArray<{ readonly id: string; readonly samples?: number; readonly tests?: string[][] }>;
 }
 
-/** The packs as they are built into the page, out of the Blood constant that holds them. */
+/** The packs as they are built into the page, out of the two Blood constants that hold them. */
 function webPacks(): WebPack[] {
-  const text = fs.readFileSync(path.resolve(__dirname, "../../app/web/packs_web.blood"), "utf8");
-  return JSON.parse(text.slice(text.indexOf('r#"') + 3, text.lastIndexOf('"#'))) as WebPack[];
+  return ["packs_web.blood", "contest_packs_web.blood"].flatMap((file) => {
+    const text = fs.readFileSync(path.resolve(__dirname, "../../app/web", file), "utf8");
+    return JSON.parse(text.slice(text.indexOf('r#"') + 3, text.lastIndexOf('"#'))) as WebPack[];
+  });
 }
 
 describe("the packs in the page", () => {

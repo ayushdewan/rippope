@@ -829,7 +829,7 @@ pub fn State.smudged_case(s: State, world: rippope.World, look: rippope.Look) ->
 }
 
 /// The hidden test whose details are open: the one clicked, else the first that failed when every
-/// sample passed. Nothing is revealed until the fight is over.
+/// sample passed, or the large one after a pass, which says how the score came about. Nothing is revealed until the fight is over.
 pub fn State.open_hidden(s: State, world: rippope.World, look: rippope.Look) -> Option<u64> {
     if !s.is_official_view(world.room) || s.smudged_case(world, look).is_some() {
         return .None
@@ -847,7 +847,11 @@ pub fn State.open_hidden(s: State, world: rippope.World, look: rippope.Look) -> 
             return if i >= first && s.case_progress(world.room, look.now_ns, i) >= SEAL_AT { .Some(i) } else { .None }
         }
     }
-    .None
+    if rep.score.is_none() || rep.cases.is_empty() {
+        return .None
+    }
+    let last = rep.cases.len() - 1
+    if s.case_progress(world.room, look.now_ns, last) >= SEAL_AT { .Some(last) } else { .None }
 }
 
 /// The hidden test being scored, face up like a sample but with its answer smudged. The card keeps one
@@ -894,12 +898,38 @@ pub fn draw_smudged(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
     }
 }
 
+/// What the card of the large test `i` says about the score, or nothing if the last run has none.
+fn score_text(s: State, world: rippope.World, i: u64) -> Option<str> {
+    let p = world.problem()
+    let .Some(rep) = s.reports[world.room] else { return .None }
+    let .Some(score) = rep.score else { return .None }
+    if i < p.samples.len() || i >= rep.cases.len() {
+        return .None
+    }
+    let .Some(big) = p.hidden_cases[i - p.samples.len()].large else { return .None }
+    .Some("${score} of ${judge.FULL_SCORE} points: ${rep.cases[i].runtime_ms} ms, and a good solution in ${rep.lang.label()} takes ${big.par.of(rep.lang)} ms")
+}
+
+/// What the card of the large test `i` says if it was not passed: that it does not matter for the room, and what there is to gain.
+/// Nothing for any other test.
+fn missed_points_text(s: State, world: rippope.World, i: u64) -> Option<str> {
+    let p = world.problem()
+    let .Some(rep) = s.reports[world.room] else { return .None }
+    if i < p.samples.len() || i >= rep.cases.len() || rep.cases[i].verdict == .Accepted {
+        return .None
+    }
+    let .Some(big) = p.hidden_cases[i - p.samples.len()].large else { return .None }
+    let par_ms = big.par.of(rep.lang)
+    .Some("This run clears the room, but gets no points.${if par_ms > 0 { " A good solution in ${rep.lang.label()} takes ${par_ms} ms." } else { "" }}")
+}
+
 /// Face-up card for one hidden test, laid out before the samples.
 priv fn draw_hidden_detail(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, i: u64) {
     let .Some(r) = s.case_result(world.room, i) else { return }
     let wells: Vec<Well> = []
     if r.verdict == .Accepted {
-        wells.push(make_well(look, "Result", "Matched in ${r.runtime_ms} ms", [], false, false))
+        let told = if score_text(s, world, i) is .Some(text) { move text } else { "Matched in ${r.runtime_ms} ms" }
+        wells.push(make_well(look, "Result", told, [], false, false))
     } else if r.verdict == .WrongAnswer {
         if r.diff_lines.is_empty() {
             wells.push(make_well(look, "Result", "Output differed on hidden test (${r.runtime_ms} ms)", [], false, true))
@@ -921,6 +951,9 @@ priv fn draw_hidden_detail(mut v: ui.View<rippope.Msg>, s: State, world: rippope
         }
     } else {
         wells.push(make_well(look, "What happened", r.stderr, [], false, true))
+    }
+    if missed_points_text(s, world, i) is .Some(text) {
+        wells.push(make_well(look, "Points", text, [], false, false))
     }
     draw_card(mut v, s, world, look, i, r.label, "${r.verdict.short_code()}  ${r.runtime_ms} ms", wells, .Some(r.verdict == .Accepted), s.case_progress(world.room, look.now_ns, i))
 }

@@ -146,9 +146,67 @@ pub enum Checker {
     GcjSpiral,
     GcjJelly,
     GcjMascots,
+    // CSES, in cses.blood.
+    CsesTreeEdges,
+    CsesRoads,
+    CsesCities,
+    CsesPoints,
+    CsesMissingDna,
+    CsesLongestPalindrome,
+    CsesRepeatedPart,
+    CsesMonsterEscape,
+    CsesNegativeCycle,
+    CsesLongestRoute,
+    CsesCutOff,
+    CsesKingdoms,
+    CsesPizza,
+    CsesNewFlights,
+    CsesKnightsTour,
+    CsesMailRound,
+    CsesTeleporters,
+    CsesEveryBitString,
+    CsesClosedStreets,
+    CsesDancePairs,
+    CsesChessGames,
+    CsesSwapRounds,
+    CsesSpareLinks,
+    CsesCoinLines,
+    CsesDailyRoutes,
+    CsesPaidRoutes,
+    CsesOffices,
+    CsesNoWayRound,
+    CsesStronglyDirected,
+    CsesEvenlyDirected,
+    CsesTurnedStretches,
+    CsesCheapestTasks,
+    CsesGivenInversions,
+    CsesTamePermutations,
+    CsesTwoStacks,
+    CsesPairSums,
+    CsesFullGridWalks,
+    CsesCornerPieces,
+    CsesLetterPairs,
+    CsesCountedSubsequences,
+    CsesCrossedSquares,
+    CsesSolvedEquations,
+    CsesDifferences,
+    CsesStringOfSuffixes,
+    CsesStretchSums,
+    CsesFewestColors,
+    CsesThreeLetters,
+    CsesTwoPaths,
+    CsesThirdPermutation,
+    CsesPrimeSums,
+    CsesDifferentSums,
+    CsesEqualSubsets,
+    CsesCentroid,
+    CsesFourSquares,
+    CsesBestAverage,
+    CsesRichestSquares,
+    CsesWaterMoves,
 }
 
-const NAMES: [(str, Checker); 138] = [
+const NAMES: [(str, Checker); 195] = [
     ("spread_out", .SpreadOut), ("equal_split", .EqualSplit), ("palindrome", .Palindrome), ("gray_code", .GrayCode),
     ("card_games", .CardGames), ("recolored", .Recolored), ("positions_sum", .PositionsSum), ("rooms", .Rooms),
     ("common_subsequence", .CommonSubsequence), ("maze_walk", .MazeWalk), ("new_links", .NewLinks), ("shortest_path", .ShortestPath),
@@ -184,6 +242,21 @@ const NAMES: [(str, Checker); 138] = [
     ("gcj_beams", .GcjBeams), ("gcj_turrets", .GcjTurrets), ("gcj_news", .GcjNews), ("gcj_falling_balls", .GcjFallingBalls),
     ("gcj_duplex", .GcjDuplex), ("gcj_update", .GcjUpdate), ("gcj_compromise", .GcjCompromise), ("gcj_square_free", .GcjSquareFree),
     ("gcj_spiral", .GcjSpiral), ("gcj_jelly", .GcjJelly), ("gcj_mascots", .GcjMascots),
+    ("cses_tree_edges", .CsesTreeEdges), ("cses_roads", .CsesRoads), ("cses_cities", .CsesCities), ("cses_points", .CsesPoints),
+    ("cses_missing_dna", .CsesMissingDna), ("cses_longest_palindrome", .CsesLongestPalindrome), ("cses_repeated_part", .CsesRepeatedPart), ("cses_monster_escape", .CsesMonsterEscape),
+    ("cses_negative_cycle", .CsesNegativeCycle), ("cses_longest_route", .CsesLongestRoute), ("cses_cut_off", .CsesCutOff), ("cses_kingdoms", .CsesKingdoms),
+    ("cses_pizza", .CsesPizza), ("cses_new_flights", .CsesNewFlights), ("cses_knights_tour", .CsesKnightsTour), ("cses_mail_round", .CsesMailRound),
+    ("cses_teleporters", .CsesTeleporters), ("cses_every_bit_string", .CsesEveryBitString), ("cses_closed_streets", .CsesClosedStreets), ("cses_dance_pairs", .CsesDancePairs),
+    ("cses_chess_games", .CsesChessGames), ("cses_swap_rounds", .CsesSwapRounds), ("cses_spare_links", .CsesSpareLinks), ("cses_coin_lines", .CsesCoinLines),
+    ("cses_daily_routes", .CsesDailyRoutes), ("cses_paid_routes", .CsesPaidRoutes), ("cses_offices", .CsesOffices), ("cses_no_way_round", .CsesNoWayRound),
+    ("cses_strongly_directed", .CsesStronglyDirected), ("cses_evenly_directed", .CsesEvenlyDirected), ("cses_turned_stretches", .CsesTurnedStretches), ("cses_cheapest_tasks", .CsesCheapestTasks),
+    ("cses_given_inversions", .CsesGivenInversions), ("cses_tame_permutations", .CsesTamePermutations), ("cses_two_stacks", .CsesTwoStacks), ("cses_pair_sums", .CsesPairSums),
+    ("cses_full_grid_walks", .CsesFullGridWalks), ("cses_corner_pieces", .CsesCornerPieces), ("cses_letter_pairs", .CsesLetterPairs), ("cses_counted_subsequences", .CsesCountedSubsequences),
+    ("cses_crossed_squares", .CsesCrossedSquares), ("cses_solved_equations", .CsesSolvedEquations), ("cses_differences", .CsesDifferences), ("cses_string_of_suffixes", .CsesStringOfSuffixes),
+    ("cses_stretch_sums", .CsesStretchSums), ("cses_fewest_colors", .CsesFewestColors), ("cses_three_letters", .CsesThreeLetters), ("cses_two_paths", .CsesTwoPaths),
+    ("cses_third_permutation", .CsesThirdPermutation), ("cses_prime_sums", .CsesPrimeSums), ("cses_different_sums", .CsesDifferentSums), ("cses_equal_subsets", .CsesEqualSubsets),
+    ("cses_centroid", .CsesCentroid), ("cses_four_squares", .CsesFourSquares), ("cses_best_average", .CsesBestAverage), ("cses_richest_squares", .CsesRichestSquares),
+    ("cses_water_moves", .CsesWaterMoves),
 ]
 
 /// The checker a content pack calls `name`. No name means that only the stored answer is right.
@@ -405,7 +478,7 @@ priv fn card_games(ins: Vec<u64>, want: Vec<str>, out: Vec<str>) -> bool {
 }
 
 priv fn maze_walk(input: Vec<str>, want: Vec<str>, out: Vec<str>) -> bool {
-    if out.len() != 3 || out[1] != want[1] || numbers(out, 1)[0] != out[2].len() {
+    if out.len() != 3 || out[0] != want[0] || out[1] != want[1] || numbers(out, 1)[0] != out[2].len() {
         return false
     }
     let ins = numbers(input, 0)
@@ -612,6 +685,9 @@ priv fn round_trip(g: Links, outs: Vec<u64>, shortest: u64) -> bool {
 pub fn check_answer(checker: Checker, input: str, expected: str, actual: str) -> bool {
     if checker == .Exact {
         return false
+    }
+    if check_cses(checker, input, expected, actual) is .Some(right) {
+        return right
     }
     let want = tokens(expected)
     let out = tokens(actual)

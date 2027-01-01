@@ -8,7 +8,8 @@ pub fn AppState.to_save_data(s: AppState) -> vault.SaveData {
     let fx = s.edit.fx
     vault.SaveData {
         active: s.world.problem().id.clone(), total_keystrokes: fx.total_keystrokes, best_wpm: fx.best_wpm, best_streak: fx.best_streak,
-        solved: s.world.campaign.solved_ids(), best_times: s.world.campaign.best_times(), settings: move settings,
+        solved: s.world.campaign.solved_ids(), best_times: s.world.campaign.best_times(),
+        best_scores: s.world.campaign.best_scores(), settings: move settings,
     }
 }
 
@@ -26,7 +27,7 @@ fn AppState.apply_save_data(mut s: AppState, data: vault.SaveData) {
     s.edit.fx.total_keystrokes = data.total_keystrokes
     s.edit.fx.best_wpm = data.best_wpm
     s.edit.fx.best_streak = data.best_streak
-    s.world.campaign.restore(data.solved, data.best_times)
+    s.world.campaign.restore(data.solved, data.best_times, data.best_scores)
     if s.world.lib.find(data.active) is .Some(idx) {
         if s.world.campaign.status(idx) != .Locked {
             s.world.room = idx

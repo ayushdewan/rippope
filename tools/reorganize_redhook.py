@@ -4,7 +4,7 @@ EXACTLY 10 Red Hook Textile Factory Dungeon Basements (B1..B10, depth=1..10, Z=-
 ZERO split CSES topics, and verifies:
   1. All 8 Floor-1 Red Hook Syntax Loom exercises (redhook/001..008) against trials.py
      (+ optional --compile full 4-language starter verification in C++20, Python 3, Rust, Blood).
-  2. All 400 CSES problems preserved with exact IDs, 203 local trials, and 18 checkers.
+  2. All 400 CSES problems preserved with exact IDs, and local trials for all but the 6 interactive ones.
 
 usage:
   python3 tools/reorganize_redhook.py              # generate cses_strata.json & verify everything
@@ -91,10 +91,9 @@ def load_ratings():
 def build_cses_strata():
     cses_pack = json.loads((CSES_DIR / "pack.json").read_text())
     ratings = load_ratings()
-    cses_written = json.loads((CSES_DIR / "written.json").read_text())
-    cses_trials_mod = load_module("cses_trials", CSES_DIR / "trials.py")
-    cses_trials = {str(k): v for k, v in cses_trials_mod.answers().items()}
-    cses_checkers = {str(k): v for k, v in cses_trials_mod.CHECKERS.items()}
+    cses_tests = json.loads((CSES_DIR / "tests.json").read_text())
+    cses_checkers = {str(k): v for k, v in load_module("cses_trials", CSES_DIR / "trials.py").CHECKERS.items()}
+    cses_checkers |= dict(line.split("\t") for line in (CSES_DIR / "checkers.tsv").read_text().splitlines() if not line.startswith("#"))
 
     rows_by_chapter = {i: [] for i in range(18)}
     total_rows = 0
@@ -152,7 +151,7 @@ def build_cses_strata():
             cses_ch_name = CSES_TOPICS[ch_idx]
             est_rating, topic_tags = ratings[pid]
 
-            has_trials = (pid in cses_written) or (pid in cses_trials)
+            has_trials = pid in cses_tests
             checker = cses_checkers.get(pid, "")
             if has_trials:
                 trials_count += 1
@@ -214,8 +213,7 @@ def build_cses_strata():
 
     assert len(ordered_ids) == 400 and len(problems_map) == 400
     assert len(basements_out) == 10
-    assert trials_count == 203, f"Expected 203 CSES problems with local trials, got {trials_count}"
-    assert checkers_count == 18, f"Expected 18 CSES checkers, got {checkers_count}"
+    assert trials_count == 394, f"Expected 394 CSES problems with local trials, got {trials_count}"
 
     payload = {
         "version": 2,

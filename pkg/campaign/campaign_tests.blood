@@ -146,7 +146,14 @@ test "progress is saved by id, and a pack that is missing keeps its own" {
     s.record(1, 40)
     s.record(0, 9)
     assert s.solved_ids() == [id1.clone(), "other/x"]
-    assert s.best_times() == [(id0, 9), (id1, 30), ("other/x", 5)]
+    assert s.best_times() == [(id0.clone(), 9), (id1.clone(), 30), ("other/x", 5)]
+    // Of the scores the highest is kept.
+    let scored = State.new(lib)
+    scored.restore([], [], [(id1.clone(), 70), ("other/x", 90)])
+    scored.record_score(1, 60)
+    scored.record_score(0, 85)
+    assert scored.best_score(1) == .Some(70) && scored.best_score(2).is_none()
+    assert scored.best_scores() == [(id0, 85), (id1, 70), ("other/x", 90)]
 }
 
 priv fn clear_chapter(mut s: State, chapter: u64) {
@@ -302,6 +309,7 @@ priv fn push_batch(mut problems: Vec<content.Problem>, template: content.Problem
             input_desc: "",
             output_desc: "",
             constraints: [],
+            sample_notes: [],
             checker: template.checker,
             samples: [],
             hidden_cases: [],

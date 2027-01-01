@@ -401,3 +401,31 @@ test "a missing large test ends the run with a clear message, and is not opened 
         assert wrong.overall == .WrongAnswer && wrong.cases.len() == 1 && wrong.total == 2
     }
 }
+
+/// What `slowness_for_score` says after `ms` of work on a computer that is so many times slower, and how often that was measured.
+priv fn played(req: Request, ms: u64, times: f64) -> (Option<f64>, u64) needs { std.sys.Clock } {
+    let rounds: u64 = 0
+    let slowness = slowness_for_score(req, 0, ms * 1_000_000, { => true }) {
+        rounds += 1
+        (REFERENCE_NS.to_f64() * times).to_u64()
+    }
+    (slowness, rounds)
+}
+
+test "a slower computer costs a program no points" {
+    provide { std.sys.Host } {
+        provide { std.sys.Clock.Fixed } {
+            let req = quick(.Cpp, "", ["1"])
+            req.cases[0].large = .Some(Large { file: "", sha256: "", bytes: 0, limit_ms: 1000, size: "", par: Par { cpp: 200 } })
+            // With full points there is nothing to find out.
+            assert played(req, 240, 3.0) == (.Some(1.0), 0)
+            let (slowness, rounds) = played(req, 480, 2.0)
+            assert slowness == .Some(2.0) && rounds > 0
+            // A faster computer, or one that differs by chance, changes nothing.
+            assert played(req, 480, 0.5).0 == .Some(1.0) && played(req, 480, 1.05).0 == .Some(1.0)
+            assert slowness_for_score(req, 0, 480_000_000, { => false }, { => REFERENCE_NS }).is_none()
+            req.cases[0].large = .None
+            assert played(req, 480, 2.0) == (.Some(1.0), 0)
+        }
+    }
+}
