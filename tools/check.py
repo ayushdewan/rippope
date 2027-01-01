@@ -73,11 +73,11 @@ def ensure_blood_pkgs():
 
 
 def ensure_web_packs():
-    # These three are gitignored build inputs.
+    # These four are gitignored build inputs.
     web_packs = ROOT / "app" / "web" / "packs_web.blood"
     meta = ROOT / "convex" / "lib" / "packs_meta.json"
     records = ROOT / "app" / "grader" / "problems_data.blood"
-    if web_packs.exists() and meta.exists() and records.exists():
+    if web_packs.exists() and meta.exists() and records.exists() and records.with_name("cses_problems_data.blood").exists():
         return True
     return subprocess.run(
         [sys.executable, str(ROOT / "tools" / "build_pack.py"), "--redact-hidden", str(web_packs), "--meta", str(meta), "--records", str(records)],

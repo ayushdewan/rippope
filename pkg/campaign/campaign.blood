@@ -117,12 +117,14 @@ pub struct State {
     /// Progress on problems that are not in the library now. It stays in the save.
     priv elsewhere: Vec<str>,
     priv best_elsewhere: Vec<(str, u64)>,
+    priv scores: Vec<Option<u64>>,
+    priv scores_elsewhere: Vec<(str, u64)>,
 }
 
 pub fn State.new(lib: content.Library) -> State {
     let s = State {
         floors: [], gated: false, ids: [], after: [], strata: [], stratum_families: [], stratum_entry: [], kinds: [],
-        solved: [], best: [], elsewhere: [], best_elsewhere: [],
+        solved: [], best: [], elsewhere: [], best_elsewhere: [], scores: [], scores_elsewhere: [],
     }
     for c in lib.chapters {
         s.after.push(c.after)
@@ -131,6 +133,7 @@ pub fn State.new(lib: content.Library) -> State {
         s.ids.push(p.id.clone())
         s.solved.push(false)
         s.best.push(.None)
+        s.scores.push(.None)
     }
     s.floors = build_floors(lib)
     for i in 0..s.floors.len() {
@@ -369,6 +372,16 @@ pub fn State.solved_count(s: State) -> u64 {
 
 pub fn State.best_ms(s: State, idx: u64) -> Option<u64> {
     s.best[idx]
+}
+
+/// The best score of room `idx`, or nothing if no run there was measured.
+pub fn State.best_score(s: State, idx: u64) -> Option<u64> {
+    s.scores[idx]
+}
+
+/// Keeps `score` if it is the best one for room `idx`, in whatever language.
+pub fn State.record_score(mut s: State, idx: u64, score: u64) {
+    s.scores[idx] = .Some(if s.scores[idx] is .Some(old) { std.num.max(old, score) } else { score })
 }
 
 /// Marks room `idx` cleared and returns how many sealed rooms that opened.
@@ -774,6 +787,20 @@ pub fn State.solved_ids(s: State) -> Vec<str> {
     out
 }
 
+/// Best scores by id.
+pub fn State.best_scores(s: State) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for i in 0..s.ids.len() {
+        if s.scores[i] is .Some(score) {
+            out.push((s.ids[i].clone(), score))
+        }
+    }
+    for (id, score) in s.scores_elsewhere {
+        out.push((id.clone(), score))
+    }
+    out
+}
+
 /// Best times by id.
 pub fn State.best_times(s: State) -> Vec<(str, u64)> {
     let out: Vec<(str, u64)> = []
@@ -789,7 +816,7 @@ pub fn State.best_times(s: State) -> Vec<(str, u64)> {
 }
 
 /// Takes in saved progress.
-pub fn State.restore(mut s: State, solved: Vec<str>, best: Vec<(str, u64)>) {
+pub fn State.restore(mut s: State, solved: Vec<str>, best: Vec<(str, u64)>, scores: Vec<(str, u64)> = []) {
     let at: Map<str, u64> = Map.new()
     for i in 0..s.ids.len() {
         at.insert(s.ids[i].clone(), i)
@@ -799,5 +826,8 @@ pub fn State.restore(mut s: State, solved: Vec<str>, best: Vec<(str, u64)>) {
     }
     for (id, ms) in best {
         if at.lookup(id) is .Some(i) { s.best[i] = .Some(ms) } else { s.best_elsewhere.push((id.clone(), ms)) }
+    }
+    for (id, score) in scores {
+        if at.lookup(id) is .Some(i) { s.scores[i] = .Some(score) } else { s.scores_elsewhere.push((id.clone(), score)) }
     }
 }

@@ -16,6 +16,8 @@ pub struct SaveData {
     pub solved: Vec<str> = [],
     /// Best accepted runtimes in milliseconds, by problem.
     pub best_times: Vec<(str, u64)> = [],
+    /// Best scores, from 50 to 100, by problem.
+    pub best_scores: Vec<(str, u64)> = [],
     /// Every other line, by name. Ones this version does not know stay as they are.
     pub settings: Vec<(str, str)> = [],
 }
@@ -64,11 +66,31 @@ priv fn problem_id(version: u64, saved: str) -> Option<str> {
     }
 }
 
-pub fn encode_save(data: SaveData) -> str {
-    let times: Vec<str> = []
-    for (id, ms) in data.best_times {
-        times.push("${id}:${ms}")
+/// Numbers by problem, as in "cses/1068:12,cses/1083:7".
+priv fn write_numbers(all: Vec<(str, u64)>) -> str {
+    let out: Vec<str> = []
+    for (id, n) in all {
+        out.push("${id}:${n}")
     }
+    std.text.join(out, ",")
+}
+
+priv fn read_numbers(version: u64, text: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for part in text.split(",") {
+        let pair = part.split(":")
+        if pair.len() == 2 {
+            if problem_id(version, pair[0]) is .Some(id) {
+                if number(pair[1]) is .Some(n) {
+                    out.push((id, n))
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn encode_save(data: SaveData) -> str {
     let lines: Vec<str> = ["version=${SAVE_VERSION}"]
     for (key, value) in data.settings {
         lines.push("${key}=${value}")
@@ -78,7 +100,10 @@ pub fn encode_save(data: SaveData) -> str {
     lines.push("best_wpm=${data.best_wpm}")
     lines.push("best_streak=${data.best_streak}")
     lines.push("solved=${std.text.join(data.solved, ",")}")
-    lines.push("best_ms=${std.text.join(times, ",")}")
+    lines.push("best_ms=${write_numbers(data.best_times)}")
+    if !data.best_scores.is_empty() {
+        lines.push("best_score=${write_numbers(data.best_scores)}")
+    }
     "${std.text.join(lines, "\n")}\n"
 }
 
@@ -118,18 +143,8 @@ pub fn decode_save(raw: str) -> Result<SaveData, Unreadable> {
                     }
                 }
             },
-            "best_ms" => {
-                for part in value.split(",") {
-                    let pair = part.split(":")
-                    if pair.len() == 2 {
-                        if problem_id(version, pair[0]) is .Some(id) {
-                            if number(pair[1]) is .Some(ms) {
-                                data.best_times.push((id, ms))
-                            }
-                        }
-                    }
-                }
-            },
+            "best_ms" => data.best_times = read_numbers(version, value),
+            "best_score" => data.best_scores = read_numbers(version, value),
             // Theme 0 was the untouched default before Lantern Vault existed.
             "theme" => if !(version < 2 && value == "0") { data.settings.push((move key, move value)) },
             _ => data.settings.push((move key, move value)),

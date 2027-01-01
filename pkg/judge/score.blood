@@ -1,0 +1,72 @@
+/// How well a program did that passed every test. Its time for the large test is held against that of a reference solution in the
+/// same language, so no language has an advantage. A program that fails has no score.
+namespace judge
+
+/// What a program gets that is as fast as the reference solution, and one that only just makes the limit.
+pub const FULL_SCORE: u64 = 100
+pub const LEAST_SCORE: u64 = 50
+/// Times differ a little from run to run, so up to this many times the reference still counts as equal.
+const AS_FAST: f64 = 1.25
+/// A reference below this says more about starting a program than about solving the problem.
+const LEAST_PAR_MS: u64 = 20
+
+/// How long the reference solutions work on a large test, in milliseconds of the computer that the limits were set on, or 0
+/// for a language that has none.
+@derive(Copy, Eq, std.Json)
+pub struct Par {
+    pub cpp: u64 = 0,
+    pub python: u64 = 0,
+    pub rust: u64 = 0,
+    pub blood: u64 = 0,
+}
+
+pub fn Par.of(p: Par, l: lang.Language) -> u64 {
+    match l {
+        .Cpp => p.cpp,
+        .Python => p.python,
+        .Rust => p.rust,
+        .Blood => p.blood,
+        .Plain => 0,
+    }
+}
+
+/// The time limit of a large test in a language: the problem's, or two and a half times the reference solution if that is more.
+/// Good Python would otherwise fail where good C++ has time to spare.
+pub fn Large.limit_for(big: Large, l: lang.Language) -> u64 {
+    let fair = big.par.of(l) * 5 / 2
+    if fair <= big.limit_ms { big.limit_ms } else { (fair + 499) / 500 * 500 }
+}
+
+/// The score of a program that took `ms` of its limit where the reference solution takes `par_ms`. Every doubling of the time
+/// costs the same.
+fn score_of(ms: u64, par_ms: u64, limit_ms: u64) -> u64 {
+    let full = std.num.max(par_ms, LEAST_PAR_MS).to_f64() * AS_FAST
+    let time = ms.to_f64()
+    let limit = limit_ms.to_f64()
+    if time <= full {
+        return FULL_SCORE
+    }
+    if time >= limit {
+        return LEAST_SCORE
+    }
+    let lost = (time / full).ln() / (limit / full).ln()
+    FULL_SCORE - ((FULL_SCORE - LEAST_SCORE).to_f64() * lost + 0.5).to_u64()
+}
+
+/// Whether a program loses points if it took `ms` for test `idx`.
+fn loses_points(req: Request, idx: u64, ms: u64) -> bool {
+    let .Some(big) = req.cases[idx].large else { return false }
+    let par_ms = big.par.of(req.lang)
+    par_ms > 0 && score_of(ms, par_ms, case_limit(req, idx)) < FULL_SCORE
+}
+
+/// The score of a run in which everything passed, or nothing if no test of it can tell a fast program from a slow one.
+priv fn score_run(req: Request, results: Vec<TestCaseResult>) -> Option<u64> {
+    for i in 0..results.len() {
+        if req.cases[i].large is .Some(big) {
+            let par_ms = big.par.of(req.lang)
+            return if par_ms == 0 { .None } else { .Some(score_of(results[i].runtime_ms, par_ms, case_limit(req, i))) }
+        }
+    }
+    .None
+}

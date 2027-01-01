@@ -20,9 +20,9 @@ fn time_limit(req: Request) -> u64 {
     std.num.max(req.time_limit_ms, 200)
 }
 
-/// The time limit of test `idx`: the problem's, unless it is a large test with its own.
+/// The time limit of test `idx`: the problem's, unless it is a large test, which has its own for each language.
 fn case_limit(req: Request, idx: u64) -> u64 {
-    if req.cases[idx].large is .Some(big) { std.num.max(big.limit_ms, 200) } else { time_limit(req) }
+    if req.cases[idx].large is .Some(big) { std.num.max(big.limit_for(req.lang), 200) } else { time_limit(req) }
 }
 
 /// A limit the way people say it, as in "2 s" or "2.5 s".
@@ -69,8 +69,10 @@ fn grade_run(req: Request, idx: u64, run: Run) -> TestCaseResult {
     if tc.large.is_some() {
         // Comparing line by line would take far too long, and nobody would read it.
         if first_difference(tc.expected, run.stdout) is .Some((want, got)) {
-            r.verdict = .WrongAnswer
-            r.diff_lines = [DiffLine { kind: .Expected, text: move want }, DiffLine { kind: .Actual, text: move got }]
+            if !check_answer(req.checker, tc.input, tc.expected, run.stdout) {
+                r.verdict = .WrongAnswer
+                r.diff_lines = [DiffLine { kind: .Expected, text: move want }, DiffLine { kind: .Actual, text: move got }]
+            }
         }
         return r
     }
@@ -107,8 +109,9 @@ priv fn total_up(req: Request, compile_ms: u64, compile_stderr: str, move diagno
             diagnostics = read_errors(style, res.stderr, req.lang.source_name())
         }
     }
+    let score: Option<u64> = if overall == .Accepted { score_run(req, results) } else { .None }
     Report {
-        problem_idx: req.problem_idx, lang: req.lang, overall, compile_ms, max_runtime_ms, passed,
+        problem_idx: req.problem_idx, lang: req.lang, overall, compile_ms, max_runtime_ms, passed, score,
         total: req.cases.len(), compile_stderr: compile_stderr.clone(), diagnostics: move diagnostics, cases: move results,
     }
 }

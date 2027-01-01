@@ -295,6 +295,10 @@ pub fn run_job(move req: Request, env: Env, stop: Stop, tell: |move Event| -> ()
         cmd.timeout_ns = longest_ns(limit_ms)
         let ran = watch(cmd, g.req.cases[i].input, run, stop, memory_kb, limit_ms)
         let timed_out = ran.end == .TimedOut
+        if ran.end == (.Exited { code: 0 }) && ran.slowness == 1.0 {
+            let .Some(slowness) = slowness_for_score(g.req, i, ran.cpu_ns, { => stop.wants(run) }, { => Meter.round_ns() }) else { return false }
+            ran.slowness = slowness
+        }
         let left = Run {
             stdout: ran.stdout.clone(), stderr: ran.stderr.clone(), exit_code: -9, timed_out,
             // In time is in time, even if the last look was a moment too late to tell.
@@ -313,6 +317,16 @@ pub fn run_job(move req: Request, env: Env, stop: Stop, tell: |move Event| -> ()
     }
     tell(g.finish())
     true
+}
+
+/// How much slower this computer is, if a program is about to lose points after working for `cpu_ns` on test `idx`: it may only
+/// look slow because the computer is, and nobody had to know that so far. Nothing if the run was given up meanwhile.
+priv fn slowness_for_score(req: Request, idx: u64, cpu_ns: u64, wanted: () -> bool, round: () -> u64) -> Option<f64> needs { std.sys.Clock } {
+    if !loses_points(req, idx, there_ms(cpu_ns, 1.0)) {
+        return .Some(1.0)
+    }
+    let .Some(took) = measure(wanted, round) else { return .None }
+    .Some(surely_slow(slowness_of(took)))
 }
 
 /// Writes the program and whatever its language wants beside it.

@@ -49,15 +49,17 @@ pub struct TestCaseInput {
     pub large: Option<Large> = .None,
 }
 
-/// A test so large that a slow solution cannot finish it in time. Only the desktop has them. `tools/build_large.py` makes them.
+/// A test so large that a slow solution cannot finish it in time. Only the desktop has them, and a room is cleared without passing
+/// it: it decides about the points. `tools/build_large.py` makes them.
 pub struct Large {
     /// Where it is, below `LARGE_DIR`.
     pub file: str,
     /// Of what is in the file once it is unpacked, in hexadecimal, and how many bytes that is.
     pub sha256: str,
     pub bytes: u64,
-    /// Its own time limit, which may be shorter than the problem's.
+    /// Its own time limit, which may be shorter than the problem's. `Large.limit_for` says what a language gets.
     pub limit_ms: u64,
+    pub par: Par = Par {},
     /// What is large about it, as in "200,000 numbers".
     pub size: str,
 }
@@ -118,6 +120,8 @@ pub struct Report {
     pub compile_stderr: str,
     pub diagnostics: Vec<lang.Diagnostic>,
     pub cases: Vec<TestCaseResult>,
+    /// From 50 to 100 if everything passed and a large test measured the speed.
+    pub score: Option<u64> = .None,
 }
 
 /// How a run is getting on.

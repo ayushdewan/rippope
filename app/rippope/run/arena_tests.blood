@@ -524,6 +524,23 @@ test "stop button stays active throughout test replay and stops cleanly into exi
     assert app.run.hero_pose(app.world, app.look).hero_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
 }
 
+test "the hero gets up and celebrates when only the large test has hit him" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    rippope.enlarge(mut app)
+    let start = 1_000_000_000u64
+    app.look.now_ns = start
+    rippope.conclude(mut app, rippope.missed_large(app, .TimeLimitExceeded))
+    let fought = fought_ns(5, strike_ns(5))
+    app.look.now_ns = start + fought
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Finale { won: true }
+    let pose = app.run.hero_pose(app.world, app.look)
+    assert pose.hero_state == .Celebrate && pose.hero_from == .Some(.Hurt)
+    assert pose.hero_from_sample == .Some(rippope.ClipSample { clip: .Failure, frame: rippope.FAILURE_MID_FRAME })
+    assert app.run.enemy_health(app.world, app.look) == 0.0
+    app.look.now_ns = start + fought + FINALE_NS
+    assert app.run.beat(app.world.room, app.look.now_ns).phase == .Rest && app.run.enemy_health(app.world, app.look) == 0.0
+}
+
 test "leaving the room to map, debugger, or another room stops combat execution and silences combat audio" {
     let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
     let t0 = 1_000_000_000u64

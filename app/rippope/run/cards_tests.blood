@@ -278,13 +278,7 @@ test "a large test is one more hidden card, which shows its size and says when t
     assert req.cases.len() == 5 && req.cases[4].large.is_some()
     let (shown, marks) = hidden_text(req.cases[4], 30)
     assert shown.words[0].text == "200,000" && marks == 0
-    let good = app.world.lib.problems[0].samples[0].expected.clone()
-    let cases: Vec<judge.TestCaseResult> = [result(0, .Accepted, good), result(1, .Accepted, good), result(2, .Accepted, good), result(3, .Accepted, good), result(4, .TimeLimitExceeded, "")]
-    cases[4].stderr = "Right so far, but too slow: stopped after 2 s with 200,000 numbers."
-    rippope.conclude(mut app, judge.Report {
-        problem_idx: 0, lang: .Cpp, overall: .TimeLimitExceeded, compile_ms: 1, max_runtime_ms: 2000, passed: 4, total: 5,
-        compile_stderr: "", diagnostics: [], cases: move cases,
-    })
+    rippope.conclude(mut app, rippope.missed_large(app, .TimeLimitExceeded, "Right so far, but too slow: stopped after 2 s with 200,000 numbers."))
     // It can be drawn while it is scored and once it is open.
     let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
     let sh = ui.FakeShell {}
@@ -293,9 +287,34 @@ test "a large test is one more hidden card, which shows its size and says when t
     assert app.run.smudged_case(app.world, app.look) == .Some(4)
     let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
     let _ = app.advance(start + each * 5 + FINALE_NS + 1)
-    assert app.out.banner == "✗ Right so far, but too slow: stopped after 2 s with 200,000 numbers."
+    assert app.out.banner.starts_with("✓ Victory! ") && app.out.banner.contains(" cleared without points")
     assert app.run.open_hidden(app.world, app.look) == .Some(4)
+    // The room is cleared, and the card says what there is to gain.
+    assert missed_points_text(app.run, app.world, 4) == .Some("This run clears the room, but gets no points. A good solution in ${lang.Language.Cpp.label()} takes 120 ms.")
+    assert missed_points_text(app.run, app.world, 3).is_none() && score_text(app.run, app.world, 4).is_none()
     w.invalidate()
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+}
+
+test "the card of a large test says how the score came about" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    rippope.enlarge(mut app)
+    app.look.now_ns = 1_000_000_000u64
+    let good = app.world.lib.problems[0].samples[0].expected.clone()
+    let cases: Vec<judge.TestCaseResult> = [result(0, .Accepted, good), result(1, .Accepted, good), result(2, .Accepted, good), result(3, .Accepted, good), result(4, .Accepted, "")]
+    cases[4].runtime_ms = 300
+    rippope.conclude(mut app, judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: .Accepted, compile_ms: 1, max_runtime_ms: 300, passed: 5, total: 5, compile_stderr: "", diagnostics: [],
+        cases: move cases, score: .Some(87),
+    })
+    assert score_text(app.run, app.world, 4) == .Some("87 of 100 points: 300 ms, and a good solution in ${lang.Language.Cpp.label()} takes 120 ms")
+    assert score_text(app.run, app.world, 3).is_none() && score_text(app.run, app.world, 0).is_none()
+    assert missed_points_text(app.run, app.world, 4).is_none()
+    assert app.run.open_hidden(app.world, app.look).is_none()
+    let _ = app.advance(60_000_000_000u64)
+    assert app.run.open_hidden(app.world, app.look) == .Some(4)
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let sh = ui.FakeShell {}
     let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
 }
 

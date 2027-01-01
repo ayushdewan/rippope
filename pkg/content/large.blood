@@ -12,6 +12,8 @@ priv struct LargeData {
     packed: u64 = 0,
     ms: u64,
     size: str,
+    /// How long the reference solutions take, by language.
+    par: judge.Par = judge.Par {},
 }
 
 /// Every pack that comes with the app, and behind the other tests of a problem its large one.
@@ -33,7 +35,7 @@ fn Library.add_large(mut lib: Library, list: str) -> Option<u64> {
             let label = "Large #${lib.problems[i].samples.len() + lib.problems[i].hidden_cases.len() + 1}"
             lib.problems[i].hidden_cases.push(judge.TestCaseInput {
                 label: move label, input: "", expected: "", is_hidden: true,
-                large: .Some(judge.Large { file: d.file.clone(), sha256: d.sha256.clone(), bytes: d.bytes, limit_ms: d.ms, size: d.size.clone() }),
+                large: .Some(judge.Large { file: d.file.clone(), sha256: d.sha256.clone(), bytes: d.bytes, limit_ms: d.ms, size: d.size.clone(), par: d.par }),
             })
             added += 1
         }

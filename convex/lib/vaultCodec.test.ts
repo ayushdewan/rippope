@@ -83,6 +83,17 @@ describe("vaultCodec progress SAVE_VERSION=3", () => {
     expect(out.data.fields.get("active_problem")).toBe("gcj/2022r1a-A");
   });
 
+  it("keeps the best score of both sides, and saves without scores stay without them", () => {
+    const mine = "version=3\nsolved=cses/1650,cses/1651\nbest_score=cses/1650:87,cses/1651:60\n";
+    const theirs = "version=3\nsolved=cses/1650\nbest_score=cses/1650:71,cses/1652:100\n";
+    for (const mode of ["same_user_concurrent", "link_anonymous_to_account"] as const) {
+      const merged = mergeProgressSave(mine, theirs, mode);
+      expect(merged.ok && merged.text).toContain("best_score=cses/1650:87,cses/1651:60,cses/1652:100\n");
+    }
+    const old = mergeProgressSave(sampleBase, sampleIncoming, "same_user_concurrent");
+    expect(old.ok && old.text).not.toContain("best_score");
+  });
+
   it("merges anonymous-to-account linking by summing keystrokes and keeping account UI prefs", () => {
     const merged = mergeProgressSave(sampleBase, sampleIncoming, "link_anonymous_to_account");
     expect(merged.ok).toBe(true);

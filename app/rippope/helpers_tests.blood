@@ -48,10 +48,26 @@ fn asked_trace(mut app: AppState) -> Option<judge.TraceRequest> {
     .None
 }
 
+/// What comes of a run in the enlarged first room that passed every test but the large one.
+fn missed_large(app: AppState, verdict: judge.Verdict, why: str = "") -> judge.Report {
+    let good = app.world.lib.problems[0].samples[0].expected.clone()
+    let cases: Vec<judge.TestCaseResult> = []
+    for i in 0..5 {
+        cases.push(judge.TestCaseResult {
+            index: i, label: "Test #${i + 1}", is_hidden: i > 0, verdict: if i < 4 { .Accepted } else { verdict }, runtime_ms: if i < 4 { 1 } else { 2000 },
+            exit_code: 0, actual: good.clone(), stderr: if i < 4 { "" } else { why.clone() }, diff_lines: [],
+        })
+    }
+    judge.Report {
+        problem_idx: 0, lang: .Cpp, overall: verdict, compile_ms: 1, max_runtime_ms: 2000, passed: 4, total: 5,
+        compile_stderr: "", diagnostics: [], cases: move cases,
+    }
+}
+
 /// Gives the first room a large test behind its four others.
 fn enlarge(mut app: AppState) {
     app.world.lib.problems[0].hidden_cases.push(judge.TestCaseInput {
         label: "Large #5", input: "", expected: "", is_hidden: true,
-        large: .Some(judge.Large { file: "none.zst", sha256: "", bytes: 1, limit_ms: 2000, size: "200,000 numbers" }),
+        large: .Some(judge.Large { file: "none.zst", sha256: "", bytes: 1, limit_ms: 2000, size: "200,000 numbers", par: judge.Par { cpp: 120 } }),
     })
 }

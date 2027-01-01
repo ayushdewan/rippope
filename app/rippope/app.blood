@@ -27,6 +27,8 @@ pub enum Msg {
     /// Clears a room by hand, or takes that back.
     MarkCleared { idx: u64 },
     OpenStatement { idx: u64 },
+    /// Opens the text of the license that the problem comes under.
+    OpenLicense { idx: u64 },
     /// The scrollbar beside the statement.
     Statement { msg: StatementBar },
     RunCode,
@@ -298,18 +300,33 @@ pub fn AppState.judged(mut s: AppState, run: u64, move e: judge.Event) {
     }
     let title = s.world.lib.problems[done.room].title.clone()
     s.run.announce(match (done.kind, done.overall) {
-        (.Official, .Accepted) => {
-            s.world.campaign.record(done.room, done.max_ms)
-            s.keep_solution(done.room, done.lang, done.source)
+        (.Official, _) if done.cleared => {
+            let is_full = done.overall == .Accepted
+            // A run that failed the large test has no time worth keeping, and its code does not take the place of better code.
+            if is_full {
+                s.world.campaign.record(done.room, done.max_ms)
+            }
+            if is_full || s.solution(done.room, done.lang).is_none() {
+                s.keep_solution(done.room, done.lang, done.source)
+            }
+            let points = if done.score is .Some(score) {
+                s.world.campaign.record_score(done.room, score)
+                " with ${score} points"
+            } else if !is_full {
+                " without points"
+            } else {
+                ""
+            }
             let opened = s.world.campaign.clear(done.room)
             s.keep_progress()
-            "✓ Victory! ${title} cleared${if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }}"
+            let more = if opened > 0 { ", ${opened} more ${if opened == 1 { "room" } else { "rooms" }} open" } else { "" }
+            "✓ Victory! ${title} cleared${points}${more}"
         },
         (.Custom, .Accepted) => "✓ Custom tests passed (${done.passed} of ${done.total}) — room not cleared",
         (_, .JudgeError) => "The judge could not run. Details are in the right panel.",
         (_, .CompileError) => "✗ ${done.overall.label()}. Details are in the right panel.",
         (.Custom, _) => "✗ Custom ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
-        (.Official, _) => if done.too_slow.is_empty() { "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed" } else { "✗ ${done.too_slow}" },
+        (.Official, _) => "✗ ${done.overall.label()}: ${done.passed} of ${done.total} tests passed",
     })
     if done.room == s.world.room {
         s.out.say("Scoring ${done.total} tests…")
@@ -400,7 +417,7 @@ impl ui.App<Msg> for AppState {
                         let vp_w = v.vp().w
                         v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { v =>
                             if s.left_open {
-                                draw_problem_pane(s.world, s.look, s.statement, if vp_w < 1120.0 { 264.0 } else { 320.0 }, mut v)
+                                draw_problem_pane(s.world, s.edit.ed.lang, s.look, s.statement, if vp_w < 1120.0 { 264.0 } else { 320.0 }, mut v)
                             }
                             rippope.edit.draw(s.edit, rippope.edit.Around {
                                 file: "${s.world.problem().id}.${s.edit.ed.lang.ext()}", status: s.vault.status(s.open_key()),
@@ -532,6 +549,9 @@ impl ui.App<Msg> for AppState {
             },
             .MarkCleared { idx } => s.mark_cleared(idx),
             .OpenStatement { idx } => s.out.ask(.OpenUrl { url: s.world.lib.url(s.world.lib.problems[idx]) }),
+            .OpenLicense { idx } => if s.world.lib.pack_of(s.world.lib.problems[idx]).credit is .Some(credit) {
+                s.out.ask(.OpenUrl { url: credit.license_url.clone() })
+            },
             .Statement { msg } => s.statement.on(msg),
             .RunCode => s.run_code(),
             .Save => s.save_now(),

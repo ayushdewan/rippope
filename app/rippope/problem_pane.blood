@@ -371,6 +371,25 @@ priv fn draw_topic_tags(tags: Vec<str>, pal: Palette, text_w: f32, mut v: ui.Vie
     }
 }
 
+/// Who made the problem, the license it comes under and what this game changed.
+priv fn draw_credit(credit: content.Credit, site: str, look: Look, text_w: f32, mut v: ui.View<Msg>) {
+    let pal = look.pal
+    let rule_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(pal.border_subtle, 0.75)) })
+    let head_st = v.style(heading_style(pal))
+    let part_st = v.style(small_text(pal.text_muted))
+    v.col("credit", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { v =>
+        v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
+        v.text("h", "Problem attribution", head_st)
+        for i in 0..credit.people.len() {
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { v =>
+                v.text("part", credit.people[i].part, part_st)
+                draw_math_text(mut v, "names", std.text.join(credit.people[i].names, ", "), text_w, TYPE_SMALL, pal.text_primary, look.math_faces)
+            }
+        }
+        draw_math_text(mut v, "terms", "From ${site}, licensed under ${credit.license}. ${credit.changes}", text_w, TYPE_SMALL, pal.text_secondary, look.math_faces)
+    }
+}
+
 /// Concise domain label for the top metadata line so it never repeats the pack tag or overflows `tags_row`.
 priv fn problem_domain_label(w: World) -> str {
     let p = w.problem()
@@ -384,12 +403,15 @@ priv fn problem_domain_label(w: World) -> str {
 }
 
 /// Problem statement pane, drawn again when what it shows changes.
-pub fn draw_problem_pane(w: World, look: Look, scroll: StatementScroll, panel_w: f32, mut v: ui.View<Msg>) {
+pub fn draw_problem_pane(w: World, language: lang.Language, look: Look, scroll: StatementScroll, panel_w: f32, mut v: ui.View<Msg>) {
     let pal = look.pal
     let p = w.problem()
     let is_solved = w.campaign.is_solved(w.room)
     let best = w.campaign.best_ms(w.room)
-    let key = mix_key(mix_key(mix_key(w.room, best ?? 0), if is_solved { 1 } else { 0 }), panel_w.to_u64())
+    let score = w.campaign.best_score(w.room)
+    // Cleared without the large test, or before there was one.
+    let has_points_left = is_solved && score.is_none() && p.has_points(language)
+    let key = mix_key(mix_key(mix_key(mix_key(mix_key(w.room, p.limit_for(language)), best ?? 0), score ?? 0), if has_points_left { 2 } else if is_solved { 1 } else { 0 }), panel_w.to_u64())
     let text_w = panel_w - PANEL_PAD * 2.0
 
     let pane_style = v.style(ui.Style { bg: .Some(pal.bg_codex) })
@@ -433,16 +455,26 @@ pub fn draw_problem_pane(w: World, look: Look, scroll: StatementScroll, panel_w:
             v.row("spec_row", ui.Box { w: .Fill, h: .Hug, gap: 22.0 }) { v =>
                 v.col("tl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
                     v.text("k", "Time limit", muted_st)
-                    v.text("v", format_time_limit(p.time_limit_ms), value_st)
+                    v.text("v", format_time_limit(p.limit_for(language)), value_st)
+                    if p.limit_for(language) != p.time_limit_ms {
+                        v.text("in", "in ${language.label()}", muted_st)
+                    }
                 }
                 v.col("ml", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
                     v.text("k", "Memory limit", muted_st)
                     v.text("v", "${p.memory_limit_mb} MB", value_st)
                 }
-                if best is .Some(ms) {
+                if best.is_some() || has_points_left {
                     v.col("best", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { v =>
                         v.text("k", "Your best", good_st)
-                        v.text("v", "${ms} ms", value_st)
+                        if best is .Some(ms) {
+                            v.text("v", "${ms} ms", value_st)
+                        }
+                        if score is .Some(points) {
+                            v.text("score", "${points} points", value_st)
+                        } else if has_points_left {
+                            v.text("score", "No points yet", muted_st)
+                        }
                     }
                 }
             }
@@ -474,6 +506,9 @@ pub fn draw_problem_pane(w: World, look: Look, scroll: StatementScroll, panel_w:
                     }
                 }
             }
+            if !p.sample_notes.is_empty() {
+                draw_section(look, mut v, "note_sec", "Sample explained", p.sample_notes, text_w)
+            }
             if own_brief {
                 let rest = if p.input_desc.is_empty() {
                     "The input format, constraints and examples are in the official statement."
@@ -482,7 +517,15 @@ pub fn draw_problem_pane(w: World, look: Look, scroll: StatementScroll, panel_w:
                 }
                 draw_math_text(mut v, "official", rest, text_w, TYPE_SMALL, pal.text_secondary, look.math_faces)
             }
-            v.button_styled("open_stmt", "Open on ${w.site(w.room)}", link_st, .OpenStatement { idx: w.room })
+            if w.lib.pack_of(p).credit is .Some(credit) {
+                draw_credit(credit, w.lib.pack_of(p).site, look, text_w, mut v)
+            }
+            v.row("links", ui.Box { w: .Hug, h: .Hug, gap: 7.0 }) { v =>
+                v.button_styled("open_stmt", "Open on ${w.site(w.room)}", link_st, .OpenStatement { idx: w.room })
+                if w.lib.pack_of(p).credit.is_some() {
+                    v.button_styled("open_license", "License", link_st, .OpenLicense { idx: w.room })
+                }
+            }
         }
     }
     draw_statement_bar(scroll, pal, mut v)
