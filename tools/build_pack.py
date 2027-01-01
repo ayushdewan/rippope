@@ -4,6 +4,7 @@
 usage: tools/build_pack.py                         build from what is here
        tools/build_pack.py --assemble-cf           merge tools/packs/codeforces/curated/curated_*.json, then build
        tools/build_pack.py --assemble-gcj          merge what tools/packs/codejam says about its problems, then build
+       tools/build_pack.py --assemble-hc           merge tools/packs/hacker_cup into its pack, then build
        tools/build_pack.py --check examples.json   also compare the reference solutions with {task: [[input, output]]}
        tools/build_pack.py --fetch cses            first get the task index from the site again
        tools/build_pack.py --fetch codeforces      first get the official ratings, solver counts and tags again
@@ -15,16 +16,17 @@ A pack is a folder with:
   written.json  problems with a statement of their own, and tests written by hand
   trials.py     made inputs and the reference solutions that answer them, and which checker judges a problem
   tests.json    more hidden tests by problem, each an input and its answer
-  ratings.tsv   estimated ratings, where the site has none (codejam, used by --assemble-gcj) and tags with them (cses, by way
-                of tools/reorganize_redhook.py)
+  ratings.tsv   estimated ratings, where the site has none (codejam and hacker_cup, used by --assemble-gcj and --assemble-hc)
+                and tags with them (cses, by way of tools/reorganize_redhook.py)
   official.tsv  the site's own ratings and tags (codeforces, used by --assemble-cf)
   statements.json  the full statements (codeforces, from tools/fetch_statements.py, used by --assemble-cf)
   checkers.tsv  which checker judges a problem (codeforces and codejam, used when they are assembled)
-  problems.json every problem of the site with its statement, limits, samples and solve counts (codejam, used by --assemble-gcj)
-  tags.tsv      tags, a line about each problem and how it can be judged (codejam, used by --assemble-gcj)
+  problems.json every problem of the site with its statement, limits and samples (codejam and hacker_cup, used by the
+                assemblers)
+  tags.tsv      tags and a brief for each problem (codejam, used by --assemble-gcj; hacker_cup, used by --assemble-hc)
 
---assemble-cf and --assemble-gcj write pack.json, index.tsv, briefs.tsv and written.json of their pack, with the chapters from
-tools/packs/london_districts.json. Not every Code Jam problem becomes a room: see `left_out`.
+--assemble-cf, --assemble-gcj and --assemble-hc write pack.json, index.tsv, briefs.tsv and written.json of their pack.
+Codeforces chapters come from tools/packs/london_districts.json. Not every Code Jam problem becomes a room: see `left_out`.
 """
 import html
 import importlib.util
@@ -44,7 +46,7 @@ PACKS = ROOT / "tools" / "packs"
 OUT = ROOT / "pkg" / "content" / "packs_data.blood"
 TRIALS_OUT = ROOT / "pkg" / "content" / "trials_data.blood"
 
-PACK_ORDER = ["redhook", "cses", "codeforces", "codejam"]
+PACK_ORDER = ["redhook", "cses", "codeforces", "codejam", "hacker_cup"]
 ROOMS_PER_FLOOR = 8
 FLOORS_PER_BUILDING = 3
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
@@ -475,6 +477,76 @@ def assemble_codejam():
     (folder / "written.json").write_text(json.dumps(written, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
+HC_CHECKERS = {
+    "FLOATING_POINT": "close",
+    "FLOATING_POINT_1E6": "close",
+    "FLOATING_POINT_1E5": "gcj_close_5",
+}
+
+
+def assemble_hacker_cup():
+    """Merges tools/packs/hacker_cup/problems.json with its estimated ratings and tags, easiest first."""
+    folder = PACKS / "hacker_cup"
+    problems = json.loads((folder / "problems.json").read_text())
+    tags = table(folder / "tags.tsv")
+    ratings = table(folder / "ratings.tsv")
+    for name, rows in (("tags.tsv", tags), ("ratings.tsv", ratings)):
+        missing = [pid for pid in problems if pid not in rows]
+        if missing:
+            sys.exit(f"{name} says nothing about {len(missing)} problems: {', '.join(missing[:12])}")
+
+    rooms = []
+    for pid, p in problems.items():
+        topics = [t for t in tags[pid][0].split(",") if t]
+        if not topics:
+            topics = ["implementation"]
+        checker = HC_CHECKERS.get(p.get("judger") or "", "")
+        samples = [test for test in p.get("samples") or [] if len(test) >= 2 and test[0] and test[1]]
+        rooms.append({
+            "id": pid,
+            "year": p["year"],
+            "title": clean_inline(p["title"], 120),
+            "rating": int(ratings[pid][0]),
+            "tags": topics,
+            "ms": 15000,
+            "mb": 1024,
+            "brief": clean_inline(tags[pid][1] if len(tags[pid]) > 1 else "", 150),
+            "checker": checker,
+            "story": p.get("story") or [],
+            "input": p.get("input") or "",
+            "output": p.get("output") or "",
+            "limits": p.get("limits") or [],
+            "samples": len(samples),
+            "tests": samples,
+        })
+    rooms.sort(key=lambda r: (r["rating"], r["year"], r["id"]))
+
+    alone = sum(not r["tests"] for r in rooms)
+    print(f"hacker cup merge: {len(rooms)} problems, {alone} without samples")
+    for first, count in floor_slices(len(rooms), FLOORS_PER_BUILDING):
+        floor = rooms[first : first + count]
+        stratum = f"HC {floor[0]['rating']}–{floor[-1]['rating']}"
+        for r in floor:
+            r["stratum"] = stratum
+        print(f"  {stratum}: {count} problems")
+
+    index = [f"0\t{r['id']}\t{r['ms']}\t{r['mb']}\t{r['title']}" for r in rooms]
+    kept = ("rating", "tags", "stratum", "checker", "story", "input", "output", "limits", "samples", "tests")
+    written = {r["id"]: tidy({k: r[k] for k in kept}) for r in rooms}
+    pack_json = {
+        "id": "hc",
+        "name": "HC",
+        "site": "Meta Hacker Cup",
+        "address": "https://www.facebook.com/codingcompetitions/hacker-cup",
+        "target_chapter": 13,
+        "chapters": [],
+    }
+    (folder / "pack.json").write_text(json.dumps(pack_json, ensure_ascii=False, indent=2) + "\n")
+    (folder / "index.tsv").write_text("\n".join(["# chapter\tid\ttime limit ms\tmemory limit MB\ttitle", *index]) + "\n")
+    (folder / "briefs.tsv").write_text("".join(f"{r['id']}\t{r['brief']}\n" for r in rooms if r["brief"]))
+    (folder / "written.json").write_text(json.dumps(written, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
 def build(folder, examples):
     pack = json.loads((folder / "pack.json").read_text())
     cses_strata_path = PACKS / "redhook" / "cses_strata.json"
@@ -696,6 +768,8 @@ def main():
             i += 1
         elif args[i] == "--assemble-gcj":
             assemble_codejam()
+        elif args[i] == "--assemble-hc":
+            assemble_hacker_cup()
             i += 1
         elif args[i] == "--check":
             examples = json.loads(pathlib.Path(args[i + 1]).read_text())

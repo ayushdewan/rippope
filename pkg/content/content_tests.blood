@@ -2,11 +2,13 @@ namespace content
 
 /// How many Code Jam problems are rooms. The rest cannot be judged here, and tools/build_pack.py says why.
 const GCJ_ROOMS: u64 = 656
+/// Every Meta Hacker Cup problem in the archive, 2011 to 2025.
+const HC_ROOMS: u64 = 339
 
 test "the packs that come with the app can be read, and every test has what it needs" {
     let lib = load()
-    assert lib.packs.len() == 4 && lib.problems.len() == 1608 + GCJ_ROOMS && lib.chapters.len() == 14
-    assert lib.packs[0].id == "redhook" && lib.packs[1].id == "cses" && lib.packs[2].id == "cf" && lib.packs[3].id == "gcj"
+    assert lib.packs.len() == 5 && lib.problems.len() == 1608 + GCJ_ROOMS + HC_ROOMS && lib.chapters.len() == 14
+    assert lib.packs[0].id == "redhook" && lib.packs[1].id == "cses" && lib.packs[2].id == "cf" && lib.packs[3].id == "gcj" && lib.packs[4].id == "hc"
     for c in lib.chapters {
         assert !c.title.is_empty() && !c.lore.is_empty()
     }
@@ -16,6 +18,7 @@ test "the packs that come with the app can be read, and every test has what it n
     let cses_with_trials: u64 = 0
     let cf_count: u64 = 0
     let gcj_count: u64 = 0
+    let hc_count: u64 = 0
     let checked: u64 = 0
     let per_chapter: Vec<u64> = []
     for _ in 0..lib.chapters.len() {
@@ -49,6 +52,14 @@ test "the packs that come with the app can be read, and every test has what it n
                 cses_with_trials += 1
             }
             cses_count += 1
+        } else if pack_id == "hc" {
+            assert p.chapter == 13 && p.stratum.starts_with("HC ") && p.rating % 100 == 0 && p.rating >= 3500 && p.rating <= 4800
+            assert p.has_trials() && !p.summary.is_empty() && !p.statement_paras.is_empty() && !p.output_desc.is_empty()
+            assert p.time_limit_ms >= 1000 && p.time_limit_ms <= 15000 && p.memory_limit_mb <= 1024
+            let parts = p.number.split("-")
+            assert parts.len() == 2 && parts[0].len() >= 5 && parts[1].len() >= 1
+            assert lib.url(p) == "https://www.facebook.com/codingcompetitions/hacker-cup"
+            hc_count += 1
         } else if pack_id == "gcj" {
             assert p.chapter == 13 && p.stratum.starts_with("GCJ ") && p.rating % 100 == 0 && p.rating <= 3500
             // No room without a test. A few problems have no sample that can be shown.
@@ -75,13 +86,13 @@ test "the packs that come with the app can be read, and every test has what it n
             cf_count += 1
         }
     }
-    assert redhook_count == 8 && cses_count == 400 && cf_count == 1200 && gcj_count == GCJ_ROOMS
-    assert cses_with_trials == 203 && checked == 323
+    assert redhook_count == 8 && cses_count == 400 && cf_count == 1200 && gcj_count == GCJ_ROOMS && hc_count == HC_ROOMS
+    assert cses_with_trials == 203 && checked == 341
     assert per_chapter[0] == 408
     for ch in 1..13u64 {
         assert per_chapter[ch] >= 80
     }
-    assert per_chapter[13] == GCJ_ROOMS
+    assert per_chapter[13] == GCJ_ROOMS + HC_ROOMS
 }
 
 test "every checker that a pack names is there" {

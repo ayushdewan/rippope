@@ -1,6 +1,6 @@
 namespace campaign
 
-/// The chapter of Code Jam & Kick Start.
+/// The chapter of Code Jam, Kick Start and Meta Hacker Cup.
 const BREWERY: u64 = 13
 
 /// A campaign that opens step by step.
@@ -63,7 +63,7 @@ test "every building has three floors that never change, and every floor at most
             assert s.floors[fi].machine_count() == MACHINES_PER_FLOOR
             // A few problems each, enough to stay with a machine for a while. The brewery has a whole archive to share out.
             let (_, count) = s.floors[fi].machine(0)
-            assert if ch == BREWERY { count >= 20 && count <= 30 } else { count >= 3 && count <= 6 }
+            assert if ch == BREWERY { count >= 40 && count <= 45 } else { count >= 3 && count <= 6 }
         }
         // Each floor is harder than the one before it, and each machine than the one beside it.
         for fi in floors {
@@ -626,7 +626,7 @@ test "live Victorian London atlas has 11 Red Hook floors (Z=0 + B1..B10), 12 Cod
     assert saved.best_times() == [("redhook/001", 11), ("cses/1068", 22), (cf_id, 33), ("missing/999", 44)]
 }
 
-test "the brewery shares out the Code Jam rooms among three floors of eight machines, the easiest at the top" {
+test "the brewery shares out the Code Jam and Hacker Cup rooms among three floors of eight machines, the easiest at the top" {
     let lib = content.load()
     let s = gated(lib)
     assert lib.chapters[BREWERY].realm == "Hope Brewery" && lib.chapters[BREWERY].title == "Code Jam & Kick Start"
@@ -638,18 +638,19 @@ test "the brewery shares out the Code Jam rooms among three floors of eight mach
         let f = s.floors[floors[d]]
         assert f.depth == d && f.machine_count() == MACHINES_PER_FLOOR
         for idx in f.first..f.first + f.count {
-            // Nothing but Code Jam lives here, and the pack's own labels are cut at the same places as the floors.
-            assert lib.problems[idx].id.starts_with("gcj/") && lib.problems[idx].stratum == lib.problems[f.first].stratum
+            // Only Code Jam and Hacker Cup live here, easiest first.
+            let id = lib.problems[idx].id
+            assert (id.starts_with("gcj/") || id.starts_with("hc/")) && !lib.problems[idx].stratum.is_empty()
         }
         rooms += f.count
         if d > 0 {
             let above = s.floors[floors[d - 1]]
             assert f.first == above.first + above.count && f.count <= above.count && f.count + 1 >= above.count
-            assert lib.problems[f.first].stratum != lib.problems[above.first].stratum
+            assert s.floor_stratum(floors[d], lib) != s.floor_stratum(floors[d - 1], lib)
         }
     }
     for p in lib.problems {
-        assert p.id.starts_with("gcj/") == (p.chapter == BREWERY)
+        assert (p.id.starts_with("gcj/") || p.id.starts_with("hc/")) == (p.chapter == BREWERY)
     }
     assert rooms > 0 && s.floors[floors[2]].first + s.floors[floors[2]].count == lib.problems.len()
 
