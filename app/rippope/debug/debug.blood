@@ -198,6 +198,14 @@ pub struct State {
     pub hovered: Option<str>,
     /// Lines the code has been scrolled by hand since the last step.
     pub code_nudge: f32,
+    /// How far the code is scrolled sideways, and how wide its panel has been made by hand, both in points.
+    pub code_x: f32 = 0.0,
+    pub code_w: Option<f32> = .None,
+    /// Whether the pointer is over the edge of that panel, and if it is being dragged, how far inside of it it was taken hold of.
+    pub edge_hover: bool = false,
+    pub edge_drag: Option<f32> = .None,
+    /// When that last changed the width of the floor.
+    pub edge_moved_ns: u64 = 0,
     /// The same for the factory floor, in points.
     pub floor_nudge: f32,
     pub hints: Vec<viz.Hint>,
@@ -1001,11 +1009,14 @@ pub fn State.load(mut d: State, move t: judge.Trace, l: lang.Language, now_ns: u
     d.from = 0
     d.moved_ns = now_ns
     d.code_nudge = 0.0
+    d.code_x = 0.0
     d.floor_nudge = 0.0
     d.graph_overrides = []
     d.graph_drag = .None
     d.resize_hover = .None
     d.resize_drag = .None
+    d.edge_hover = false
+    d.edge_drag = .None
     d.playing = t.ending != .Failed
     let kept: Vec<str> = []
     for w in d.watches {
@@ -1330,7 +1341,26 @@ pub fn State.reset_all_sizes(mut s: State) {
     s.resize_drag = .None
 }
 
+/// Whether the floor is getting another width. What stands on it does not glide to its new place then: it would trail behind the edge
+/// and lie over its neighbours.
+fn State.is_floor_changing(s: State, now_ns: u64) -> bool {
+    s.edge_drag.is_some() || (s.edge_moved_ns > 0 && now_ns < s.edge_moved_ns + 100_000_000u64)
+}
+
+/// Where something on the floor is on its way to `target`.
+fn State.glide(s: State, mut v: ui.View<rippope.Msg>, now_ns: u64, name: str, target: f32, how: ui.motion.Token) -> f32 {
+    if s.is_floor_changing(now_ns) {
+        let at_once = ui.motion.Spring { duration: 0.01, bounce: 0.0 }
+        let _ = v.spring(name, target, ui.motion.Token { enter: at_once, exit: at_once })
+        return target
+    }
+    v.spring(name, target, how)
+}
+
 pub fn State.desired_cursor(s: State) -> Option<ui.PointerCursor> {
+    if s.edge_hover || s.edge_drag.is_some() {
+        return .Some(.ResizeEW)
+    }
     let handle: Option<ResizeHandle> = if s.resize_drag is .Some(d) {
         .Some(d.handle)
     } else if s.resize_hover is .Some(h) {
@@ -1491,8 +1521,16 @@ pub enum Msg {
     Input { msg: rippope.TextBoxMsg },
     /// Records again with whatever text is currently in the test input box.
     RunInput,
-    Scroll { dy: f32 },
-    FloorScroll { dy: f32 },
+    /// Scrolls the code sideways to `x`, and as far as `nudge` from where it would be by itself. The floor likewise.
+    Scroll { x: f32, nudge: f32 },
+    FloorScroll { nudge: f32 },
+    /// Pointer over the edge between the code and the floor, or no longer.
+    EdgeHover { on: bool },
+    /// Takes hold of that edge, `inside` points from it.
+    EdgePress { inside: f32 },
+    EdgeRelease,
+    /// Gives the code that much width, or what it has by itself.
+    CodeWidth { w: Option<f32> },
     GraphPress { target: DragTarget, x: f32, y: f32 },
     GraphMove { x: f32, y: f32, nx: f32, ny: f32 },
     GraphRelease,
@@ -1797,8 +1835,18 @@ pub fn update(mut s: State, msg: Msg, look: rippope.Look, mut out: rippope.Outbo
                 return .Record
             }
         },
-        .Scroll { dy } => s.code_nudge += dy,
-        .FloorScroll { dy } => s.floor_nudge += dy,
+        .Scroll { x, nudge } => {
+            s.code_x = x
+            s.code_nudge = nudge
+        },
+        .EdgeHover { on } => s.edge_hover = on,
+        .EdgePress { inside } => s.edge_drag = .Some(inside),
+        .EdgeRelease => s.edge_drag = .None,
+        .CodeWidth { w } => {
+            s.code_w = w
+            s.edge_moved_ns = look.now_ns
+        },
+        .FloorScroll { nudge } => s.floor_nudge = nudge,
         .GraphPress { target, x, y } => {
             s.graph_drag = .Some(GraphDrag { target: target.clone(), start_x: x, start_y: y, moved: false })
         },
@@ -1874,6 +1922,8 @@ pub fn State.record(mut s: State, problem_idx: u64, p: content.Problem, l: lang.
     s.graph_drag = .None
     s.resize_hover = .None
     s.resize_drag = .None
+    s.edge_hover = false
+    s.edge_drag = .None
     out.ask(.Trace { req: judge.TraceRequest { run: s.run, problem_idx, lang: l, source: source.clone(), input: move input } })
     out.play(.JudgeStart, 0.55, 1.12)
 }

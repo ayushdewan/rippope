@@ -83,6 +83,8 @@ variables that index an array, and a bright frame shows what the next line will 
 | Home / End | First or last step |
 | Click a machine | Watch its variable, or stop watching it |
 | Click a line of code | Run on to the next time it is reached |
+| Scroll the code sideways, or Shift + mouse wheel | See the rest of long lines |
+| Drag the right edge of the code | Make its panel wider or narrower; double-click to fit the longest line, or to go back |
 | Esc | Back to the code |
 
 Watched variables list every change, with buttons to jump between them; "Stop on change" pauses playback at

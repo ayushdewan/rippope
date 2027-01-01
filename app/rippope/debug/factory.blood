@@ -1832,8 +1832,8 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                         if nested_slot_rect(at, now, t.values, it.iter_path[0], it.iter_path[1]) is .Some(pr) {
                             let tx = pr.x + pr.w * 0.5 - wide * 0.5
                             let ty = pr.y - 9.5
-                            let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
-                            let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
+                            let x = s.glide(mut v, look.now_ns, "it_x_${m.name}_${it.name}", tx, quick)
+                            let y = s.glide(mut v, look.now_ns, "it_y_${m.name}_${it.name}", ty, quick)
                             boxed(mut v, ui.Rect { x, y, w: wide, h: 13.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
                             words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 13.0 }, 10.0, look.output_face, rippope.rgb(rippope.INK))
                         }
@@ -1851,8 +1851,8 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                                 boxed(mut v, grown(shifted_by(at, slot), 1.5), ui.Color.with_alpha(iter_hue, 0.16), 3.0, iter_hue, 2.0)
                                 let tx = at.x + slot.x + slot.w * 0.5 - wide * 0.5
                                 let ty = at.y + at.h - 17.0
-                                let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
-                                let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
+                                let x = s.glide(mut v, look.now_ns, "it_x_${m.name}_${it.name}", tx, quick)
+                                let y = s.glide(mut v, look.now_ns, "it_y_${m.name}_${it.name}", ty, quick)
                                 boxed(mut v, ui.Rect { x, y, w: wide, h: 13.5 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
                                 words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 13.5 }, 10.0, look.output_face, rippope.rgb(rippope.INK))
                             }
@@ -1861,8 +1861,8 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                         let slot = rests[it.iter_path[0]]
                         let tx = at.x + slot.x + slot.w * 0.5 - wide * 0.5
                         let ty = at.y + slot.y - 11.0
-                        let x = v.spring("it_x_${m.name}_${it.name}", tx, quick)
-                        let y = v.spring("it_y_${m.name}_${it.name}", ty, quick)
+                        let x = s.glide(mut v, look.now_ns, "it_x_${m.name}_${it.name}", tx, quick)
+                        let y = s.glide(mut v, look.now_ns, "it_y_${m.name}_${it.name}", ty, quick)
                         boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
                         words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
                     }
@@ -1873,8 +1873,8 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
                     let by = at.y + at.h - 19.0
                     boxed(mut v, ui.Rect { x: bx, y: by, w: 30.0, h: 14.0 }, rippope.rgb(0x282032u32), 3.0, rippope.rgb(0xB89352u32), 1.0)
                     words_at(mut v, if is_end { "END" } else { "REND" }, ui.Rect { x: bx, y: by, w: 30.0, h: 14.0 }, 8.5, ui.FACE_SEMIBOLD, rippope.rgb(0xE0B566u32))
-                    let x = v.spring("it_x_${m.name}_${it.name}", bx + 15.0 - wide * 0.5, quick)
-                    let y = v.spring("it_y_${m.name}_${it.name}", by - 14.0, quick)
+                    let x = s.glide(mut v, look.now_ns, "it_x_${m.name}_${it.name}", bx + 15.0 - wide * 0.5, quick)
+                    let y = s.glide(mut v, look.now_ns, "it_y_${m.name}_${it.name}", by - 14.0, quick)
                     boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, iter_hue, 4.0, rippope.rgb(rippope.INK))
                     words_at(mut v, it.name, ui.Rect { x, y, w: wide, h: 14.0 }, 10.5, look.output_face, rippope.rgb(rippope.INK))
                 },
@@ -1940,8 +1940,8 @@ priv fn draw_marks(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, 
         } else {
             (at.x + rests[n].x + rests[n].w * 0.5 - wide * 0.5 + ahead, at.y + rests[n].y + rests[n].h + 5.0)
         }
-        let x = v.spring("flag_x_${m.name}_${var}_${which}", tx, quick)
-        let y = v.spring("flag_y_${m.name}_${var}_${which}", ty, quick)
+        let x = s.glide(mut v, look.now_ns, "flag_x_${m.name}_${var}_${which}", tx, quick)
+        let y = s.glide(mut v, look.now_ns, "flag_y_${m.name}_${var}_${which}", ty, quick)
         boxed(mut v, ui.Rect { x, y, w: wide, h: 14.0 }, rippope.rgb(rippope.GOLD), 3.0, rippope.rgb(rippope.INK))
         words_at(mut v, var, ui.Rect { x, y, w: wide, h: 14.0 }, 11.0, look.output_face, rippope.rgb(rippope.INK))
     }
@@ -2300,7 +2300,8 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
     let f = lay_factory_sized(d.visible_plan(), d.sizes, w)
     let floor_full = w - FLOOR_LEFT - FLOOR_RIGHT
     let most = std.num.max(f.height - h, 0.0)
-    let want = capped(follow(d, f, h) + d.floor_nudge, 0.0, most)
+    let by_itself = follow(d, f, h)
+    let want = capped(by_itself + d.floor_nudge, 0.0, most)
     let t = d.progress(look.now_ns)
     let jammed_info: Option<judge.OverloadInfo> = if d.trace is .Some(tr) {
         if tr.ending == .Overload && d.pos + 1 == tr.steps.len() { tr.overload.clone() } else { .None }
@@ -2323,10 +2324,10 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
             for i in 0..f.machines.len() {
                 let m = f.machines[i]
                 acts.push(act_of(d, m, i, moves, t))
-                let sr = ui.Rect { x: v.spring("mx_${m.name}", m.at.x, glide), y: v.spring("my_${m.name}", m.at.y, glide), w: m.at.w, h: m.at.h }
+                let sr = ui.Rect { x: s.glide(mut v, look.now_ns, "mx_${m.name}", m.at.x, glide), y: s.glide(mut v, look.now_ns, "my_${m.name}", m.at.y, glide), w: m.at.w, h: m.at.h }
                 spots.push(sr)
             }
-            let gone = v.spring("floor_y", want, glide)
+            let gone = s.glide(mut v, look.now_ns, "floor_y", want, glide)
             for i in 0..spots.len() {
                 spots[i].y -= gone
                 f.machines[i].at.y -= gone
@@ -2539,7 +2540,7 @@ pub fn draw_factory(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World,
                     .Pass
                 },
                 // Stops at the ends instead of winding up beyond them.
-                .Wheel { dy, .. } => .Send(.Debug { msg: .FloorScroll { dy: capped(want + dy, 0.0, most) - want } }),
+                .Wheel { dy, .. } => .Send(.Debug { msg: .FloorScroll { nudge: capped(want + dy, 0.0, most) - by_itself } }),
                 _ => .Pass,
             }
         }

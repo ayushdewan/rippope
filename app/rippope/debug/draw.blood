@@ -7,13 +7,41 @@ const DEBUG_BAR_H: f32 = 74.0
 /// Changes shown for one watched variable.
 const TAPE: u64 = 22
 
-/// Widths of the code and the side panel beside a floor that gets the rest.
-priv fn debug_columns(w: f32) -> (f32, f32) {
-    if w >= 1240.0 { (372.0, 286.0) } else { (290.0, 236.0) }
+/// Where the code begins beside the line numbers, and the room behind its longest line.
+const CODE_X: f32 = 52.0
+const CODE_END: f32 = 16.0
+const NUMBERS_W: f32 = 42.0
+/// The least width of the code and of the floor, and how close to the edge between them it can be taken hold of.
+const LEAST_CODE_W: f32 = 200.0
+const LEAST_FLOOR_W: f32 = 360.0
+const EDGE_GRIP: f32 = 9.0
+
+/// What the columns of the debugger take. The floor gets the rest.
+struct Columns {
+    code: f32,
+    side: f32,
+    /// The most that the code can be given.
+    most_code: f32,
 }
 
-/// The program, scrolled to the line about to run. Click a line to run on to it.
-priv fn draw_debug_code(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, h: f32) {
+/// The columns in a window `w` wide, with the code as wide as it was made by hand if that fits.
+fn debug_columns(w: f32, by_hand: Option<f32>) -> Columns {
+    let (code, side): (f32, f32) = if w >= 1240.0 { (372.0, 286.0) } else { (290.0, 236.0) }
+    let most_code = std.num.max(w - side - LEAST_FLOOR_W, code)
+    Columns { code: if by_hand is .Some(wide) { std.num.clamp(wide, LEAST_CODE_W, most_code) } else { code }, side, most_code }
+}
+
+/// The width at which no line of the code is cut off, with characters `cw` wide.
+fn State.whole_code_w(s: State, cw: f32) -> f32 {
+    let longest: u64 = 0
+    for line in s.lines {
+        longest = std.num.max(longest, text_width(line.text))
+    }
+    CODE_X + longest.to_f32() * cw + CODE_END
+}
+
+/// The program, scrolled to the line about to run. Click a line to run on to it, and drag the right edge for a wider panel.
+priv fn draw_debug_code(mut v: ui.View<rippope.Msg>, s: State, world: rippope.World, look: rippope.Look, pal: rippope.Palette, w: f32, most_w: f32, h: f32) {
     let d = s
     let shell = v.style(ui.Style { bg: .Some(pal.bg_editor), clip_children: true })
     let .Some(t) = d.trace else { return }
@@ -21,59 +49,100 @@ priv fn draw_debug_code(mut v: ui.View<rippope.Msg>, s: State, world: rippope.Wo
     let done: Option<u64> = if d.pos == d.from + 1 { .Some(t.steps[d.from].line) } else { .None }
     let crashed = t.ending == .Crashed && d.pos + 1 == t.steps.len()
     let most = std.num.max(d.lines.len().to_f32() * DEBUG_LINE_H + 24.0 - h, 0.0)
-    let want = std.num.clamp(here.to_f32() * DEBUG_LINE_H - h * 0.42 + d.code_nudge, 0.0, most)
+    let by_itself = here.to_f32() * DEBUG_LINE_H - h * 0.42
+    let want = std.num.clamp(by_itself + d.code_nudge, 0.0, most)
     let calm = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.0 } }
     let quick = ui.motion.Token { enter: ui.motion.Spring { duration: 0.16, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.16, bounce: 0.0 } }
     let scroll = v.spring("code_scroll", want, calm)
     let band = v.spring("code_line", here.to_f32(), quick)
     let cw = look.char_w * DEBUG_CODE / rippope.CODE_FONT_SIZE
-    v.col("debug_code", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: shell }) { v =>
-        rippope.slab(mut v, 0.0, 0.0, 42.0, 4000.0, pal.bg_gutter, 0.0)
-        if done is .Some(line) {
-            rippope.slab(mut v, 42.0, 12.0 + line.to_f32() * DEBUG_LINE_H - scroll, w, DEBUG_LINE_H, ui.Color.with_alpha(pal.success, 0.09), 0.0)
-        }
-        let y = 12.0 + band * DEBUG_LINE_H - scroll
-        let hot = if crashed { pal.danger } else { pal.accent }
-        rippope.slab(mut v, 0.0, y, w, DEBUG_LINE_H, ui.Color.with_alpha(hot, 0.24), 0.0)
-        rippope.slab(mut v, 0.0, y, 4.0, DEBUG_LINE_H, hot, 0.0)
-        for line in d.lines {
-            let top = 12.0 + line.line_idx.to_f32() * DEBUG_LINE_H - scroll
-            if top < 0.0 - DEBUG_LINE_H || top > h {
-                continue
+    let whole_w = d.whole_code_w(cw)
+    let most_x = std.num.max(whole_w - w, 0.0)
+    let aside = std.num.clamp(d.code_x, 0.0, most_x)
+    let y = 12.0 + band * DEBUG_LINE_H - scroll
+    let hot = if crashed { pal.danger } else { pal.accent }
+    v.row("debug_code", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: shell }) { v =>
+        // The numbers stay where they are when the code is scrolled sideways.
+        v.col("numbers", ui.Box { w: .Fixed { pt: NUMBERS_W }, h: .Fill }) { v =>
+            rippope.slab(mut v, 0.0, 0.0, NUMBERS_W, 4000.0, pal.bg_gutter, 0.0)
+            rippope.slab(mut v, 0.0, y, NUMBERS_W, DEBUG_LINE_H, ui.Color.with_alpha(hot, 0.24), 0.0)
+            rippope.slab(mut v, 0.0, y, 4.0, DEBUG_LINE_H, hot, 0.0)
+            for line in d.lines {
+                let top = 12.0 + line.line_idx.to_f32() * DEBUG_LINE_H - scroll
+                if top >= 0.0 - DEBUG_LINE_H && top <= h {
+                    words_at(mut v, "${line.line_idx + 1}", ui.Rect { x: 6.0, y: top, w: 28.0, h: DEBUG_LINE_H }, 11.0, look.code_face, if line.line_idx == here { pal.gutter_active } else { pal.gutter_num }, .Right)
+                }
             }
-            words_at(mut v, "${line.line_idx + 1}", ui.Rect { x: 6.0, y: top, w: 28.0, h: DEBUG_LINE_H }, 11.0, look.code_face, if line.line_idx == here { pal.gutter_active } else { pal.gutter_num }, .Right)
-            let col: u64 = 0
-            let at: u64 = 0
-            for sp in line.spans {
-                if sp.end <= sp.start || sp.end > line.text.len() || sp.start < at {
+        }
+        let lines_w = w - NUMBERS_W
+        v.col("lines", ui.Box { w: .Fixed { pt: lines_w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { v =>
+            if done is .Some(line) {
+                rippope.slab(mut v, 0.0, 12.0 + line.to_f32() * DEBUG_LINE_H - scroll, lines_w, DEBUG_LINE_H, ui.Color.with_alpha(pal.success, 0.09), 0.0)
+            }
+            rippope.slab(mut v, 0.0, y, lines_w, DEBUG_LINE_H, ui.Color.with_alpha(hot, 0.24), 0.0)
+            for line in d.lines {
+                let top = 12.0 + line.line_idx.to_f32() * DEBUG_LINE_H - scroll
+                if top < 0.0 - DEBUG_LINE_H || top > h {
                     continue
                 }
-                col += text_width(line.text[at..sp.start])
-                let run = line.text[sp.start..sp.end]
-                let wide = text_width(run)
-                if !(sp.tone is .Space) {
-                    let x = 52.0 + col.to_f32() * cw
-                    if d.is_watched(run) {
-                        boxed(mut v, ui.Rect { x: x - 2.0, y: top + 2.0, w: wide.to_f32() * cw + 4.0, h: DEBUG_LINE_H - 4.0 }, ui.Color.with_alpha(rippope.rgb(rippope.GOLD), 0.16), 3.0, ui.Color.with_alpha(rippope.rgb(rippope.GOLD), 0.6))
+                let col: u64 = 0
+                let at: u64 = 0
+                for sp in line.spans {
+                    if sp.end <= sp.start || sp.end > line.text.len() || sp.start < at {
+                        continue
                     }
-                    words_at(mut v, run, ui.Rect { x, y: top, w: wide.to_f32() * cw + 10.0, h: DEBUG_LINE_H }, DEBUG_CODE, look.code_face, rippope.tone_color(pal, sp.tone), .Left)
+                    col += text_width(line.text[at..sp.start])
+                    let run = line.text[sp.start..sp.end]
+                    let wide = text_width(run)
+                    if !(sp.tone is .Space) {
+                        let x = CODE_X - NUMBERS_W + col.to_f32() * cw - aside
+                        if d.is_watched(run) {
+                            boxed(mut v, ui.Rect { x: x - 2.0, y: top + 2.0, w: wide.to_f32() * cw + 4.0, h: DEBUG_LINE_H - 4.0 }, ui.Color.with_alpha(rippope.rgb(rippope.GOLD), 0.16), 3.0, ui.Color.with_alpha(rippope.rgb(rippope.GOLD), 0.6))
+                        }
+                        words_at(mut v, run, ui.Rect { x, y: top, w: wide.to_f32() * cw + 10.0, h: DEBUG_LINE_H }, DEBUG_CODE, look.code_face, rippope.tone_color(pal, sp.tone), .Left)
+                    }
+                    col += wide
+                    at = sp.end
                 }
-                col += wide
-                at = sp.end
+            }
+            if most_x > 0.0 {
+                // Lines are cut off: how much of them is seen, and which part.
+                let track = lines_w - rippope.RAIL_W - 8.0
+                let long = std.num.max(track * lines_w / (whole_w - NUMBERS_W), 24.0)
+                rippope.slab(mut v, 4.0 + aside / most_x * (track - long), h - 7.0, long, 4.0, ui.Color.with_alpha(pal.trim_lit, 0.45), 2.0)
+            }
+            rippope.rail(mut v, pal, lines_w - rippope.RAIL_W, 0.0, 4000.0, true)
+            if d.edge_hover || d.edge_drag.is_some() {
+                rippope.slab(mut v, lines_w - 3.0, 0.0, 3.0, 4000.0, pal.accent, 0.0)
             }
         }
-        rippope.rail(mut v, pal, w - rippope.RAIL_W, 0.0, 4000.0, true)
     }
     v.on_input { move ev =>
         match move ev.kind {
-            .Down { .. } => {
+            .Move => if d.edge_drag is .Some(inside) {
+                .Send(.Debug { msg: .CodeWidth { w: .Some(std.num.clamp(ev.x + inside, LEAST_CODE_W, most_w)) } })
+            } else if (ev.x >= w - EDGE_GRIP) != d.edge_hover {
+                .Send(.Debug { msg: .EdgeHover { on: !d.edge_hover } })
+            } else {
+                .Pass
+            },
+            .Leave => if d.edge_hover && d.edge_drag.is_none() { .Send(.Debug { msg: .EdgeHover { on: false } }) } else { .Pass },
+            .Up { .. } | .Cancel => if d.edge_drag.is_some() { .Send(.Debug { msg: .EdgeRelease }) } else { .Pass },
+            .Down { clicks, .. } => {
+                if ev.x >= w - EDGE_GRIP {
+                    if clicks % 2 == 1 {
+                        return .Send(.Debug { msg: .EdgePress { inside: w - ev.x } })
+                    }
+                    // Twice makes room for the longest line, and twice more takes that back.
+                    let fitting = std.num.clamp(whole_w, LEAST_CODE_W, most_w)
+                    return .Send(.Debug { msg: .CodeWidth { w: if d.code_w == .Some(fitting) { .None } else { .Some(fitting) } } })
+                }
                 let row = (ev.y - 12.0 + scroll) / DEBUG_LINE_H
                 if row >= 0.0 && row.to_u64() < d.lines.len() { .Send(.Debug { msg: .Line { line: row.to_u64() } }) } else { .Pass }
             },
-            .Wheel { dy, .. } => {
+            .Wheel { dx, dy, .. } => {
                 // Scrolling stops at the ends instead of winding up beyond them.
-                let next = std.num.clamp(want + dy, 0.0, most)
-                .Send(.Debug { msg: .Scroll { dy: next - want } })
+                .Send(.Debug { msg: .Scroll { x: std.num.clamp(aside + dx, 0.0, most_x), nudge: std.num.clamp(want + dy, 0.0, most) - by_itself } })
             },
             _ => .Pass,
         }
@@ -696,13 +765,13 @@ pub fn draw(s: State, world: rippope.World, look: rippope.Look, mut v: ui.View<r
         draw_debug_wait(mut v, s, world, look, pal, vp.w, h)
         return
     }
-    let (code_w, side_w) = debug_columns(vp.w)
+    let cols = debug_columns(vp.w, s.code_w)
     let main_h = h - DEBUG_BAR_H
     v.col("debug", ui.Box { w: .Fill, h: .Fill }) { v =>
         v.row("debug_main", ui.Box { w: .Fill, h: .Fixed { pt: main_h } }) { v =>
-            draw_debug_code(mut v, s, world, look, pal, code_w, main_h)
-            draw_factory(mut v, s, world, look, pal, std.num.max(vp.w - code_w - side_w, 260.0), main_h)
-            draw_debug_side(mut v, s, world, look, pal, side_w)
+            draw_debug_code(mut v, s, world, look, pal, cols.code, cols.most_code, main_h)
+            draw_factory(mut v, s, world, look, pal, std.num.max(vp.w - cols.code - cols.side, 260.0), main_h)
+            draw_debug_side(mut v, s, world, look, pal, cols.side)
         }
         draw_debug_bar(mut v, s, world, look, pal, vp.w)
     }

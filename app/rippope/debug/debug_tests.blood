@@ -3,13 +3,13 @@ namespace rippope.debug
 
 const LOOP: str = "int main() {\n    int n;\n    cin >> n;\n    vector<int> v;\n    v.push_back(n);\n    n = v[0] + 1;\n    cout << n;\n}"
 
-/// A short recording of `LOOP`, written the way the helpers do.
-priv fn recorded(mut app: rippope.AppState) {
-    app.edit.ed.set_text(LOOP)
+/// A short recording of `LOOP`, or of code with the same lines, written the way the helpers do.
+priv fn recorded(mut app: rippope.AppState, code: str = LOOP) {
+    app.edit.ed.set_text(code)
     let raw = "N\t0\tn\tunset\t0\t\nS\t3\t1\t0\tmain\t0\nN\t1\tn\tint\t1\t3\nS\t4\t1\t0\tmain\t1\nN\t2\tv\tseq\t0\t\nS\t5\t1\t0\tmain\t1,2\nN\t3\tv\tseq\t1\t3\nS\t6\t1\t0\tmain\t1,3\nN\t4\tn\tint\t1\t4\nS\t7\t1\t0\tmain\t4,3\nS\t8\t1\t1\tmain\t4,3\nE\tok\t8\t1\t\n"
     app.debug.run = 1
     app.debug.recording = true
-    app.traced(judge.read_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: LOOP, input: "3\n" }, raw, "4"))
+    app.traced(judge.read_trace(judge.TraceRequest { run: 1, problem_idx: 0, lang: .Cpp, source: code.clone(), input: "3\n" }, raw, "4"))
 }
 
 priv fn value(kind: judge.ValueKind, items: Vec<str>) -> judge.Value {
@@ -234,6 +234,140 @@ test "Debug is its own button, and never judges or clears a room" {
         w.input(mut app, ui.Input.Activate { id: actions.child("run_btn") })
         assert app.view == .Editor && app.run.busy.is_some()
     }
+}
+
+/// Draws the next frame and does `what` with the pointer in it.
+priv fn then(mut w: ui.Scene<rippope.Msg>, mut app: rippope.AppState, what: ui.Input) {
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step(app, mut sh, ui.OutlineText { advance: 9.0 })
+    w.input(mut app, what)
+}
+
+test "lines that are cut off can be seen by scrolling sideways, and stepping leaves them there" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    recorded(mut app, LOOP.replace("cout << n;", "cout << n; // ${"long ".repeat(20)}"))
+    app.view = .Debug
+    app.debug.playing = false
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    then(mut w, mut app, .Wheel { x: 200.0, y: 300.0, dy: 0.0, dx: 60.0 })
+    assert app.debug.code_x == 60.0
+    let _ = update(mut app.debug, .Step { forward: true }, app.look, mut app.out)
+    assert app.debug.code_x == 60.0
+    // It stops at the end of the longest line, and at the beginning.
+    then(mut w, mut app, .Wheel { x: 200.0, y: 300.0, dy: 0.0, dx: 9000.0 })
+    let whole = app.debug.whole_code_w(app.look.char_w * DEBUG_CODE / rippope.CODE_FONT_SIZE)
+    assert std.f32.abs(app.debug.code_x - (whole - 372.0)) < 0.1
+    then(mut w, mut app, .Wheel { x: 200.0, y: 300.0, dy: 0.0, dx: -9000.0 })
+    assert app.debug.code_x == 0.0
+    // Code that fits has nowhere to go.
+    recorded(mut app)
+    then(mut w, mut app, .Wheel { x: 200.0, y: 300.0, dy: 0.0, dx: 60.0 })
+    assert app.debug.code_x == 0.0
+}
+
+test "the edge of the code can be dragged, and clicked twice to fit the longest line" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    recorded(mut app, LOOP.replace("cout << n;", "cout << n; // ${"long ".repeat(10)}"))
+    app.view = .Debug
+    app.debug.playing = false
+    let pos = app.debug.pos
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    assert app.debug.desired_cursor().is_none()
+    then(mut w, mut app, .Move { x: 368.0, y: 300.0 })
+    assert app.debug.desired_cursor() == .Some(.ResizeEW)
+    then(mut w, mut app, .Down { x: 368.0, y: 300.0 })
+    // The edge stays under the pointer, even where the floor was before.
+    then(mut w, mut app, .Move { x: 520.0, y: 300.0 })
+    assert app.debug.code_w == .Some(524.0)
+    // The floor keeps some room, and so does the code.
+    then(mut w, mut app, .Move { x: 1300.0, y: 300.0 })
+    assert app.debug.code_w == .Some(1320.0 - 286.0 - LEAST_FLOOR_W)
+    then(mut w, mut app, .Move { x: 20.0, y: 300.0 })
+    assert app.debug.code_w == .Some(LEAST_CODE_W)
+    then(mut w, mut app, .Move { x: 496.0, y: 300.0 })
+    then(mut w, mut app, .Up { x: 496.0, y: 300.0 })
+    assert app.debug.code_w == .Some(500.0) && app.debug.edge_drag.is_none()
+    then(mut w, mut app, .Move { x: 700.0, y: 300.0 })
+    assert app.debug.code_w == .Some(500.0) && app.debug.desired_cursor().is_none()
+    // Taking hold of the edge runs on to no line.
+    assert app.debug.pos == pos
+    let whole = app.debug.whole_code_w(app.look.char_w * DEBUG_CODE / rippope.CODE_FONT_SIZE)
+    for (x, wide) in [(497.0f32, Option<f32>.Some(whole)), (whole - 3.0, Option<f32>.None)] {
+        for _ in 0..2u64 {
+            then(mut w, mut app, .Down { x, y: 300.0 })
+            then(mut w, mut app, .Up { x, y: 300.0 })
+        }
+        assert app.debug.code_w == wide && app.debug.edge_drag.is_none() && app.debug.pos == pos
+    }
+    // It stays for the next recording, and a smaller window takes what it needs.
+    app.debug.code_w = .Some(600.0)
+    recorded(mut app)
+    assert app.debug.code_w == .Some(600.0)
+    assert debug_columns(1320.0, .Some(600.0)).code == 600.0 && debug_columns(960.0, .Some(700.0)).code == 960.0 - 236.0 - LEAST_FLOOR_W
+    assert debug_columns(1320.0, .None).code == 372.0 && debug_columns(960.0, .None).code == 290.0
+}
+
+test "the floor stays in order while the edge of the code is dragged" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    recorded(mut app, LOOP.replace("cout << n;", "cout << n; // ${"long ".repeat(30)}"))
+    app.view = .Debug
+    app.debug.playing = false
+    app.debug.go(app.debug.step_count() - 1, app.look.now_ns)
+    // One machine has been made wide by hand, and another large.
+    app.debug.set_machine_size("v", MachineSize { width: .Some(560.0) })
+    app.debug.set_machine_size("n", MachineSize { scale: MAX_MACHINE_SCALE })
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    assert !app.debug.is_floor_changing(app.look.now_ns)
+    then(mut w, mut app, .Down { x: 369.0, y: 300.0 })
+    for i in 0..68u64 {
+        // There and back, past both ends.
+        let x = if i < 34 { 369.0 + i.to_f32() * 11.0 } else { 743.0 - (i - 34).to_f32() * 17.0 }
+        then(mut w, mut app, .Move { x, y: 300.0 })
+        // Nothing glides meanwhile, so everything is where the layout says.
+        assert app.debug.is_floor_changing(app.look.now_ns)
+        let floor_w = 1320.0 - 286.0 - debug_columns(1320.0, app.debug.code_w).code
+        assert floor_w >= LEAST_FLOOR_W - 0.1
+        let f = lay_factory_sized(app.debug.visible_plan(), app.debug.sizes, floor_w)
+        for a in 0..f.machines.len() {
+            let r = f.machines[a].at
+            assert r.x >= 0.0 && r.x + r.w <= floor_w + 0.1
+            for b in 0..a {
+                let q = f.machines[b].at
+                assert r.x >= q.x + q.w - 0.1 || q.x >= r.x + r.w - 0.1 || r.y >= q.y + q.h - 0.1 || q.y >= r.y + r.h - 0.1
+            }
+        }
+    }
+    then(mut w, mut app, .Up { x: 200.0, y: 300.0 })
+    assert !app.debug.is_floor_changing(app.look.now_ns + 200_000_000u64)
+    // What was made by hand is still there, and so is the step.
+    assert app.debug.has_custom_size("v") && app.debug.has_custom_size("n") && app.debug.pos + 1 == app.debug.step_count()
+}
+
+test "scrolling the code and the floor answers at once, also after the floor has got wider" {
+    let app = rippope.AppState.new(ui.FACE_MONO, 9.0)
+    app.look.now_ns = 1_000_000_000u64
+    // Near the top of a long program, the code would like to be scrolled to above its first line.
+    recorded(mut app, "${LOOP}\n${"// more\n".repeat(80)}")
+    app.view = .Debug
+    app.debug.playing = false
+    let w = ui.Scene.open<rippope.Msg>(512, 1320.0, 840.0)
+    let code_h = 840.0 - rippope.TOP_BAR_H - rippope.LINTEL_H - DEBUG_BAR_H
+    then(mut w, mut app, .Wheel { x: 200.0, y: 300.0, dy: 30.0 })
+    let .Some(t) = app.debug.trace else { assert false; return }
+    let line = t.steps[app.debug.pos].line
+    assert std.f32.abs(line.to_f32() * DEBUG_LINE_H - code_h * 0.42 + app.debug.code_nudge - 30.0) < 0.1
+    // The floor is scrolled to its end, which then comes nearer.
+    app.debug.set_machine_size("v", MachineSize { height: .Some(880.0) })
+    then(mut w, mut app, .Wheel { x: 700.0, y: 300.0, dy: 9000.0 })
+    let far = app.debug.floor_nudge
+    assert far > 0.0
+    app.debug.set_machine_size("v", MachineSize { height: .Some(700.0) })
+    then(mut w, mut app, .Wheel { x: 700.0, y: 300.0, dy: -10.0 })
+    assert app.debug.floor_nudge <= far - 180.0 + 0.1
 }
 
 test "every step of a program full of containers can be drawn in the smallest window" {
