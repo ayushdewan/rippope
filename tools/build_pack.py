@@ -24,6 +24,7 @@ A pack is a folder with:
   problems.json every problem of the site with its statement, limits and samples (codejam and hacker_cup, used by the
                 assemblers)
   tags.tsv      tags and a brief for each problem (codejam, used by --assemble-gcj; hacker_cup, used by --assemble-hc)
+  readers.tsv   what each reader thought of each problem (hacker_cup, from which tools/rate_hackercup.py makes its ratings and tags)
 
 --assemble-cf, --assemble-gcj and --assemble-hc write pack.json, index.tsv, briefs.tsv and written.json of their pack.
 Codeforces chapters come from tools/packs/london_districts.json. Not every Code Jam problem becomes a room: see `left_out`.

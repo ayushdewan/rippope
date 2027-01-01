@@ -283,7 +283,8 @@ def split_sections(blocks):
             lines = (text.split("\n") if kind == "code" else text.split("\n"))
             for line in lines:
                 line = re.sub(r"\s+", " ", line).strip()
-                line = re.sub(r"^[•*\-]\s*", "", line)
+                # A hyphen is a bullet only before a space. Else it is the minus of a limit such as -80 ≤ A.
+                line = re.sub(r"^(?:[•*]\s*|-\s+)", "", line)
                 if line:
                     limits.append([line, "All test sets"])
         else:

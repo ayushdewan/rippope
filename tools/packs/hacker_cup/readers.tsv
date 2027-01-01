@@ -1,0 +1,491 @@
+# id	reader	rating	sure (1 knows the solution, 2 fairly confident, 3 a guess)	tags	idea
+# What language models made of each problem without knowing where it is from. tools/rate_hackercup.py says how this is used.
+2011qr-A	6	1000	1	brute force,math	Loop a up to sqrt(X/2) and test whether X-a^2 is a perfect square; O(sqrt X).
+2011qr-B	5	1500	1	dp,probabilities,implementation	Propagate probabilities row by row from the goal upwards, falling through missing pegs, and take the best start column. O(RC)
+2011qr-C	1	1200	1	strings,sortings,greedy	Sort words by comparing a+b with b+a and join them; with at most 9 words trying all permutations also works.
+2011r1a-A	4	2300	2	dp,combinatorics	Diversity is the product of sorted a_i-i; build from both ends by rising value with state (left,right,count), canonical choices for distinct sequences.
+2011r1a-A	10	2200	1	dp,combinatorics	Take values ascending from both ends inward; dp[left][right][count] multiplies by value minus count; next occurrences and peak on left avoid duplicates.
+2011r1a-B	4	1600	1	bitmasks,brute force	Presses in the first row force all others; try 2^C first rows with bitmask rows. O(2^C*R).
+2011r1a-C	3	1300	1	combinatorics,math	Sum over exactly i correct guesses: C(G,i) times derangements of G-i, via Pascal's triangle and the derangement recurrence.
+2011r1a-C	10	1300	1	combinatorics,dp	Sum over k at least C of C(G,k) times derangements of G-k, with Pascal triangle and derangement recurrence modulo the given number.
+2011r1b-A	5	1300	1	implementation,brute force	Simulate every piece's moves on the 16 by 16 board with blocking, mark attacked pieces; kraken attacks all others
+2011r1b-B	5	1800	1	math,implementation	Josephus recurrence on circle size, jumping many sizes at once while no wraparound occurs. O(K log(N/K))
+2011r1b-C	4	1300	1	brute force,implementation	Try all 10^7 secrets matching the first observation, simulate the rest, compare the next 10 values of the survivors.
+2011r1b-C	10	1300	1	brute force,implementation	Try all about 10^4 secrets matching the first output, simulate the rest, and compare the next ten outputs of the survivors.
+2011r1c-A	1	1200	1	number theory,implementation	Sieve number of distinct prime factors up to 1e7, then prefix counts per n (at most 8) or count directly per query.
+2011r1c-B	1	1300	1	math,implementation	Polynomial long division from the highest term; fail if a coefficient is not divisible, the remainder is nonzero, or G has larger degree.
+2011r1c-C	7	1100	1	brute force,implementation	For every row and column in both directions, run from the wall to each transition, then simulate the slide. O(RC(R+C))
+2011r1c-C	9	1000	1	brute force,implementation	For each row and column in both directions, run from the wall, try every transition point and simulate the slide, O(RC(R+C)).
+2011r2-A	7	1900	1	number theory,combinatorics,math	Condition means gcd is 1: Mobius over g, count tuples with min and max in ranges by inclusion-exclusion of four powers. O(D log N)
+2011r2-A	9	1900	1	number theory,combinatorics,math	Price-proof means gcd 1; Moebius over g, counting arrays with min and max in ranges by inclusion-exclusion of four powers, O(D log N).
+2011r2-B	4	2300	1	fft,number theory,math	Discrete logarithms by a primitive root turn products into sums; convolve residue counts with exact FFT, treat zero apart. O(N+P log P).
+2011r2-C	4	2200	2	dp,combinatorics	Interval dp on ways to shrink a segment to one letter in k operations, interleaving independent segments with binomials. O(n^5) with small constant.
+2011fin-A	5	2000	1	games,sortings,math	Moves swap ascending adjacent prefix sums, so game length equals ascending pairs; count shifts with odd parity by sorted thresholds. O(n^2 log n)
+2011fin-B	3	2200	1	dp,bitmasks,shortest paths,trees	Node-weighted Steiner tree: dp[mask][v] merging submasks at v and relaxing by Dijkstra, with lexicographic (food, people) cost. O(3^F N + 2^F N^2)
+2011fin-C	8	2200	2	geometry,divide and conquer,binary search	Branch and bound on cubes: drop a cube if center distance plus half diagonal cannot beat the best integer point found
+2011fin-C	10	2200	2	geometry,divide and conquer,brute force	Branch and bound on boxes: bound is the minimum over bombs of farthest corner distance; split into octants, prune against best integer point.
+2012qr-A	2	800	1	implementation,strings	Count letters, halve C, take the minimum over the letters of HACKERUP
+2012qr-B	2	2500	2	number theory,chinese remainder theorem,two pointers	Both generators are periodic; for each price the weights form a cyclic window with step p, sliding window minimum, then Pareto front. O(M+K)
+2012qr-B	10	2500	2	number theory,data structures,two pointers,implementation	Split off pre-periods; each price meets a contiguous window of the weight cycle reordered by price period; sliding minimum, then Pareto sweep. O(M+K).
+2012qr-C	4	1000	1	implementation,brute force,strings	Try every font size and wrap words greedily, checking the number of rows. O(1000*length).
+2012qr-C	10	1100	1	implementation,greedy,binary search	Try each font size, or binary search it; wrap words greedily into W/size columns and check lines against H/size.
+2012r1-A	5	1500	1	number theory,combinatorics,brute force	S is a product of two binomials; find the smallest n giving each divisor as C(n,k) and minimize the sum over divisor pairs. O(sqrt S)
+2012r1-A	9	1500	1	math,combinatorics,number theory,brute force	S is a product of two binomials; precompute the smallest row holding each value and try all divisor pairs, O(sqrt S) per race.
+2012r1-B	6	1300	1	divide and conquer,sortings,implementation	Run the merge sort on indices, letting the debug string decide comparisons, then assign ranks to the sorted indices.
+2012r1-C	4	1300	1	dp,strings	dp over the prefix with last number of up to three digits, no leading zero, value at most M; 64-bit modulus. O(length).
+2012r1-C	10	1300	1	dp,strings	dp over positions, last number of one to three digits without leading zero and at most M; 64-bit sums for the modulus.
+2012r2-A	2	1900	1	dp,trees	Keep f[d], least levels with president having d reports; merging shifts, takes max with 1+min of the other. O(N*D) or small-to-large
+2012r2-A	9	2000	1	dp,data structures,dsu,trees	A president's reports equal the mergers he has seen; keep per company minimal reports for each depth, merge small to large, O(N log N).
+2012r2-B	1	1600	1	dsu,graphs,greedy	Keep all roads between unimportant cities and unite them; then add important roads, each one closing a cycle must be removed; O(M alpha).
+2012r2-C	8	2000	2	two pointers,math,probabilities,number theory	Equal values need equal residues mod N, so first good ends shift with the start; two pointers over one period, then sum progressions
+2012r3-A	8	2300	2	number theory,math,greedy	Primes independent: exponent at least e iff p < ((e+1)/e)^(a/b); prefix products of primes up to 2^25, then cancel common small primes
+2012r3-A	10	2400	1	number theory,math,binary search	Exponent of p reaches e while ((e+1)/e)^a > p^b; use prefix prime products up to 2^25 per e, cancel small primes exactly.
+2012r3-B	6	2200	1	data structures,geometry,sortings	Sweep the cut on the upper line, segment tree over lower cut with range add and range min, both sides nonempty; O(N log N).
+2012r3-C	2	2300	1	2-sat,binary search	Binary search distance; 2-SAT: close pairs not both kept, each list at most one removed through prefix variables; prune if too many close
+2012fin-A	2	2500	2	dp,bitmasks,implementation	Count with dp over last two digits, used mask and two flags; best number needs dp on measure, then median and lexicographic tie-breaks
+2012fin-A	9	2200	1	dp,bitmasks,implementation	Digit dp over last two digits, digit mask and flags for the count; maximise the measure, then the median, then digits along optimal states.
+2012fin-B	6	2500	2	number theory,math	Segmented sieve for m and for p-1; per prime q of phi count elements with maximal q-part, from multiplicity of top exponent.
+2012fin-C	3	2500	1	data structures,sortings	Need subrange with sign sum 0; by continuity check max and min sums of length>=L, sweeping x with lazy segment tree. O((N+Q) log N)
+2013qr-A	7	800	1	greedy,strings,sortings	Count letters ignoring case, sort counts descending and assign beauties 26, 25, and so on.
+2013qr-B	1	1200	1	greedy,strings,dp	Track minimum and maximum possible number of open parentheses, smileys widen the range; YES if zero is reachable at the end.
+2013qr-C	1	1500	1	data structures,implementation	After k known values the next k+1 form a permutation of 0..k and repeat with period k+1; simulate one period with a set.
+2013r1-A	5	1300	1	combinatorics,sortings,math	Sort; the element at rank i is the maximum of C(i-1,K-1) subsets; sum the products modulo p. O(N log N)
+2013r1-B	7	1900	1	graph matchings,greedy,strings	Bipartite matching of compatible sections; fix sections in order with the lexicographically smallest merge that still leaves a perfect matching.
+2013r1-C	1	1900	1	data structures,geometry,sortings	Each dead pixel blocks a PxQ rectangle of positions; area of rectangle union via sweep with cover-count segment tree; O(N log H).
+2013r2-A	8	1300	1	math,geometry,combinatorics	Pieces = 1 + N + crossings; pairs give (a+1)(b+1), a cut crosses itself a(a-1)/2 times
+2013r2-B	7	1800	1	math,games,greedy	Population sizes where a vote succeeds grow geometrically within a residue class mod K; jump between them, then count remaining failed rounds.
+2013r2-C	8	2200	1	dp,trees,combinatorics	Constraints form a tree; dp of subtree by rank of its root, merged with binomials and prefix sums, O(N^2)
+2013r3-A	1	1900	1	matrices,dp	State is the last two digits, 100 states plus an accumulator for all lengths; matrix exponentiation to power K.
+2013r3-B	2	2200	1	string suffix structures,dp,strings	Aho-Corasick automaton, dp of capped counts by remaining length, state and matched flag; build the K-th name letter by letter
+2013r3-C	7	2500	2	graphs,dfs and similar,greedy,dsu	For donation D choose the K smallest sink components; add edges by decreasing R, contracting cycles as in Chu-Liu. O(N^2 log N)
+2013fin-A	2	2800	3	strings,dp,geometry	Split the string into the fewest powers of Christoffel (balanced Lyndon) words; plain longest-first greedy fails, needs structured dp
+2013fin-A	9	2600	3	geometry,dp,greedy,math	Min-link integer chain in a unit corridor above the path; dp over slope-record vertices, plain farthest greedy fails; fast version unproven.
+2013fin-B	8	2300	1	combinatorics,trees,dp,math	Count rooted coloured trees by Euler transform, then unrooted ones by Otter's formula or centroid, O(N^2)
+2013fin-C	4	2300	2	dp,bitmasks,dfs and similar,implementation	Check zeros form one component whose neighbourhood is revealed; then test mine placement with broken-profile dp over remaining counts and mines.
+2013fin-D	2	2000	1	combinatorics,math,graphs	Changes equal nodes without incoming edge plus isolated pure cycles, except one full cycle; sum both by counting configurations. O(N log N)
+2013fin-D	10	1900	1	combinatorics,graphs,math	Changes = rooms with no incoming teleport + components that are pure cycles (unless whole graph); sum both by linearity over configurations, O(N log N).
+2014qr-A	1	800	1	implementation	Take bounding box of black cells; check it is square and its area equals number of black cells.
+2014qr-B	2	1200	1	implementation,sortings	Sort by percentage and height, split odd and even, simulate M rotations with played-time counters and tie-breaks
+2014qr-C	8	1600	1	dp,probabilities	Memoized dp over wins, losses and sun probability in thousandths with clamping at 0 and 1
+2014r1-A	2	1200	1	math,strings	Bijective base-|L| representation of N; treat one letter alone with care. O(length)
+2014r1-B	7	1600	2	greedy,math,brute force	Try x coins per jar: floor(K/x) filled jars, worst case hits all empty jars first, costing C plus empties; an even fill wastes nothing.
+2014r1-C	3	1700	1	dp	Grid longest path with phases before, during and after the upward run, tracking last direction to forbid reversals; repeat on the transposed grid. O(NM)
+2014r1-D	6	2000	2	dp,bitmasks,number theory,brute force	Divide by K, need pairwise coprime numbers above bounds; sorted assignment with prime masks dp or pruned search; zeros need care.
+2014r2-A	8	1400	1	two pointers,hashing,data structures	Prefix sets only change at first occurrences; compare random XOR hashes of prefix sets or advance two pointers, O(N+M)
+2014r2-B	6	1800	2	combinatorics,probabilities,dp,brute force	Losing pairs form a threshold graph; count its 3-matchings by adding vertices in order, compare with a quarter of all deals; memo per hand.
+2014r2-C	1	2100	1	combinatorics,trees,graphs	Immediate dominator is LCA of predecessors; per node count subsets with parent or at least two sibling subtrees; multiply, O(N^2).
+2014r3-A	2	1800	1	combinatorics,dp,math	Inclusion-exclusion: per family rook numbers C(n,j)^2 j!, multiply the polynomials, sum (-1)^j r_j (S-j)!. O(S^2)
+2014r3-B	2	2600	2	flows,greedy	Minimum is max ceil(cnt/C); per oven add pizzas greedily, feasibility is interval flow with lower bounds on 25 nodes, residual reachability
+2014r3-C	5	2600	2	graphs,shortest paths,bitmasks	Recognize a partial cube: bipartite, edge classes by closer endpoint via BFS, then verify Hamming distances against BFS distances. O(NM)
+2014fin-A	6	1800	1	data structures	Segment tree storing prefix run, suffix run and number of good subarrays, merged when neighbours differ by one; O(M log N).
+2014fin-B	1	2100	1	data structures,greedy,sortings	Optimal slots are monotone in visitor appetite, so visitors add no mutual inversions; segment tree with range add and global minimum; O((N+M) log).
+2014fin-C	3	2500	2	string suffix structures,dp,data structures,probabilities	Unbounded knapsack for cost per length; suffix array or automaton gives occurrence counts, keep top M counts per length, pad with non-matching sequences.
+2014fin-D	7	2200	1	dfs and similar,data structures,trees,graphs	Trails cover whole 2-edge-connected components: bridge tree, path add via LCA and Fenwick over Euler tour, remember offset per swept building. O((M+D) log N)
+2014fin-D	9	2100	1	trees,dfs and similar,data structures,graphs	Compress 2-edge-connected components to the bridge tree; path add by LCA and Fenwick, sweep subtracts the building's last value, O((M+D) log N).
+2015qr-A	4	900	1	brute force,implementation	Try every swap of two digits without a leading zero, take the minimum and maximum. O(digits^2).
+2015qr-B	6	1100	1	brute force,bitmasks	Try all 2^N subsets of foods and compare the three sums; O(2^N).
+2015qr-C	2	1600	1	shortest paths,implementation	Precompute cells hit by lasers for each of 4 rotations, BFS over (cell, time mod 4). O(4MN)
+2015r1-A	7	1200	1	number theory,brute force	Sieve up to 1e7 counting distinct prime divisors, then count in range or use prefix sums per K.
+2015r1-B	5	1400	1	strings,trees,data structures	Insert each word into a trie; letters typed are the depth of the first newly created node, or the whole word. O(total length)
+2015r1-C	4	1400	1	combinatorics,dp	Count lattice paths that stay above, or on and below the diagonal, by dp or ballot and Catalan numbers. O(2000^2).
+2015r1-D	2	1700	1	dp,trees	Optimal colours are at most log N; dp[v][colour] with best and second best of each child, iterative order. O(N log N)
+2015r2-A	4	1400	1	greedy,brute force,two pointers	Finished stack is always a range of ids; try both first pages, then take whichever end extends the range. O(N).
+2015r2-B	5	1300	1	probabilities,math	Expected maximum of 20 geometric variables: sum over t of 1-(1-(1-p)^t)^20 until the terms vanish
+2015r2-C	2	2000	1	dp,trees,strings	Trie knapsack: dp[node][k] with dp[node][1]=depth, merging children up to K. O(total length * K)
+2015r2-D	8	2100	1	data structures,implementation,math	Lazy segment tree with assignment and arithmetic progression add; odd counts kept separately for even and odd positions, O(M log N)
+2015r3-A	8	1800	1	geometry,sortings,implementation	Only directions through targets matter; for each turning point sort targets by angle and take the largest group, O(N^2 log N)
+2015r3-B	1	1900	1	dp,greedy,two pointers	f[x][y] is the furthest time safe with x and y meetings; extend by best end among meetings starting before f+L; O(JW).
+2015r3-C	8	2200	1	graph matchings,graphs,dfs and similar	Largest antichain counting whole SCCs: Dilworth on transitive closure between different SCCs, bipartite matching on 500 nodes
+2015r3-D	2	2500	1	data structures,matrices,probabilities	Each block of 4 gives a 4x4 passage matrix by elimination; segment tree product, target block made absorbing; singular closed classes need care
+2015fin-A	3	1900	1	data structures	Split at range maximum; water on each side is a difference of cumulative sums along next-greater chains from stack and prefix sums. O((N+Q) log N)
+2015fin-B	6	2400	2	geometry,brute force	Best segment lies on a line through two corners or edge crossings; intersect each line with rectangles and merge intervals, careful precision.
+2015fin-C	2	2500	2	probabilities,dp,matrices	Shared t mod 6 fixes periodic chains; matrix powers give limits per residue, then truncated Poisson-binomial dp for each colour's majority
+2015fin-D	2	2500	2	expression parsing,data structures,trees,dp	Read-once tree: capped counts of true and false; fix variables from the highest, updates by heavy-light 2x2 matrices. O(N log^2 N)
+2015fin-E	3	2600	2	dp,bitmasks,greedy	Opening gives max over l of (h+P_l)/(l+1), a tangent to prefix hull; single canals sorted, doubling leaves about 16 big ones for bitmask dp.
+2016qr-A	8	1200	1	sortings,geometry,combinatorics	For each star as apex group squared distances to others and add c(c-1)/2, O(N^2 log N)
+2016qr-B	5	1600	1	greedy,implementation	Each maximal row segment needs a guard; an isolated single cell is covered from the facing segment, saving at most one per segment. O(N)
+2016qr-C	3	1200	1	two pointers,binary search	All numbers positive, so for each right end move the left end until the sum is at most P and add window length. O(N)
+2016qr-D	7	1800	1	dp,trees,strings,sortings	Cost is twice the trie nodes used plus K; knapsack dp on the trie or over sorted words with common prefixes. O(N^2 K)
+2016r1-A	3	1400	1	dp,greedy	Walk the list with position in contest 1..4; cost to fit next problem is inserted problems for the gap or closing the contest. O(N)
+2016r1-B	1	1500	1	greedy,data structures,sortings	Heap assigns each load to earliest finishing washer; then dryers in order: finish[i]=max(wash[i],finish[i-M])+D; O(L log N).
+2016r1-C	6	1500	1	math,probabilities	Integrate the leftover over [0,x] with prefix sums of full cycles and steps, subtract at A and B, divide by B-A; O(N).
+2016r1-D	1	1800	1	dp,bitmasks	Subset dp over sizes of powers of two for who can win a bracket; best by largest winnable subset, worst is N/2+1 unless unbeatable.
+2016r2-A	8	1500	1	greedy,strings	Painting a prefix costs its number of colour blocks in B; over all splits take max of both sides, ignoring matching ends, O(N)
+2016r2-B	3	1500	1	dp,probabilities	Compute P(at least K heads) for every group size by binomial dp, then unbounded knapsack over group sizes. O(N^2)
+2016r2-C	6	1600	1	data structures,sortings,math	Sort by X, monotonic stack of heights keeping count, sum and square sum per height; O(N log N).
+2016r2-D	7	2400	1	dp,graph matchings,flows,trees	dp[node][own label][parent label]: children either free plus penalty P, or distinct labels by Hungarian assignment excluding parent's label.
+2016r3-A	7	2000	1	games,probabilities,math,matrices	Before the last game both want to lose, giving a linear recurrence on max and min whose gap shrinks geometrically; closed form.
+2016r3-B	1	2000	1	dp,greedy	Each rotation flips only the horizontal or vertical end, so rows and columns are independent binary lines; line dp, then knapsack over K.
+2016r3-C	4	2400	1	data structures,geometry,sortings	Sweep turning position B; prefix maxima over diagonals kS-x and kS+x with growing counts, join through the drops in column B; mirror. O(N log N).
+2016r3-D	4	2300	2	greedy,schedules,sortings,binary search	Johnson order by W; optimal n loads are the n-1 smallest dry times plus one other; test that one with prefix maxima, binary search n.
+2016r3-E	7	2400	1	fft,combinatorics,probabilities,math	Gap g contributes g^2/4L; sum squared distances by index difference with convolution modulo 1e9+7, weight by binomials of removing the stops between.
+2016fin-A	8	2400	2	dp,combinatorics,matrices,implementation	Hamiltonian paths in 2xN grid with holes: small profile states with endpoints used, jump over empty stretches by formula or matrix powers
+2016fin-B	3	2400	2	greedy,binary search,sortings,two pointers	Strongest member beats all weaker enemies; binary search stronger ones, match with top killers by residues mod D to minimize tiring losses. O(N log^2 N)
+2016fin-C	4	2500	1	2-sat,games,graphs,dfs and similar	Quantified 2-SAT: strong components, no contradiction, no Bob literal reaching another, none tied to an earlier Alice variable. O(N+M).
+2016fin-D	5	2200	2	dp,bitmasks,probabilities,shortest paths	BFS between items, then dp over collected mask and current item; restart value of a mask solves its own self-loop equation. O(2^K K^2)
+2016fin-E	6	2200	2	data structures,binary search,flows,graphs	Unicyclic graph: min cut is a bridge or two smallest cycle edges; binary search the answer with Fenwick trees over capacities.
+2016fin-E	10	2200	1	data structures,binary search,greedy,graphs	Min cut is the smallest bridge or two smallest cycle edges; binary search flow, augmentation cost from Fenwick trees over capacities. O(M log² C).
+2016fin-F	8	2200	1	string suffix structures,data structures,strings	Each start is valid for an interval of lengths; offline by length, k-th active suffix in suffix array order with Fenwick descent
+2016fin-F	9	2100	1	string suffix structures,data structures,sortings	Each start is valid for an interval of lengths; sweep L offline, Fenwick over suffix ranks finds the K-th, difference counts letters, O((N+Q) log N).
+2017qr-A	6	1200	1	geometry,math	Check distance at most 50 from the centre and compare clockwise angle from atan2 with the percentage; O(1).
+2017qr-B	3	1000	1	greedy,sortings,two pointers	Sort; repeatedly take the heaviest as top and add lightest items until count*top reaches 50; leftovers join earlier trips.
+2017qr-C	5	1400	1	dp,probabilities,expression parsing	Parse each spell, dp over dice for the distribution of sums, take the best tail probability. O(X^2 Y^2) precomputable
+2017r1-A	4	1400	1	greedy,data structures,sortings	The k-th cheapest pie of a day costs C+2k-1; push all to a heap and pop the cheapest daily. O(NM log).
+2017r1-B	7	1900	1	geometry,brute force,bitmasks	Two equal squares can always be separated by a huge circle, so maximize the union of two R-squares: 2500 candidates as bitmasks. O(N^4)
+2017r1-C	7	1700	1	shortest paths,dp,graphs	Floyd-Warshall, then dp over families delivered with zero, one or two loads on the truck. O(N^3 + K)
+2017r1-D	4	1800	1	combinatorics,math	Only the two end radii matter: group by their sum, times 2(N-2)!, times binomial of free space and N. O(N*maxR).
+2017r2-A	2	2200	2	constructive algorithms,math,implementation	Two offset walls force a step back: ceil(N/K) squares if M>=2K+3, or a five-square corner construction if large; casework, O(1)
+2017r2-A	10	2100	2	constructive algorithms,math,greedy	Few shapes suffice: wall plus one block costs ceil(N/K), or a corner trap costing 4 (5 when K=1); check dimensions both ways. O(1).
+2017r2-B	5	1900	1	data structures,geometry,implementation	Keep non-dominated poles in an ordered set; insertion removes covered neighbours, area between neighbours by formula. Amortized O(n log n)
+2017r2-C	1	2000	1	data structures,matrices,dp	Count is permanent of tridiagonal matrix, a product of 2x2 matrices; segment tree with point updates; O(M log N).
+2017r2-D	7	2100	1	data structures,combinatorics,math,implementation	Monotonic stack: for each column as range maximum sum rectangle count, area and gap with closed forms and double prefix sums modulo prime. O(M)
+2017r3-A	5	1700	1	string suffix structures,strings,greedy,constructive algorithms	Go through suffixes in sorted order; raise the letter only when the ranks of the following suffixes are out of order; fail beyond 26. O(N)
+2017r3-B	2	2900	2	combinatorics,implementation,dp	Cross-line pairs pin both queues together; between them same-line pairs form atomic blocks that interleave freely, binomials; careful boundary cases. O(N)
+2017r3-B	9	2400	2	dp,combinatorics,implementation	Time splits into blocks xx and xyxy; each order fixes the state, cross pairs pin it to few states, binomials count between them, O(N).
+2017r3-C	2	2100	1	two pointers,shortest paths,graphs	With D_i the distance to the centre, P_j-D_j is monotone, so rim-route partners of i form a contiguous arc. Two pointers, prefix sums, O(N)
+2017r3-D	1	2200	1	bitmasks,greedy,brute force	Assume all dark lights broken; for each lit light as first distinguisher, enumerate one-counts giving two minimal low parts; -1 if only top differs.
+2017r3-E	3	2400	2	binary search,ternary search,greedy,math	Binary search L; caps H_i-i<=a and H_i+i<=L-a give cuts convex in a; treat one tall ladder separately. O(N log^2)
+2017fin-A	3	1500	1	combinatorics,math	Skylines are consistent exactly when their maxima agree; sum over h of (h^R-(h-1)^R)(h^C-(h-1)^C). O(H log)
+2017fin-B	4	2100	1	graph matchings,graphs,dfs and similar	Foxes are edges between positions; check a 2-colouring with forbidden nodes, then sizes run from minimum vertex cover (matching) to all allowed nodes.
+2017fin-C	1	2400	1	data structures,greedy,trees,dp	Sum via subarray minimums with monotonic stack; bridges per gap pierce height intervals, greedy jumps to lower of the nearest smaller neighbours form a forest.
+2017fin-D	2	2000	1	trees,data structures	Payers are subtree sizes; foxes paying both den and stump are 2D dominance over two Euler tours, offline Fenwick. O((N+M) log N)
+2017fin-D	9	2000	1	trees,data structures,dfs and similar	Count is 2|A|+2|B|-|A and B| over subtrees; across the two trees the intersection is an offline rectangle count on Euler positions, O((N+M) log N).
+2017fin-E	7	2300	1	data structures,combinatorics	At most N of 2N holes skippable, so only N+1 patterns (odd prefix, even suffix); each type invalidates ranges; segment tree counting zeros.
+2017fin-E	10	2200	1	data structures,combinatorics	Exactly N holes are skipped, so only N+1 patterns exist; each type forbids ranges of patterns; segment tree counting minimum under swaps, O((N+M) log N).
+2017fin-F	5	2300	2	geometry,data structures,math,probabilities	Each ground point has a critical angle; keep lower envelope of lines (x-P)/H on a stack and integrate arctan in closed form. O(n log n)
+2017fin-F	9	2300	1	geometry,data structures,math,probabilities	Per sun side, each ground point's critical angle comes from a hull stack of pole tops; integrate arctangents in closed form, O(N log N).
+2018qr-A	7	1100	1	math,implementation	Visits are cyclic blocks: start at K*(V-1) mod N, take K consecutive cyclically, print in original order.
+2018qr-B	4	1200	1	math,expression parsing	Value is a power tower with base P_N*x, zero only for x=0; there 0^0^...^0 is zero exactly when N is odd.
+2018qr-C	3	1600	1	strings,constructive algorithms,brute force	Try B = A[1..i-1]+A for every i with A_i=A_1 and simulate Ethan's algorithm; output one that fails. O(|A|^2)
+2018r1-A	1	1300	1	dp	Path always moves right, alternating middle row with top or bottom; two-state dp per column, N must be even; O(N).
+2018r1-B	8	1500	1	dsu,trees,dfs and similar	Union nodes at equal positions in pre-order and post-order; possible if components are at least K, O(N)
+2018r1-C	5	1700	1	binary search,greedy	Binary search the time; propagate the interval of feasible heights along platforms with the tightest up and down limits per pair. O(N(M+log))
+2018r1-D	5	2200	2	dp,probabilities,combinatorics	Scan yards; state is the strongest zombie arriving from the left, or the highest fence since the first unreached yard. Prefix sums, O(NM)
+2018r2-A	6	1400	1	constructive algorithms,greedy,shortest paths	Direct edge 1-N of weight K, plus a path with decreasing weights K-1, K-2, ... that Ethan follows; difference is the sum minus K.
+2018r2-B	7	1700	1	greedy,trees,data structures,dsu	Process nodes bottom-up with small-to-large merged heaps; each customer at a node takes the largest candy left in its subtree. O(N log^2 N)
+2018r2-C	6	2500	2	dp,combinatorics,geometry	Rays split into upper and lower class; blocked iff opposite classes cross; count non-crossing configurations by y-sweep dp keeping extreme x values.
+2018r2-D	6	1900	1	dp,data structures,sortings	Sort by position, dp over contiguous groups of width 2M with cost S+max depth; monotonic stack with segment tree or heap.
+2018r2-D	9	2000	1	dp,data structures,sortings,two pointers	Sort by position; groups are contiguous, dp[i]=min dp[j]+S+max depth in a 2M window, by monotone stack with segment tree, O(N log N).
+2018r3-A	6	2200	2	greedy,implementation	With two jammers single barriers cost nothing, double barriers cost one and need a jammer behind; careful left-to-right simulation with few jammers.
+2018r3-B	4	2000	2	greedy,brute force,dp	Fix Ethan's answer m and the start; greedily insert the largest value keeping his sum within m, else -1 to reset. O(K*M^3).
+2018r3-C	6	2400	2	greedy,sortings,graphs	Positives join the most negative node; k smallest positives cover largest negatives, rest use star plus nested pairs; try all k, O(N^2).
+2018r3-D	6	2100	2	dp,greedy	Each fish reaches an interval of pools; interval dp where all contained fish covering the chosen pool gather there; O(N^3).
+2018r3-D	9	2300	1	dp,greedy	Each fish reaches an interval of pools; by convexity one pool takes all fish able to, interval dp over that pool, O(N^3).
+2018fin-A	2	2400	2	constructive algorithms,greedy,implementation	Back row must be free of '#'; front seats are pockets for passing. Compare number of empty desks with distances between pockets. O(N)
+2018fin-B	1	1900	2	trees,dp,shortest paths	Each tree edge separates plane, so walk the junction path via LCA keeping minimal crossings to its three adjacent islands; O(log) per query.
+2018fin-C	6	2200	1	dp,trees	Missing horizontal edges alternate with vertical edges; edge cost is product of side weights; dp over last missing edge, O(N^3).
+2018fin-D	7	2600	2	data structures,dp,geometry	Each fish gives four consecutive dividers (l2,l,r,r2), O(N) from a y-sweep; longest chain with r2<=l and r<=l2 using Fenwick. O(N log N)
+2018fin-E	1	2500	2	dp,combinatorics,trees,data structures	Greedy from highest window with widest star-free building; star Cartesian tree nodes each add at most one; dp on ancestor-descendant pairs counts uncovered cases.
+2018fin-E	9	2400	1	dp,probabilities,combinatorics,divide and conquer	Star-bounded intervals are laminar, tallest windows first; for each region the chance of an uncovered lit low window, polynomial dp on regions.
+2018fin-F	3	2500	2	graph matchings,greedy,data structures	Cost is 2M+2*sum of range maxima-2*sum y; raising maxima is a closure problem solved by convex bipartite matching per height. O(N log N)
+2018fin-F	10	2400	1	greedy,data structures,graph matchings,sortings	Cost depends on range maxima; raising gains 1 per target, loses 1 per range touched at its maximum, so greedy interval-point matching. O(N log N).
+2019qr-A	7	1100	1	greedy,math	Betas can be rearranged freely ahead; Alpha succeeds iff some pad is empty and betas are at least half of the remaining pads.
+2019qr-B	3	1100	1	greedy,math	Need a free pad and enough betas; with two or more betas they carry each other along, with one only tiny cases work. O(N)
+2019qr-C	3	1200	1	expression parsing,implementation	Evaluate for x=0 and x=1; equal gives 0, otherwise changing one operator or term always suffices, so 1. O(|E|)
+2019qr-D	6	2200	2	constructive algorithms,dsu,trees,divide and conquer	Try each root, unite x,y,z of constraints with other LCA, check root constraints split components, recurse; any valid root works.
+2019r1-A	8	1300	1	shortest paths,graphs,constructive algorithms	Use each requirement as an edge of that weight, run Floyd-Warshall and check every distance, O(N^3)
+2019r1-B	5	1400	1	greedy,math	Costs are powers of two: scan from the last student, keep B votes while the maximum surplus stays at most K, else flip. O(N)
+2019r1-C	5	2000	1	flows,graphs	Min cut: ladders are nodes, capacity is the vertically visible overlap between ladder pairs, floor ladders source, ceiling ladders sink. O(N^3) plus flow
+2019r1-D	7	2100	1	greedy,data structures,sortings	Fix tallest vertical: higher dots are horizontal, plus smallest-X dots until verticals fit V; sweep by Y with a heap. O(N log N)
+2019r2-A	7	1600	1	games,math,constructive algorithms	One agent never wins; two agents trap him exactly when both are at even Manhattan distance from Mr. X, a parity invariant. O(1)
+2019r2-B	8	1900	1	dsu,dp,strings	Keep the longest palindrome per center, union mirrored positions, then subset sum of component sizes toward N/2 with reconstruction
+2019r2-C	4	1800	1	dp,binary search	Per stack, dp of fewest losses to fit c alternating blocks, for both first subjects; sum over stacks, binary search each L. O(S*H^2).
+2019r2-D	2	2400	2	greedy,data structures,dp	Fix the furthest point X; clams without harder rock up to X need leftward intervals, paid double except the last return. Monotone stacks, near O(N)
+2019r3-A	4	3000	3	dp,greedy	Outer beams run horizontally below inner ones and cross their verticals until the other colour; presumably O(N^2) dp over nested beams from outside in.
+2019r3-A	9	2800	3	dp,greedy	Beams nest; dp from outer to inner over height and how far single-colour horizontals reach, cutting the other colour, probably O(N^2).
+2019r3-B	3	1700	1	number theory,math,brute force	Only gcd rules: lcm of the R is the best candidate; otherwise X divides an lcm result, so test all its divisors with early exit.
+2019r3-C	4	1900	1	probabilities,trees,math	Path to room 1 stops at the first reattached node; sum ((N-1-j)/(N-1))^K along both chains, LCA part only if nothing below changed. O(N log K).
+2019r3-C	10	1900	1	probabilities,trees,math	Only the set of chosen rooms matters; m given rooms stay untouched with probability ((N-1-m)/(N-1))^K; linearity along both root paths, split at LCA.
+2019r3-D	7	2300	1	trees,data structures,dfs and similar	Ancestor counts if it or another branch holds a bribed node; nodes activate once; Euler-tour Fenwick for subtree counts and ranges. O(N log N)
+2019r3-D	9	2100	1	trees,data structures,dfs and similar	An ancestor counts if controlled or having a controlled off-path descendant; each activates once by climbing, sums with Fenwick on Euler tour, O(N log N).
+2019fin-A	3	1400	1	constructive algorithms,greedy,strings	Runs of one letter give triangular counts, cycling three letters prevents palindromes across runs; greedily subtract the largest triangular number from K.
+2019fin-A	9	1300	1	constructive algorithms,greedy,strings	Runs of equal letters cycling A, B, C; a run of L gives L(L+1)/2 palindromes, so take the largest triangular number greedily.
+2019fin-B	3	1500	1	trees,greedy	On a tree the minimum swaps equal the sum over edges of absolute amber surplus beyond the edge; suffix sums per line. O(NM)
+2019fin-B	9	1300	1	trees,greedy,math	Swaps needed equal the sum over edges of the absolute amber surplus beyond that edge; suffix sums along each line, O(NM).
+2019fin-C	5	1800	1	greedy,brute force	Try each winner: place columns both solved first, then a column beating me alone, then my remaining columns. O(N^2 M)
+2019fin-C	10	2000	1	greedy,implementation	Fix who finishes above you; greedily place any column not harming undecided rivals, updating per-column blocker counters. O(N² M).
+2019fin-D	3	2200	1	trees,data structures,dfs and similar	Each species pair forbids start/end rectangles in Euler order; union area by sweep line with a cover-count segment tree. O(N log N)
+2019fin-E	5	2500	2	greedy,two pointers,implementation	Track spare fridges beyond those left at crossed walls; take returnable expansions that do not lose, then commit to one end. About O(N) per query
+2019fin-F	1	2700	2	trees,dsu,data structures,dp	Reversed deletions give split tree; best one and two downward paths precomputed; each query locates nodes by lifting and walks back 24 events.
+2020qr-A	2	900	1	implementation,brute force	From every country walk left and right while exit and entry are both allowed. O(N^2)
+2020qr-B	4	1000	1	greedy,constructive algorithms	Each fusion removes one A and one B, so it is possible exactly when the counts differ by 1. O(N).
+2020qr-C	4	1600	1	dp,sortings,data structures	Trees by position, map from endpoint to the longest chain ending there; update for falling left, then right. O(N log N).
+2020qr-D1	3	1500	1	dp,data structures	dp[i]=C_i plus minimum dp over the previous M cities, kept in a monotone deque. O(N)
+2020qr-D2	3	2100	1	dp,data structures,trees	Each off-path station is (path position p, depth h); process by p, range minimum over key q-g >= p+h-M in segment tree. O(N log N)
+2020r1-A1	1	1600	1	data structures,two pointers	Monotonic deque gives max height M among rooms still overlapping left edge; perimeter grows by new width and 2*max(0,H-M); O(N).
+2020r1-A2	1	1800	1	data structures,greedy	Ordered set of disjoint covered intervals; lower new room fills gaps, each absorbed endpoint removes H vertical; amortized O(N log N).
+2020r1-A3	1	2000	1	data structures,implementation	New room is highest: erase covered vertical steps of height profile in an ordered map, split at ends; amortized O(N log N).
+2020r1-B	6	1700	1	binary search,greedy,sortings,two pointers	Binary search the time; drivers left to right each take the leftmost remaining log and extend right as far as possible.
+2020r1-C	3	2100	1	trees,dfs and similar,combinatorics	Best is joining the two largest uninfected components; per harmless edge count largest components on both sides, special case for at most one component. O(N)
+2020r2-A	8	1200	1	greedy,math	Impossible if the total is outside sums of bounds; otherwise the maximum of total excess and total shortage, O(N)
+2020r2-B	1	1700	1	dp,probabilities	dp[x][rank] expected matches with x players left; loser below, above or self shifts rank; O(N^2) with rolling array.
+2020r2-C	7	2100	1	data structures,graphs,trees	Drop the heaviest edge per circle plus one extra: best connecting edge or the smaller arc maximum of some circle; segment trees. O(E log)
+2020r2-D	5	2400	1	data structures,trees,dp	Cost is the minimum over descendants of line slope depth, intercept dp; answer subtree queries by merging Li Chao trees offline. O((N+M) log Y)
+2020r3-A	2	1600	1	constructive algorithms,greedy,trees	Write K/2 as a greedy sum of triangular numbers C(d,2); chain hubs of those degrees into a caterpillar tree, about 1500 nodes
+2020r3-B	1	2200	1	dp,data structures	Moved trips are just violations; cost of each interval is min over renovation time via segment tree, then dp on positions and interval count; O(N^3).
+2020r3-C	8	2500	2	greedy,binary search,data structures,sortings	Binary search count of smallest packages; total key room needs fewest pairs losing a key by remainder mod X, greedy matching with sets
+2020r3-D	4	2900	2	constructive algorithms,dp,combinatorics	With two quarters all is reachable, with one the first N-C carts of each row stay fixed; subset sums of free chains decide losses.
+2020fin-A	5	1800	1	data structures,greedy	Keep only non-dominated talks in an ordered set; valid ends per start form a staircase whose area is updated on insertion. O(N log N)
+2020fin-B	8	2000	2	trees,dp,dfs and similar	Climb to ancestor a, descend elsewhere, jump to root, descend avoiding a's subtree; rerooting with top-two heights, O(N)
+2020fin-C	6	2500	2	dp,probabilities,combinatorics	Prefix-minimum walls split pond into zones overflowing leftwards; dp over zones on drops used and carry; sum survival probabilities.
+2020fin-D	6	2100	1	data structures,math,combinatorics	Each adjacent pair weighs i(N-i); range assign amortized over equal segments; Fenwick by height answers sum of max differences above W.
+2020fin-D	10	2100	1	data structures,math	Each adjacent pair adds weight i(N-i) times difference of max(H,W); amortized interval assignment, Fenwick trees over heights. O((N+M) log H).
+2020fin-E	4	2300	1	combinatorics,binary search,two pointers,trees	Zeros form a left chain; height follows from leading stars, zero count and capacity; count right ends per small height. O(N log N).
+2020fin-F	8	3000	3	geometry,dp,data structures	Strips become pairs of boundary arcs that must pairwise intersect; fix a smallest arc, then weighted increasing-sequence dp over the rest, about O(N^2 log N)
+2020fin-F	9	2800	2	geometry,data structures,dp,sortings	Map to arcs on a circle; fix the shape with smallest right end, then max-weight antichain of boxes by sweep, O(N^2 log N).
+2021qr-A1	8	900	1	greedy,strings,brute force	Try each target letter: same letter costs 0, other type 1, same type 2
+2021qr-A2	8	1200	1	shortest paths,graphs,strings	Floyd-Warshall on 26 letters, then try every target letter and sum distances
+2021qr-B	6	1100	1	implementation,brute force	For each row and column without O count empties; take minimum and number, counting a shared single cell only once; O(N^2).
+2021qr-C1	5	1200	1	trees,dfs and similar,greedy	Walk down to a leaf, drill to another root child's subtree and come back up: root plus two best child root-to-leaf paths. O(n)
+2021qr-C2	5	2000	1	dp,trees	Cover with edge-disjoint paths having 2K free ends; tree knapsack over vertex, ends used, and whether the edge upward is used. O(n K^2)
+2021r1-A1	4	900	1	greedy,strings	Ignore F and count neighbouring remaining letters that differ. O(N).
+2021r1-A2	4	1500	1	combinatorics,math,strings	Each pair of consecutive different non-F letters at i<j adds i*(N-j+1) substrings. O(N).
+2021r1-A3	4	1800	1	math,strings,dp	Keep length, answer, first and last non-F letter and position sums of switches; joining two strings is O(1). O(K).
+2021r1-B	6	1200	1	constructive algorithms,math	All ones except two bottom corners holding A-(N+M-2) and B-(N+M-2); impossible if either is below N+M-1.
+2021r1-C	4	1900	1	trees,dsu,dfs and similar	For each threshold c up to 20 keep roads of at least c; a road loses sub*(component-sub) pairs per threshold. O(20N).
+2021r2-A	5	1500	1	greedy,implementation,data structures	Each round keep as many matching styles as possible; when a style has excess, change models with an unused free change first. O(NM)
+2021r2-B	3	1800	1	trees,dfs and similar,hashing,data structures	Edge is removable if no frequency lies on both sides; random values summing to zero per frequency, subtree sums zero, or small-to-large. O(N)
+2021r2-C1	8	1500	1	greedy,brute force,implementation	Try every shift up or down; cost is shift plus columns where row K is filled by an arriving or stacked car, O(RC)
+2021r2-C2	8	2000	1	data structures,implementation	Segment tree over shifts holding costs; each toggle gives a point update and moves the column's K-th car threshold, a range update
+2021r2-D	7	2500	2	constructive algorithms,hashing,brute force,math	Pigeonhole: any 24 or so strings contain two equal-sum disjoint subsets; cancel equal lengths, then repeatedly extract subset-sum collisions until at most 25 remain.
+2021r3-A	3	1500	1	dsu,graphs	Partnership (a,b) makes the whole interval a..b strongly connected; merge intervals with DSU and maintain N(N-1)/2 plus sum s(s-1)/2.
+2021r3-B	5	2500	2	data structures,shortest paths,sortings,divide and conquer	Offline by level, activate cells in a segment tree of border-to-border distance matrices; combine prefix, middle and suffix for detours. O((N+M) log N)
+2021r3-C	4	2400	2	dp,trees,greedy	Values come only from single-child links with large subtrees or one grandchild below K children; tree dp over capped subtree size. O(NK).
+2021r3-D1	2	1900	1	dsu,sortings,trees	Lower the water from the top, join cells by DSU; a sample in a component without a robot adds one robot. O(RC log RC)
+2021r3-D2	2	2300	1	trees,dsu,data structures	Kruskal reconstruction tree; samples mark nodes, robots are marked nodes without marked descendants, kept in an ordered set by Euler tour. O((RC+K) log)
+2021r3-D3	2	2400	1	trees,dsu,data structures	As a reconstruction tree with marked nodes, but online: find the node by binary lifting, update neighbours in Euler order. O((RC+K) log)
+2021fin-A	8	2200	2	greedy,dsu,bitmasks	Take bits from high to low; a bit forces relative orientations of pairs, kept in parity DSU with minimum swaps per component at most K
+2021fin-B	7	2700	2	greedy,data structures,sortings	Shortest closed walk over reachable intervals: sweep by endpoint, link each interval to neighbours with tightest deadline, pay extra for forced revisits. O(N log N)
+2021fin-C	3	2800	2	data structures,divide and conquer,sortings,implementation	Resolve overlaps per line into owner intervals, then count crossings by time keys x+r versus y+c using sweep with CDQ/BIT. O(N log^2 N)
+2021fin-D	6	2100	1	trees,greedy,sortings,dfs and similar	Root at weighted diameter end, long-chain decomposition; first path takes the diameter, each further path adds the two heaviest remaining chains.
+2021fin-E	1	3200	2	geometry,graphs,dsu,data structures	Widest path on Voronoi diagram clipped to rectangle: Delaunay with mirrored/wall sites, then bottleneck spanning tree; O(N log N) with huge exact predicates.
+2021fin-F	6	2800	2	data structures,graphs,dfs and similar,geometry	Final rectangles must be disjoint; flipped-over-original overlaps give order constraints; detect a cycle in the implicit graph with rectangle search structures.
+2022qr-A	3	800	1	greedy	Possible exactly when N<=2K and no style appears more than twice.
+2022qr-B1	2	900	1	constructive algorithms	With one row or column possible only if there are no trees; otherwise fill the whole canvas with trees
+2022qr-B2	2	1500	1	greedy,graphs,constructive algorithms	Fill all empty cells, then peel cells with fewer than two tree neighbours by queue; impossible if an original tree is peeled. O(RC)
+2022qr-C1	7	1200	1	constructive algorithms,strings	Make a prefix-free code: all other words start with the opposite symbol of C1, for example that symbol repeated i times, then a terminator.
+2022qr-C2	7	1400	1	constructive algorithms,strings,bitmasks	Prefix-free code: start with the symbol opposite to C1's first one, followed by seven distinct bits, giving 128 words of length 8.
+2022qr-D	3	1900	1	graphs,hashing,brute force	Sum min capacities over common neighbours, iterating the smaller-degree endpoint with hash lookup and memoized queries. O(M sqrt Q)
+2022r1-A1	6	1400	1	implementation,math	Find the rotation by position of A1 and check; special cases K=0, K=1 with identity, and N=2 parity.
+2022r1-A2	6	1800	1	strings,hashing,math	Match B in doubled A by KMP; cases K=0, K=1 needing a nonzero shift, N=2 parity with equal or distinct cards.
+2022r1-B1	5	1100	1	math	Expand the squares: only the count, coordinate sums and sums of squares of the trees are needed for each well. O(N+Q)
+2022r1-B2	5	1200	1	math	Expand the squares and use sums of coordinates and of their squares under the modulus for each well. O(N+Q)
+2022r1-B2	10	1100	1	math	Expand the squares; only sums and sums of squares of both coordinates are needed, all modulo the prime. O(N+Q).
+2022r1-C	6	2000	1	geometry,shortest paths	Only strict convex hull vertices usable, O(C^(2/3)) of them on integer grid; dense O(H^2) Dijkstra with distance limit.
+2022r2-A1	4	1300	1	strings,implementation	Odd length, and letter counts of the two halves, from prefix counts, differ by one in total, with the middle on either side. O(26Q).
+2022r2-A2	4	2000	1	hashing,data structures	Random value per number, Fenwick sums; difference of the halves, middle on either side, must be the hash of a single value. O((N+Q) log N).
+2022r2-B	4	2100	1	dp,sortings,data structures	By day, sweep sellers and buyers sorted by price, keep the top K path profits minus price and merge lists in O(K). O(NK+N log N).
+2022r2-C	5	1600	1	combinatorics,probabilities,math	K+1 random cookies with maximum exactly W1, counted by binomials, times the share of batch 1 among cookies of equal weight by symmetry. O(N)
+2022r2-D1	7	1800	1	data structures,greedy,implementation	Fenwick counts of 1,2,3 in prefix; need half the difference, use 1-3 swaps first, then 1-2 and 2-3 swaps. O(log N) per query
+2022r2-D2	7	2000	1	data structures,greedy,math	Need k extra twos in prefix: cost is positions of nearest k suffix twos minus last k prefix ones; segment tree with position sums.
+2022r2-D2	9	1800	1	data structures,greedy,math	The prefix must hold S/2-Z twos; nearest twos and ones cross the border, cost from position sums by Fenwick k-th search, O((N+M) log N).
+2022r3-A	8	2400	3	games,greedy,sortings	Each team effectively plays one of its N/4 best cards per round; greedy matching with care for playing order, near linear
+2022r3-A	9	1700	1	greedy,games,data structures	A1 leads its highest card, everyone else plays the lowest card that wins, else the lowest; simulate with pointers or DSU successor in near O(N).
+2022r3-B	1	1500	1	strings,trees,combinatorics	Merge all tries into one with per-node count k of tries; add C(N,3)-C(N-k,3) for each node; linear.
+2022r3-C	4	2000	1	hashing,strings,meet-in-the-middle	Hash all one-letter changes of both sides and count matches; correct for pairs at distance 0 and 1, then halve. O(3(N+Q)L).
+2022r3-D1	3	1700	1	dsu,data structures	Equal stakes stay equal forever; small-to-large colour merging gives time when neighbours i,i+1 join, answer is maximum over non-separated pairs. O(N log N)
+2022r3-D2	3	1900	1	dsu,data structures,number theory	Find join time of every neighbour pair by colour merging, then per K take range maxima between multiples of K, harmonic total. O(N log N)
+2022r3-D2	9	1800	1	dsu,trees,sortings,math	DSU gives each adjacent pair's merge time; for K take the latest pair not divisible by K, scanning the sorted list, harmonic sum.
+2022r3-E1	1	2500	1	geometry,trees,hashing,data structures	Sweep line locates marbles in polygon nesting tree; swap possible iff canonical subtree ids agree along both root paths, compared by hash.
+2022r3-E2	1	2700	1	geometry,data structures,trees,hashing	Same root-path isomorphism hash, but online point location needs a persistent balanced tree over the sweep line; O(log) per query.
+2022fin-A	7	2400	2	probabilities,geometry,brute force,math	Small integer parameters: for every centre take farthest tree to bound R, then pick the pair with maximum likelihood under the 1/r density.
+2022fin-B	5	2300	2	number theory,math,combinatorics	Count is (N-1)!/K!; fewest squares by the two, three and four square theorems, with Legendre exponents and odd part modulo 8
+2022fin-C	8	2500	2	dfs and similar,graphs,implementation	Component sizes merge around the new cell, but moving a tile may split its own component: articulation points with subtree sizes, O(RC)
+2022fin-D	4	2800	2	trees,data structures,bitmasks	Offline heavy-light decomposition; segment trees hold per path letter a mask of side letters, descend to the first node where the walk leaves. O(26 log^2).
+2022fin-E	4	2300	1	data structures,geometry,dsu	Sweep by x; segment tree over y keeps the furthest right edge and its box; merge while the grown box touches one. O(N log N).
+2022fin-E	10	2500	2	data structures,geometry,sortings	Insert 2x2 boxes by x and merge touching ones; segment tree over y with stacks finds the live box reaching furthest right. O(N log N).
+2022fin-F	1	3200	2	geometry,implementation	Balanced iff center lies in hull of circle-edge intersections; status changes on vertex circles, tangents, ellipse arcs; integrate numerically over x with critical y's.
+2023pr-A1	5	800	1	math,implementation	Check 2(S+D) buns is at least K+1 and S+2D patties is at least K. O(1)
+2023pr-A2	5	1100	1	math,greedy	Compare all singles with mostly doubles plus zero, one or two singles, taking the minimum of buns and patties limits. O(1)
+2023pr-B	4	1000	1	games,math	Moving one step at a time is best, whoever has more steps left moves last: Alice wins exactly when R > C. O(1).
+2023pr-C	7	1500	1	greedy,sortings,two pointers	After sorting only three target sums are possible, from extremes with one end left unpaired; check each with two pointers. O(N log N)
+2023pr-D	8	2300	2	graphs,trees,dfs and similar,shortest paths	Bridge tree: non-bipartite 2-edge-connected components give both parities free; answer is min over tree path of distance to nearest such component
+2023r1-A	6	1200	1	greedy,sortings,math	Sort; pair the two leftmost and two rightmost, rest form a middle toy; N=5 needs trying both 2+3 splits.
+2023r1-B1	3	1000	1	number theory,constructive algorithms	Factor P; the sum of its primes is minimal, so pad with ones to 41 or answer -1. O(sqrt P)
+2023r1-B2	3	1500	1	brute force,number theory,dfs and similar	Enumerate factorizations with factors at most 41 and sum at most 41 by pruned DFS; remaining sum filled with ones, keep the shortest.
+2023r1-C1	6	1200	1	greedy,number theory,math	Count presses by parity, apply with harmonic sieve, then fix buttons left to right greedily; O(N log N).
+2023r1-C2	6	1400	1	greedy,number theory,math	Needed press set is unique; a press of b only toggles b in that set, so update the count in O(1).
+2023r1-D	8	1800	1	data structures	Multiplying is negation mod p; lazy segment tree keeps min and max with earliest index and swaps them, O(Q log N)
+2023r1-E	5	2600	2	data structures,strings,hashing,two pointers	Per K, run Mo over words of length at least K with suffix-hash counts; greedy over O(sqrt n) distinct group sizes. O(n sqrt q)
+2023r2-A1	8	1100	1	dfs and similar,implementation,graphs	Flood fill white groups and count their distinct empty neighbours; capture is possible if some group has exactly one
+2023r2-A2	8	1300	1	dfs and similar,implementation,graphs	Flood fill white groups; a group with one liberty adds its size to that cell, answer is the largest cell total, O(RC)
+2023r2-B	4	1800	1	strings,hashing,implementation	A+B is a cyclic string that rotates; find the first rotation that is a palindrome (hash) with a run of N/2 positions smaller. O(N).
+2023r2-C	6	2200	2	trees,greedy,hashing,dfs and similar	Each leaf needs its own path, so topics need at least L occurrences; run greedy tree check on chain-compressed tree, O(L) per topic.
+2023r2-D	5	1800	1	number theory,combinatorics,math	Reachable differences are multiples of the gcd of all chosen heights; count K-sequences with gcd dividing D by sieve inclusion-exclusion. O(H log H)
+2023r2-D	10	1700	1	number theory,combinatorics,math	D is reachable iff gcd of all K chosen heights divides D; count K-subsets by exact gcd over multiples, times K!. O(H log H).
+2023r3-A	6	1900	2	dp,dsu,brute force	For each divisor pack component sizes into equal bins; memoized search over multisets of used sizes, filling bins one after another.
+2023r3-B	5	2200	2	dp,bitmasks	Earliest prefix for each hash; precompute the nearest segment end per start and residue, relax hashes in order of prefix. O(N^2+NM+M^2)
+2023r3-C	3	2200	2	dp	Krabs crosses Plankton's path once; prefix and suffix best sums make crossing costs local, so a minimax path dp with direction states. O(RC)
+2023r3-D	5	2100	1	trees,dfs and similar,sortings	Reroot for sorted arm lengths per node; each edge sums minimums of equally ranked arms over the smaller degree. O(N log N)
+2023r3-D	9	1900	1	trees,dp,sortings,dfs and similar	Reroot arm depths, sort per node; each edge sums min of x-th largest arms, costing the child's degree, so O(N log N) in total.
+2023r3-E	1	1700	2	trees,dfs and similar,math	A path minimizes matching subtrees; only paths up to the diameter D of t1 count, answer is sum of N-k+1 for k up to D.
+2023r3-E	9	1600	1	trees,dfs and similar,greedy	A path is always the best t2, so find the diameter D of t1 and sum N-k+1 for k up to D, O(N).
+2023fin-A1	6	2300	2	constructive algorithms,brute force,implementation	Two-wide snaking strip offers odd and even path counts at each distance; search for a short register program reaching K.
+2023fin-A2	6	2600	2	constructive algorithms,brute force,implementation	Dense 10x10 layout offering both parities at many distances, plus search for near-shortest instruction sequences for every K.
+2023fin-B	2	2200	2	brute force,implementation	Gain of each swap is local; try all nearby pairs directly, and combine best far-apart swaps through a short top list. O(RC * const)
+2023fin-C	1	2000	1	dsu,trees,greedy,sortings	Add cities by increasing power to build merge tree; Q for a city is max over ancestors of parent power minus subtree sum, pushed top-down.
+2023fin-D	8	2600	3	games,dp	Leaving at least as much as both neighbours demand wins by always returning; thresholds computed from left and right by recurrence, O(N)
+2023fin-D	9	2100	1	games,dp,greedy	Eating one is always best; needed leftovers satisfy R[i]=max(0,A[i+1]-R[i+1]), likewise L; sum max(0,A-L-R), O(N).
+2023fin-E	5	2500	2	games,data structures,bitmasks	Grundy value is a mex of window values xored by a constant; walk a persistent trie of last occurrences per value. O(N log N)
+2023fin-F	2	2500	2	dp,graphs,dfs and similar	Give each node an exact distance 0..K supported by a neighbour; tree dp, on each cycle fix the top state. O(N K^2)
+2023fin-F	10	2500	1	dp,graphs,dfs and similar	Label each node 0..K, nonzero nodes need a smaller-labelled neighbour; tree dp on label and satisfied flag, cycles with fixed top label. O(N K²).
+2024pr-A	3	900	1	greedy,math	Fastest traveler ferries everybody: (2N-3)*min S for N>1, min S for N=1; compare with K.
+2024pr-B	1	900	1	math,probabilities	Solve (P+x)^N = P^(N-1), so x = P^((N-1)/N) - P with P as a fraction; print in percent.
+2024pr-C	1	1700	1	geometry,probabilities,brute force	If best line has under half the points, N is acceptable; else random pairs hit it with chance 1/4, test some dozens of lines.
+2024pr-D1	2	1300	1	sortings,greedy	Collisions act as passing through, so final positions are the energies, and stone i gets the i-th largest. O(N log N)
+2024pr-D2	2	2100	2	data structures,sortings	Each stone passed shifts left by 1 and the token gains 1; keep the order in a Fenwick tree or heap. O(N log N)
+2024r1-A	1	900	1	math,implementation	Speed must lie in [i/B_i, i/A_i] for all i; take maximum lower bound and compare exactly with minimum upper bound, minding A=0.
+2024r1-B	2	1100	1	number theory	One prime must be 2, so count twin primes p, p+2 <= N and add 2 itself if N>=5. Sieve with prefix counts
+2024r1-C	8	1500	1	math,probabilities	Expected time to reach a new low is 2L+1 by recurrence, so the answer is (W-G)(2L+1) mod p
+2024r1-D	2	1900	2	greedy,strings,dp	Fill each ? so most neighbouring pairs are valid; choices are local, pick the K-th by option products, count decodings by dp. O(n)
+2024r1-E	8	2100	2	combinatorics,bitmasks,strings,dfs and similar	Per prefix length count union of wildcard sets by inclusion-exclusion over subsets with merged patterns and pruning on conflict, about 2^25 states
+2024r2-A1	2	900	1	brute force,implementation	Only 45 peaks exist; generate them all and test range and divisibility
+2024r2-A2	2	1600	1	brute force,meet-in-the-middle,combinatorics	Only some 70 million mountains below 10^18: enumerate halves by recursion and test each, or join halves by residue
+2024r2-B	7	2000	1	dp,brute force,implementation,bitmasks	Search all 7^7 column-height states with alternating colours and no winner so far; see who can complete a line first.
+2024r2-C	8	2000	2	binary search,data structures,two pointers	Binary search score; all pairs in distance minus same-owner pairs, counted per owner by row sweep with Fenwick tree, O(RC log^2)
+2024r2-D	5	2500	2	dp,greedy,constructive algorithms	Optimal groups are consecutive with size 2 or 3; order by known weights, dp on last position keeping the least exchange slack
+2024r3-A	3	2100	2	brute force,greedy,implementation	K>=4 reaches all extremes; for K up to 3 enumerate which point serves which sides, corner pairs by prefix best per row. O(N^2)
+2024r3-B	8	2100	2	trees,data structures,dfs and similar	Segment tree of name counts along the DFS path for ancestors; small-to-large or merged segment trees for descendants, O(N log^2 N)
+2024r3-C	5	2200	2	math,probabilities,greedy	Cost per new coin is monotone in D, so only D=1 or values around the cap matter; find thresholds, sum harmonic-like ranges by asymptotic formula
+2024r3-D	3	2600	2	trees,data structures,dp,greedy	F is concave in K: stopping inserts A into sorted increments, children combine by pointwise minimum; long-path merging with truncation in treaps. O(N log N)
+2024r3-E1	8	1900	2	trees,shortest paths,graphs	Row i learns only along increasing vertices; reduces to a local check: vertex with smaller neighbour needs all other non-leaf neighbours larger, O(N)
+2024r3-E2	8	2300	2	trees,shortest paths,dfs and similar,dp	Floyd orders with k outside always work, others pair by symmetry; ikj is a local check, ijk needs subtree minima over directed edges, O(N)
+2024r3-E2	10	2400	1	trees,shortest paths,graphs	k outermost always works; the other orders fail exactly when a local pattern of 4 or 5 path nodes exists, checked via smallest neighbours. O(N).
+2024fin-A	4	2300	2	combinatorics,math	Fix a pair; split positions into agreeing and differing, thresholds move together, update partial binomial sums in O(1). O(N) per test.
+2024fin-B	7	2500	2	flows,greedy,strings,graph matchings	Build answer letter by letter; robots on one antidiagonal need disjoint paths matching the prefix until exceeding it, checked by vertex-capacitated flow.
+2024fin-C	5	2500	2	geometry,ternary search,brute force	Rotate so the part below height D has width at most W; split angles at O(N^2) events, minimize width at ends and inside pieces
+2024fin-D	2	2500	2	dp,combinatorics,brute force	Component-insertion dp over sorted small values with their sum; enumerate orders of the five large ones and gaps filled, prefix counts up to L
+2024fin-E	6	2500	2	data structures,two pointers,implementation,geometry	Monotonic queues over path segments give box extents; area between breakpoints is monotone or concave, so check breakpoints only; O(M).
+2024fin-F	4	2600	2	geometry,number theory,math	Signed column sums under each edge clipped by the circle: split columns, floor sums inside, prefix sums of sqrt(R^2-x^2) outside. O(N log R).
+2024fin-F	10	2600	2	geometry,math,implementation,binary search	Signed column sums: floor sums under the edges, prefix sums of circle columns under arcs, exact intersection columns; casework by vertices inside. O(N log R).
+2025pr-A	8	1200	1	constructive algorithms,sortings,greedy	Need A<=B and every raised target present in A; process dishes by increasing B so the source is still unwarmed
+2025pr-B	6	1400	1	shortest paths,dfs and similar,graphs	Multi-source BFS from objects and outer walls, keep cells farther than S, largest connected component; O(RC).
+2025pr-C	3	1700	1	greedy,implementation,constructive algorithms	Split A into rotated permutations (longest identity blocks), then from the end choose smallest rotation counts congruent mod k, not below later ones. O(N)
+2025pr-C	10	1600	1	greedy,constructive algorithms,implementation	Parse greedily into rotated permutations, then from the right choose the smallest non-decreasing rotation count with right residue; total at most N operations.
+2025pr-D	6	2100	1	graphs,dfs and similar,constructive algorithms	Join odd vertices to a dummy, alternate days along Euler tours per component, starting at the dummy; O(N+M).
+2025pr-D	10	2100	1	graphs,constructive algorithms,dfs and similar	Join odd vertices to a dummy, color Euler circuit edges alternately; only all-even components with odd edge count pay 2 extra. O(N+M).
+2025pr-E	1	2300	2	data structures,binary search,math	Between walls robots rotate on circle, each pair meets once per length D; find cyclically nearest robot with larger index by segment tree descent.
+2025r1-A1	7	800	1	implementation,math	All platforms chain through neighbours only, so the answer is the maximum absolute difference of adjacent heights.
+2025r1-A2	7	1500	1	binary search,greedy,implementation	Binary search h: split into runs with adjacent difference at most h, each run needs its minimum height at most h. O(N log A)
+2025r1-B1	1	800	1	constructive algorithms,math	Output all ones and B on the last day; the first half has product 1, which never exceeds A.
+2025r1-B1	10	800	1	constructive algorithms,math	Use 1 on every day except the last, which multiplies by B; after N days coolness is 1, never above A.
+2025r1-B2	1	1700	1	number theory,combinatorics,math	Sum over divisors d of B with d at most A of ways(d)*ways(B/d), each a product of C(e+N-1,e) over prime exponents.
+2025r1-C	7	1600	1	hashing,math,data structures	Operations are forced by prefix xors; cost is count of prefix values differing from the start. Group equal prefixes in a hash map. O(N)
+2025r1-D	7	2000	2	games,strings,greedy,two pointers	Ending letter decides immediately; otherwise Alice needs an AA, Bob a BB, each keeping a safe reply; simulate minimal moves from both ends. O(N)
+2025r2-A	2	1000	1	math	Possible iff N>=M and (N<=2M-2 or N is even); check the M=1 edge. O(1)
+2025r2-B	7	2100	1	binary search,greedy,graph matchings,math	Binary search number of rewarded score groups, units g down to 1, check Gale-Ryser against sums of min(B_j,k). O((N+M) log N)
+2025r2-C	1	1800	1	shortest paths,graphs,dsu	BFS over courts; on each route mark next K positions, skipping already reached ones by scanning backward or DSU; amortized linear in total length.
+2025r2-D	3	2200	2	dp,bitmasks,combinatorics	Not weak means all prefix sums mod K distinct, so length below K; digit dp over visited residue mask and current residue, subtract from total.
+2025r2-E	3	2400	2	dp,divide and conquer,greedy	Unbounded knapsack over prefixes (weight i, value prefix sum); answer within N of M/best ratio, windowed max-plus doubling with reconstruction. O(N^2 log M)
+2025r3-A	3	2400	3	constructive algorithms,greedy	Aim for ceil(cells/K) by cutting a snake with repairs at the diagonal where turns leave cells; K=2 limited by checkerboard imbalance (matching).
+2025r3-A	9	2200	2	constructive algorithms,implementation,greedy	For K=2 checkerboard counting decides; otherwise ceil(cells/K) by snaking through rows with repairs at the diagonal corners, then greedy colouring, O(N^2).
+2025r3-B	2	2200	2	dp,data structures	Needs become prefix maxima of B; dp over successive longer runs (end, length) with prefix and suffix minima. O(N^2)
+2025r3-C	2	2900	2	string suffix structures,dp,strings,bitmasks	Overlaps of neighbours are independent: borders by KMP on run-length form as O(log) progressions, then bitset knapsack of total length
+2025r3-C	10	2700	2	strings,dp,bitmasks	Only neighbouring overlaps matter; find borders on run-length form (a range plus one per run), then bitset of lengths with progression shifts by doubling.
+2025r3-D	4	2200	1	trees,number theory,dfs and similar	Build a virtual tree for the multiples of each i, sum size*(rest)*length, then subtract results of larger multiples. O(N log^2 N).
+2025r3-E	8	2400	2	constructive algorithms	Compose few full non-nested matchings whose net effect is one local swap, so each misplaced pair costs a constant number of operations
+2025fin-A	1	1800	1	data structures,sortings,graphs	Viewed by weight, moves are adjacent swaps of positions; answer is inversion count, impossible iff a forbidden pair is inverted; Fenwick tree.
+2025fin-B	8	2600	2	strings,probabilities,number theory,brute force	Primes avoid multiples of 3 and 5, so those indices stay; filter scroll windows by letter counts, then score by alignment dp
+2025fin-C1	7	2200	2	constructive algorithms,implementation	Stack layers of crossing rods by parity of colour so rods never touch; add teeth at crossings of required pairs. N by N by 7
+2025fin-C2	7	2700	3	constructive algorithms,implementation	Denser version of crossing-rod layers: two colours share each coordinate, split into classes routed through more layers; exact packing not worked out.
+2025fin-C2	10	2500	2	constructive algorithms,implementation	One vertical column per color in a ring; each layer runs two wires along opposite arcs with optional teeth, alternating inside/outside so layers never touch.
+2025fin-D	6	2700	2	graphs,brute force,dfs and similar	Each cycle on the s-t chain gives a two-way choice; covering colors 0..m-1 is a small SAT, solved by pruned branching.
+2025fin-E	5	2400	1	fft,combinatorics,math	Count configurations with j marked lonesome guards, old and new, by convolution times power of two; second convolution inverts at-least to exactly. O(n log n)
+2025fin-E	9	2400	1	combinatorics,fft,math	Inclusion-exclusion over designated lonesome guards, old and new; two convolutions modulo 1e9+7, O(n log n).
+2025fin-F	1	3200	2	number theory,dp,constructive algorithms,math	Erdos-Ginzburg-Ziv makes all teams but one balanced; counted modular knapsack picks leftovers minimizing last residue; constructive EGZ for composite M.
+cf/67E	7	2200	1	geometry,implementation	Intersect the fence with each polygon edge's half-plane, tracking integer bounds with exact floor and ceiling; count points left. O(n)
+cf/119E	3	2100	1	geometry	Project points onto each plane with an orthonormal basis and find the minimum enclosing circle (Welzl, randomized), careful with precision. O(nm)
+cf/125E	7	2400	1	graphs,binary search,greedy,dsu	Degree-constrained spanning tree: penalty on capital edges with binary search, then careful Kruskal with forced edges to hit exactly k.
+cf/138D	3	2300	1	games,dp	Rotate 45 degrees, split by cell parity; Sprague-Grundy on diagonal rectangles, each move splits into 2 or 4 smaller rectangles. About (n+m)^4*nm with small constant
+cf/452E	5	2400	1	string suffix structures,dsu,strings	Generalized suffix automaton or suffix array with DSU; count occurrences per string in each node, add products to length ranges by differences. O(n log n)
+cf/580C	2	1400	1	dfs and similar,trees	DFS with the current run of cats, cut when over m, count reached leaves. O(n)
+cf/600A	8	1200	1	strings,implementation	Split on commas and semicolons keeping empty words, classify as number without leading zero, join and print
+cf/609F	4	2300	1	data structures,binary search,implementation	Segment tree on x+t finds the leftmost frog that reaches; uneaten mosquitoes wait in a multiset and are rechecked when a tongue grows. O((n+m) log).
+cf/626B	3	1300	1	constructive algorithms,dp	Casework on colour counts (all three, two with counts 1 or more, one), or dp over the three counts. O(n^3) at worst
+cf/637B	5	1200	1	data structures,implementation	Go through the messages backwards and print each name the first time it appears, using a set. O(n log n)
+cf/653A	6	900	1	brute force,sortings	Look for three consecutive integers among the sizes.
+cf/682A	3	900	1	math	Count residues mod 5 in both ranges and sum products of complementary residues.
+cf/729B	2	1200	1	implementation,dp	Sweep each of the four directions keeping whether an actor was seen; count empty cells. O(nm)
+cf/793B	5	1600	1	dfs and similar,graphs,implementation	BFS over cell, direction and turns used, or extend straight lines from S and T and join them by a third. O(nm)
+cf/794C	1	1800	1	games,greedy,sortings,two pointers	Each keeps his best half; if own best beats opponent's best place it first, otherwise place own worst at the last free spot.
+cf/803A	4	1300	1	greedy,constructive algorithms,implementation	Scan cells in row order, set a cell and its mirror if enough ones remain; impossible only if k > n^2. O(n^2).
+cf/812E	7	2000	1	games,trees,hashing,combinatorics	Staircase nim on nodes with leaf parity: count same-class pairs if xor is 0, and cross-class pairs with a_u xor a_v equal to it.
+cf/839B	3	1800	1	greedy,implementation	Fill middle fours first, then pairs, splitting leftover middle seats into pair plus single; careful handling of remainders 1, 2 and 3.
+cf/841A	5	900	1	implementation,strings	A color occurring more than k times makes it impossible; count letters and compare the maximum with k. O(n)
+cf/850B	7	2100	1	number theory,math,brute force	For each prime p split values into blocks between multiples; near the top increment, otherwise delete; prefix counts and sums. O(A log log A)
+cf/856D	5	2400	1	trees,dp,data structures	Tree dp at the lca of each edge: added beauty plus child sums hanging off the path, via BIT on Euler tour. O((n+m) log n)
+cf/870A	4	900	1	brute force,implementation	Smallest common digit, otherwise the two minimal digits in ascending order. O(nm).
+cf/873F	8	2200	1	string suffix structures,strings,dsu	Suffix automaton of s with counts only from allowed end positions; maximize length times count over states, O(n)
+cf/883M	4	1100	1	math,implementation	Bounding rectangle around start and flag, sides at least 2: 2*(max(dx,1)+1+max(dy,1)+1). O(1).
+cf/891A	6	1500	1	brute force,number theory,math	If a 1 exists answer n minus ones; else shortest subarray with gcd 1, length+n-2; O(n^2).
+cf/912A	1	800	1	implementation,math	Needed yellow 2x+y, blue y+3z; sum the positive shortfalls.
+cf/939F	3	2300	1	dp,data structures	At most two flips per period matter; dp on seconds of one side with sliding window minimum for one and two flips. O(nk)
+cf/962D	3	1500	1	data structures,implementation,sortings	Priority queue of (value, position); pop two equal smallest, push doubled at the right position, drop unique ones. O(n log n log A)
+cf/964B	8	1000	1	math,greedy	If C>B keep each message until T, otherwise read it at once: nA plus (C-B) times sum of (T-t)
+cf/965D	5	1800	1	greedy,two pointers,flows	Every window of l consecutive positions is a cut, and the minimum window sum is attainable by greedy order-preserving jumps. O(w)
+cf/981C	1	1300	1	trees,constructive algorithms	If at most one vertex has degree above 2, connect it to every leaf; a plain path gives one path; otherwise No.
+cf/984B	8	1000	1	implementation	Count bombs around each non-bomb cell and compare, O(nm)
+cf/992E	2	2100	1	data structures,binary search	From prefix sum S jump to the next a_i >= S; every jump doubles S. Segment tree plus Fenwick, O(q log n log A)
+cf/1019A	7	1700	1	greedy,brute force,sortings	Fix target votes for party 1; buy cheapest voters from parties at or above it, then cheapest others to reach it. O(n^2)
+cf/1043F	2	2400	1	number theory,combinatorics,dp	Answer is at most 7; for each size k count subsets with gcd 1 by Mobius over multiples, modulo a prime. O(7 A log A)
+cf/1046I	2	1800	1	geometry,implementation	Relative motion is a segment; distance is convex, so test segment-to-origin <= d1 exactly, then endpoint > d2 to reset. O(N)
+cf/1055D	4	2200	1	strings,hashing,implementation	Differing middle parts must agree; extend them equally left and right as far as all allow, then check first occurrences by KMP. O(total length).
+cf/1056D	4	1400	1	trees,sortings,dfs and similar	A junction is happy with as many colours as leaves below it; sort the leaf counts. O(n log n).
+cf/1091D	5	1700	1	combinatorics,dp,math	A window across two neighbouring permutations works unless the suffix is decreasing; count prefixes, giving n*n! minus sum n!/k!. O(n)
+cf/1106A	8	800	1	implementation	Check every inner cell and its four diagonal neighbours, O(n^2)
+cf/1111C	4	1600	1	divide and conquer,binary search,math	Recurse on halves, stop with A on empty segments, count avengers in the sorted list by binary search. O(k n log k).
+cf/1136A	2	800	1	implementation	Count chapters whose last page is at least k. O(n)
+cf/1141E	3	1600	1	math,implementation	Simulate the first round; if total is negative skip whole rounds using the minimum prefix sum, then simulate the last one. O(n)
+cf/1165C	7	1200	1	greedy,strings	Scan and append a character unless it would equal its partner at an odd position; drop the last one if length is odd. O(n)
+cf/1174E	8	2000	1	dp,number theory,combinatorics	First element is 2^k or 3*2^(k-1); dp over position and prefix GCD exponents, each step drops one prime, O(n log n)
+cf/1178B	2	1300	1	dp,strings	Count vv pairs; for each o add pairs before times pairs after. O(n)
+cf/1186A	3	800	1	math	Answer Yes when both m>=n and k>=n.
+cf/1234E	7	1600	1	math,data structures	Each adjacent pair contributes constant amounts on ranges of i, with special values at the two ends; difference array. O(n+m)
+cf/1237B	6	1300	1	sortings,greedy,two pointers	Map exit order to entry positions; a car is fined if its entry position is below the prefix maximum; O(n).
+cf/1265E	2	1700	1	probabilities,dp,math	Recurrence E_i = (E_{i-1}+1)*100/p_i with modular inverses. O(n)
+cf/1272D	7	1400	1	dp,greedy	Increasing run lengths ending and starting at each index; join across a removed element when a[i-1]<a[i+1]. O(n)
+cf/1284C	1	1600	1	combinatorics,math	Sum over length k: (n-k+1) positions times (n-k+1) value ranges times k!(n-k)!; O(n).
+cf/1303E	5	2100	1	dp,strings	Fix the split of t; dp over s prefix and matched length of first part stores the maximum matched length of the second. O(n^3)
+cf/1311F	6	1800	1	data structures,sortings	Pair counts x difference only if the left point is not faster; sort by x, Fenwick tree on speeds with counts and sums.
+cf/1321A	7	900	1	greedy,math	Count problems only the first solves (a) and only the second solves (b); answer floor(b/a)+1, or -1 if a is 0.
+cf/1380D	2	2000	1	greedy,data structures,implementation	Gaps between kept warriors are independent: compare gap maximum with borders, berserk len mod k, then the cheaper of fireballs and berserks. O(n)
+cf/1394D	6	2300	1	dp,trees,greedy,sortings	Vertex costs t*max(in,out); orient equal-height edges by tree dp, sorting children by difference of the two states; O(n log n).
+cf/1400F	7	2600	1	strings,dp,string suffix structures,brute force	Generate all x-prime strings (few thousand), build Aho-Corasick, dp over position and automaton node, deleting to avoid terminals. O(n * nodes)
+cf/1404E	3	2500	1	graph matchings,flows	Bricks = black cells minus joints kept; horizontal and vertical joints sharing a cell conflict, so maximum independent set in bipartite graph with Hopcroft-Karp.
+cf/1468G	4	2000	1	geometry,implementation	Walk from the tower leftwards keeping the steepest sight ray; on each segment only the part above that ray is visible. O(n).
+cf/1473E	8	2200	1	shortest paths,graphs	Relax to skip any one edge and double any one edge; Dijkstra on four layers of (skipped, doubled) states, O(m log n)
+cf/1487G	4	2700	1	dp,combinatorics	Inclusion-exclusion over at most two letters exceeding their limit; dp on length, both counts and the last two letter classes. O(n^3) scaled.
+cf/1499F	1	2200	1	dp,trees	dp[v][depth] of the open component; merge children cutting or joining when depth sum is at most k; O(n^2) by subtree depth argument.
+cf/1503D	3	2200	1	greedy,constructive algorithms	Each card joins one value from 1..n with one above; two decreasing sequences, independent segments where prefix min exceeds suffix max, flip cheaper side.
+cf/1508C	6	2400	1	dsu,graphs,dfs and similar,greedy	One free edge gets the xor, others 0; components of the complement; if free edges are acyclic, compare xor with cheapest replacement edge.
+cf/1530F	5	2400	1	bitmasks,dp,probabilities,combinatorics	Inclusion-exclusion over columns and diagonals; each row contributes the product over its forced mask minus the full row product. O(2^(n+2) n)
+cf/1538G	3	2000	1	binary search,math	Binary search number of sets n; k of first kind must satisfy two linear inequalities, check integer interval is non-empty. O(log)
+cf/1559E	1	2000	1	number theory,dp,combinatorics	Mobius over gcd d; for each d scale ranges and run bounded knapsack with prefix sums up to m/d; O(n m log m).
+cf/1608D	6	2000	1	combinatorics,math	Need equal B and W: one binomial; subtract colorings using only BW and WB dominoes that contain both kinds.
+cf/1613F	7	2500	1	combinatorics,fft,divide and conquer,trees	Inclusion-exclusion: each vertex picks at most one violating child, so multiply (1+d_i x) with divide-and-conquer NTT, weight by signed (n-k)!. O(n log^2 n)
+cf/1624C	6	1100	1	greedy,math	Handle numbers in descending order, halve each until it is at most n and unused; fail if it reaches zero.
+cf/1637F	5	2200	1	trees,greedy,dfs and similar	Root at highest vertex; each subtree needs a tower at least its max height, raise the largest one; root needs two such. O(n)
+cf/1646E	4	2100	1	number theory,math,brute force	Group rows by smallest base; count distinct products i*j for i up to log n, j up to m by marking. O(m log n).
+cf/1648A	5	1400	1	math,sortings	Rows and columns are independent; for each color sort coordinates and sum pairwise differences by prefix sums. O(nm log)
+cf/1652F	8	2300	1	strings,string suffix structures,sortings,divide and conquer	Like suffix array doubling: rank shifts j by first 2^k letters using pair (rank j, rank j xor 2^k), O(n 2^n)
+cf/1750E	2	2300	1	sortings,math,strings	Cost is max(open,close) minus matched pairs; sum |prefix differences| by sorting and matched pairs by a stack. O(n log n)
+cf/1761D	6	2100	1	combinatorics,math,dp	Carry sequence has k ones; count by number of blocks, transitions weigh 1 and others 3; sum of binomials in O(n).
+cf/1765D	2	1900	1	greedy,two pointers,sortings	Neighbouring downloads with a_i+a_j<=m save a minute; alternate largest and smallest and count forced breaks with two pointers. O(n log n)
+cf/1774E	8	1700	1	trees,dfs and similar,greedy	Each piece must also visit the d-th ancestor of every node of the other; answer is twice the edges of both marked subtrees, O(n)
+cf/1788D	1	1900	1	combinatorics,two pointers,binary search	Each stop is an adjacent pair moving toward each other; for every pair count dots outside forbidden window, add 2^count; O(n^2).
+cf/1793E	1	2200	1	dp,greedy,sortings,binary search	Sort; best[i] is max groups with first i readers satisfied using last group of size a_i; remaining readers go alone; answer by threshold on k.
+cf/1814F	5	2500	1	divide and conquer,dsu,data structures	Segment tree over frequencies with rollback DSU; at each leaf tag the component of tower 1, push tags down on undo. O(m log^2)
+cf/1823E	6	2300	1	games,dfs and similar,graphs	Grundy of a cycle of length x is floor(x/l) if x<l+r, else 0 by mirroring; xor over cycles.
+cf/1860E	1	2200	1	shortest paths,strings,brute force	BFS from each of 676 letter pairs with teleport used once per pair; query min of |f-t| and d[c][f]+d[c][t]+1.
+cf/1863G	2	2700	1	combinatorics,graphs,math	Graph i->a_i: each vertex gives in_i+1 choices; for every cycle use prod(in_i+1) - sum(in_i). O(n)
+cf/1874A	1	1200	1	games,greedy,brute force	Swapping own minimum with opponent's maximum if it helps is optimal; state repeats after round one, so only parity of k matters.
+cf/1883C	7	1000	1	math,greedy	Take the minimum distance to a multiple of k; for k=4 also allow making two elements even. O(n)
+cf/1902D	4	1900	1	data structures,binary search,implementation	Reversed part is a point reflection about P[l-1]+P[r]; look up positions per visited point and binary search in the index range. O((n+q) log n).
+cf/1906H	8	1900	1	combinatorics,dp,math	Per letter choose how many keep the same letter; dp over 26 letters with binomials and prefix sums, O(26 N)
+cf/1987D	8	1800	1	dp,games,greedy	Alice eats smallest available; Bob wipes out whole values using saved turns, dp over values and turns in hand, O(n^2)
+cf/958C3	6	2200	1	dp,math,greedy	All candidate values are congruent mod p, so the smallest previous dp is always the best predecessor; O(Nk).
+cf/1203D2	6	1700	1	two pointers,greedy,strings	Earliest prefix and latest suffix matches of t in s; maximize the gap between them over every split; O(n).
+cf/1720D2	4	2300	1	data structures,bitmasks,dp	Comparison is decided at the first differing bit of a_i xor i; a trie over these stores best dp per bit. O(n log A).
+cf/1792F1	1	2400	1	combinatorics,dp,graphs	Exactly one colour is disconnected in every valid painting; count by size of component of vertex 1, with symmetry factor two; O(n^2).
+cf/1856E2	8	2600	1	dp,trees,greedy,bitmasks	Split each node's child subtrees evenly; if one exceeds half, trivial, else subset sum with binary-grouped sizes and sized bitset, O(n sqrt n / w)
+cf/1903D2	1	2400	1	bitmasks,dp,greedy	Greedy bits from high; superset-sum dp gives count and low-part sum of elements containing the mask; O(A log A + q log A).

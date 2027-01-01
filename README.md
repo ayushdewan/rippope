@@ -318,8 +318,9 @@ Every problem has a rating on the Codeforces scale and topic tags. Those of Code
 `tools/packs/codeforces/official.tsv`, which `tools/build_pack.py --fetch codeforces` gets again. CSES, Code Jam and Meta Hacker Cup have no
 ratings, so the ones in their `ratings.tsv` are estimates, and the game shows them with a `~`. For Code Jam,
 `tools/rate_codejam.py` makes them from two things: how many solved the whole problem and how strong the field of that round
-was, and what the reader who tagged the problem thought of it. For Meta Hacker Cup, `tools/rate_hackercup.py` has only the round
-and the problem's place and points in it to go by, so those are the roughest.
+was, and what the reader who tagged the problem thought of it. For Meta Hacker Cup, `tools/rate_hackercup.py` has no solve counts, so it goes
+mostly by readers: language models that worked out each problem without knowing its round. They were measured on Codeforces
+problems put among the others, and after a correction were 110 points off on average. The round and the problem's place and points in it count for the rest.
 
 The statements of Codeforces problems are in `tools/packs/codeforces/statements.json`, which `tools/fetch_statements.py`
 writes from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces). Its formulas are rewritten as plain
@@ -339,10 +340,10 @@ be judged here, and eight that practice rounds took over from earlier ones get n
 
 The rooms of Loving Cup Pottery are the 339 Meta Hacker Cup problems: the qualification or practice round and every
 later round of each year from 2011 to 2025. `tools/fetch_hackercup.py` takes their statements, limits and samples from
-the official archive, and `tools/packs/hacker_cup/problems.json` keeps them. Their tags and briefs were derived from
-the statements for this game. `tools/build_pack.py --assemble-hc` puts the pack together. The only tests are the
-samples. Float answers use the game's close checkers; other special judges keep their sample answer, as their rule is
-not implemented here.
+the official archive, and `tools/packs/hacker_cup/problems.json` keeps them. Their tags come from the same readers as
+their ratings, and `readers.tsv` has what each reader made of each problem. The briefs are the first words of the
+statements. `tools/build_pack.py --assemble-hc` puts the pack together. The only tests are the samples. Float answers
+use the game's close checkers; other special judges keep their sample answer, as their rule is not implemented here.
 
 `tools/build_pack.py --fetch cses` gets the public task index again (IDs, titles, chapters and limits). The quest briefs
 in `briefs.tsv` are written for this game, and each room links to its official statement. The inputs in `trials.py` are
